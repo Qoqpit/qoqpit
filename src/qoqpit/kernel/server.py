@@ -17,10 +17,15 @@ def _exit_cleanly(_signum: int, _frame: FrameType | None) -> None:
     sys.exit(0)
 
 
+def kernel_server(kernel: Kernel, port: int) -> uvicorn.Server:
+    """The server of `kernel` on `port`, not yet started."""
+    return uvicorn.Server(uvicorn.Config(create_app(kernel, port), host=HOST, port=port))
+
+
 def serve(port: int, data: Path) -> None:
     """Serve the kernel until Ctrl+C or SIGTERM, keeping its data in `data`."""
     data.mkdir(parents=True, exist_ok=True)
-    server = uvicorn.Server(uvicorn.Config(create_app(Kernel(data), port), host=HOST, port=port))
+    server = kernel_server(Kernel(data), port)
     # Uvicorn shuts down gracefully, then raises the signal again; this handler turns
     # that SIGTERM into a normal exit instead of the default kill.
     previous = signal.signal(signal.SIGTERM, _exit_cleanly)

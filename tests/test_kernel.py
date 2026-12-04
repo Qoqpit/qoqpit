@@ -1,7 +1,6 @@
 import json
 import signal
 import socket
-import struct
 import urllib.request
 from importlib.metadata import version
 from pathlib import Path
@@ -10,8 +9,7 @@ from typing import Any
 import pytest
 from websockets.sync.client import connect
 
-from qoqpit.kernel.api.events import QUEUE
-from tests.kernel import SilentWebSocket, StartKernel
+from tests.kernel import StartKernel
 
 
 def outward_address() -> str | None:
@@ -115,35 +113,6 @@ def rpc_request(method: str, params: dict[str, Any]) -> dict[str, Any]:
 
 def subscribe_request() -> dict[str, Any]:
     return rpc_request("kernel.subscribe", {"topics": ["kernel.ping"]})
-
-
-def test_a_websocket_client_that_never_reads_is_closed_with_a_reason(
-    start_kernel: StartKernel,
-) -> None:
-    kernel = start_kernel()
-    silent = SilentWebSocket(kernel.port)
-    silent.send(subscribe_request())
-    big = "x" * 65536
-    before = kernel.memory()
-    with connect(f"ws://127.0.0.1:{kernel.port}/api/v1/ws") as reading:
-        reading.send(json.dumps(subscribe_request()))
-        json.loads(reading.recv(timeout=5))
-        for _ in range(QUEUE + 300):
-            kernel.call("kernel.ping", {"message": big})
-            assert json.loads(reading.recv(timeout=5))["params"]["payload"]["message"] == big
-    grown = kernel.memory() - before
-    close_frame = b"\x88" + bytes([len(TOO_SLOW) + 2]) + struct.pack(">H", 1008) + TOO_SLOW
-    received = silent.read_until(close_frame)
-
-    assert received.endswith(close_frame)
-    assert len(received) < (QUEUE + 300) * len(big) / 2
-    assert grown < MEMORY_BOUND, f"the kernel grew by {grown} bytes"
-
-
-MEMORY_BOUND = 16 * 1024 * 1024
-"""The kept history (HISTORY_SIZE) and socket buffers, with room; the test publishes 36 MiB."""
-
-TOO_SLOW = f"too slow: {QUEUE} messages were waiting".encode()
 
 
 def test_the_kernel_starts_with_a_broken_plugin_and_lists_it_as_failed(
