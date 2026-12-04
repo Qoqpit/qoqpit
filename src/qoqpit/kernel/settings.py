@@ -41,6 +41,15 @@ class SettingInfo(ApiModel):
     scope: str
     secret: bool
     choices: list[JsonValue] | None
+    choice_labels: list[str] | None
+    """What a list shows for each of the choices, in their order; null shows the values."""
+    minimum: JsonValue
+    maximum: JsonValue
+    """A number's range, each end null when open."""
+    order: int
+    """Its place on its owner's page: the smaller first, then in the order declared."""
+    listed: bool
+    """Whether the settings page draws it; false for one with a screen of its own."""
     default: JsonValue
     value: JsonValue
     """The current value; null for a secret."""
@@ -71,6 +80,16 @@ class Setting[T: (bool, int, float, str)]:
     secret: bool = False
     """A secret is a shared string whose value no client ever reads back."""
     choices: tuple[T, ...] | None = None
+    choice_labels: tuple[str, ...] | None = None
+    """What a list shows for each of the choices, in their order."""
+    minimum: T | None = None
+    maximum: T | None = None
+    """The range of an integer or a number."""
+    order: int = 0
+    """Its place on its owner's settings page: the smaller first, then in the order declared."""
+    listed: bool = True
+    """Whether the settings page draws it; false for one with a screen of its own, such as a
+    plugin's `enabled`, which the plugin screen switches."""
     valid: Callable[[T], str | None] | None = None
     """Why a value of the right type does not fit, or None when it does."""
     owner: str = ""
@@ -88,6 +107,10 @@ class Setting[T: (bool, int, float, str)]:
             raise self._refused(invalid.errors()[0]["msg"]) from None
         if self.choices is not None and checked not in self.choices:
             raise self._refused("Input should be one of " + ", ".join(map(repr, self.choices)))
+        if self.minimum is not None and checked < self.minimum:
+            raise self._refused(f"Input should be at least {self.minimum}")
+        if self.maximum is not None and checked > self.maximum:
+            raise self._refused(f"Input should be at most {self.maximum}")
         reason = None if self.valid is None else self.valid(checked)
         if reason is not None:
             raise self._refused(reason)
@@ -158,16 +181,9 @@ class Settings:
             raise ValueError(f"not a setting key: {key!r}")
         if key in self.declared:
             raise ValueError(f"{key} is declared twice")
-        if setting.value_type not in TYPES:
-            raise TypeError(f"{key}: a setting is a boolean, integer, number or string")
-        if setting.secret and (
-            setting.value_type is not str or setting.scope != "shared" or setting.choices
-        ):
-            raise TypeError(f"{key}: a secret is a shared string without choices")
-        try:
-            declared.check(setting.default)
-        except RpcError as error:
-            raise TypeError(f"{key}: the default does not fit: {error.data['reason']}") from None
+        problem = _declaration_problem(declared)
+        if problem is not None:
+            raise TypeError(f"{key}: {problem}")
         self.declared[key] = declared
         return declared
 
@@ -215,6 +231,11 @@ class Settings:
             scope=setting.scope,
             secret=setting.secret,
             choices=None if setting.choices is None else list(setting.choices),
+            choice_labels=None if setting.choice_labels is None else list(setting.choice_labels),
+            minimum=setting.minimum,
+            maximum=setting.maximum,
+            order=setting.order,
+            listed=setting.listed,
             default=None if setting.secret else setting.default,
             value=None if setting.secret else self.value(setting, device),
             is_set=self._stored.find(setting, device) is not None,
@@ -262,6 +283,28 @@ class Settings:
                     log.error("a watcher of %s failed: %s", setting.key, failure)  # noqa: TRY400 - a traceback could hold the secret
                 else:
                     log.exception("a watcher of %s failed", setting.key)
+
+
+def _declaration_problem(setting: Setting[Any]) -> str | None:
+    if setting.value_type not in TYPES:
+        return "a setting is a boolean, integer, number or string"
+    if setting.secret and (
+        setting.value_type is not str or setting.scope != "shared" or setting.choices
+    ):
+        return "a secret is a shared string without choices"
+    if setting.choice_labels is not None and (
+        setting.choices is None or len(setting.choice_labels) != len(setting.choices)
+    ):
+        return "choice labels name each of the choices"
+    if (setting.minimum is not None or setting.maximum is not None) and (
+        setting.value_type not in (int, float)
+    ):
+        return "only an integer or a number has a range"
+    try:
+        setting.check(setting.default)
+    except RpcError as error:
+        return f"the default does not fit: {error.data['reason']}"
+    return None
 
 
 def _load(data: Path) -> Stored:

@@ -4,6 +4,7 @@
 
 export const UNREACHABLE = -1;
 const DELAYS = [250, 500, 1000, 2000];
+const DEVICE = 'qoqpit.device';
 
 export class RpcError extends Error {
   constructor(code, message, data) {
@@ -17,17 +18,62 @@ export class RpcError extends Error {
   }
 }
 
+// The browser's storage, read anew each time so that other tabs' writes are seen, or
+// where it cannot be read or written, this page's own: a value whose write did not reach
+// the browser's storage is kept for the page, so that it works without storage.
+export function pageStorage(open = () => window.localStorage) {
+  const unsaved = new Map();
+  let shared = null;
+  try {
+    shared = open();
+  } catch {
+    // Storage is off; the page keeps its values to itself.
+  }
+  const keep = (key, value, write) => {
+    try {
+      write(shared);
+      unsaved.delete(key);
+    } catch {
+      unsaved.set(key, value);
+    }
+  };
+  return {
+    getItem: (key) => {
+      if (unsaved.has(key)) return unsaved.get(key);
+      try {
+        return shared.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    setItem: (key, value) => keep(key, String(value), (storage) => storage.setItem(key, value)),
+    removeItem: (key) => keep(key, null, (storage) => storage.removeItem(key)),
+  };
+}
+
+// This browser's id for its device settings, made once and kept in `storage`.
+export function deviceId(storage) {
+  let id = storage.getItem(DEVICE);
+  if (id === null) {
+    id = [...crypto.getRandomValues(new Uint8Array(12))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    storage.setItem(DEVICE, id);
+  }
+  return id;
+}
+
 export function apiAddress(location) {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
   return `${scheme}://${location.host}/api/v1/ws`;
 }
 
 export class KernelClient {
-  // `topics` are subscribed on every connection. `open` makes a WebSocket and `later`
-  // runs a function after a delay; tests give their own.
-  constructor({ url, topics, open = (address) => new WebSocket(address), later = (run, delay) => setTimeout(run, delay), delays = DELAYS }) {
+  // `topics` are subscribed on every connection, with `device` when given, so that the
+  // events meant for this device arrive too. `open` makes a WebSocket and `later` runs a
+  // function after a delay; tests give their own.
+  constructor({ url, topics, device = null, open = (address) => new WebSocket(address), later = (run, delay) => setTimeout(run, delay), delays = DELAYS }) {
     this.url = url;
     this.topics = topics;
+    this.device = device;
     this.open = open;
     this.later = later;
     this.delays = delays;
@@ -88,6 +134,7 @@ export class KernelClient {
     this.attempt = 0;
     this.setStatus('connected');
     const params = { topics: this.topics };
+    if (this.device !== null) params.device = this.device;
     if (this.sequence !== null) Object.assign(params, { after: this.sequence, run: this.run });
     let subscription;
     try {

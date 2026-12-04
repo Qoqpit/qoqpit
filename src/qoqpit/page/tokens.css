@@ -1,5 +1,6 @@
 /* The named tokens every part of the page is drawn with: colours for the light and the
-   dark theme, type, spacing and shape. Parts use these names, never raw values. */
+   dark theme, type, spacing and shape. Parts use these names, never raw values. Text
+   sizes follow --text-scale, which theme.js sets from this device's text size. */
 :root {
   color-scheme: light;
   --surface: #ffffff;
@@ -17,6 +18,9 @@
   --shadow-raised: 0 10px 28px rgb(0 0 0 / 28%);
   --shadow-chosen: 0 1px 2px rgb(0 0 0 / 20%);
 
+  --switch-on: #1a7f37;
+  --switch-off: rgb(110 110 110 / 40%);
+
   --state-working: #0b41cd;
   --state-idle: #1a7f37;
   --state-waiting: #ec7a08;
@@ -24,12 +28,14 @@
 
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  --text-xs: 11px;
-  --text-sm: 12px;
-  --text-md: 13px;
-  --text-base: 14px;
-  --text-lg: 15px;
-  --text-xl: 18px;
+  --text-scale: 1;
+  --text-xs: calc(11px * var(--text-scale));
+  --text-sm: calc(12px * var(--text-scale));
+  --text-md: calc(13px * var(--text-scale));
+  --text-base: calc(14px * var(--text-scale));
+  --text-lg: calc(15px * var(--text-scale));
+  --text-xl: calc(18px * var(--text-scale));
+  --text-title: calc(26px * var(--text-scale));
   --leading: 1.4;
   --leading-chat: 1.5;
 
@@ -48,6 +54,7 @@
   --radius-control: 7px;
   --radius-group: 8px;
   --radius-dialog: 12px;
+  --radius-window: 14px;
   --radius-pill: 999px;
   --radius-bubble: 12px 12px 2px 12px;
 
@@ -58,6 +65,13 @@
   --dot: 8px;
   --chat-width: 860px;
   --chat-box-height: 180px;
+  --switch-width: 32px;
+  --switch-height: 18px;
+  --settings-width: 1080px;
+  --settings-height: 800px;
+  --settings-nav-width: 240px;
+  --settings-page-width: 720px;
+  --settings-control-width: 260px;
 }
 
 :root[data-theme="dark"] {
@@ -73,6 +87,9 @@
   --accent: #8fb0ff;
   --danger: #ff8a80;
   --warning: #fdb022;
+
+  --switch-on: #4ac26b;
+  --switch-off: rgb(143 143 143 / 40%);
 
   --state-working: #8fb0ff;
   --state-idle: #4ac26b;

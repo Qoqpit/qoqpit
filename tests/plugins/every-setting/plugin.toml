@@ -1,0 +1,6 @@
+id = "every-setting"
+name = "Every setting"
+version = "0.1.0"
+api = "v1"
+description = "Declares one setting of every type, for the settings page's tests."
+module = "plugin.py"

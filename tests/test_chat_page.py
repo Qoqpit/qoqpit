@@ -259,6 +259,34 @@ def test_a_draft_belongs_to_its_session_through_switching_and_a_reload(
     assert kernel.harness.session(first).received == []
 
 
+def test_drafts_typed_in_two_tabs_keep_each_others_and_follow_the_newest(
+    opened: Opened, kernel: Served
+) -> None:
+    page = opened.page
+    create(kernel, "First")
+    create(kernel, "Second")
+    other = opened.context.new_page()
+    other.goto(kernel.address)
+    choose(page, "First")
+    page.fill(".chat-text", "First, from tab A")
+    choose(other, "Second")
+    other.fill(".chat-text", "Second, from tab B")
+    choose(other, "First")
+    other.fill(".chat-text", "First, rewritten in tab B")
+
+    choose(page, "Second")
+    expect(page.locator(".chat-text")).to_have_value("Second, from tab B")
+    page.fill(".chat-text", "Second, rewritten in tab A")
+    choose(page, "First")
+    expect(page.locator(".chat-text")).to_have_value("First, rewritten in tab B")
+
+    other.reload()
+    choose(other, "Second")
+    expect(other.locator(".chat-text")).to_have_value("Second, rewritten in tab A")
+    choose(other, "First")
+    expect(other.locator(".chat-text")).to_have_value("First, rewritten in tab B")
+
+
 def test_the_state_line_stops_a_turn_and_says_when_the_terminal_waits_for_the_person(
     opened: Opened, kernel: Served
 ) -> None:

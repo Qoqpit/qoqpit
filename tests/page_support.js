@@ -38,13 +38,14 @@ export class FakeSocket {
   }
 }
 
-export function fakeKernel(topics = ['kernel.sessions.changed']) {
+export function fakeKernel(topics = ['kernel.sessions.changed'], device = null) {
   const sockets = [];
   const waits = [];
   const log = [];
   const client = new KernelClient({
     url: 'ws://kernel.test/api/v1/ws',
     topics,
+    device,
     open: (url) => {
       const socket = new FakeSocket(url);
       sockets.push(socket);

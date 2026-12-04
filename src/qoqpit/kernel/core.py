@@ -24,6 +24,7 @@ from qoqpit.kernel.api.table import (
     NoParams,
     RpcError,
 )
+from qoqpit.kernel.appearance import TEXT_SIZE, THEME
 from qoqpit.kernel.chat_methods import declare as declare_chats
 from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Contributions
@@ -289,6 +290,8 @@ class Kernel:
 
     def _declare_settings(self) -> None:
         kernel = self.table.namespace("kernel")
+        self.settings.declare("kernel", THEME)
+        self.settings.declare("kernel", TEXT_SIZE)
 
         kernel.topic(
             "settings.changed",

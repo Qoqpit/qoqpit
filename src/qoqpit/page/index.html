@@ -24,7 +24,7 @@
   <nav class="sessions" id="sessions" data-slot="sessions" aria-label="Sessions"></nav>
   <div class="side-bottom" data-slot="sidebar-bottom">
     <p class="connection" id="connection" role="status" hidden></p>
-    <div class="segmented" id="theme" role="radiogroup" aria-label="Theme"></div>
+    <button type="button" class="nav" id="open-settings">Settings</button>
   </div>
 </aside>
 <main class="main" data-slot="main">
@@ -61,6 +61,19 @@
       <button type="submit" class="danger">End session</button>
     </div>
   </form>
+</dialog>
+<dialog class="settings-window" id="settings" aria-labelledby="settings-title">
+  <button type="button" class="icon close" id="settings-close" title="Close" aria-label="Close Settings"></button>
+  <nav class="set-nav" aria-labelledby="settings-title">
+    <h2 id="settings-title">Settings</h2>
+    <div id="settings-nav"></div>
+  </nav>
+  <div class="set-main">
+    <div class="set-page">
+      <header class="set-head"><h3 id="settings-page-title"></h3><span class="set-saved" id="settings-saved" role="status"></span></header>
+      <div id="settings-body"></div>
+    </div>
+  </div>
 </dialog>
 </body>
 </html>

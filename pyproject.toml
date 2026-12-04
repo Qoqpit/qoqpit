@@ -62,6 +62,9 @@ ignore = [
 "src/qoqpit/plugins/**" = [
     "INP001",  # a plugin is a folder with a manifest; its module is loaded from it, not imported
 ]
+"tests/plugins/**" = [
+    "INP001",  # a test plugin is a folder with a manifest, loaded as the built-in ones are
+]
 "src/qoqpit/testing/**" = [
     "S101",    # the shared contract suites are tests, and a test asserts
 ]

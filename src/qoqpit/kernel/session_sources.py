@@ -21,6 +21,7 @@ SOURCE = Setting(
     label="Model source",
     description="Where a new session's model comes from when none is chosen. A session "
     "whose harness this source does not serve uses the harness's own login.",
+    order=20,
 )
 MODEL = Setting(
     name="sessions.model",
@@ -29,6 +30,7 @@ MODEL = Setting(
     label="Model",
     description="The model a new session asks for when none is chosen and its source "
     "gives it; empty for the harness's own default.",
+    order=21,
 )
 
 

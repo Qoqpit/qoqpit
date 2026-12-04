@@ -1,0 +1,150 @@
+// The settings as the kernel describes them, kept current by its events, and what the
+// settings window draws for each: its page and its control. Nothing here knows the page,
+// and nothing names a single setting: every control comes from a setting's description.
+
+export const SETTINGS_TOPICS = ['kernel.settings.changed', 'kernel.plugins.changed'];
+export const KERNEL_PAGE = 'kernel';
+const KERNEL_LABEL = 'General';
+
+// The pages of the generated settings: the kernel's own first, then one for each plugin
+// with settings to draw, named after the plugin, in the order the kernel lists plugins.
+// A page holds its listed settings, the smaller `order` first, then in the order declared.
+export function settingPages(settings, plugins) {
+  const owners = new Map();
+  for (const setting of settings) {
+    if (!setting.listed) continue;
+    if (!owners.has(setting.owner)) owners.set(setting.owner, []);
+    owners.get(setting.owner).push(setting);
+  }
+  const names = new Map(plugins.map((plugin) => [plugin.id, plugin.name]));
+  const order = [KERNEL_PAGE, ...plugins.map((plugin) => plugin.id)];
+  const rank = (owner) => (order.includes(owner) ? order.indexOf(owner) : order.length);
+  return [...owners.keys()]
+    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+    .map((owner) => ({
+      id: owner,
+      label: owner === KERNEL_PAGE ? KERNEL_LABEL : names.get(owner) ?? owner,
+      settings: owners.get(owner).map((setting, index) => [setting, index])
+        .sort(([a, i], [b, j]) => a.order - b.order || i - j)
+        .map(([setting]) => setting),
+    }));
+}
+
+// The control a setting is changed with, from its description alone.
+export function control(setting) {
+  if (setting.secret) return { kind: 'secret', isSet: setting.isSet };
+  if (setting.choices !== null) {
+    const labels = setting.choiceLabels ?? setting.choices.map(String);
+    return {
+      kind: 'choice',
+      options: setting.choices.map((value, index) => ({ index: String(index), label: labels[index] })),
+      chosen: String(setting.choices.findIndex((choice) => choice === setting.value)),
+    };
+  }
+  if (setting.type === 'boolean') return { kind: 'switch', checked: setting.value === true };
+  if (setting.type === 'integer' || setting.type === 'number') {
+    return {
+      kind: 'number',
+      min: setting.minimum,
+      max: setting.maximum,
+      step: setting.type === 'integer' ? '1' : 'any',
+      value: String(setting.value),
+    };
+  }
+  return { kind: 'text', value: setting.value };
+}
+
+// The value to store from what the control holds: a choice by its place in the list, a
+// number as typed, so that the kernel says why one does not fit, and an empty number field
+// as no value, which the kernel refuses with its reason.
+export function entered(setting, held) {
+  const kind = control(setting).kind;
+  if (kind === 'choice') return setting.choices[Number(held)];
+  if (kind === 'switch') return held === true;
+  if (kind === 'number') return held.trim() === '' ? null : Number(held);
+  return held;
+}
+
+export function scopeNote(setting) {
+  return setting.scope === 'device' ? 'This device only' : null;
+}
+
+export function errorText(error) {
+  return error.reason ?? error.message;
+}
+
+// The settings and the plugins as the kernel last told them. A reading of either replaces
+// it the moment it arrives: it comes over the same connection as the events, after every
+// event published before it, so an event that arrives later applies on top.
+export class SettingStore {
+  constructor({ kernel, device }) {
+    this.kernel = kernel;
+    this.device = device;
+    this.settings = new Map();
+    this.plugins = [];
+    this.loaded = false;
+    this.synced = false;
+    this.handlers = [];
+    kernel.on('kernel.settings.changed', (change) => this.changed(change));
+    kernel.on('kernel.plugins.changed', () => this.load());
+    kernel.onReady(({ reload }) => (reload || !this.synced) && this.load());
+  }
+
+  // `handler` learns the key of each setting that changed, or null when all were read.
+  onChange(handler) {
+    this.handlers.push(handler);
+  }
+
+  async load() {
+    this.synced = false;
+    const reading = [
+      this.kernel.call('kernel.settings.list', { device: this.device }).then(({ settings }) => {
+        this.settings = new Map(settings.map((setting) => [setting.key, setting]));
+        this.loaded = true;
+        this.tell(null);
+      }),
+      this.kernel.call('kernel.plugins.list').then(({ plugins }) => {
+        this.plugins = plugins;
+        this.tell(null);
+      }),
+    ];
+    try {
+      await Promise.all(reading);
+      this.synced = true;
+    } catch {
+      // The connection dropped; the next one reads again.
+    }
+  }
+
+  get(key) {
+    return this.settings.get(key) ?? null;
+  }
+
+  pages() {
+    return settingPages([...this.settings.values()], this.plugins);
+  }
+
+  changed({ key, device, value, isSet }) {
+    const setting = this.get(key);
+    if (setting === null || (setting.scope === 'device' && device !== this.device)) return;
+    this.put({ ...setting, value, isSet });
+  }
+
+  // A setting as a write or a reset returned it.
+  put(setting) {
+    this.settings.set(setting.key, setting);
+    this.tell(setting.key);
+  }
+
+  tell(key) {
+    for (const handler of this.handlers) handler(key);
+  }
+
+  write(key, value) {
+    return this.kernel.call('kernel.settings.set', { key, value, device: this.device });
+  }
+
+  reset(key) {
+    return this.kernel.call('kernel.settings.reset', { key, device: this.device });
+  }
+}

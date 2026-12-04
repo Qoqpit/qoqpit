@@ -347,6 +347,7 @@ class Plugins:
             label="Enabled",
             description=f"Whether {manifest.name} is enabled when the kernel starts. "
             "kernel.plugins.enable and kernel.plugins.disable change it and the plugin at once.",
+            listed=False,
         )
         return settings.declare(manifest.id, enabled)
 

@@ -1,25 +1,36 @@
-// The page: the API client, the sidebar, the main area and its chat, put together.
+// The page: the API client, the sidebar, the main area with its chat, and the settings,
+// put together.
 
-import { KernelClient, apiAddress } from './api.js';
+import { KernelClient, apiAddress, deviceId, pageStorage } from './api.js';
+import { followAppearance } from './appearance.js';
 import { ChatView } from './chat.js';
 import { CHAT_TOPICS } from './chat-model.js';
 import { MainArea } from './main-area.js';
+import { SETTINGS_TOPICS, SettingStore } from './settings-store.js';
+import { SettingsWindow } from './settings-window.js';
 import { Sidebar, TOPICS } from './sidebar.js';
 
-const THEMES = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']];
-
-const kernel = new KernelClient({ url: apiAddress(location), topics: [...TOPICS, ...CHAT_TOPICS] });
+const storage = pageStorage();
+const device = deviceId(storage);
+const kernel = new KernelClient({
+  url: apiAddress(location),
+  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS],
+  device,
+});
+const store = new SettingStore({ kernel, device });
+followAppearance(store, storage);
+const settings = new SettingsWindow({ store, root: document.body, opener: document.getElementById('open-settings') });
 const chat = new ChatView({
   kernel,
   root: document.getElementById('chat'),
-  storage: localStorage,
+  storage,
   nameOf: (id) => sidebar.list.get(id)?.name ?? null,
 });
 const main = new MainArea(document.body, { chat });
 const sidebar = new Sidebar({
   kernel,
   root: document.body,
-  storage: localStorage,
+  storage,
   onChoose: (session) => main.show(session),
 });
 
@@ -30,25 +41,6 @@ kernel.onStatus((status) => {
   document.body.dataset.connection = status;
 });
 
-const theme = document.getElementById('theme');
-function drawThemes() {
-  const current = document.documentElement.dataset.themeChoice;
-  theme.replaceChildren(...THEMES.map(([value, label]) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    button.setAttribute('role', 'radio');
-    button.setAttribute('aria-checked', String(value === current));
-    button.addEventListener('click', () => {
-      localStorage.setItem('qoqpit.theme', value);
-      document.dispatchEvent(new Event('qoqpit:theme'));
-      drawThemes();
-    });
-    return button;
-  }));
-}
-
-drawThemes();
 main.show(null);
 sidebar.draw();
 kernel.start();

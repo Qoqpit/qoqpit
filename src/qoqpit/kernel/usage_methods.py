@@ -17,6 +17,7 @@ PRICES = Setting(
     '{"gpt-6-sol": {"freshInput": 2, "cacheWrite": 2.5, "cacheRead": 0.2, "output": 10}}. '
     "A model named here takes these prices instead of the shipped table's.",
     valid=own_prices_problem,
+    order=10,
 )
 
 

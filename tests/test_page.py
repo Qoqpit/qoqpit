@@ -125,6 +125,9 @@ PAGE_FILES = (
     "chat-model.js",
     "markdown.js",
     "vendor/marked.js",
+    "appearance.js",
+    "settings-store.js",
+    "settings-window.js",
     "icons.js",
     "icon.svg",
 )
@@ -188,23 +191,21 @@ WHITE, DARK_GREY = "rgb(255, 255, 255)", "rgb(30, 30, 30)"
     [
         ("light", None, ("light", WHITE)),
         ("dark", None, ("dark", DARK_GREY)),
-        ("light", "Dark", ("dark", DARK_GREY)),
-        ("dark", "Light", ("light", WHITE)),
+        ("light", "dark", ("dark", DARK_GREY)),
+        ("dark", "light", ("light", WHITE)),
     ],
 )
 def test_the_page_follows_the_system_theme_or_the_one_chosen(
     browser: Browser, kernel: Served, scheme: Scheme, choice: str | None, drawn: tuple[str, str]
 ) -> None:
+    if choice is not None:
+        kernel.call("kernel.settings.set", {"key": "kernel.theme", "value": choice})
     opened = Opened(browser.new_context(color_scheme=scheme), kernel.address)
     page = opened.page
-    if choice is not None:
-        page.get_by_role("radio", name=choice).click()
-        page.reload()
     expect(page.locator("html")).to_have_attribute("data-theme", drawn[0])
     assert page.evaluate("getComputedStyle(document.body).backgroundColor") == drawn[1]
-    expect(page.get_by_role("radio", name=choice or "System")).to_have_attribute(
-        "aria-checked", "true"
-    )
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", drawn[0])
     opened.close()
 
 

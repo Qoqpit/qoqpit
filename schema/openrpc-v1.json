@@ -1491,6 +1491,20 @@
         "additionalProperties": false,
         "description": "A setting as a client sees it: enough to draw a control for it.",
         "properties": {
+          "choiceLabels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choicelabels"
+          },
           "choices": {
             "anyOf": [
               {
@@ -1524,6 +1538,20 @@
             "title": "Label",
             "type": "string"
           },
+          "listed": {
+            "title": "Listed",
+            "type": "boolean"
+          },
+          "maximum": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "minimum": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "order": {
+            "title": "Order",
+            "type": "integer"
+          },
           "owner": {
             "title": "Owner",
             "type": "string"
@@ -1553,6 +1581,11 @@
           "scope",
           "secret",
           "choices",
+          "choiceLabels",
+          "minimum",
+          "maximum",
+          "order",
+          "listed",
           "default",
           "value",
           "isSet"
