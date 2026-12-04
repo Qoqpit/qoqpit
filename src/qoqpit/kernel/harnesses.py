@@ -65,6 +65,11 @@ class LaunchRequest:
     """The instructions of the session's kind of agent."""
     resume: str | None = None
     """The conversation to resume, for a harness that can."""
+    kind_folder: str | None = None
+    """For a session of a kind of agent: the folder of the place holding the kind's
+    instructions, `instructions.md`, and its reference material, under `reference/`,
+    prepared by the kernel. The harness makes the reference material known to its agent
+    in its own way."""
 
 
 @dataclass(frozen=True)

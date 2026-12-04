@@ -10,11 +10,13 @@ An implementation runs the suite by naming itself in a subclass:
 The suite knows only the contract: `AgentKind` and the kernel's public API.
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath
 
 import pytest
 
-from qoqpit.kernel.agent_kinds import AGENT_KINDS, ID, AgentKind
+from qoqpit.kernel.agent_kinds import AGENT_KINDS, ID, AgentKind, version
 from qoqpit.kernel.core import Kernel
 
 
@@ -23,10 +25,16 @@ class FakeAgentKind:
     id: str = "fake"
     name: str = "Fake"
     description: str = "Does what it is told, for tests."
+    use: str = "When a test needs a kind of agent."
+    harness: str | None = None
     text: str = "Do what you are told.\n"
+    reference: Mapping[str, bytes] = field(default_factory=lambda: {"notes/rules.md": b"Be brief."})
 
     async def instructions(self) -> str:
         return self.text
+
+    async def files(self) -> Mapping[str, bytes]:
+        return self.reference
 
 
 class AgentKindContract:
@@ -48,8 +56,12 @@ class AgentKindContract:
         assert kind.name.strip()
         assert "\n" not in kind.name
 
-    def test_its_description_is_one_line(self, kind: AgentKind) -> None:
+    def test_its_description_and_use_are_one_line(self, kind: AgentKind) -> None:
         assert "\n" not in kind.description
+        assert "\n" not in kind.use
+
+    def test_its_harness_is_an_id_or_none(self, kind: AgentKind) -> None:
+        assert kind.harness is None or ID.fullmatch(kind.harness)
 
     @pytest.mark.anyio
     async def test_its_instructions_are_text_and_the_same_every_time(self, kind: AgentKind) -> None:
@@ -60,17 +72,44 @@ class AgentKindContract:
         assert await kind.instructions() == first
 
     @pytest.mark.anyio
+    async def test_its_files_are_inside_its_folder_and_the_same_every_time(
+        self, kind: AgentKind
+    ) -> None:
+        files = dict(await kind.files())
+
+        for name, data in files.items():
+            path = PurePosixPath(name)
+            assert isinstance(data, bytes)
+            assert path.parts
+            assert not path.is_absolute()
+            assert ".." not in path.parts
+        assert dict(await kind.files()) == files
+
+    @pytest.mark.anyio
     async def test_the_public_api_shows_it_once_contributed(self, kind: AgentKind) -> None:
         kernel = Kernel()
         kernel.contributions.add(AGENT_KINDS, "contract", kind)
 
         listed = await kernel.call("kernel.agentKinds.list")
+        detail = await kernel.call("kernel.agentKinds.get", {"id": kind.id})
         instructions = await kernel.call("kernel.agentKinds.instructions", {"id": kind.id})
 
-        assert {
+        info = {
             "id": kind.id,
             "name": kind.name,
             "description": kind.description,
+            "use": kind.use,
+            "harness": kind.harness,
             "plugin": "contract",
-        } in listed["agentKinds"]
-        assert instructions == {"text": await kind.instructions()}
+            "file": None,
+            "state": "ready",
+            "reason": None,
+        }
+        text, files = await kind.instructions(), await kind.files()
+        assert info in listed["agentKinds"]
+        assert detail == info | {
+            "instructions": text,
+            "files": sorted(files),
+            "version": version(text, files),
+        }
+        assert instructions == {"text": text}

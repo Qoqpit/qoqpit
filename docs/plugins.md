@@ -29,7 +29,7 @@ A plugin's module may only contribute the kinds named under `contributes`.
 
 ## A kind of agent, by a file
 
-A kind of agent is defined by the instructions a session of that kind starts with. As a file it is `<id>.md`: a front matter with `name` and an optional one-line `description`, then the instructions. The id is the file name.
+A kind of agent is defined by the instructions a session of that kind starts with. As a file it is a Markdown file with a short front matter, or a folder with an `AGENT.md` and reference material beside it; [Writing a kind of agent](agent-kinds.md) describes both. A person's own kinds need no plugin at all. A plugin names its kinds' files under `contributes`; a file that is not a valid kind fails the plugin, with the file and the reason.
 
 ```toml reviewers/plugin.toml
 id = "reviewers"
@@ -53,7 +53,7 @@ most serious first, and say plainly when you found none.
 
 ## A kind of agent, by Python code
 
-The module's `setup(plugin)` is called when the plugin is enabled; `setup` may also be `async`. Import only from `qoqpit.plugin_api`. A kind of agent is any object with an `id`, a `name`, a `description` and an `async def instructions(self) -> str`, as described by `AgentKind` there.
+The module's `setup(plugin)` is called when the plugin is enabled; `setup` may also be `async`. Import only from `qoqpit.plugin_api`. A kind of agent is any object with an `id`, a `name`, a `description`, a `use` (when to use it), a `harness` (or None), an `async def instructions(self) -> str` and an `async def files(self)` giving its reference material by relative path, as described by `AgentKind` there.
 
 ```toml standup/plugin.toml
 id = "standup"
@@ -67,6 +67,7 @@ module = "plugin.py"
 ```
 
 ```python standup/plugin.py
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from qoqpit.plugin_api import AGENT_KINDS, ApiModel, NoParams, Plugin
@@ -79,9 +80,14 @@ class StandupAgent:
     id: str = "standup"
     name: str = "Stand-up"
     description: str = "Writes the day's stand-up note from what changed."
+    use: str = "Once a day, before the stand-up meeting."
+    harness: str | None = None
 
     async def instructions(self) -> str:
         return "Write a short stand-up note answering: " + " ".join(QUESTIONS) + "\n"
+
+    async def files(self) -> Mapping[str, bytes]:
+        return {}
 
 
 class Questions(ApiModel):

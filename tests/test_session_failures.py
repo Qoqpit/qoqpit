@@ -12,7 +12,7 @@ import pytest
 
 from qoqpit.kernel.api.events import Connection
 from qoqpit.kernel.api.table import REFUSED
-from qoqpit.kernel.harnesses import Running
+from qoqpit.kernel.harnesses import Launch, LaunchRequest, Running
 from qoqpit.kernel.places import Place, PlaceUnreachableError, TerminalInfo
 from qoqpit.kernel.session_records import SESSIONS_FILE
 from qoqpit.testing.fake_harness import Ends, FakeHarness, FakeSession, Takes
@@ -228,21 +228,29 @@ async def test_a_session_in_a_place_that_does_not_answer_is_resumed_once_it_does
 
 
 async def test_a_failed_resume_releases_the_session_for_another_try(tmp_path: Path) -> None:
-    harness = FakeHarness()
+    class Failing(FakeHarness):
+        failing = False
+
+        async def launch(self, request: LaunchRequest, place: Place) -> Launch:
+            if self.failing:
+                raise ValueError("the program is missing")
+            return await super().launch(request, place)
+
+    harness = Failing()
     async with running(tmp_path, harness, FakePlace()) as kernel:
         session = await create(kernel, kind="general")
         harness.session(session["id"]).play(Takes("x"))
-        await kernel.call("kernel.plugins.disable", {"id": "basic-agents"})
+        harness.failing = True
         harness.session(session["id"]).play(Ends())
         await anyio.wait_all_tasks_blocked()
         id = {"id": session["id"]}
 
         error = await refusal(kernel, "kernel.sessions.resume", id)
         between = await kernel.call("kernel.sessions.get", id)
-        await kernel.call("kernel.plugins.enable", {"id": "basic-agents"})
+        harness.failing = False
         resumed = await kernel.call("kernel.sessions.resume", id)
 
-    assert error.data["reason"] == "the agent did not start: Unknown agent kind"
+    assert error.data["reason"] == "the agent did not start: the program is missing"
     assert (between["state"], between["reason"]) == ("interrupted", error.data["reason"])
     assert resumed["state"] == "idle"
 

@@ -1,0 +1,73 @@
+# Writing a kind of agent
+
+A kind of agent is a specialised agent: an analyst, a reviewer, a planner, or anything an application needs. It is data, not code: instructions in a Markdown file with a short header. Adding one needs no change to Qoqpit and no plugin.
+
+## Where kinds live
+
+- **Your own kinds** are files in the `agent-kinds` folder of the data directory: `~/.qoqpit/agent-kinds/`, or `$QOQPIT_HOME/agent-kinds/`. Drop a file there and it is listed within a second, without a restart; change or remove it and the list follows.
+- **A plugin's kinds** are files named in its manifest, under `[contributes.agent-kinds]` (see [Writing a plugin](plugins.md)). A kind that needs code is a plugin's Python object; the same guide shows one.
+
+The built-in plugin `basic-agents` gives one kind, `general`, in `src/qoqpit/plugins/basic-agents/agents/general.md`: a worked example to copy.
+
+## A kind in one file
+
+```markdown reviewer.md
+---
+name: Code reviewer
+description: Reviews a change for bugs and unclear code.
+use: When a change is ready and before it is merged.
+---
+Review the change you are given. Report each bug with the file, the line and the
+reason, the most serious first, and say plainly when you found none.
+```
+
+Between the `---` lines is the header, one `key: value` per line:
+
+| Key | | |
+|---|---|---|
+| `name` | required | One line for people. |
+| `description` | optional | What the kind does, in one line. |
+| `use` | optional | When to use it, in one line. |
+| `harness` | optional | The harness a session of this kind starts in when the person names none, such as `claude-code`. |
+| `id` | optional | Lowercase letters, digits and dashes, starting with a letter. Without it, the id is the file's name without `.md`. |
+
+Everything after the header is the instructions the session starts with. No other keys are taken.
+
+## A kind with reference material
+
+A kind can bring files the agent reads when it needs them: a style guide, a checklist, examples. Make the kind a folder: its instructions go into `AGENT.md`, and every other file in the folder is reference material. The id is the folder's name.
+
+```markdown release-notes/AGENT.md
+---
+name: Release notes
+description: Writes the release notes of a version from its merged changes.
+use: When a version is about to be released.
+---
+Write the release notes of the version you are given, from the changes merged since
+the previous one. Follow the style guide in your reference material.
+```
+
+```markdown release-notes/style.md
+# Release notes style
+
+One line per change, the person's gain first. Group them under Added, Changed and Fixed.
+```
+
+Hidden files are left out. A kind's reference material is at most 1 MB.
+
+## When a file is wrong
+
+A file whose header cannot be read is listed with the state `failed` and the reason, such as a missing name or an unknown key, and every other kind works. A kind of yours whose id a plugin already gives, or another file of yours, fails the same way. Fix the file and it is read again.
+
+## Starting a session in a kind
+
+`kernel.sessions.create` takes `kind`, the kind's id. The harness may be left out when the kind names one; a harness named in the call wins. The instructions reach the agent through its harness, each harness in its own way, and the kind's files are handed to the session's place, wherever the agent runs: a folder of the place holding the instructions as `instructions.md` and the reference material under `reference/`.
+
+A session keeps the kind it started in and the version of its instructions. When the kind's file changes later, a resumed session still starts with the instructions and the reference material it started with; `kernel.sessions.instructions` shows them. A new session takes the kind as it is now.
+
+## The API
+
+- `kernel.agentKinds.list`: every kind, with its header, the plugin that gives it (none for your own), its file, and its state with the reason when it failed.
+- `kernel.agentKinds.get`: one kind, with its instructions, the paths of its reference material and its version.
+- `kernel.agentKinds.instructions`: only the instructions.
+- `kernel.agentKinds.changed`: an event with the whole list, whenever it changes.

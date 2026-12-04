@@ -6,9 +6,11 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
+import anyio
 from pydantic import Field, JsonValue
 
-from qoqpit.kernel.agent_kinds import AGENT_KINDS
+from qoqpit.kernel.agent_kind_list import AgentKinds
+from qoqpit.kernel.agent_kind_methods import declare as declare_agent_kinds
 from qoqpit.kernel.api.events import EventHub
 from qoqpit.kernel.api.rpc import answer
 from qoqpit.kernel.api.schema import openrpc
@@ -25,6 +27,7 @@ from qoqpit.kernel.api.table import (
 from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
+from qoqpit.kernel.session_kinds import SessionKinds
 from qoqpit.kernel.session_methods import declare as declare_sessions
 from qoqpit.kernel.sessions import Sessions
 from qoqpit.kernel.settings import Device, SettingChanged, SettingInfo, Settings
@@ -69,25 +72,6 @@ class PluginId(ApiModel):
 
 class PluginList(ApiModel):
     plugins: list[PluginInfo]
-
-
-class AgentKindInfo(ApiModel):
-    id: str
-    name: str
-    description: str
-    plugin: str
-
-
-class AgentKindList(ApiModel):
-    agent_kinds: list[AgentKindInfo]
-
-
-class AgentKindId(ApiModel):
-    id: str
-
-
-class Instructions(ApiModel):
-    text: str
 
 
 class SettingsQuery(ApiModel):
@@ -145,7 +129,10 @@ class Kernel:
         )
         self.info = KernelInfo(name=NAME, version=version(NAME), api_version=API_VERSION)
         self.contributions = Contributions()
-        self.sessions = Sessions(data, self.contributions, self.events.publish)
+        self.agent_kinds = AgentKinds(data, self.contributions, self.events.publish)
+        self.sessions = Sessions(
+            data, self.contributions, self.events.publish, SessionKinds(data, self.agent_kinds)
+        )
         folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])
         self.plugins = Plugins(self, folders)
         self.terminals = Terminals(
@@ -162,11 +149,16 @@ class Kernel:
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
-        """Start, then keep the kernel's sessions open until the context ends; their
-        agents keep running after it, and are found again when the kernel next runs."""
+        """Start, then keep the kernel's sessions open and follow the person's kinds of
+        agents until the context ends; the sessions' agents keep running after it, and are
+        found again when the kernel next runs."""
         await self.start()
-        async with self.sessions.running():
-            yield
+        async with self.sessions.running(), anyio.create_task_group() as tasks:
+            tasks.start_soon(self.agent_kinds.watch)
+            try:
+                yield
+            finally:
+                tasks.cancel_scope.cancel()
 
     async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
         """Call a method in-process, as a client would; raise `RpcError` on an error."""
@@ -180,7 +172,8 @@ class Kernel:
     def _declare(self) -> None:
         self._declare_own()
         self._declare_plugins()
-        self._declare_agent_kinds()
+        self._declare_settings()
+        declare_agent_kinds(self.table.namespace("kernel"), self.agent_kinds)
         self._declare_harnesses()
         self.terminals.declare(self.table.namespace("kernel"))
         declare_sessions(self.table.namespace("kernel"), self.sessions)
@@ -251,34 +244,8 @@ class Kernel:
             known_plugin(params.id)
             return await self.plugins.disable(params.id)
 
-    def _declare_agent_kinds(self) -> None:
+    def _declare_settings(self) -> None:
         kernel = self.table.namespace("kernel")
-
-        @kernel.method("agentKinds.list")
-        async def list_agent_kinds(_params: NoParams) -> AgentKindList:
-            """The kinds of agents the enabled plugins give."""
-            kinds = sorted(
-                self.contributions.of(AGENT_KINDS).values(), key=lambda c: c.implementation.id
-            )
-            return AgentKindList(
-                agent_kinds=[
-                    AgentKindInfo(
-                        id=c.implementation.id,
-                        name=c.implementation.name,
-                        description=c.implementation.description,
-                        plugin=c.plugin,
-                    )
-                    for c in kinds
-                ]
-            )
-
-        @kernel.method("agentKinds.instructions")
-        async def agent_kind_instructions(params: AgentKindId) -> Instructions:
-            """The instructions a session of a kind of agent starts with."""
-            contribution = self.contributions.of(AGENT_KINDS).get(params.id)
-            if contribution is None:
-                raise RpcError(INVALID_PARAMS, "Unknown agent kind", {"id": params.id})
-            return Instructions(text=await contribution.implementation.instructions())
 
         kernel.topic(
             "settings.changed",

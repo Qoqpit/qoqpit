@@ -27,7 +27,6 @@ import anyio.to_thread
 from anyio.abc import TaskGroup, TaskStatus
 
 from qoqpit.kernel import session_records
-from qoqpit.kernel.agent_kinds import AGENT_KINDS
 from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED, ApiModel, RpcError
 from qoqpit.kernel.harnesses import (
     HARNESSES,
@@ -40,6 +39,7 @@ from qoqpit.kernel.harnesses import (
 )
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.places import PLACES, Place, PlaceError, TerminalNotFoundError
+from qoqpit.kernel.session_kinds import SessionKinds, kind_launch
 from qoqpit.kernel.session_records import (
     Name,
     NewSession,
@@ -86,6 +86,7 @@ class Sessions:
     data: Path | None
     contributions: Contributions
     publish: Callable[[str, ApiModel], object]
+    kinds: SessionKinds
     records: dict[str, SessionRecord] = field(default_factory=dict)
     live: dict[str, Live] = field(default_factory=dict)
     starting: set[str] = field(default_factory=set)
@@ -181,14 +182,6 @@ class Sessions:
             return f"the place {record.place} is not available"
         return harness.implementation, place.implementation
 
-    async def _instructions(self, kind: str | None) -> str | None:
-        if kind is None:
-            return None
-        contribution = self.contributions.of(AGENT_KINDS).get(kind)
-        if contribution is None:
-            raise RpcError(INVALID_PARAMS, "Unknown agent kind", {"kind": kind})
-        return await contribution.implementation.instructions()
-
     def _default_name(self, harness: Harness) -> str:
         taken = {record.name for record in self.records.values()}
         number = 1
@@ -197,16 +190,20 @@ class Sessions:
         return f"{harness.name} {number}"
 
     async def create(self, params: NewSession) -> SessionInfo:
-        harness, place = self._harness(params.harness), self._place(params.place)
-        instructions = await self._instructions(params.kind)
+        snapshot = None if params.kind is None else await self.kinds.take(params.kind)
+        harness_id = params.harness or (snapshot.harness if snapshot else None)
+        if harness_id is None:
+            raise RpcError(INVALID_PARAMS, "No harness: name one, or a kind that names one")
+        harness, place = self._harness(harness_id), self._place(params.place)
         async with self._lock:
             moment = now()
             record = SessionRecord(
                 id=uuid4().hex,
                 name=params.name or self._default_name(harness),
-                harness=params.harness,
+                harness=harness_id,
                 place=params.place,
                 kind=params.kind,
+                kind_version=snapshot.version if snapshot else None,
                 folder=params.folder,
                 created=moment,
                 active=moment,
@@ -215,15 +212,17 @@ class Sessions:
             self.starting.add(record.id)
             await self._save()
         self._changed(record.id)
-        request = LaunchRequest(record.id, record.folder, instructions=instructions)
         try:
+            request = await self.kinds.request(place, record, snapshot)
             await self._launch(Opening(record, harness, place), request)
         except Exception as error:
-            with suppress(PlaceError):
-                await place.discard(record.id)
+            for launch in (record.id, kind_launch(record.id)):
+                with suppress(PlaceError):
+                    await place.discard(launch)
             async with self._lock:
                 del self.records[record.id]
                 await self._save()
+            await self.kinds.forget(record.kind_version, self.records)
             self.publish(REMOVED, SessionRemoved(id=record.id))
             raise refused(f"the agent did not start: {error}") from error
         finally:
@@ -398,10 +397,8 @@ class Sessions:
             self.starting.add(id)
         self._changed(id)
         try:
-            instructions = await self._instructions(record.kind)
-            request = LaunchRequest(
-                id, record.folder, instructions=instructions, resume=record.conversation
-            )
+            snapshot = await self.kinds.started_with(record)
+            request = await self.kinds.request(place, record, snapshot, record.conversation)
             if record.terminal is not None:
                 with suppress(TerminalNotFoundError):
                     await place.end(record.terminal)
@@ -453,10 +450,11 @@ class Sessions:
                 live.scope.cancel()
             await self._update(id, ended=now(), active=now())
             self.reasons.pop(id, None)
-            try:
-                await place.discard(id)
-            except PlaceError as error:
-                log.warning("the files of session %s were left in its place: %s", id, error)
+            for launch in (id, kind_launch(id)):
+                try:
+                    await place.discard(launch)
+                except PlaceError as error:
+                    log.warning("the files of session %s were left in its place: %s", id, error)
         finally:
             self.ending.discard(id)
         self._changed(id)
@@ -493,8 +491,10 @@ class Sessions:
 
     async def remove(self, id: str) -> None:
         async with self._lock:
-            if self.record(id).ended is None:
+            record = self.record(id)
+            if record.ended is None:
                 raise refused("only an ended session is removed", id=id)
             del self.records[id]
             await self._save()
+        await self.kinds.forget(record.kind_version, self.records)
         self.publish(REMOVED, SessionRemoved(id=id))

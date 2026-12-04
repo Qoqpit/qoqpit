@@ -1,6 +1,124 @@
 {
   "components": {
     "schemas": {
+      "AgentKindDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "harness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harness"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "plugin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plugin"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "use": {
+            "title": "Use",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "use",
+          "harness",
+          "plugin",
+          "file",
+          "state",
+          "instructions",
+          "files",
+          "version"
+        ],
+        "title": "AgentKindDetail",
+        "type": "object"
+      },
       "AgentKindId": {
         "additionalProperties": false,
         "properties": {
@@ -22,6 +140,28 @@
             "title": "Description",
             "type": "string"
           },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "harness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harness"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -31,7 +171,38 @@
             "type": "string"
           },
           "plugin": {
-            "title": "Plugin",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plugin"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "use": {
+            "title": "Use",
             "type": "string"
           }
         },
@@ -39,7 +210,11 @@
           "id",
           "name",
           "description",
-          "plugin"
+          "use",
+          "harness",
+          "plugin",
+          "file",
+          "state"
         ],
         "title": "AgentKindInfo",
         "type": "object"
@@ -204,8 +379,16 @@
             "type": "string"
           },
           "harness": {
-            "title": "Harness",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Harness"
           },
           "kind": {
             "anyOf": [
@@ -252,7 +435,6 @@
           }
         },
         "required": [
-          "harness",
           "place",
           "folder"
         ],
@@ -497,6 +679,17 @@
             ],
             "title": "Kind"
           },
+          "kindVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kindversion"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -569,6 +762,7 @@
           "harness",
           "place",
           "kind",
+          "kindVersion",
           "folder",
           "conversation",
           "terminal",
@@ -578,6 +772,59 @@
           "since"
         ],
         "title": "SessionInfo",
+        "type": "object"
+      },
+      "SessionInstructions": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "kind",
+          "version",
+          "text",
+          "files"
+        ],
+        "title": "SessionInstructions",
         "type": "object"
       },
       "SessionList": {
@@ -1197,6 +1444,27 @@
   },
   "methods": [
     {
+      "name": "kernel.agentKinds.get",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/AgentKindDetail"
+        }
+      },
+      "summary": "One kind of agent, with its instructions and its reference material's paths."
+    },
+    {
       "name": "kernel.agentKinds.instructions",
       "paramStructure": "by-name",
       "params": [
@@ -1227,7 +1495,7 @@
           "$ref": "#/components/schemas/AgentKindList"
         }
       },
-      "summary": "The kinds of agents the enabled plugins give."
+      "summary": "Every kind of agent, the plugins' and the person's own, failed ones with why."
     },
     {
       "name": "kernel.harnesses.list",
@@ -1335,10 +1603,18 @@
       "params": [
         {
           "name": "harness",
-          "required": true,
+          "required": false,
           "schema": {
-            "title": "Harness",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Harness"
           }
         },
         {
@@ -1458,6 +1734,27 @@
         }
       },
       "summary": "One session."
+    },
+    {
+      "name": "kernel.sessions.instructions",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionInstructions"
+        }
+      },
+      "summary": "The instructions a session started with, which a resume keeps, even when its kind changed since."
     },
     {
       "name": "kernel.sessions.list",
@@ -2086,6 +2383,13 @@
   "x-events": {
     "notification": "kernel.event",
     "topics": [
+      {
+        "name": "kernel.agentKinds.changed",
+        "payload": {
+          "$ref": "#/components/schemas/AgentKindList"
+        },
+        "summary": "The kinds of agents changed: a plugin gave or withdrew one, or a file of the person's own kinds was added, changed or removed. Carries the whole list."
+      },
       {
         "name": "kernel.ping",
         "payload": {

@@ -1,0 +1,145 @@
+"""What a session keeps of its kind of agent: the instructions and reference material it
+started with, kept by their version in `agent-kind-versions/` of the data directory, so
+that a resume gets them even after the kind's file changed or went, and handed to the
+session's place in a folder of their own, the launch `<session>-kind`.
+
+Sessions keep the version from Task 11 on; a record kept before it has a kind and no
+version, and is resumed with its kind as it is then.
+"""
+
+import base64
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import anyio.to_thread
+
+from qoqpit.kernel.agent_kind_list import AgentKinds
+from qoqpit.kernel.agent_kinds import version
+from qoqpit.kernel.api.table import ApiModel
+from qoqpit.kernel.data import read_json, write_json
+from qoqpit.kernel.harnesses import LaunchRequest
+from qoqpit.kernel.places import Place
+from qoqpit.kernel.session_records import SessionInstructions, SessionRecord
+
+VERSIONS = "agent-kind-versions"
+INSTRUCTIONS = "instructions.md"
+REFERENCE = "reference"
+
+
+def kind_launch(session: str) -> str:
+    """The launch whose folder of the place holds the session's kind's files."""
+    return f"{session}-kind"
+
+
+class KindContent(ApiModel):
+    """A kind's instructions and reference material at one version, the same for every
+    kind that has them; what is kept in `agent-kind-versions/`."""
+
+    version: str
+    instructions: str
+    files: dict[str, str]
+    """The reference material, base64 by relative path."""
+
+    def handed(self) -> dict[str, bytes]:
+        """The files handed to the place: the instructions and the reference material."""
+        files = {INSTRUCTIONS: self.instructions.encode()}
+        for name, data in self.files.items():
+            files[f"{REFERENCE}/{name}"] = base64.b64decode(data)
+        return files
+
+
+@dataclass(frozen=True)
+class KindSnapshot:
+    """A session's kind: its own id, and the content it starts with."""
+
+    kind: str
+    harness: str | None
+    """The kind's harness when it was taken for a new session; None when read back."""
+    content: KindContent
+
+    @property
+    def version(self) -> str:
+        return self.content.version
+
+
+@dataclass
+class SessionKinds:
+    data: Path | None
+    kinds: AgentKinds
+    _kept: dict[str, KindContent] = field(default_factory=dict)
+
+    def _file(self, version: str) -> Path | None:
+        return None if self.data is None else self.data / VERSIONS / f"{version}.json"
+
+    async def take(self, id: str) -> KindSnapshot:
+        """The kind `id` as it is now; kept by its version once a session is launched in it."""
+        kind = await self.kinds.ready(id)
+        instructions, files = await kind.instructions(), dict(await kind.files())
+        content = KindContent(
+            version=version(instructions, files),
+            instructions=instructions,
+            files={name: base64.b64encode(data).decode() for name, data in files.items()},
+        )
+        self._kept[content.version] = content
+        return KindSnapshot(id, kind.harness, content)
+
+    async def started_with(self, record: SessionRecord) -> KindSnapshot | None:
+        """The kind the session started in, at the version it started with; LookupError
+        when that version is no longer kept."""
+        if record.kind is None:
+            return None
+        if record.kind_version is None:
+            return await self.take(record.kind)
+        content = self._kept.get(record.kind_version)
+        file = self._file(record.kind_version)
+        if content is None and file is not None:
+            kept = await anyio.to_thread.run_sync(read_json, file)
+            content = KindContent.model_validate(kept) if kept else None
+        if content is None:
+            raise LookupError(f"the instructions of {record.kind} it started with are gone")
+        self._kept[content.version] = content
+        return KindSnapshot(record.kind, None, content)
+
+    async def instructions(self, record: SessionRecord) -> SessionInstructions:
+        """What `started_with` gives, as the API shows it."""
+        snapshot = await self.started_with(record)
+        if snapshot is None:
+            return SessionInstructions(kind=None, version=None, text=None, files=[])
+        return SessionInstructions(
+            kind=snapshot.kind,
+            version=snapshot.version,
+            text=snapshot.content.instructions,
+            files=sorted(snapshot.content.files),
+        )
+
+    async def request(
+        self,
+        place: Place,
+        record: SessionRecord,
+        snapshot: KindSnapshot | None,
+        resume: str | None = None,
+    ) -> LaunchRequest:
+        """The launch request of the session, its kind's files kept and handed to the place."""
+        if snapshot is None:
+            return LaunchRequest(record.id, record.folder, resume=resume)
+        file = self._file(snapshot.version)
+        if file is not None:
+            content = snapshot.content.model_dump(mode="json")
+            await anyio.to_thread.run_sync(write_json, file, content)
+        folder = await place.prepare(kind_launch(record.id), snapshot.content.handed())
+        return LaunchRequest(
+            record.id,
+            record.folder,
+            instructions=snapshot.content.instructions,
+            resume=resume,
+            kind_folder=folder,
+        )
+
+    async def forget(self, version: str | None, records: dict[str, SessionRecord]) -> None:
+        """Drop a kept version that no session's record names any more."""
+        if version is None or any(r.kind_version == version for r in records.values()):
+            return
+        self._kept.pop(version, None)
+        file = self._file(version)
+        if file is not None:
+            await anyio.to_thread.run_sync(lambda: file.unlink(missing_ok=True))

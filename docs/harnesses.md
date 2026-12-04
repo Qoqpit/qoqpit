@@ -7,7 +7,7 @@ A harness is the program an agent runs in. A harness plugin tells the kernel how
 `Harness` and `HarnessSession` in `qoqpit.plugin_api` are the contract. A harness:
 
 - **declares its capabilities** once: whether its agent runs in a terminal a person can attach to, whether it can resume a conversation, whether it reports its own state, and which models it offers;
-- **launches** a session: `launch(request, place)` returns what to run in the place (a command, a folder, environment variables). Files the launch needs go into the place with `place.prepare(session, files)`, which returns the folder they are in;
+- **launches** a session: `launch(request, place)` returns what to run in the place (a command, a folder, environment variables). Files the launch needs go into the place with `place.prepare(session, files)`, which returns the folder they are in. A session of a [kind of agent](agent-kinds.md) comes with the kind's instructions as text, `request.instructions`, and with `request.kind_folder`, a folder of the place the kernel prepared, holding the same instructions as `instructions.md` and the kind's reference material under `reference/`; the harness passes the instructions to its program and makes the reference material known to it in the program's own way. A resume brings the instructions the session started with;
 - **opens** a launched session: `open(running, place)` is an async context manager giving a `HarnessSession` with the agent's state, its conversation, its token use, a way to give it a message and a way to stop its turn.
 
 Whatever the source, these rules hold, and the contract suite checks them:
@@ -213,10 +213,9 @@ class LogAgent:
         command = ["log-agent", "--log", log_path(request.folder, conversation)]
         if request.model is not None:
             command += ["--model", request.model]
-        if request.instructions is not None:
-            files = {"instructions.md": request.instructions.encode()}
-            folder = await place.prepare(request.session, files)
-            command += ["--instructions", f"{folder}/instructions.md"]
+        if request.kind_folder is not None:
+            command += ["--instructions", f"{request.kind_folder}/instructions.md"]
+            command += ["--reference", f"{request.kind_folder}/reference"]
         return Launch(command, request.folder, conversation=conversation)
 
     @asynccontextmanager

@@ -1,8 +1,14 @@
 """The public API of sessions: `kernel.sessions.*` and their events."""
 
 from qoqpit.kernel.api.table import ApiModel, Namespace, NoParams
-from qoqpit.kernel.session_records import Name, NewSession, SessionInfo, SessionRemoved
-from qoqpit.kernel.sessions import Sessions
+from qoqpit.kernel.session_records import (
+    Name,
+    NewSession,
+    SessionInfo,
+    SessionInstructions,
+    SessionRemoved,
+)
+from qoqpit.kernel.sessions import Sessions, refused
 
 
 class SessionId(ApiModel):
@@ -30,7 +36,9 @@ def declare(kernel: Namespace, sessions: Sessions) -> None:
     async def create(params: NewSession) -> SessionInfo:
         """Start a session: launch the harness's agent in the place and open it.
 
-        With `message`, the agent is given it once it runs.
+        With `kind`, the agent starts with the kind's instructions, and the kind's files
+        are handed to the place; without `harness`, the kind's own harness is used. With
+        `message`, the agent is given it once it runs.
         """
         return await sessions.create(params)
 
@@ -44,6 +52,15 @@ def declare(kernel: Namespace, sessions: Sessions) -> None:
     async def get(params: SessionId) -> SessionInfo:
         """One session."""
         return sessions.info(params.id)
+
+    @kernel.method("sessions.instructions")
+    async def instructions(params: SessionId) -> SessionInstructions:
+        """The instructions a session started with, which a resume keeps, even when its
+        kind changed since."""
+        try:
+            return await sessions.kinds.instructions(sessions.record(params.id))
+        except LookupError as error:
+            raise refused(str(error), id=params.id) from error
 
     @kernel.method("sessions.rename")
     async def rename(params: SessionName) -> SessionInfo:

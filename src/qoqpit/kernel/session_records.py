@@ -52,6 +52,9 @@ class SessionRecord(ApiModel):
     harness: str
     place: str
     kind: str | None = None
+    kind_version: str | None = None
+    """The version of the kind's instructions the session started with; None in a
+    record kept before versions were."""
     folder: str
     conversation: str | None = None
     """The harness's id of the session's conversation, once known."""
@@ -70,6 +73,7 @@ class SessionInfo(ApiModel):
     harness: str
     place: str
     kind: str | None
+    kind_version: str | None
     folder: str
     conversation: str | None
     terminal: str | None
@@ -88,7 +92,8 @@ class SessionRemoved(ApiModel):
 
 
 class NewSession(ApiModel):
-    harness: str
+    harness: str | None = None
+    """The harness; without it, the kind's own."""
     place: str
     folder: str
     name: Name | None = None
@@ -96,6 +101,15 @@ class NewSession(ApiModel):
     """A kind of agent, whose instructions the session starts with."""
     message: str | None = None
     """A first message for the agent, sent once it runs."""
+
+
+class SessionInstructions(ApiModel):
+    kind: str | None
+    version: str | None
+    text: str | None
+    """The instructions the session started with; None without a kind."""
+    files: list[str]
+    """The paths of the kind's reference material it started with."""
 
 
 def load(data: Path) -> dict[str, SessionRecord]:
