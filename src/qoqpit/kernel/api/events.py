@@ -4,7 +4,7 @@ import asyncio
 import json
 import secrets
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -98,6 +98,12 @@ class EventHub:
         self.history_limits = (history, history_size)
         self._history_size = 0
         self.connections: set[Connection] = set()
+        self.listeners: dict[str, list[Callable[[ApiModel], None]]] = {}
+
+    def listen(self, topic: str, listener: Callable[[ApiModel], None]) -> None:
+        """Call `listener` in the kernel's process with the payload of every event of the
+        topic, as it is published; it must not block."""
+        self.listeners.setdefault(topic, []).append(listener)
 
     def _keep(self, event: Event) -> None:
         self.history.append(event)
@@ -120,6 +126,8 @@ class EventHub:
                 connection.send(event.notification)
             if connection.closed.is_set():
                 self.connections.discard(connection)
+        for listener in self.listeners.get(topic, ()):
+            listener(payload)
         return event
 
     def subscribe(

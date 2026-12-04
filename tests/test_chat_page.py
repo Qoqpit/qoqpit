@@ -10,6 +10,7 @@ import anyio
 import pytest
 from playwright.sync_api import Browser, Page, expect
 
+from qoqpit.kernel.chat_records import Sender
 from qoqpit.kernel.core import Kernel
 from qoqpit.testing.fake_harness import AsksPermission, FakeHarness, Says, Takes
 from tests import chat_script
@@ -51,6 +52,17 @@ def play(kernel: Served, id: str, *steps: Any) -> None:
     kernel.run(work)
 
 
+def sent_from(kernel: Served, other: str, id: str, text: str) -> None:
+    """Give the session's agent a message from the session `other`, as the kernel gives
+    one sent by another session's agent, here without its header."""
+
+    async def work() -> None:
+        assert kernel.kernel is not None
+        await kernel.kernel.sessions.send(id, text, Sender(kind="session", session=other))
+
+    kernel.run(work)
+
+
 def choose(page: Page, name: str) -> None:
     page.locator(".row", has_text=name).locator(".row-main").click()
 
@@ -74,7 +86,7 @@ def test_a_scripted_conversation_shows_words_markdown_and_folded_tool_calls(
     other, id = create(kernel, "Review the API"), create(kernel, "Fix the login flow")
     chat_script.play(kernel.harness.session(id))
     text = "Please also check the logout form."
-    kernel.call("kernel.sessions.send", {"id": id, "text": text, "fromSession": other})
+    sent_from(kernel, other, id, text)
     play(kernel, id, Takes(text))
     opened = Opened(browser.new_context(color_scheme=scheme), kernel.address)
     page = opened.page

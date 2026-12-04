@@ -127,16 +127,16 @@ async def test_a_message_from_another_session_is_shown_as_from_that_session() ->
     async with running(None, harness, FakePlace()) as kernel:
         session, other = await create(kernel), await create(kernel)
 
-        await send(kernel, session["id"], "Please review.", fromSession=other["id"])
-        unknown = await refusal(
+        await send(kernel, session["id"], "Please review.", from_session=other["id"])
+        named = await refusal(
             kernel,
             "kernel.sessions.send",
-            {"id": session["id"], "text": "Hi.", "fromSession": "no-such-session"},
+            {"id": session["id"], "text": "Hi.", "fromSession": other["id"]},
         )
         (event,) = (await chat(kernel, session["id"]))["events"]
 
     assert event["sender"] == {"kind": "session", "session": other["id"]}
-    assert unknown.code == INVALID_PARAMS
+    assert named.code == INVALID_PARAMS, "a caller cannot name the session a message is from"
 
 
 async def test_identical_messages_from_two_senders_keep_their_senders_in_order() -> None:
@@ -147,7 +147,7 @@ async def test_identical_messages_from_two_senders_keep_their_senders_in_order()
         agent.play(Takes("Start."))
         await anyio.wait_all_tasks_blocked()
 
-        await send(kernel, session["id"], "Yes.", fromSession=other["id"])
+        await send(kernel, session["id"], "Yes.", from_session=other["id"])
         await send(kernel, session["id"], "Yes.")
         agent.play(Finishes(), Takes("Yes."), Says("One.", usage("r1")), Takes("Yes."))
         await anyio.wait_all_tasks_blocked()
@@ -171,7 +171,7 @@ async def test_a_message_typed_into_the_terminal_next_to_its_twin_is_marked_unce
         await anyio.wait_all_tasks_blocked()
         connection = subscribed(kernel)
 
-        await send(kernel, session["id"], "Yes.", fromSession=other["id"])
+        await send(kernel, session["id"], "Yes.", from_session=other["id"])
         agent.play(Finishes(), Takes("Yes."), Takes("Yes."))
         await anyio.wait_all_tasks_blocked()
         page = await chat(kernel, session["id"])
@@ -298,7 +298,7 @@ async def test_messages_that_a_typed_twin_makes_indistinguishable_are_all_uncert
         agent.play(Takes("Start."))
         await anyio.wait_all_tasks_blocked()
         for _ in range(2):
-            await send(kernel, session["id"], "Same.", fromSession=other["id"])
+            await send(kernel, session["id"], "Same.", from_session=other["id"])
         connection = subscribed(kernel)
 
         agent.play(Finishes(), Takes("Same."), Takes("Same."), Takes("Same."))

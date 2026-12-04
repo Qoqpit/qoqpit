@@ -26,8 +26,11 @@ from qoqpit.kernel.api.table import (
 )
 from qoqpit.kernel.appearance import TEXT_SIZE, THEME
 from qoqpit.kernel.chat_methods import declare as declare_chats
+from qoqpit.kernel.chats import CHAT_CHANGED
 from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Contributions
+from qoqpit.kernel.message_methods import declare as declare_messages
+from qoqpit.kernel.messages import Messages
 from qoqpit.kernel.model_sources import MODEL_SOURCES, OwnLogin
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
 from qoqpit.kernel.prices import PriceSource
@@ -36,6 +39,7 @@ from qoqpit.kernel.session_kinds import SessionKinds
 from qoqpit.kernel.session_methods import declare as declare_sessions
 from qoqpit.kernel.session_sources import SessionSources
 from qoqpit.kernel.session_sources import declare as declare_sources
+from qoqpit.kernel.sessions import CHANGED as SESSIONS_CHANGED
 from qoqpit.kernel.sessions import Sessions
 from qoqpit.kernel.settings import Device, SettingChanged, SettingInfo, Settings
 from qoqpit.kernel.terminals import CHANGED, Terminals
@@ -157,6 +161,10 @@ class Kernel:
         self.sessions = Sessions(
             data, self.contributions, self.events.publish, kinds, self.usage.counting, self.sources
         )
+        self.messages = Messages(data, self.sessions, self.events.publish)
+        self.sessions.prepare = self.messages.prepare
+        self.events.listen(SESSIONS_CHANGED, self.messages.session_changed)
+        self.events.listen(CHAT_CHANGED, self.messages.chat_changed)
         folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])
         self.plugins = Plugins(self, folders)
         self.terminals = Terminals(
@@ -186,8 +194,10 @@ class Kernel:
         found again when the kernel next runs."""
         await self.start()
         await self.usage.load()
+        await self.messages.load()
         async with (
             self.sessions.running(),
+            self.messages.running(),
             self.usage.running(self.sessions),
             anyio.create_task_group() as tasks,
         ):
@@ -218,6 +228,7 @@ class Kernel:
             self.table.namespace("kernel"), self.sessions, self.usage, self.settings, self.sources
         )
         declare_chats(self.table.namespace("kernel"), self.sessions)
+        declare_messages(self.table.namespace("kernel"), self.messages)
         declare_sources(self.table.namespace("kernel"), self.sources)
         declare_screens(self.table.namespace("kernel"), self.contributions)
 

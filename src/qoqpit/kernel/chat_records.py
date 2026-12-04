@@ -100,10 +100,11 @@ class ChatRead(ApiModel):
 
 
 class NewMessage(ApiModel):
+    """A message from the person; another session's agent sends one through
+    `kernel.messages.send`, where the kernel establishes who sends it."""
+
     id: str
     text: Text
-    from_session: str | None = None
-    """The session whose agent sends it; without it, the person sends it."""
 
 
 class Sent(ApiModel):
@@ -117,6 +118,12 @@ class Kept(ApiModel):
     senders: dict[str, Sender] = Field(default_factory=dict)
     """By the harness's event id: who sent each message given through the API."""
     waiting: list[ChatEvent] = Field(default_factory=list)
+    taken: dict[str, str] = Field(default_factory=dict)
+    """By a waiting message's id: the harness's event the agent took it as, kept with
+    its sender at once, so that it is known after a restart."""
+    expected: list[ChatEvent] = Field(default_factory=list)
+    """Copies of a message the agent took in another copy: no longer shown as waiting,
+    and still from their sender when the agent takes one of them too."""
 
 
 def path(data: Path, session: str, suffix: str = ".json") -> Path:

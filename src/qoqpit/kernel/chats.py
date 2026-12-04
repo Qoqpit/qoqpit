@@ -115,11 +115,13 @@ class Chats:
             read.add(event)
         return self.chats.setdefault(id, read)
 
-    async def _keep(self, id: str, chat: Chat) -> None:
+    async def _keep(self, id: str, chat: Chat, kept: Kept) -> None:
+        """Keep `kept` as what is kept of the conversation, which it becomes once kept."""
         if self.data is not None:
             with anyio.CancelScope(shield=True):
                 async with self._lock:
-                    await anyio.to_thread.run_sync(chat_records.save, self.data, id, chat.kept)
+                    await anyio.to_thread.run_sync(chat_records.save, self.data, id, kept)
+        chat.kept = kept
 
     async def _record(self, id: str, changes: list[Change]) -> None:
         """Keep and publish new events and new versions of events."""
@@ -208,12 +210,15 @@ class Chats:
         kept, text = chat.kept, event.text.strip()
         sender, replaces = kept.senders.get(event.id), None
         waiting = next((w for w in kept.waiting if w.text.strip() == text), None)
+        waiting = waiting or next((w for w in kept.expected if w.text.strip() == text), None)
         if sender is None and waiting is not None:
             sender, replaces = waiting.sender, waiting.id
             left = [w for w in kept.waiting if w is not waiting]
+            expected = [w for w in kept.expected if w is not waiting]
             senders = {**kept.senders, event.id: sender}
-            chat.kept = kept.model_copy(update={"waiting": left, "senders": senders})
-            await self._keep(id, chat)
+            taken = {**kept.taken, waiting.id: event.id}
+            update = {"waiting": left, "expected": expected, "senders": senders, "taken": taken}
+            await self._keep(id, chat, kept.model_copy(update=update))
         twins = [] if sender is not None else chat.twins(text)
         uncertain = any(twin.id in kept.senders for twin in twins)
         changes: list[Change] = []
@@ -243,38 +248,61 @@ class Chats:
         chat.add(event)
         await self._record(id, [(event, None)])
 
-    async def send(self, id: str, session: HarnessSession, text: str, sender: Sender) -> Sent:
-        """Give the agent a message, shown as waiting from the moment it is given."""
+    async def send(
+        self, id: str, session: HarnessSession, text: str, sender: Sender, event: str | None = None
+    ) -> Sent:
+        """Give the agent a message, shown as waiting from the moment it is given, as the
+        event `event` when given."""
         chat = await self.open(id)
-        event = ChatEvent(
-            id=f"sent-{uuid4().hex}",
+        waiting = ChatEvent(
+            id=event or f"sent-{uuid4().hex}",
             kind="message",
             at=now(),
             sender=sender,
             text=text,
             waiting=True,
         )
-        chat.kept = chat.kept.model_copy(update={"waiting": [*chat.kept.waiting, event]})
-        await self._keep(id, chat)
-        self.publish(CHAT_CHANGED, ChatChanged(session=id, event=event))
+        await self._keep(
+            id, chat, chat.kept.model_copy(update={"waiting": [*chat.kept.waiting, waiting]})
+        )
+        self.publish(CHAT_CHANGED, ChatChanged(session=id, event=waiting))
         try:
             delivery = await session.send(text)
         except HarnessError as error:
-            await self._gone(id, chat, event.id)
+            await self._gone(id, chat, {waiting.id})
             raise refused(f"the agent took no message: {error}", id=id) from error
-        return Sent(delivery=delivery, event=event)
+        return Sent(delivery=delivery, event=waiting)
 
     async def ended(self, id: str) -> None:
         """The session's agent was ended: the messages it did not take are gone."""
         await self._gone(id, await self.open(id))
 
-    async def _gone(self, id: str, chat: Chat, only: str | None = None) -> None:
-        gone = [w for w in chat.kept.waiting if only in (None, w.id)]
-        if not gone:
+    async def withdraw(self, id: str, waiting: str) -> None:
+        """The waiting message `waiting`, which its harness says it does not hold: gone."""
+        await self._gone(id, await self.open(id), {waiting})
+
+    async def aside(self, id: str, copies: set[str]) -> None:
+        """The waiting messages `copies`, of a message the agent took in another copy:
+        gone from what is shown, and still from their sender when the agent takes one."""
+        chat = await self.open(id)
+        moved = [w for w in chat.kept.waiting if w.id in copies]
+        await self._gone(id, chat, copies, [*chat.kept.expected, *moved])
+
+    async def _gone(
+        self,
+        id: str,
+        chat: Chat,
+        only: set[str] | None = None,
+        expected: list[ChatEvent] | None = None,
+    ) -> None:
+        """The waiting messages `only`, or all with none expected any more: gone."""
+        gone = [w for w in chat.kept.waiting if only is None or w.id in only]
+        if not gone and (only is not None or not chat.kept.expected):
             return
         left = [w for w in chat.kept.waiting if w not in gone]
-        chat.kept = chat.kept.model_copy(update={"waiting": left})
-        await self._keep(id, chat)
+        kept = chat.kept.expected if only is not None else []
+        update = {"waiting": left, "expected": kept if expected is None else expected}
+        await self._keep(id, chat, chat.kept.model_copy(update=update))
         for event in gone:
             self.publish(CHAT_CHANGED, ChatChanged(session=id, event=event, gone=True))
 

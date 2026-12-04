@@ -14,7 +14,7 @@ without a terminal is opened as it is, since places have no other way to run a p
 """
 
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from dataclasses import astuple, dataclass, field, replace
 from datetime import datetime
@@ -99,6 +99,8 @@ class Sessions:
     reasons: dict[str, tuple[str, datetime]] = field(default_factory=dict)
     """Why each session the kernel does not follow is interrupted, and since when."""
     chats: Chats = field(init=False)
+    prepare: Callable[[SessionRecord, Place, Launch], Awaitable[Launch]] | None = None
+    """What the kernel adds to every launch, prepared in its place."""
     _lock: anyio.Lock = field(default_factory=anyio.Lock)
     _tasks: TaskGroup | None = None
 
@@ -223,6 +225,8 @@ class Sessions:
         """Launch the agent in its place and open it; on a failure, end what started."""
         record, harness, place = opening.record, opening.harness, opening.place
         launch = await harness.launch(request, place)
+        if self.prepare is not None:
+            launch = await self.prepare(record, place, launch)
         terminal = None
         secret = () if request.source is None else request.source.secrets.keys()
         if harness.capabilities.terminal:
@@ -348,13 +352,14 @@ class Sessions:
 
     def _running(self, id: str) -> Live:
         self.record(id)
-        live = self.live.get(id)
-        if live is None:
+        if (live := self.live.get(id)) is None:
             raise refused("the session's agent is not running", id=id)
         return live
 
-    async def send(self, id: str, text: str, sender: Sender = PERSON) -> Sent:
-        sent = await self.chats.send(id, self._running(id).session, text, sender)
+    async def send(
+        self, id: str, text: str, sender: Sender = PERSON, event: str | None = None
+    ) -> Sent:
+        sent = await self.chats.send(id, self._running(id).session, text, sender, event)
         await self._touch(id)
         return sent
 

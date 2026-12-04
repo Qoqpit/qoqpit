@@ -553,6 +553,274 @@
         "title": "KernelInfo",
         "type": "object"
       },
+      "Message": {
+        "additionalProperties": false,
+        "description": "A message from one session's agent to another's.\n\n`queued`: kept, waiting until the recipient's agent runs. `offered`: given to its\nharness. `delivered`: in the recipient's conversation. `read`: the recipient marked\nit read, which sends nothing back. `refused`: it cannot be delivered, see `reason`.",
+        "properties": {
+          "delivered": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Delivered"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "offered": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Offered"
+          },
+          "offers": {
+            "default": 0,
+            "title": "Offers",
+            "type": "integer"
+          },
+          "read": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Read"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "recipient": {
+            "title": "Recipient",
+            "type": "string"
+          },
+          "replyTo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Replyto"
+          },
+          "sender": {
+            "title": "Sender",
+            "type": "string"
+          },
+          "sent": {
+            "format": "date-time",
+            "title": "Sent",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "offered",
+              "delivered",
+              "read",
+              "refused"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sender",
+          "recipient",
+          "text",
+          "state",
+          "sent"
+        ],
+        "title": "Message",
+        "type": "object"
+      },
+      "MessageList": {
+        "additionalProperties": false,
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "title": "Messages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "title": "MessageList",
+        "type": "object"
+      },
+      "MessageQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "inbox": {
+            "default": false,
+            "title": "Inbox",
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 100,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Search"
+          },
+          "session": {
+            "title": "Session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session"
+        ],
+        "title": "MessageQuery",
+        "type": "object"
+      },
+      "MessageRead": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "id"
+        ],
+        "title": "MessageRead",
+        "type": "object"
+      },
+      "MessageReply": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9-]{8,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "to",
+          "text"
+        ],
+        "title": "MessageReply",
+        "type": "object"
+      },
+      "MessageSend": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9-]{8,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "to",
+          "text"
+        ],
+        "title": "MessageSend",
+        "type": "object"
+      },
       "ModelInfo": {
         "additionalProperties": false,
         "properties": {
@@ -685,19 +953,8 @@
       },
       "NewMessage": {
         "additionalProperties": false,
+        "description": "A message from the person; another session's agent sends one through\n`kernel.messages.send`, where the kernel establishes who sends it.",
         "properties": {
-          "fromSession": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Fromsession"
-          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -814,6 +1071,88 @@
         "additionalProperties": false,
         "properties": {},
         "title": "NoParams",
+        "type": "object"
+      },
+      "Peer": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "harness": {
+            "title": "Harness",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "harness",
+          "kind",
+          "state",
+          "folder"
+        ],
+        "title": "Peer",
+        "type": "object"
+      },
+      "PeerList": {
+        "additionalProperties": false,
+        "properties": {
+          "peers": {
+            "items": {
+              "$ref": "#/components/schemas/Peer"
+            },
+            "title": "Peers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "peers"
+        ],
+        "title": "PeerList",
+        "type": "object"
+      },
+      "PeerQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session"
+          }
+        },
+        "title": "PeerQuery",
         "type": "object"
       },
       "Ping": {
@@ -2383,6 +2722,233 @@
       "summary": "The kernel's name and version, and the API version."
     },
     {
+      "name": "kernel.messages.list",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session",
+          "required": true,
+          "schema": {
+            "title": "Session",
+            "type": "string"
+          }
+        },
+        {
+          "name": "inbox",
+          "required": false,
+          "schema": {
+            "default": false,
+            "title": "Inbox",
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "search",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Search"
+          }
+        },
+        {
+          "name": "limit",
+          "required": false,
+          "schema": {
+            "default": 100,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/MessageList"
+        }
+      },
+      "summary": "A session's messages, sent and received, the newest last."
+    },
+    {
+      "name": "kernel.messages.peers",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PeerList"
+        }
+      },
+      "summary": "The sessions a message can be sent to: every one not ended."
+    },
+    {
+      "name": "kernel.messages.read",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Message"
+        }
+      },
+      "summary": "Mark a message read, as its recipient; nothing is sent back."
+    },
+    {
+      "name": "kernel.messages.reply",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        {
+          "name": "to",
+          "required": true,
+          "schema": {
+            "title": "To",
+            "type": "string"
+          }
+        },
+        {
+          "name": "text",
+          "required": true,
+          "schema": {
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        {
+          "name": "id",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9-]{8,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Message"
+        }
+      },
+      "summary": "Reply to a message, as its recipient: to its sender, linked to it."
+    },
+    {
+      "name": "kernel.messages.send",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        {
+          "name": "to",
+          "required": true,
+          "schema": {
+            "title": "To",
+            "type": "string"
+          }
+        },
+        {
+          "name": "text",
+          "required": true,
+          "schema": {
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        {
+          "name": "id",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9-]{8,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Message"
+        }
+      },
+      "summary": "Send a message from the agent of the session the key names to another session's."
+    },
+    {
       "name": "kernel.modelSources.list",
       "paramStructure": "by-name",
       "params": [
@@ -2898,22 +3464,6 @@
             "title": "Text",
             "type": "string"
           }
-        },
-        {
-          "name": "fromSession",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Fromsession"
-          }
         }
       ],
       "result": {
@@ -2922,7 +3472,7 @@
           "$ref": "#/components/schemas/Sent"
         }
       },
-      "summary": "Give a session's agent a message, from the person or from another session's agent."
+      "summary": "Give a session's agent a message from the person."
     },
     {
       "name": "kernel.sessions.stop",
@@ -3541,6 +4091,13 @@
           "$ref": "#/components/schemas/AgentKindList"
         },
         "summary": "The kinds of agents changed: a plugin gave or withdrew one, or a file of the person's own kinds was added, changed or removed. Carries the whole list."
+      },
+      {
+        "name": "kernel.messages.changed",
+        "payload": {
+          "$ref": "#/components/schemas/Message"
+        },
+        "summary": "A message between agents was sent, or it was offered, delivered, read or refused."
       },
       {
         "name": "kernel.ping",

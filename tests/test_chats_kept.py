@@ -32,10 +32,10 @@ async def test_a_conversation_reads_the_same_after_a_restart_and_is_not_sent_aga
     async with running(tmp_path, harness, FakePlace()) as kernel:
         session, other = await create(kernel), await create(kernel)
         agent = harness.session(session["id"])
-        await send(kernel, session["id"], "Fix it.", fromSession=other["id"])
+        await send(kernel, session["id"], "Fix it.", from_session=other["id"])
         agent.play(Takes("Fix it."), Says("Fixing.", usage("r1")))
         await anyio.wait_all_tasks_blocked()
-        await send(kernel, session["id"], "Then lint.", fromSession=other["id"])
+        await send(kernel, session["id"], "Then lint.", from_session=other["id"])
         before = await chat(kernel, session["id"])
 
     async with running(tmp_path, harness, FakePlace()) as kernel:
@@ -94,7 +94,7 @@ async def test_an_ended_conversation_is_read_after_a_restart_without_its_harness
     async with running(tmp_path, harness, place) as kernel:
         session, other = await create(kernel), await create(kernel)
         agent = harness.session(session["id"])
-        await send(kernel, session["id"], "Run it.", fromSession=other["id"])
+        await send(kernel, session["id"], "Run it.", from_session=other["id"])
         agent.play(Takes("Run it."), Calls("bash", "{}", "c1", usage("r1")), Returns("c1", "ok"))
         await anyio.wait_all_tasks_blocked()
         await kernel.call("kernel.sessions.stop", {"id": session["id"]})

@@ -232,6 +232,13 @@ class HarnessSession(Protocol):
         the harness holds it until the agent takes it. `SessionEndedError` after the end."""
         ...
 
+    async def holds(self, text: str) -> bool | None:
+        """Whether the harness holds the message `text`, given to it and not yet taken by
+        its agent, from its own records: True when it does, False when it surely does not,
+        None when it cannot tell. The kernel asks after a restart cut a message's giving
+        short, and gives it again unless it is held."""
+        ...
+
     async def stop(self) -> None:
         """Stop the agent's current turn; nothing when it is not working."""
         ...

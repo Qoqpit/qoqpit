@@ -377,6 +377,7 @@ class HarnessContract:
             await until(session, "working")
 
             assert await session.send(ALSO) == "queued"
+            waiting = await session.holds(ALSO)
             await driver.play(
                 Says("Fixed.", usage("r1")),
                 Finishes(),
@@ -388,6 +389,8 @@ class HarnessContract:
 
             assert [text for kind, text in told(got) if kind == "person"] == [FIX, ALSO]
             assert await driver.received() == [FIX, ALSO]
+            assert waiting is not False, "a harness never denies holding what it queued"
+            assert await session.holds(ALSO) is not True, "nor holds what its agent took"
 
     @pytest.mark.anyio
     async def test_messages_are_taken_in_the_order_given_each_with_its_own_text(

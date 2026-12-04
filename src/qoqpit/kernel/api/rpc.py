@@ -45,7 +45,7 @@ async def _run(table: MethodTable, name: str, params: Any, caller: Caller) -> An
         raise RpcError(
             INVALID_PARAMS,
             "Invalid params",
-            json.loads(invalid.json(include_url=False)),
+            json.loads(invalid.json(include_url=False, include_input=False)),
         ) from None
     return method.result.dump_python(await method.run(arguments, caller), mode="json")
 

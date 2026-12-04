@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -148,6 +149,43 @@ async def test_a_kind_s_reference_is_named_and_may_be_read_without_a_question(
         assert prompt == "Review it."
         assert "permissions" not in settings
     assert not any(option.startswith("--add-dir") for option in launch.command)
+
+
+async def holding(lines: int, started: str, text: str) -> bool | None:
+    """What Claude Code, started at `started`, holds of `text` by the first `lines` of the
+    recorded transcript."""
+    place, harness = FakePlace(), claude_code()
+    request = LaunchRequest("s1", "/work/fixture")
+    running, driver = await launched(harness, place, request, start=False)
+    driver.hook("SessionStart", source="startup")
+    (line,) = place.files[state_file(running)].data.splitlines()
+    at = datetime.fromisoformat(started).timestamp()
+    place.write_file(
+        state_file(running), json.dumps({**json.loads(line), "at": at}).encode() + b"\n"
+    )
+    place.write_file(
+        driver.transcript, b"".join(recorded("transcript.jsonl").splitlines(keepends=True)[:lines])
+    )
+    async with harness.open(running, place) as session:
+        return await session.holds(text)
+
+
+@pytest.mark.parametrize(
+    ("lines", "started", "text", "held"),
+    [
+        (4, "2026-12-04T20:00:01Z", "Also a vegetable, please.", True),
+        (7, "2026-12-04T20:00:01Z", "Also a vegetable, please.", None),
+        (13, "2026-12-04T20:00:01Z", "midturn note", True),
+        (14, "2026-12-04T20:00:01Z", "midturn note", None),
+        (4, "2026-12-04T20:00:05Z", "Also a vegetable, please.", None),
+        (4, "2026-12-04T20:00:01Z", "Plums.", None),
+    ],
+    ids=["queued", "dequeued", "queued-again", "removed", "started-since", "never-queued"],
+)
+async def test_a_recorded_transcript_tells_only_what_claude_code_holds_now(
+    lines: int, started: str, text: str, *, held: bool | None
+) -> None:
+    assert await holding(lines, started, text) is held
 
 
 async def test_a_recorded_transcript_reads_as_its_note_says() -> None:

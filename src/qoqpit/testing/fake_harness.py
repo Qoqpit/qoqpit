@@ -158,8 +158,9 @@ def now() -> datetime:
 
 class FakeSession:
     """One session of the fake harness: what it was told to produce, and what it was
-    given. `received` holds every message sent to it and `stops` counts the times it
-    was told to stop while working; `conversation_id` is the conversation it reports."""
+    given. `received` holds every message sent to it, `queue` those it holds until its
+    agent takes them, and `stops` counts the times it was told to stop while working;
+    `conversation_id` is the conversation it reports."""
 
     def __init__(
         self,
@@ -180,6 +181,8 @@ class FakeSession:
         self._states.add(AgentState("idle", now()))
         self._usage: dict[str, Usage] = {}
         self._asked = False
+        self.knows = True
+        """Whether it can tell which messages it holds; without, `holds` answers None."""
 
     def play(self, *steps: Step) -> None:
         for step in steps:
@@ -282,6 +285,9 @@ class FakeSession:
         if self._answer is not None:
             self._take(text)
         return "delivered"
+
+    async def holds(self, text: str) -> bool | None:
+        return text in self.queue if self.knows else None
 
     async def stop(self) -> None:
         if self._activity == "working":

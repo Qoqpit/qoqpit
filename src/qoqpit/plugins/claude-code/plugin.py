@@ -186,30 +186,25 @@ class ClaudeSession:
         self.state_file = f"{launched}/{STATE}"
         self.conversation_id = running.launch.conversation
         self.transcript: str | None = None
-        self.taken: dict[str, int] = {}
-        self.events_: list[ConversationEvent] = []
-        self.ids: dict[str, int] = {}
-        self.replies: dict[str, Usage] = {}
-        self.history: list[AgentState] = []
+        self.taken, self.ids, self.replies = dict[str, int](), dict[str, int](), dict[str, Usage]()
+        self.events_, self.history = list[ConversationEvent](), list[AgentState]()
         self.base: State = ("idle", None)
         self.screen: WaitingFor | None = None
         self.started: datetime | None = None
         self.asking = self.prompted = self.ended = self.finished = False
         self.reported = datetime.min.replace(tzinfo=UTC)
         """When the hooks last reported a state."""
-        self.held: list[str] = []
+        self.held, self.queue = list[str](), list[tuple[str, datetime]]()
         self.typing, self.changed = anyio.Lock(), anyio.Event()
-        self.following: anyio.CancelScope | None = None
+        self.following = anyio.CancelScope()
 
     async def begin(self, tasks: TaskGroup) -> None:
         self.tasks = tasks
-        lines = (await read(self.place, self.state_file)).split(b"\n")[:-1]
-        for line in lines:
+        for line in (lines := (await read(self.place, self.state_file)).split(b"\n")[:-1]):
             self._hook(line)
         if self.transcript is not None:
             self._take(self.transcript, (await read(self.place, self.transcript)).split(b"\n")[:-1])
-        if not self.history:
-            self.history.append(AgentState("idle", datetime.now(UTC)))
+        self.history = self.history or [AgentState("idle", datetime.now(UTC))]
         tasks.start_soon(self._follow_hooks, len(lines))
         tasks.start_soon(self._follow_transcripts)
         tasks.start_soon(self._check)
@@ -247,8 +242,7 @@ class ClaudeSession:
     async def _follow_hooks(self, skip: int) -> None:
         index = 0
         async for line in self.place.follow(self.state_file, from_start=True):
-            index += 1
-            if index > skip:
+            if (index := index + 1) > skip:
                 self._hook(line)
 
     def _hook(self, raw: bytes) -> None:
@@ -256,8 +250,7 @@ class ClaudeSession:
         at, event, path = moment(line.get("at")), line.get("event"), line.get("transcript")
         if isinstance(path, str) and (event in MOVES or self.transcript is None):
             self._move(path, line.get("conversation"))
-        if event in MOVES:
-            self.reported = max(self.reported, at)
+        self.reported = max(self.reported, at) if event in MOVES else self.reported
         self.started = at if event == "SessionStart" else self.started
         self.prompted = self.prompted or event == "UserPromptSubmit"
         state = tuple(line.get("state") or ())
@@ -265,8 +258,7 @@ class ClaudeSession:
             self._end(at)
         elif state in KNOWN and not self.ended:
             self.reported = max(self.reported, at)
-            known = cast("State", state)
-            self._set(known, at, asking=known[0] == "waiting" and event != "Stop")
+            self._set(cast("State", state), at, asking=state[0] == "waiting" and event != "Stop")
 
     def _move(self, path: str, conversation: object) -> None:
         """Follow the transcript the hooks name, as Claude Code begins another on `/clear`."""
@@ -274,21 +266,18 @@ class ClaudeSession:
             self.transcript = path
             if isinstance(conversation, str):
                 self.conversation_id = conversation
-            if self.following is not None:
-                self.following.cancel()
+            self.following.cancel()
             self._wake()
 
     async def _follow_transcripts(self) -> None:
         while not self.finished:
-            path = self.transcript
-            if path is None:
+            if (path := self.transcript) is None:
                 await self.changed.wait()
                 continue
             with anyio.CancelScope() as self.following:
                 index = 0
                 async for line in self.place.follow(path, from_start=True):
-                    index += 1
-                    if index > self.taken.get(path, 0):
+                    if (index := index + 1) > self.taken.get(path, 0):
                         self._take(path, [line])
 
     def _take(self, path: str, lines: list[bytes]) -> None:
@@ -299,6 +288,9 @@ class ClaudeSession:
 
     def _entry(self, entry: dict[str, Any]) -> None:
         message, uuid = entry.get("message"), entry.get("uuid")
+        if entry.get("type") == "queue-operation":
+            text = person_text(str(entry.get("content")))
+            self._queued(entry.get("operation"), text, moment(entry.get("timestamp")))
         if entry.get("isSidechain") or not isinstance(uuid, str):
             return
         at, attachment = moment(entry.get("timestamp")), entry.get("attachment")
@@ -312,6 +304,12 @@ class ClaudeSession:
             ):
                 if attachment.get("commandMode", "prompt") == "prompt":
                     self._person(uuid, texts([{"text": attachment.get("prompt")}]), at)
+
+    def _queued(self, operation: object, text: str, at: datetime) -> None:
+        """Note an operation on Claude Code's queue; an unknown one leaves nothing known."""
+        kept = [(queued, when) for queued, when in self.queue if queued != text]
+        changed = {"enqueue": [*self.queue, (text, at)], "dequeue": self.queue[1:], "remove": kept}
+        self.queue = changed.get(str(operation), [])
 
     def _add(self, event: ConversationEvent) -> None:
         if event.id not in self.ids:
@@ -358,7 +356,8 @@ class ClaudeSession:
 
     def _person(self, uuid: str, words: list[str], at: datetime) -> None:
         if words:
-            self._add(ConversationEvent(uuid, "person", at, person_text("\n".join(words))))
+            self._add(ConversationEvent(uuid, "person", at, text := person_text("\n".join(words))))
+            self._queued("remove", text, at)
             self._later("working", at)
 
     def _end(self, at: datetime) -> None:
@@ -369,8 +368,7 @@ class ClaudeSession:
 
     async def _drain(self) -> None:
         """Take the rest of the transcript, then end the events."""
-        if self.following is not None:
-            self.following.cancel()
+        self.following.cancel()
         if self.transcript is not None:
             lines = (await read(self.place, self.transcript)).split(b"\n")[:-1]
             self._take(self.transcript, lines[self.taken.get(self.transcript, 0) :])
@@ -476,6 +474,11 @@ class ClaudeSession:
         working = self.history[-1].activity == "working"
         await self._type_message(text)
         return "queued" if working else "delivered"
+
+    async def holds(self, text: str) -> bool | None:
+        """True while it holds it, or Claude Code has queued it since it started; never False."""
+        now = [queued for queued, at in self.queue if self.started and at >= self.started]
+        return True if person_text(text) in [*now, *map(person_text, self.held)] else None
 
     async def stop(self) -> None:
         if self.history[-1].activity == "working":

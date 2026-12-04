@@ -7,7 +7,6 @@ from qoqpit.kernel.chat_records import (
     ChatPage,
     ChatRead,
     NewMessage,
-    Sender,
     Sent,
 )
 from qoqpit.kernel.session_methods import SessionId
@@ -34,15 +33,12 @@ def declare(kernel: Namespace, sessions: Sessions) -> None:
 
     @kernel.method("sessions.send")
     async def send(params: NewMessage) -> Sent:
-        """Give a session's agent a message, from the person or from another session's agent.
+        """Give a session's agent a message from the person.
 
-        It is shown at once, waiting until the agent takes it.
+        It is shown at once, waiting until the agent takes it. Another session's agent
+        sends through `kernel.messages.send`.
         """
-        sender = PERSON
-        if params.from_session is not None:
-            sessions.record(params.from_session)
-            sender = Sender(kind="session", session=params.from_session)
-        return await sessions.send(params.id, params.text, sender)
+        return await sessions.send(params.id, params.text, PERSON)
 
     @kernel.method("sessions.stop")
     async def stop(params: SessionId) -> SessionInfo:

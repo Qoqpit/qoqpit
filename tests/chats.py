@@ -5,6 +5,7 @@ from typing import Any
 import anyio
 
 from qoqpit.kernel.api.events import Connection
+from qoqpit.kernel.chat_records import Sender
 from qoqpit.kernel.chats import CHAT_CHANGED
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import Usage
@@ -34,9 +35,15 @@ def changes(connection: Connection) -> list[dict[str, Any]]:
     return [event["payload"] for event in received(connection)]
 
 
-async def send(kernel: Kernel, id: str, text: str, **params: str) -> dict[str, Any]:
-    sent: dict[str, Any] = await kernel.call(
-        "kernel.sessions.send", {"id": id, "text": text, **params}
-    )
+async def send(
+    kernel: Kernel, id: str, text: str, from_session: str | None = None
+) -> dict[str, Any]:
+    """Send as the person through the API or, with `from_session`, as another session's
+    agent the way the kernel gives its messages."""
+    if from_session is None:
+        sent: dict[str, Any] = await kernel.call("kernel.sessions.send", {"id": id, "text": text})
+    else:
+        sender = Sender(kind="session", session=from_session)
+        sent = (await kernel.sessions.send(id, text, sender)).model_dump(mode="json")
     await anyio.wait_all_tasks_blocked()
     return sent

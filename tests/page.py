@@ -28,10 +28,12 @@ class PreparedKernel(Kernel):
     """A kernel with the fake harness and place that runs `prepare` once its sessions
     are open, before the server takes connections."""
 
-    def __init__(self, data: Path | None, harness: FakeHarness, prepare: Prepare | None) -> None:
+    def __init__(
+        self, data: Path | None, harness: FakeHarness, prepare: Prepare | None, place: FakePlace
+    ) -> None:
         super().__init__(data)
         self.contributions.add(HARNESSES, "test", harness)
-        self.contributions.add(PLACES, "test", FakePlace())
+        self.contributions.add(PLACES, "test", place)
         self.prepare = prepare
 
     @asynccontextmanager
@@ -46,6 +48,7 @@ class PreparedKernel(Kernel):
 class Served:
     port: int
     harness: FakeHarness
+    kernel: Kernel | None = None
     loop: asyncio.AbstractEventLoop | None = None
     server: uvicorn.Server | None = None
     failure: list[BaseException] = field(default_factory=list)
@@ -75,15 +78,21 @@ class Served:
 
 @contextmanager
 def served(
-    data: Path | None, port: int, harness: FakeHarness, prepare: Prepare | None = None
+    data: Path | None,
+    port: int,
+    harness: FakeHarness,
+    prepare: Prepare | None = None,
+    place: FakePlace | None = None,
 ) -> Iterator[Served]:
-    """Serve a kernel on `port` in a thread of its own until the context ends; without
-    `data`, it keeps everything in memory."""
+    """Serve a kernel on `port` in a thread of its own until the context ends, with the
+    fake place or `place`; without `data`, it keeps everything in memory."""
     serving = Served(port, harness)
 
     async def serve() -> None:
         serving.loop = asyncio.get_running_loop()
-        app = create_app(PreparedKernel(data, harness, prepare), port)
+        kernel = PreparedKernel(data, harness, prepare, place or FakePlace())
+        serving.kernel = kernel
+        app = create_app(kernel, port)
         config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
         serving.server = uvicorn.Server(config)
         await serving.server.serve()

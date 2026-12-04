@@ -181,6 +181,8 @@ async def _connect(kernel: Kernel, websocket: WebSocket) -> None:
 
 
 def create_app(kernel: Kernel, port: int) -> Starlette:
+    kernel.messages.address = f"http://127.0.0.1:{port}{HTTP_PATH}"
+
     async def call(request: Request) -> Response:
         reply = await answer_text(kernel.table, await request.body(), Caller())
         return Response(status_code=204) if reply is None else JSONResponse(reply)
