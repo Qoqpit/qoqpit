@@ -72,7 +72,7 @@ def test_a_session_is_created_and_ended_from_the_sidebar_over_the_api_only(
     expect(page.locator(".sessions .empty")).to_have_text("No sessions yet")
 
     page.click("#new-session")
-    expect(page.locator("#create-dialog select[name=harness]")).to_have_value("fake")
+    page.select_option("#create-dialog select[name=harness]", "fake")
     page.select_option("#create-dialog select[name=place]", "fake")
     page.fill("#create-dialog input[name=folder]", str(tmp_path))
     page.fill("#create-dialog input[name=name]", "Fix the login flow")

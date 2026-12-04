@@ -22,6 +22,7 @@ harness that declares one.
 import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from itertools import pairwise
 from typing import Protocol
 
@@ -268,7 +269,7 @@ class HarnessContract:
             assert (got[2].tool, got[2].call, got[3].call) == ("read", "c1", "c1")
             assert [event.reply for event in got] == [None, "r1", "r1", None, "r2"]
             assert len({event.id for event in got}) == len(got)
-            assert await session.usage() == [first, second]
+            assert [replace(u, at=None) for u in await session.usage()] == [first, second]
             assert first.input == first.fresh_input + first.cache_write + first.cache_read
             assert await driver.received() == [FIX]
 

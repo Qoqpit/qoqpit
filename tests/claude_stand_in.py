@@ -1,0 +1,127 @@
+"""A stand-in for Claude Code in the claude-code plugin's tests on the local place.
+
+It takes what the plugin gives Claude Code (`--session-id` or `--resume`, `--settings`),
+runs the settings' hooks with the events Claude Code gives them, keeps its transcript
+and its status where Claude Code keeps them, under `$HOME/.claude`, and answers each
+message with `Echo: <message>`, ending on `/exit`. In a folder `$HOME/.claude.json` does
+not trust it shows the trust question and waits, as Claude Code does, before any hook.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+PASTE = ("\x1b[200~", "\x1b[201~")
+CONFIGURATION = Path.home() / ".claude"
+
+
+def show(*lines: str) -> None:
+    sys.stdout.write("\n".join(lines) + "\n")
+    sys.stdout.flush()
+
+
+def option(name: str) -> str | None:
+    arguments = sys.argv[1:]
+    return arguments[arguments.index(name) + 1] if name in arguments else None
+
+
+class StandIn:
+    def __init__(self) -> None:
+        self.folder = str(Path.cwd())
+        self.conversation = option("--session-id") or option("--resume") or str(uuid4())
+        project = re.sub(r"[^A-Za-z0-9]", "-", self.folder)
+        self.transcript = CONFIGURATION / "projects" / project / f"{self.conversation}.jsonl"
+        settings = option("--settings")
+        self.hooks = json.loads(Path(settings).read_text())["hooks"] if settings else {}
+        self.status = CONFIGURATION / "sessions" / f"{os.getpid()}.json"
+
+    def trusted(self) -> bool:
+        known = Path.home() / ".claude.json"
+        projects = json.loads(known.read_text()).get("projects", {}) if known.exists() else {}
+        return bool(projects.get(self.folder, {}).get("hasTrustDialogAccepted"))
+
+    def hook(self, name: str, **fields: Any) -> None:
+        event = {
+            "session_id": self.conversation,
+            "transcript_path": str(self.transcript),
+            "cwd": self.folder,
+            "hook_event_name": name,
+            **fields,
+        }
+        for group in self.hooks.get(name, []):
+            for hook in group["hooks"]:
+                subprocess.run(  # noqa: S602 - a hook is a shell line, as Claude Code runs it
+                    hook["command"], shell=True, input=json.dumps(event).encode(), check=False
+                )
+
+    def entry(self, kind: str, **fields: Any) -> None:
+        self.transcript.parent.mkdir(parents=True, exist_ok=True)
+        line = {"type": kind, "uuid": str(uuid4()), "timestamp": datetime.now(UTC).isoformat()}
+        with self.transcript.open("a") as transcript:
+            transcript.write(json.dumps(line | {"sessionId": self.conversation, **fields}) + "\n")
+
+    def state(self, status: str) -> None:
+        self.status.parent.mkdir(parents=True, exist_ok=True)
+        self.status.write_text(
+            json.dumps({"pid": os.getpid(), "sessionId": self.conversation, "status": status})
+        )
+
+    def answer(self, text: str, number: int) -> None:
+        self.hook("UserPromptSubmit", prompt=text)
+        self.state("busy")
+        self.entry("user", message={"role": "user", "content": text})
+        usage = {
+            "input_tokens": 10,
+            "cache_creation_input_tokens": 20,
+            "cache_read_input_tokens": 30,
+            "output_tokens": 5,
+        }
+        words = f"Echo: {text}"
+        content = [{"type": "text", "text": words}]
+        message = {"id": f"msg_{number}", "model": "claude-stand-in", "role": "assistant"}
+        self.entry("assistant", message=message | {"content": content, "usage": usage})
+        self.hook("Stop", last_assistant_message=words, stop_hook_active=False)
+        self.state("idle")
+
+    def messages(self) -> Any:
+        message = ""
+        for line in sys.stdin:
+            message += line
+            if PASTE[0] in message and PASTE[1] not in message:
+                continue
+            yield message.replace(PASTE[0], "").replace(PASTE[1], "").strip()
+            message = ""
+
+    def run(self) -> None:
+        if not self.trusted():
+            show(
+                " Accessing workspace:",
+                f" {self.folder}",
+                " Quick safety check: Is this a project you created or one you trust?",
+                " > No, exit",
+                "   Yes, I trust this folder",
+                " Enter to confirm · Esc to cancel",
+            )
+            while True:
+                time.sleep(60)
+        self.hook("SessionStart", source="resume" if option("--resume") else "startup")
+        self.state("idle")
+        show(">")
+        for number, message in enumerate(self.messages()):
+            if message == "/exit":
+                break
+            self.answer(message, number)
+            show(f"Echo: {message}", ">")
+        self.hook("SessionEnd", reason="prompt_input_exit")
+        self.status.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    StandIn().run()

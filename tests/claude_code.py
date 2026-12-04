@@ -1,0 +1,182 @@
+"""The claude-code plugin's module and hook, loaded from its folder, and a driver that plays
+Claude Code in a fake place as Claude Code 2.1.337 writes its hooks' events and its
+transcript."""
+
+import importlib.util
+import json
+import re
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
+from types import ModuleType
+from typing import Any
+from uuid import uuid4
+
+import anyio
+
+from qoqpit.kernel.harnesses import Harness, Running, Usage
+from qoqpit.kernel.plugins import BUILT_IN
+from qoqpit.testing.fake_harness import (
+    Asks,
+    AsksPermission,
+    Calls,
+    Ends,
+    Finishes,
+    Interrupted,
+    Returns,
+    Says,
+    Step,
+    Takes,
+)
+from qoqpit.testing.places import FakePlace
+
+FOLDER = BUILT_IN / "claude-code"
+CONFIGURATION = "/fake/home/.claude"
+"""Claude Code's configuration folder in the fake place."""
+PASTE = (b"\x1b[200~", b"\x1b[201~")
+FAST = {"check": 0.05, "quiet": 0.3, "start": 2, "settle": 0.05, "paste": 0.01, "end": 2}
+
+
+def load(name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(f"claude_code_{name}", FOLDER / f"{name}.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PLUGIN = load("plugin")
+HOOK = load("hook")
+
+
+def claude_code(**timing: float) -> Harness:
+    harness: Harness = PLUGIN.ClaudeCode(PLUGIN.Timing(**(FAST | timing)))
+    return harness
+
+
+def transcript_of(folder: str, conversation: str) -> str:
+    """Where Claude Code keeps a conversation's transcript."""
+    project = re.sub(r"[^A-Za-z0-9]", "-", folder)
+    return f"{CONFIGURATION}/projects/{project}/{conversation}.jsonl"
+
+
+def state_file(running: Running) -> str:
+    command = list(running.launch.command)
+    return f"{PurePosixPath(command[command.index('--settings') + 1]).parent}/state.jsonl"
+
+
+def usage_of(usage: Usage) -> dict[str, int]:
+    return {
+        "input_tokens": usage.fresh_input,
+        "cache_creation_input_tokens": usage.cache_write,
+        "cache_read_input_tokens": usage.cache_read,
+        "output_tokens": usage.output,
+    }
+
+
+class ClaudeDriver:
+    """Plays Claude Code: runs its events through the plugin's hook into the launch's
+    state file, writes its transcript, and reads what was typed into its terminal. A
+    message typed while it works is noted as queued, and taken without a hook."""
+
+    def __init__(self, place: FakePlace, running: Running, *, start: bool = True) -> None:
+        assert running.launch.conversation is not None
+        self.place, self.running = place, running
+        self.conversation = running.launch.conversation
+        self.transcript = transcript_of(running.launch.folder, self.conversation)
+        self.working, self.seen, self.last = False, 0, ""
+        self.queued: list[str] = []
+        if start:
+            resumed = "--resume" in running.launch.command
+            self.hook("SessionStart", source="resume" if resumed else "startup")
+
+    def hook(self, name: str, **fields: Any) -> None:
+        event = {
+            "session_id": self.conversation,
+            "transcript_path": self.transcript,
+            "cwd": self.running.launch.folder,
+            "hook_event_name": name,
+            **fields,
+        }
+        line = json.dumps(HOOK.line(event)).encode() + b"\n"
+        self.place.append_file(state_file(self.running), line)
+
+    def entry(self, kind: str, **fields: Any) -> None:
+        line = {
+            "type": kind,
+            "uuid": str(uuid4()),
+            "isSidechain": False,
+            "timestamp": datetime.now(UTC).isoformat(),
+            "sessionId": self.conversation,
+            **fields,
+        }
+        self.place.append_file(self.transcript, json.dumps(line).encode() + b"\n")
+
+    def reply(self, usage: Usage, block: dict[str, Any]) -> None:
+        message = {"id": usage.reply, "model": usage.model, "role": "assistant"}
+        self.entry("assistant", message=message | {"content": [block], "usage": usage_of(usage)})
+
+    async def play(self, *steps: Step) -> None:
+        received = await self.received()
+        for text in received[self.seen :] if self.working else []:
+            self.queued.append(text)
+            self.entry("queue-operation", operation="enqueue", content=text)
+            self.hook("UserPromptSubmit", prompt=text)
+        self.seen = len(received)
+        for step in steps:
+            self.step(step)
+            self.working = isinstance(step, Takes | Says | Asks | Calls | Returns)
+
+    def step(self, step: Step) -> None:
+        match step:
+            case Takes(text):
+                if text in self.queued:
+                    self.queued.remove(text)
+                    self.entry("queue-operation", operation="dequeue")
+                else:
+                    self.hook("UserPromptSubmit", prompt=text)
+                self.entry("user", message={"role": "user", "content": text})
+            case Says(text, usage) | Asks(text, usage):
+                self.reply(usage, {"type": "text", "text": text})
+                self.last = text
+            case Calls(tool, text, call, usage) | AsksPermission(tool, text, call, usage):
+                use = {"type": "tool_use", "id": call, "name": tool, "input": json.loads(text)}
+                self.reply(usage, use)
+                self.hook("PreToolUse", tool_name=tool, tool_input=use["input"])
+                if isinstance(step, AsksPermission):
+                    self.hook("PermissionRequest", tool_name=tool)
+            case Returns(call, output, error):
+                result = {"type": "tool_result", "tool_use_id": call, "content": output}
+                content = [result | {"is_error": error}]
+                self.entry("user", message={"role": "user", "content": content})
+            case Finishes():
+                self.hook("Stop", last_assistant_message=self.last, stop_hook_active=False)
+            case Interrupted():
+                stopped = [{"type": "text", "text": "[Request interrupted by user]"}]
+                self.entry("user", message={"role": "user", "content": stopped})
+            case Ends():
+                self.hook("SessionEnd", reason="prompt_input_exit")
+
+    def typed(self) -> bytes:
+        assert self.running.terminal is not None
+        return bytes(self.place.terminals_by_name[self.running.terminal].screen)
+
+    async def received(self) -> list[str]:
+        typed = self.typed().replace(PASTE[0], b"").replace(PASTE[1], b"")
+        return [line for line in typed.replace(b"\x1b", b"").decode().split("\r\n") if line]
+
+    async def stops(self) -> int:
+        return self.typed().replace(PASTE[0], b"").replace(PASTE[1], b"").count(b"\x1b")
+
+
+async def typed(place: FakePlace, terminal: str, text: str) -> None:
+    """Wait until `text` was typed into the terminal."""
+    async with place.attach(terminal) as attachment:
+        seen = b""
+        with anyio.fail_after(2):
+            while text.encode() not in seen:
+                seen += await attachment.read()
+
+
+def recorded(name: str) -> bytes:
+    return (Path(__file__).parent / "fixtures" / "claude-code" / name).read_bytes()
