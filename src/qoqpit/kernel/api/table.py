@@ -86,10 +86,21 @@ class Topic:
     payload: type[ApiModel]
 
 
+@dataclass(frozen=True)
+class Notification:
+    """A JSON-RPC notification the kernel sends a client outside events, such as a
+    terminal's output to its watchers."""
+
+    name: str
+    summary: str
+    params: type[ApiModel]
+
+
 @dataclass
 class MethodTable:
     methods: dict[str, Method] = field(default_factory=dict)
     topics: dict[str, Topic] = field(default_factory=dict)
+    notifications: dict[str, Notification] = field(default_factory=dict)
 
     def namespace(self, owner: str) -> "Namespace":
         """The part of the table that belongs to `owner`: the kernel or one plugin."""
@@ -148,3 +159,10 @@ class Namespace:
         topic = Topic(self._full_name(name, self.table.topics), summary, payload)
         self.table.topics[topic.name] = topic
         return topic
+
+    def notification(self, name: str, params: type[ApiModel], summary: str) -> Notification:
+        """Declare the notification `<owner>.<name>`, sent to clients with `params`."""
+        full = self._full_name(name, {**self.table.methods, **self.table.notifications})
+        notification = Notification(full, summary, params)
+        self.table.notifications[full] = notification
+        return notification

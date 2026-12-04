@@ -73,7 +73,14 @@ async def _read(kernel: Kernel, websocket: WebSocket, connection: Connection) ->
 async def _write(websocket: WebSocket, connection: Connection) -> None:
     while True:
         outgoing = await connection.queue.get()
-        for text in (outgoing,) if isinstance(outgoing, str) else outgoing:
+        if isinstance(outgoing, str):
+            texts: tuple[str, ...] = (outgoing,)
+        elif isinstance(outgoing, tuple):
+            texts = outgoing
+        else:
+            taken = outgoing.take()
+            texts = () if taken is None else (taken,)
+        for text in texts:
             await websocket.send_text(text)
 
 
@@ -100,6 +107,7 @@ async def _connect(kernel: Kernel, websocket: WebSocket) -> None:
                 tasks.start_soon(_until_done, part, tasks)
     finally:
         kernel.events.unsubscribe(connection)
+        kernel.terminals.disconnect(connection)
     if connection.reason:
         with anyio.move_on_after(CLOSE_WAIT), contextlib.suppress(Exception):
             await websocket.close(POLICY_VIOLATION, connection.reason)

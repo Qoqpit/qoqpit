@@ -5,7 +5,7 @@ import json
 from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, MethodTable, RpcError
 
@@ -20,8 +20,18 @@ QUEUE = 256
 serialized once and shared by every queue that holds it, and the events replayed to
 a client that reconnects take one place together."""
 
-Outgoing = str | tuple[str, ...]
-"""One message to send, or the replayed events to send in order."""
+
+class Pending(Protocol):
+    """A source of messages that keeps its own within a budget, such as a terminal's
+    watcher. It holds at most one place in the queue, and `take` gives the next message
+    when the client can be written to."""
+
+    def take(self) -> str | None: ...
+
+
+Outgoing = str | tuple[str, ...] | Pending
+"""One message to send, the replayed events to send in order, or a source to take one
+from."""
 
 EVENT = "kernel.event"
 """The JSON-RPC notification that carries an event to a subscriber."""

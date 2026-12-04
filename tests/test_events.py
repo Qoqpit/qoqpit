@@ -11,6 +11,7 @@ pytestmark = pytest.mark.anyio
 
 
 def messages(outgoing: Outgoing) -> list[Any]:
+    assert isinstance(outgoing, str | tuple)
     return [json.loads(text) for text in ((outgoing,) if isinstance(outgoing, str) else outgoing)]
 
 

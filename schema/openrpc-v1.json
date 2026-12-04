@@ -228,6 +228,42 @@
         "title": "Pinged",
         "type": "object"
       },
+      "PlaceEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reachable": {
+            "title": "Reachable",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "reachable"
+        ],
+        "title": "PlaceEntry",
+        "type": "object"
+      },
       "PluginId": {
         "additionalProperties": false,
         "properties": {
@@ -540,6 +576,68 @@
         "title": "SettingsQuery",
         "type": "object"
       },
+      "StartTerminal": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Command",
+            "type": "array"
+          },
+          "environment": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Environment",
+            "type": "object"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folder"
+          },
+          "height": {
+            "default": 24,
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Height",
+            "type": "integer"
+          },
+          "name": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          },
+          "width": {
+            "default": 80,
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "place",
+          "name",
+          "command"
+        ],
+        "title": "StartTerminal",
+        "type": "object"
+      },
       "Subscribe": {
         "additionalProperties": false,
         "properties": {
@@ -600,6 +698,213 @@
           "reload"
         ],
         "title": "Subscription",
+        "type": "object"
+      },
+      "TerminalChanged": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "enum": [
+              "started",
+              "ended"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place",
+          "name",
+          "change"
+        ],
+        "title": "TerminalChanged",
+        "type": "object"
+      },
+      "TerminalEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "alive": {
+            "title": "Alive",
+            "type": "boolean"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "place",
+          "name",
+          "alive",
+          "width",
+          "height"
+        ],
+        "title": "TerminalEntry",
+        "type": "object"
+      },
+      "TerminalInput": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "contentEncoding": "base64",
+            "title": "Data",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place",
+          "name",
+          "data"
+        ],
+        "title": "TerminalInput",
+        "type": "object"
+      },
+      "TerminalList": {
+        "additionalProperties": false,
+        "properties": {
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceEntry"
+            },
+            "title": "Places",
+            "type": "array"
+          },
+          "terminals": {
+            "items": {
+              "$ref": "#/components/schemas/TerminalEntry"
+            },
+            "title": "Terminals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "terminals",
+          "places"
+        ],
+        "title": "TerminalList",
+        "type": "object"
+      },
+      "TerminalOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "contentEncoding": "base64",
+            "title": "Data",
+            "type": "string"
+          },
+          "ended": {
+            "default": false,
+            "title": "Ended",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          },
+          "screen": {
+            "default": false,
+            "title": "Screen",
+            "type": "boolean"
+          },
+          "screenTooLarge": {
+            "default": false,
+            "title": "Screentoolarge",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "place",
+          "name",
+          "data"
+        ],
+        "title": "TerminalOutput",
+        "type": "object"
+      },
+      "TerminalRef": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place",
+          "name"
+        ],
+        "title": "TerminalRef",
+        "type": "object"
+      },
+      "TerminalResize": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Height",
+            "type": "integer"
+          },
+          "name": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          },
+          "width": {
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "place",
+          "name",
+          "width",
+          "height"
+        ],
+        "title": "TerminalResize",
         "type": "object"
       },
       "Unsubscribe": {
@@ -974,6 +1279,288 @@
       "summary": "Receive events of the topics as kernel.event notifications (WebSocket only)."
     },
     {
+      "name": "kernel.terminals.end",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "place",
+          "required": true,
+          "schema": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Name",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "End a terminal and its command."
+    },
+    {
+      "name": "kernel.terminals.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/TerminalList"
+        }
+      },
+      "summary": "The terminals of every place, and every place, reachable or not and why."
+    },
+    {
+      "name": "kernel.terminals.resize",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "place",
+          "required": true,
+          "schema": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        {
+          "name": "width",
+          "required": true,
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "height",
+          "required": true,
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Height",
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "Resize a terminal; it has the size of the most recent resize, from any client."
+    },
+    {
+      "name": "kernel.terminals.send",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "place",
+          "required": true,
+          "schema": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "contentEncoding": "base64",
+            "title": "Data",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "Type bytes into a terminal; input from several clients is applied in the order it arrives."
+    },
+    {
+      "name": "kernel.terminals.start",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "place",
+          "required": true,
+          "schema": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        {
+          "name": "command",
+          "required": true,
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Command",
+            "type": "array"
+          }
+        },
+        {
+          "name": "folder",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folder"
+          }
+        },
+        {
+          "name": "environment",
+          "required": false,
+          "schema": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Environment",
+            "type": "object"
+          }
+        },
+        {
+          "name": "width",
+          "required": false,
+          "schema": {
+            "default": 80,
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "height",
+          "required": false,
+          "schema": {
+            "default": 24,
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Height",
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/TerminalEntry"
+        }
+      },
+      "summary": "Start a terminal running a command, a program and its arguments."
+    },
+    {
+      "name": "kernel.terminals.unwatch",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "place",
+          "required": true,
+          "schema": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Name",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "Stop watching a terminal."
+    },
+    {
+      "name": "kernel.terminals.watch",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "place",
+          "required": true,
+          "schema": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Name",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "Receive a terminal's screen, then its output, as kernel.terminals.output notifications (WebSocket only). Watching it again sends the screen again."
+    },
+    {
       "name": "kernel.unsubscribe",
       "paramStructure": "by-name",
       "params": [
@@ -1043,7 +1630,23 @@
           "$ref": "#/components/schemas/SettingChanged"
         },
         "summary": "Published on every change of a setting, with its key and new value; a secret's value is never sent. A device setting's change reaches only the subscribers of that device."
+      },
+      {
+        "name": "kernel.terminals.changed",
+        "payload": {
+          "$ref": "#/components/schemas/TerminalChanged"
+        },
+        "summary": "A terminal was started or ended through the API, or a watched one is gone; whether a terminal's command still runs is read with kernel.terminals.list."
       }
     ]
-  }
+  },
+  "x-notifications": [
+    {
+      "name": "kernel.terminals.output",
+      "params": {
+        "$ref": "#/components/schemas/TerminalOutput"
+      },
+      "summary": "A watched terminal's output, sent to its watchers. The first notification of a watch, and the first after output was dropped for a client that fell behind, is the whole current screen (`screen`), or `screenTooLarge` for a screen over 2097152 bytes. Output follows as it comes, at most 65536 bytes a notification; a watcher keeps at most 1048576 bytes of it for a client that does not read. `ended` is the last notification."
+    }
+  ]
 }

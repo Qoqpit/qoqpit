@@ -16,14 +16,17 @@ Schema = dict[str, Any]
 def openrpc(table: MethodTable) -> Schema:
     """The OpenRPC document of every method and event topic in `table`.
 
-    Event topics, which OpenRPC has no place for, are listed under `x-events`.
+    Event topics and the other notifications the kernel sends, which OpenRPC has no
+    place for, are listed under `x-events` and `x-notifications`.
     """
     methods = sorted(table.methods.values(), key=lambda method: method.name)
     topics = sorted(table.topics.values(), key=lambda topic: topic.name)
+    notifications = sorted(table.notifications.values(), key=lambda n: n.name)
     inputs: list[tuple[tuple[str, str], Any, TypeAdapter[Any]]] = [
         *((("params", m.name), "validation", TypeAdapter(m.params)) for m in methods),
         *((("result", m.name), "serialization", m.result) for m in methods),
         *((("event", t.name), "serialization", TypeAdapter(t.payload)) for t in topics),
+        *((("sent", n.name), "serialization", TypeAdapter(n.params)) for n in notifications),
     ]
     schemas, definitions = TypeAdapter.json_schemas(inputs, ref_template=REF + "{model}")
     components: dict[str, Schema] = definitions.get("$defs", {})
@@ -64,6 +67,14 @@ def openrpc(table: MethodTable) -> Schema:
                 for t in topics
             ],
         },
+        "x-notifications": [
+            {
+                "name": n.name,
+                "summary": n.summary,
+                "params": schemas[(("sent", n.name), "serialization")],
+            }
+            for n in notifications
+        ],
     }
 
 
@@ -166,11 +177,21 @@ def breaking_changes(released: Schema, current: Schema) -> list[str]:
             problems.append(f"method {old['name']} no longer accepts the params it accepted")
         if not compatible(old["result"]["schema"], new["result"]["schema"], output=True):
             problems.append(f"method {old['name']} changed its result")
-    topics = {topic["name"]: topic for topic in current["x-events"]["topics"]}
-    for old in released["x-events"]["topics"]:
-        new = topics.get(old["name"])
-        if new is None:
-            problems.append(f"event topic {old['name']} was removed")
-        elif not compatible(old["payload"], new["payload"], output=True):
-            problems.append(f"event topic {old['name']} changed its payload")
+    sent = (
+        ("event topic", "payload", released["x-events"]["topics"], current["x-events"]["topics"]),
+        (
+            "notification",
+            "params",
+            released.get("x-notifications", []),
+            current.get("x-notifications", []),
+        ),
+    )
+    for what, key, olds, news in sent:
+        by_name = {new["name"]: new for new in news}
+        for old in olds:
+            new = by_name.get(old["name"])
+            if new is None:
+                problems.append(f"{what} {old['name']} was removed")
+            elif not compatible(old[key], new[key], output=True):
+                problems.append(f"{what} {old['name']} changed its {key}")
     return problems

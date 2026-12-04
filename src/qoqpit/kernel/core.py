@@ -24,6 +24,7 @@ from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
 from qoqpit.kernel.settings import Device, SettingChanged, SettingInfo, Settings
+from qoqpit.kernel.terminals import CHANGED, Terminals
 
 NAME = "qoqpit"
 SETTINGS_CHANGED = "kernel.settings.changed"
@@ -142,6 +143,9 @@ class Kernel:
         self.contributions = Contributions()
         folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])
         self.plugins = Plugins(self, folders)
+        self.terminals = Terminals(
+            self.contributions, lambda change: self.events.publish(CHANGED, change)
+        )
         self._started = False
         self._declare()
 
@@ -165,6 +169,7 @@ class Kernel:
         self._declare_plugins()
         self._declare_agent_kinds()
         self._declare_harnesses()
+        self.terminals.declare(self.table.namespace("kernel"))
 
     def _declare_own(self) -> None:
         kernel, rpc = self.table.namespace("kernel"), self.table.namespace("rpc")

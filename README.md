@@ -1,6 +1,6 @@
 # qoqpit
 
-Qoqpit is a minimal kernel for building agent-based applications. It is meant to start agent harnesses in different places, let the agents message each other, define specialised agents by their instructions, and provide the page skeleton, settings and voice, with everything else a plugin. All of that is planned on the [task board](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki); so far the kernel starts, serves its public API, loads plugins and runs terminals on this computer in tmux.
+Qoqpit is a minimal kernel for building agent-based applications. It is meant to start agent harnesses in different places, let the agents message each other, define specialised agents by their instructions, and provide the page skeleton, settings and voice, with everything else a plugin. All of that is planned on the [task board](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki); so far the kernel starts, serves its public API, loads plugins and runs terminals on this computer in tmux, which clients watch and type into through the API.
 
 ## Run it
 
@@ -27,6 +27,8 @@ curl -d '{"jsonrpc":"2.0","id":1,"method":"kernel.info"}' http://127.0.0.1:7800/
 The kernel takes requests without an `Origin` header (programs) and from its own page; a page from any other origin is refused. A WebSocket client that falls 256 messages behind is disconnected with a reason; the kernel keeps at most 1000 events, of at most 4 MiB together, for clients that reconnect.
 
 Settings are read and written through the same API. `kernel.settings.list` returns every declared setting with its type, default, label, description and current value. `kernel.settings.get`, `kernel.settings.set` and `kernel.settings.reset` take its `key`. A value that does not fit the setting's type is refused with the reason. Each change is published as a `kernel.settings.changed` event. A device setting (one browser or app only) needs the `device` id the client chooses. A change of it goes only to the clients that named that device in `kernel.subscribe`, live and when replayed. A secret is never sent back, by a read or by an event; `isSet` says whether one is stored. Settings are kept in `settings.json` and secrets in `secrets.json`, both readable by the owner only.
+
+Terminals are reached the same way wherever they run. `kernel.terminals.list` lists the terminals of every place, and every place, with the reason one cannot be reached; `kernel.terminals.start` and `kernel.terminals.end` start and end one, and each change is published as `kernel.terminals.changed`. `kernel.terminals.send` types bytes into a terminal, in the order requests arrive, and `kernel.terminals.resize` resizes it to the most recent size asked for. On the WebSocket, `kernel.terminals.watch` delivers `kernel.terminals.output` notifications: the whole current screen first (`screen`), then output as it comes. Bytes travel as standard base64. A client that falls behind costs the kernel at most one screen of 2 MiB and 1 MiB of output per watched terminal; the kernel then drops that client's backlog and sends it the current screen again once it reads, while other clients are not slowed. A larger screen is not sent (`screenTooLarge`).
 
 ## Plugins
 
