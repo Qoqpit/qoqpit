@@ -1,0 +1,326 @@
+"""A scripted fake harness, and the steps a script is made of.
+
+A test tells a fake session which states and events to produce by playing steps:
+
+    async with harness.open(running, place) as session:
+        await session.send("Fix the test")
+        harness.session(running.session).play(
+            Takes("Fix the test"),
+            Says("Fixed.", Usage("r1", "fake-small", fresh_input=10, output=3)),
+            Finishes(),
+        )
+
+Given `answer`, the fake plays it by itself for every message it takes. It needs no
+terminal and no real agent, and it never touches the place it is opened in.
+"""
+
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+import anyio
+
+from qoqpit.kernel.harnesses import (
+    Activity,
+    AgentState,
+    Capabilities,
+    ConversationEvent,
+    Delivery,
+    Launch,
+    LaunchRequest,
+    Model,
+    Running,
+    SessionEndedError,
+    Usage,
+    WaitingFor,
+)
+from qoqpit.kernel.places import Place
+
+
+@dataclass(frozen=True)
+class Takes:
+    """The agent takes a message of the person's and starts working on it."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class Says:
+    """The agent writes words, as part of a reply."""
+
+    text: str
+    usage: Usage
+
+
+@dataclass(frozen=True)
+class Asks:
+    """The agent asks the person a question, as part of a reply."""
+
+    text: str
+    usage: Usage
+
+
+@dataclass(frozen=True)
+class Calls:
+    """The agent calls a tool, with its input as JSON, as part of a reply."""
+
+    tool: str
+    input: str
+    call: str
+    usage: Usage
+
+
+@dataclass(frozen=True)
+class AsksPermission:
+    """The agent calls a tool and waits for the person to allow it."""
+
+    tool: str
+    input: str
+    call: str
+    usage: Usage
+
+
+@dataclass(frozen=True)
+class Returns:
+    """A tool call returns its output."""
+
+    call: str
+    output: str
+    error: bool = False
+
+
+@dataclass(frozen=True)
+class Finishes:
+    """The turn ends, and the harness reports its agent idle."""
+
+
+@dataclass(frozen=True)
+class Interrupted:
+    """The turn ends because the agent was told to stop."""
+
+
+@dataclass(frozen=True)
+class Ends:
+    """The agent's program ends."""
+
+
+Step = Takes | Says | Asks | Calls | AsksPermission | Returns | Finishes | Interrupted | Ends
+Answer = Callable[[str], Sequence[Step]]
+"""What an agent does with a message it takes, after taking it."""
+
+CAPABILITIES = Capabilities(
+    terminal=False,
+    resume=True,
+    reports_state=True,
+    models=(Model("fake-small", "Fake small"), Model("fake-large", "Fake large")),
+)
+
+
+class Log[T]:
+    """Items in order, read from any position and then followed as they come."""
+
+    def __init__(self) -> None:
+        self.items: list[T] = []
+        self.closed = False
+        self._changed: anyio.Event | None = None
+
+    def add(self, item: T) -> None:
+        self.items.append(item)
+        self._wake()
+
+    def close(self) -> None:
+        self.closed = True
+        self._wake()
+
+    def _wake(self) -> None:
+        if self._changed is not None:
+            self._changed.set()
+            self._changed = None
+
+    async def follow(self, start: int) -> AsyncIterator[T]:
+        index = start
+        while True:
+            while index < len(self.items):
+                yield self.items[index]
+                index += 1
+            if self.closed:
+                return
+            if self._changed is None:
+                self._changed = anyio.Event()
+            await self._changed.wait()
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+class FakeSession:
+    """One session of the fake harness: what it was told to produce, and what it was
+    given. `received` holds every message sent to it and `stops` counts the times it
+    was told to stop while working."""
+
+    def __init__(self, id: str, conversation: str, answer: Answer | None) -> None:
+        self.id = id
+        self.received: list[str] = []
+        self.queue: list[str] = []
+        self.stops = 0
+        self._conversation = conversation
+        self._answer = answer
+        self._events: Log[ConversationEvent] = Log()
+        self._states: Log[AgentState] = Log()
+        self._states.add(AgentState("idle", now()))
+        self._usage: dict[str, Usage] = {}
+        self._asked = False
+
+    def play(self, *steps: Step) -> None:
+        for step in steps:
+            self._play(step)
+
+    def _play(self, step: Step) -> None:
+        match step:
+            case Takes(text):
+                if text in self.queue:
+                    self.queue.remove(text)
+                self._events.add(ConversationEvent(self._next_id(), "person", now(), text))
+                self._become("working")
+            case Says(text, usage) | Asks(text, usage):
+                reply = self._count(usage)
+                self._events.add(
+                    ConversationEvent(self._next_id(), "assistant", now(), text, reply)
+                )
+                self._asked = isinstance(step, Asks)
+            case Calls(tool, text, call, usage) | AsksPermission(tool, text, call, usage):
+                reply = self._count(usage)
+                id = self._next_id()
+                self._events.add(ConversationEvent(id, "tool-call", now(), text, reply, tool, call))
+                if isinstance(step, AsksPermission):
+                    self._become("waiting", "permission")
+            case Returns(call, output, error):
+                id = self._next_id()
+                self._events.add(
+                    ConversationEvent(id, "tool-result", now(), output, call=call, error=error)
+                )
+                self._become("working")
+            case Finishes() | Interrupted():
+                asked = self._asked and isinstance(step, Finishes)
+                self._become(*(("waiting", "question") if asked else ("idle", None)))
+                self._take_queued()
+            case Ends():
+                self._become("ended")
+                self._events.close()
+                self._states.close()
+
+    def _next_id(self) -> str:
+        return f"{self.id}-{len(self._events.items) + 1}"
+
+    def _count(self, usage: Usage) -> str:
+        self._usage[usage.reply] = usage
+        return usage.reply
+
+    def _become(self, activity: Activity, waiting_for: WaitingFor | None = None) -> None:
+        current = self._states.items[-1]
+        if activity == "working":
+            self._asked = False
+        if (current.activity, current.waiting_for) != (activity, waiting_for):
+            self._states.add(AgentState(activity, now(), waiting_for))
+
+    def _take_queued(self) -> None:
+        if self._answer is not None and self.queue:
+            self._take(self.queue[0])
+
+    def _take(self, text: str) -> None:
+        assert self._answer is not None
+        self.play(Takes(text), *self._answer(text))
+
+    @property
+    def _activity(self) -> Activity:
+        return self._states.items[-1].activity
+
+    async def state(self) -> AgentState:
+        return self._states.items[-1]
+
+    def states(self) -> AsyncIterator[AgentState]:
+        return self._states.follow(len(self._states.items) - 1)
+
+    def events(self, after: str | None = None) -> AsyncIterator[ConversationEvent]:
+        ids = [event.id for event in self._events.items]
+        if after is not None and after not in ids:
+            raise ValueError(f"no event {after!r}")
+        return self._events.follow(0 if after is None else ids.index(after) + 1)
+
+    async def usage(self) -> list[Usage]:
+        return list(self._usage.values())
+
+    async def conversation(self) -> str | None:
+        return self._conversation
+
+    async def send(self, text: str) -> Delivery:
+        if self._activity == "ended":
+            raise SessionEndedError(self.id)
+        self.received.append(text)
+        if self._activity == "working":
+            self.queue.append(text)
+            return "queued"
+        if self._answer is not None:
+            self._take(text)
+        return "delivered"
+
+    async def stop(self) -> None:
+        if self._activity == "working":
+            self.stops += 1
+            if self._answer is not None:
+                self.play(Interrupted())
+
+
+class FakeHarness:
+    """A harness whose sessions do what the test plays, kept by session id so that a
+    session opened again delivers the same conversation."""
+
+    def __init__(
+        self,
+        id: str = "fake",
+        name: str = "Fake",
+        capabilities: Capabilities = CAPABILITIES,
+        answer: Answer | None = None,
+    ) -> None:
+        self._id, self._name, self._capabilities = id, name, capabilities
+        self._answer = answer
+        self.sessions: dict[str, FakeSession] = {}
+
+    @property
+    def id(self) -> str:
+        return self._id
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def capabilities(self) -> Capabilities:
+        return self._capabilities
+
+    async def launch(self, request: LaunchRequest, place: Place) -> Launch:  # noqa: ARG002 - the fake prepares no files
+        offered = {model.id for model in self._capabilities.models}
+        if request.model is not None and request.model not in offered:
+            raise ValueError(f"{self._id} offers no model {request.model!r}")
+        if request.resume is not None and not self._capabilities.resume:
+            raise ValueError(f"{self._id} cannot resume a conversation")
+        conversation = request.resume or f"conversation-{request.session}"
+        command = ["fake-agent", "--conversation", conversation]
+        if request.model is not None:
+            command += ["--model", request.model]
+        return Launch(command, request.folder, {"FAKE_SESSION": request.session}, conversation)
+
+    @asynccontextmanager
+    async def open(self, running: Running, place: Place) -> AsyncIterator[FakeSession]:  # noqa: ARG002 - the fake reads nothing from the place
+        session = self.sessions.get(running.session)
+        if session is None:
+            conversation = running.launch.conversation or f"conversation-{running.session}"
+            session = FakeSession(running.session, conversation, self._answer)
+            self.sessions[running.session] = session
+        yield session
+
+    def session(self, id: str) -> FakeSession:
+        """The session `id`, once opened, for a test to play steps in."""
+        return self.sessions[id]

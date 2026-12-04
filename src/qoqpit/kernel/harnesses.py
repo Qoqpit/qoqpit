@@ -1,0 +1,225 @@
+"""Harnesses: the programs agents run in, described by what each delivers.
+
+A harness delivers how to start and resume a session, its agent's state, its
+conversation, its token use, a way to give the agent a message and a way to stop
+the agent's turn. Each harness chooses where it takes them from: a terminal and the
+harness's own files, the harness's own reports (hooks), or an agent control protocol.
+A terminal is a capability a harness declares, never one the kernel assumes. A
+harness reaches the place its agent runs in only through `Place`.
+"""
+
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Literal, Protocol, runtime_checkable
+
+from qoqpit.kernel.kinds import Kind
+from qoqpit.kernel.places import Place, TerminalSpec
+
+Activity = Literal["working", "idle", "waiting", "ended"]
+WaitingFor = Literal["question", "permission"]
+EventKind = Literal["person", "assistant", "tool-call", "tool-result"]
+Delivery = Literal["delivered", "queued"]
+
+
+class HarnessError(Exception):
+    pass
+
+
+class SessionEndedError(HarnessError):
+    """The session's agent has ended; it takes no more messages."""
+
+
+@dataclass(frozen=True)
+class Model:
+    id: str
+    """The model's id as the harness is given it."""
+    name: str
+    """One line for people."""
+
+
+@dataclass(frozen=True)
+class Capabilities:
+    """What a harness can do, declared once."""
+
+    terminal: bool
+    """Whether its agent runs in a terminal a person can attach to."""
+    resume: bool
+    """Whether it can start a session from an earlier conversation."""
+    reports_state: bool
+    """Whether the harness itself reports its agent's state, rather than it being read
+    off the agent's screen or files."""
+    models: Sequence[Model] = ()
+
+
+@dataclass(frozen=True)
+class LaunchRequest:
+    session: str
+    """The kernel's id of the session."""
+    folder: str
+    """The working folder, in the place's file system."""
+    model: str | None = None
+    """One of the harness's models; None for its own default."""
+    instructions: str | None = None
+    """The instructions of the session's kind of agent."""
+    resume: str | None = None
+    """The conversation to resume, for a harness that can."""
+
+
+@dataclass(frozen=True)
+class Launch:
+    """What to run in a place to start a session."""
+
+    command: Sequence[str]
+    """The program and its arguments, not a shell line."""
+    folder: str
+    environment: Mapping[str, str] = field(default_factory=dict)
+    conversation: str | None = None
+    """The conversation's id, when the harness fixes it at launch."""
+
+    def __post_init__(self) -> None:
+        if not self.command:
+            raise ValueError("a launch needs a command")
+
+    def terminal(self, name: str, width: int = 80, height: int = 24) -> TerminalSpec:
+        """The terminal that runs this launch, for a harness that declares one."""
+        return TerminalSpec(name, self.command, self.folder, self.environment, width, height)
+
+
+@dataclass(frozen=True)
+class Running:
+    """A session that was launched: what a harness opens to deliver its state and
+    conversation."""
+
+    session: str
+    launch: Launch
+    terminal: str | None = None
+    """The place's terminal it runs in, for a harness that declares one."""
+
+
+@dataclass(frozen=True)
+class AgentState:
+    activity: Activity
+    since: datetime
+    """When the activity began."""
+    waiting_for: WaitingFor | None = None
+    """What the agent waits for, while it waits for the person."""
+
+    def __post_init__(self) -> None:
+        if (self.activity == "waiting") != (self.waiting_for is not None):
+            raise ValueError("an agent waits for something exactly while it is waiting")
+
+
+@dataclass(frozen=True)
+class Usage:
+    """The tokens of one reply, by kind, and the model that wrote it."""
+
+    reply: str
+    """The reply's id, the same for every part of the reply."""
+    model: str
+    fresh_input: int = 0
+    cache_write: int = 0
+    cache_read: int = 0
+    output: int = 0
+
+    @property
+    def input(self) -> int:
+        """The input as the person sees it: fresh input, cache writes and cache reads."""
+        return self.fresh_input + self.cache_write + self.cache_read
+
+
+@dataclass(frozen=True)
+class ConversationEvent:
+    """One event of a conversation.
+
+    `person`: the person's message, in `text`. `assistant`: the agent's words, in
+    `text`. `tool-call`: the agent calls `tool` with its input in `text`, as
+    JSON. `tool-result`: the output of the call `call`, in `text`.
+    """
+
+    id: str
+    """Stable: the same event has the same id every time it is read."""
+    kind: EventKind
+    at: datetime
+    text: str = ""
+    reply: str | None = None
+    """For the agent's words and tool calls: the reply they are part of."""
+    tool: str | None = None
+    call: str | None = None
+    """For a tool call and its result: the call's id."""
+    error: bool = False
+    """For a tool result: whether the tool failed."""
+
+
+@runtime_checkable
+class HarnessSession(Protocol):
+    """One launched session, as its harness delivers it.
+
+    A message to an agent that is working is queued by the harness, and the person's
+    message appears in the conversation once, when the agent takes it. A turn that
+    ends with a question to the person is waiting for the person, even where the
+    harness itself calls it idle.
+    """
+
+    async def state(self) -> AgentState: ...
+
+    def states(self) -> AsyncIterator[AgentState]:
+        """The current state, then each new one as it comes; ends after `ended`."""
+        ...
+
+    def events(self, after: str | None = None) -> AsyncIterator[ConversationEvent]:
+        """Every event after the event `after`, or from the start, in order, then each
+        new one as it comes; ends once the agent has ended and every event was given.
+        `ValueError` when there is no event `after`."""
+        ...
+
+    async def usage(self) -> list[Usage]:
+        """The usage of every reply so far, once per reply, in order."""
+        ...
+
+    async def conversation(self) -> str | None:
+        """The id to resume this conversation from; None while there is none yet."""
+        ...
+
+    async def send(self, text: str) -> Delivery:
+        """Give the agent a message: `delivered` when it was not working, `queued` when
+        the harness holds it until the agent takes it. `SessionEndedError` after the end."""
+        ...
+
+    async def stop(self) -> None:
+        """Stop the agent's current turn; nothing when it is not working."""
+        ...
+
+
+@runtime_checkable
+class Harness(Protocol):
+    """A harness.
+
+    `id` is lowercase letters, digits and dashes, starting with a letter; `name` is one
+    line for people.
+    """
+
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def capabilities(self) -> Capabilities: ...
+
+    async def launch(self, request: LaunchRequest, place: Place) -> Launch:
+        """What to run in `place` to start the session, or resume it from
+        `request.resume`; `ValueError` for a model it does not offer or a resume it
+        cannot do. Files the launch needs are prepared in the place here, under the
+        session's id."""
+        ...
+
+    def open(self, running: Running, place: Place) -> AbstractAsyncContextManager[HarnessSession]:
+        """Deliver a launched session for as long as the context lasts. A session may be
+        opened again, after the kernel restarts, and delivers the same conversation."""
+        ...
+
+
+HARNESSES: Kind[Harness] = Kind("harnesses", Harness, lambda harness: harness.id)

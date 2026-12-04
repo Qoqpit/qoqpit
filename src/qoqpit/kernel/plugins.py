@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from qoqpit.kernel.agent_kinds import AGENT_KINDS
 from qoqpit.kernel.api.table import API_VERSION, NAMESPACE, ApiModel, H, Topic
+from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.places import PLACES
 from qoqpit.kernel.settings import Setting
@@ -35,7 +36,7 @@ BUILT_IN = Path(__file__).parents[1] / "plugins"
 RESERVED = {"kernel", "rpc"}
 ENABLED = "enabled"
 """The setting `<plugin id>.enabled`, kept by the kernel: whether the plugin starts enabled."""
-KINDS: dict[str, Kind[Any]] = {kind.name: kind for kind in (AGENT_KINDS, PLACES)}
+KINDS: dict[str, Kind[Any]] = {kind.name: kind for kind in (AGENT_KINDS, PLACES, HARNESSES)}
 
 State = Literal["enabled", "disabled", "failed"]
 

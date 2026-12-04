@@ -8,10 +8,10 @@ Qoqpit is a minimal kernel for building agent-based applications. The task board
 - `src/qoqpit/kernel/api/` is the one public API: the method table (`table.py`), JSON-RPC (`rpc.py`), events (`events.py`), the OpenRPC schema and its compatibility check (`schema.py`), and HTTP with the WebSocket (`web.py`).
 - `src/qoqpit/kernel/settings.py` is the settings store. A setting is described once as a `Setting` (name, type, default, label, description, scope, secret, choices) and declared with `kernel.settings.declare(owner, setting)` as `<owner>.<name>` and read with its type through `kernel.settings.value` and `watch`; a plugin does the same through `plugin.setting(setting)`, `value` and `watch`, and its declarations go when it is disabled. Clients use the `kernel.settings.*` methods; an event meant for one device (`EventHub.publish(..., device=)`) reaches only the subscribers that named it.
 - `schema/openrpc-v1.json` is the committed snapshot of the API's schema; `schema/released/` holds the schema of each release as released.
-- `src/qoqpit/kernel/plugins.py` finds, enables and disables plugins; `kinds.py` is the mechanism behind every kind of contribution, and each kind has its contract in one module (`agent_kinds.py`, `places.py`).
+- `src/qoqpit/kernel/plugins.py` finds, enables and disables plugins; `kinds.py` is the mechanism behind every kind of contribution, and each kind has its contract in one module (`agent_kinds.py`, `places.py`, `harnesses.py`).
 - `src/qoqpit/plugins/` holds the built-in plugins, one folder with a `plugin.toml` each. A plugin imports only `qoqpit.plugin_api` and reaches the kernel and other plugins only through the public API.
 - `src/qoqpit/testing/` holds each kind's shared contract suite and fake, for tests only.
-- `docs/plugins.md` is the guide to writing a plugin; `tests/` builds its examples from the guide's code blocks, so keep them working.
+- `docs/plugins.md` is the guide to writing a plugin, and `docs/harnesses.md` to writing a harness plugin; `tests/` builds their examples from the guides' code blocks, and runs the harness guide's example through the harness contract suite, so keep them working.
 - `src/qoqpit/page/` holds the page served to the browser.
 - `src/qoqpit/remote/` holds the code that runs on a machine other than the kernel's.
 - `tests/` holds the tests; `tests/kernel.py` starts the kernel as a separate process the way a person does.
@@ -39,6 +39,7 @@ The page, a phone app and every plugin use the same API, JSON-RPC 2.0 over `POST
 
 - Every kind of contribution has a written contract (a runtime-checkable protocol in its module), a fake, and one contract suite in `src/qoqpit/testing/` that the fake and every real implementation pass by naming themselves in a subclass. The suite knows only the contract and the public API. `uv run pytest tests/contracts` runs every suite.
 - A new kind is a `Kind` in its contract module, added to `KINDS` in `plugins.py`.
+- A harness is reached only through the contract in `harnesses.py`, and a place only through `places.py`. No code outside a harness plugin names a harness (`tests/test_harnesses.py` searches `src/qoqpit` for the names). The harness suite drives a harness through a driver of its own, which plays the suite's steps in the harness's source; code built on harnesses is tested with `FakeHarness`.
 - A plugin's methods and topics are `<plugin id>.<name>`; `kernel` and `rpc` are reserved. Disabling a plugin withdraws everything it registered.
 
 ## Checks
@@ -50,6 +51,6 @@ In a new checkout, run `git config core.hooksPath .githooks` once: the pre-push 
 - import boundaries (import-linter, `[tool.importlinter]`): the kernel imports no plugin and nothing from the page, only tests import `qoqpit.testing`, and `qoqpit.remote` imports nothing else of Qoqpit;
 - declared dependencies are the imported ones (deptry);
 - `scripts/rules.py` (`[tool.qoqpit.checks]`): at most 500 lines per module; a plugin's module imports nothing of Qoqpit but `qoqpit.plugin_api` (it is loaded from its folder, so import-linter does not see it); `src/qoqpit/remote/` imports the standard library only; a `# noqa`, `# type: ignore` or `# pragma: no cover` names its rule and gives a reason on the same line (`# noqa: BLE001 - why`), and an unused one fails in Ruff or mypy;
-- the tests, with branch coverage of at least 94% (`fail_under`); raise the floor when coverage grows, never lower it.
+- the tests, with branch coverage of at least 95% (`fail_under`); raise the floor when coverage grows, never lower it.
 
 Fix the code rather than suppress a rule; suppress only where the rule is wrong for that line. Look up the current documentation of every tool and package before using it.

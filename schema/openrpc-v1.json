@@ -61,6 +61,83 @@
         "title": "AgentKindList",
         "type": "object"
       },
+      "CapabilitiesInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelInfo"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "reportsState": {
+            "title": "Reportsstate",
+            "type": "boolean"
+          },
+          "resume": {
+            "title": "Resume",
+            "type": "boolean"
+          },
+          "terminal": {
+            "title": "Terminal",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "terminal",
+          "resume",
+          "reportsState",
+          "models"
+        ],
+        "title": "CapabilitiesInfo",
+        "type": "object"
+      },
+      "HarnessInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": {
+            "$ref": "#/components/schemas/CapabilitiesInfo"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "plugin": {
+            "title": "Plugin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "plugin",
+          "capabilities"
+        ],
+        "title": "HarnessInfo",
+        "type": "object"
+      },
+      "HarnessList": {
+        "additionalProperties": false,
+        "properties": {
+          "harnesses": {
+            "items": {
+              "$ref": "#/components/schemas/HarnessInfo"
+            },
+            "title": "Harnesses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "harnesses"
+        ],
+        "title": "HarnessList",
+        "type": "object"
+      },
       "Instructions": {
         "additionalProperties": false,
         "properties": {
@@ -98,6 +175,25 @@
           "apiVersion"
         ],
         "title": "KernelInfo",
+        "type": "object"
+      },
+      "ModelInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ModelInfo",
         "type": "object"
       },
       "NoParams": {
@@ -567,6 +663,18 @@
         }
       },
       "summary": "The kinds of agents the enabled plugins give."
+    },
+    {
+      "name": "kernel.harnesses.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/HarnessList"
+        }
+      },
+      "summary": "The harnesses the enabled plugins give, with what each can do."
     },
     {
       "name": "kernel.info",

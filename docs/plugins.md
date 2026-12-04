@@ -1,6 +1,6 @@
 # Writing a plugin
 
-A plugin adds to Qoqpit without changing the kernel. This guide shows the kinds of contribution delivered so far: **kinds of agents**, given in both ways a plugin can give things, by files and by Python code, and **places of work**, given by code. It is all you need to read.
+A plugin adds to Qoqpit without changing the kernel. This guide shows the kinds of contribution delivered so far: **kinds of agents**, given in both ways a plugin can give things, by files and by Python code, and **places of work**, given by code. It is all you need to read, except for a harness, which has a guide of its own: [Writing a harness plugin](harnesses.md).
 
 ## Where plugins live
 

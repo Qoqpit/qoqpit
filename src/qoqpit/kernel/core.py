@@ -20,6 +20,7 @@ from qoqpit.kernel.api.table import (
     NoParams,
     RpcError,
 )
+from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
 from qoqpit.kernel.settings import Device, SettingChanged, SettingInfo, Settings
@@ -103,6 +104,29 @@ class SettingWrite(ApiModel):
     device: Device | None = None
 
 
+class ModelInfo(ApiModel):
+    id: str
+    name: str
+
+
+class CapabilitiesInfo(ApiModel):
+    terminal: bool
+    resume: bool
+    reports_state: bool
+    models: list[ModelInfo]
+
+
+class HarnessInfo(ApiModel):
+    id: str
+    name: str
+    plugin: str
+    capabilities: CapabilitiesInfo
+
+
+class HarnessList(ApiModel):
+    harnesses: list[HarnessInfo]
+
+
 class Kernel:
     """The kernel, with the built-in plugins and, given its data directory, the person's."""
 
@@ -140,6 +164,7 @@ class Kernel:
         self._declare_own()
         self._declare_plugins()
         self._declare_agent_kinds()
+        self._declare_harnesses()
 
     def _declare_own(self) -> None:
         kernel, rpc = self.table.namespace("kernel"), self.table.namespace("rpc")
@@ -270,3 +295,28 @@ class Kernel:
         async def reset_setting(params: SettingKey) -> SettingInfo:
             """Return a setting to its default."""
             return await self.settings.reset(params.key, params.device)
+
+    def _declare_harnesses(self) -> None:
+        kernel = self.table.namespace("kernel")
+
+        @kernel.method("harnesses.list")
+        async def list_harnesses(_params: NoParams) -> HarnessList:
+            """The harnesses the enabled plugins give, with what each can do."""
+            harnesses = []
+            for id, contribution in sorted(self.contributions.of(HARNESSES).items()):
+                capabilities = contribution.implementation.capabilities
+                models = [ModelInfo(id=model.id, name=model.name) for model in capabilities.models]
+                harnesses.append(
+                    HarnessInfo(
+                        id=id,
+                        name=contribution.implementation.name,
+                        plugin=contribution.plugin,
+                        capabilities=CapabilitiesInfo(
+                            terminal=capabilities.terminal,
+                            resume=capabilities.resume,
+                            reports_state=capabilities.reports_state,
+                            models=models,
+                        ),
+                    )
+                )
+            return HarnessList(harnesses=harnesses)

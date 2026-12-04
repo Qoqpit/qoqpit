@@ -4,13 +4,14 @@ import re
 from pathlib import Path
 
 GUIDE = Path(__file__).parents[1] / "docs" / "plugins.md"
+HARNESS_GUIDE = GUIDE.with_name("harnesses.md")
 NAMED_BLOCK = re.compile(r"^```\w+ (\S+)\n(.*?)^```$", re.MULTILINE | re.DOTALL)
 
 
-def write_guide_examples(plugins: Path) -> list[str]:
-    """Write every code block of the guide that names a file; return the folders."""
+def write_guide_examples(plugins: Path, guide: Path = GUIDE) -> list[str]:
+    """Write every code block of a guide that names a file; return the folders."""
     folders = []
-    for name, text in NAMED_BLOCK.findall(GUIDE.read_text()):
+    for name, text in NAMED_BLOCK.findall(guide.read_text()):
         path = plugins / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)

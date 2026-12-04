@@ -1,0 +1,425 @@
+"""The contract tests every harness passes.
+
+A harness runs the suite by naming itself and a driver, which plays the suite's steps
+(`qoqpit.testing.fake_harness`) in the harness's own source: its files and reports in
+the place, or its protocol. The fake harness's driver plays them on the fake itself; a
+real harness's driver writes what the real program would write.
+
+    class TestMyHarness(HarnessContract):
+        @pytest.fixture
+        def harness(self) -> Harness:
+            return MyHarness()
+
+        @pytest.fixture
+        def drive(self, harness: Harness, place: Place) -> Drive:
+            return lambda running: MyDriver(place, running)
+
+The place is a `FakePlace` unless the subclass names another. The suite knows only the
+harness and place contracts and the public API; it starts a terminal only for a
+harness that declares one.
+"""
+
+import json
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from itertools import pairwise
+from typing import Protocol
+
+import anyio
+import pytest
+
+from qoqpit.kernel.agent_kinds import ID
+from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.harnesses import (
+    HARNESSES,
+    Activity,
+    AgentState,
+    ConversationEvent,
+    Harness,
+    HarnessSession,
+    LaunchRequest,
+    Running,
+    SessionEndedError,
+    Usage,
+    WaitingFor,
+)
+from qoqpit.kernel.places import Place, TerminalSpec
+from qoqpit.testing.fake_harness import (
+    Asks,
+    AsksPermission,
+    Calls,
+    Ends,
+    Finishes,
+    Interrupted,
+    Returns,
+    Says,
+    Step,
+    Takes,
+)
+from qoqpit.testing.places import FakePlace
+
+TIMEOUT = 5
+"""Seconds a harness has to deliver what its source produced."""
+
+FIX = "Fix the failing test, please."
+ALSO = "Also run the linter."
+MODEL = "contract-model"
+
+
+class Driver(Protocol):
+    """Plays steps in a harness's source, and tells what the harness gave its agent."""
+
+    async def play(self, *steps: Step) -> None: ...
+
+    async def received(self) -> list[str]:
+        """The messages the agent was given, in order."""
+        ...
+
+    async def stops(self) -> int:
+        """The times the agent was told to stop its turn."""
+        ...
+
+
+Drive = Callable[[Running], Driver]
+"""Makes the driver of a session that was launched and opened."""
+
+
+def usage(reply: str, output: int = 5) -> Usage:
+    return Usage(reply, MODEL, fresh_input=10, cache_write=20, cache_read=30, output=output)
+
+
+async def take(events: AsyncIterator[ConversationEvent], count: int) -> list[ConversationEvent]:
+    with anyio.fail_after(TIMEOUT):
+        return [await anext(events) for _ in range(count)]
+
+
+async def until_text(
+    events: AsyncIterator[ConversationEvent], text: str
+) -> list[ConversationEvent]:
+    """Every event up to and including the first with `text`."""
+    taken = []
+    with anyio.fail_after(TIMEOUT):
+        async for event in events:
+            taken.append(event)
+            if event.text == text:
+                return taken
+    pytest.fail(f"the events ended before {text!r}")
+
+
+async def until(
+    session: HarnessSession, activity: Activity, waiting_for: WaitingFor | None = None
+) -> AgentState:
+    with anyio.fail_after(TIMEOUT):
+        async for state in session.states():
+            if (state.activity, state.waiting_for) == (activity, waiting_for):
+                return state
+    pytest.fail(f"the states ended before {activity}")
+
+
+async def to_the_end[T](items: AsyncIterator[T]) -> list[T]:
+    with anyio.fail_after(TIMEOUT):
+        return [item async for item in items]
+
+
+def told(events: list[ConversationEvent]) -> list[tuple[str, str]]:
+    return [(event.kind, event.text) for event in events]
+
+
+class HarnessContract:
+    @pytest.fixture
+    def harness(self) -> Harness:
+        raise NotImplementedError("a subclass names the implementation in this fixture")
+
+    @pytest.fixture
+    def place(self) -> Place:
+        return FakePlace()
+
+    @pytest.fixture
+    def drive(self, harness: Harness, place: Place) -> Drive:
+        raise NotImplementedError("a subclass names its driver in this fixture")
+
+    @pytest.fixture
+    def anyio_backend(self) -> str:
+        return "asyncio"
+
+    @asynccontextmanager
+    async def started(
+        self, harness: Harness, place: Place, drive: Drive, request: LaunchRequest | None = None
+    ) -> AsyncIterator[tuple[HarnessSession, Driver]]:
+        """Launch a session as the kernel will, open it and make its driver."""
+        request = request or LaunchRequest("contract", "/work/contract")
+        launch = await harness.launch(request, place)
+        terminal = None
+        if harness.capabilities.terminal:
+            terminal = (await place.start(launch.terminal(request.session))).name
+        running = Running(request.session, launch, terminal)
+        async with harness.open(running, place) as session:
+            yield session, drive(running)
+
+    def test_follows_the_protocol(self, harness: Harness) -> None:
+        assert isinstance(harness, Harness)
+
+    def test_its_id_and_name(self, harness: Harness) -> None:
+        assert ID.fullmatch(harness.id)
+        assert harness.name.strip()
+        assert "\n" not in harness.name
+
+    def test_its_models_have_distinct_ids_and_one_line_names(self, harness: Harness) -> None:
+        models = harness.capabilities.models
+
+        assert len({model.id for model in models}) == len(models)
+        assert all(model.name.strip() and "\n" not in model.name for model in models)
+
+    @pytest.mark.anyio
+    async def test_the_public_api_lists_it_once_contributed(self, harness: Harness) -> None:
+        kernel = Kernel()
+        kernel.contributions.add(HARNESSES, "contract", harness)
+
+        listed = await kernel.call("kernel.harnesses.list")
+
+        capabilities = harness.capabilities
+        assert {
+            "id": harness.id,
+            "name": harness.name,
+            "plugin": "contract",
+            "capabilities": {
+                "terminal": capabilities.terminal,
+                "resume": capabilities.resume,
+                "reportsState": capabilities.reports_state,
+                "models": [{"id": model.id, "name": model.name} for model in capabilities.models],
+            },
+        } in listed["harnesses"]
+
+    @pytest.mark.anyio
+    async def test_a_launch_runs_in_the_requested_folder(
+        self, harness: Harness, place: Place
+    ) -> None:
+        launch = await harness.launch(LaunchRequest("s1", "/work/s1"), place)
+
+        assert launch.command
+        assert launch.folder == "/work/s1"
+        assert isinstance(launch.terminal("s1"), TerminalSpec)
+
+    @pytest.mark.anyio
+    async def test_a_launch_takes_each_model_it_offers(
+        self, harness: Harness, place: Place
+    ) -> None:
+        for model in harness.capabilities.models:
+            assert (await harness.launch(LaunchRequest("s1", "/work", model.id), place)).command
+
+    @pytest.mark.anyio
+    async def test_a_launch_refuses_a_model_it_does_not_offer(
+        self, harness: Harness, place: Place
+    ) -> None:
+        with pytest.raises(ValueError, match="no-such-model"):
+            await harness.launch(LaunchRequest("s1", "/work", "no-such-model"), place)
+
+    @pytest.mark.anyio
+    async def test_a_resume_is_done_as_declared(
+        self, harness: Harness, place: Place, drive: Drive
+    ) -> None:
+        if not harness.capabilities.resume:
+            with pytest.raises(ValueError, match="resume"):
+                await harness.launch(LaunchRequest("s2", "/work", resume="earlier"), place)
+            return
+        async with self.started(harness, place, drive) as (session, driver):
+            await driver.play(Takes(FIX), Says("Done.", usage("r1")), Finishes())
+            await until(session, "idle")
+            conversation = await session.conversation()
+        assert conversation
+
+        resumed = LaunchRequest("s2", "/work/contract", resume=conversation)
+        async with self.started(harness, place, drive, resumed) as (session, driver):
+            await driver.play(Takes(ALSO))
+            await until(session, "working")
+
+            assert await session.conversation() == conversation
+
+    @pytest.mark.anyio
+    async def test_a_full_turn_reads_back_in_order_with_usage_counted_once(
+        self, harness: Harness, place: Place, drive: Drive
+    ) -> None:
+        first, second = usage("r1"), usage("r2", output=7)
+        async with self.started(harness, place, drive) as (session, driver):
+            events = session.events()
+
+            assert await session.send(FIX) == "delivered"
+            await driver.play(Takes(FIX))
+            await until(session, "working")
+            await driver.play(
+                Says("Let me look.", first),
+                Calls("read", '{"path": "test_app.py"}', "c1", first),
+                Returns("c1", "def test_app(): ..."),
+                Says("Fixed.", second),
+                Finishes(),
+            )
+            got = await take(events, 5)
+            await until(session, "idle")
+
+            assert told(got) == [
+                ("person", FIX),
+                ("assistant", "Let me look."),
+                ("tool-call", got[2].text),
+                ("tool-result", "def test_app(): ..."),
+                ("assistant", "Fixed."),
+            ]
+            assert json.loads(got[2].text) == {"path": "test_app.py"}
+            assert (got[2].tool, got[2].call, got[3].call) == ("read", "c1", "c1")
+            assert [event.reply for event in got] == [None, "r1", "r1", None, "r2"]
+            assert len({event.id for event in got}) == len(got)
+            assert await session.usage() == [first, second]
+            assert first.input == first.fresh_input + first.cache_write + first.cache_read
+            assert await driver.received() == [FIX]
+
+    @pytest.mark.anyio
+    async def test_its_ids_are_the_same_when_opened_again(
+        self, harness: Harness, place: Place, drive: Drive
+    ) -> None:
+        async with self.started(harness, place, drive) as (session, driver):
+            await driver.play(Takes(FIX), Says("Fixed.", usage("r1")), Finishes())
+            first = await take(session.events(), 2)
+            await until(session, "idle")
+            launch = await harness.launch(LaunchRequest("contract", "/work/contract"), place)
+
+        running = Running("contract", launch, "contract" if harness.capabilities.terminal else None)
+        async with harness.open(running, place) as again:
+            assert await take(again.events(), 2) == first
+
+    @pytest.mark.anyio
+    async def test_a_turn_that_ends_with_a_question_waits_for_the_person(
+        self, harness: Harness, place: Place, drive: Drive
+    ) -> None:
+        question = "Which test: the first or the second?"
+        async with self.started(harness, place, drive) as (session, driver):
+            await driver.play(Takes(FIX), Asks(question, usage("r1")), Finishes())
+
+            await until(session, "waiting", "question")
+            assert any(question in event.text for event in await take(session.events(), 2))
+            assert await session.send("The first.") == "delivered"
+
+    @pytest.mark.anyio
+    async def test_a_tool_that_needs_permission_waits_for_the_person(
+        self, harness: Harness, place: Place, drive: Drive
+    ) -> None:
+        async with self.started(harness, place, drive) as (session, driver):
+            await driver.play(
+                Takes(FIX), AsksPermission("bash", '{"command": "make"}', "c1", usage("r1"))
+            )
+            await until(session, "waiting", "permission")
+
+            await driver.play(Returns("c1", "built"))
+            await until(session, "working")
+
+    @pytest.mark.anyio
+    async def test_a_client_joining_late_gets_the_history_then_new_events(
+        self, harness: Harness, place: Place, drive: Drive
+    ) -> None:
+        async with self.started(harness, place, drive) as (session, driver):
+            early = session.events()
+            await driver.play(Takes(FIX), Says("One.", usage("r1")))
+            await take(early, 2)
+
+            late = session.events()
+            history = await take(late, 1)
+            await driver.play(Says("Two.", usage("r1")), Finishes())
+            rest = await until_text(late, "Two.")
+
+            assert told(history + rest) == [
+                ("person", FIX),
+                ("assistant", "One."),
+                ("assistant", "Two."),
+            ]
+            assert len({event.id for event in history + rest}) == len(history + rest)
+
+    @pytest.mark.anyio
+    async def test_reading_after_an_event_continues_from_it(
+        self, harness: Harness, place: Place, drive: Drive
+    ) -> None:
+        async with self.started(harness, place, drive) as (session, driver):
+            await driver.play(Takes(FIX), Says("One.", usage("r1")), Says("Two.", usage("r1")))
+            first, *_ = await take(session.events(), 3)
+
+            assert told(await take(session.events(first.id), 2)) == [
+                ("assistant", "One."),
+                ("assistant", "Two."),
+            ]
+            with pytest.raises(ValueError, match="no-such-event"):
+                await anext(session.events("no-such-event"))
+
+    @pytest.mark.anyio
+    async def test_a_message_to_a_working_agent_is_queued_and_shown_once(
+        self, harness: Harness, place: Place, drive: Drive
+    ) -> None:
+        async with self.started(harness, place, drive) as (session, driver):
+            await session.send(FIX)
+            await driver.play(Takes(FIX))
+            await until(session, "working")
+
+            assert await session.send(ALSO) == "queued"
+            await driver.play(
+                Says("Fixed.", usage("r1")),
+                Finishes(),
+                Takes(ALSO),
+                Says("Linted.", usage("r2")),
+                Finishes(),
+            )
+            got = await until_text(session.events(), "Linted.")
+
+            assert [text for kind, text in told(got) if kind == "person"] == [FIX, ALSO]
+            assert await driver.received() == [FIX, ALSO]
+
+    @pytest.mark.anyio
+    async def test_stopping_ends_the_turn(
+        self, harness: Harness, place: Place, drive: Drive
+    ) -> None:
+        async with self.started(harness, place, drive) as (session, driver):
+            await session.send(FIX)
+            await driver.play(Takes(FIX), Says("Let me look.", usage("r1")))
+            await until(session, "working")
+
+            await session.stop()
+            assert await driver.stops() == 1
+            await driver.play(Interrupted())
+            await until(session, "idle")
+
+    @pytest.mark.anyio
+    async def test_stopping_an_idle_agent_does_nothing(
+        self, harness: Harness, place: Place, drive: Drive
+    ) -> None:
+        async with self.started(harness, place, drive) as (session, driver):
+            await driver.play(Takes(FIX), Says("Fixed.", usage("r1")), Finishes())
+            await until(session, "idle")
+
+            await session.stop()
+
+            assert await driver.stops() == 0
+            assert (await session.state()).activity == "idle"
+
+    @pytest.mark.anyio
+    async def test_an_ended_agent_ends_its_streams_and_takes_no_messages(
+        self, harness: Harness, place: Place, drive: Drive
+    ) -> None:
+        async with self.started(harness, place, drive) as (session, driver):
+            await driver.play(Takes(FIX), Says("Bye.", usage("r1")), Ends())
+            await until(session, "ended")
+
+            assert told(await to_the_end(session.events())) == [
+                ("person", FIX),
+                ("assistant", "Bye."),
+            ]
+            assert [state.activity for state in await to_the_end(session.states())] == ["ended"]
+            with pytest.raises(SessionEndedError):
+                await session.send(ALSO)
+
+    @pytest.mark.anyio
+    async def test_each_state_says_when_it_began(
+        self, harness: Harness, place: Place, drive: Drive
+    ) -> None:
+        async with self.started(harness, place, drive) as (session, driver):
+            states = session.states()
+            await driver.play(Takes(FIX), Says("Fixed.", usage("r1")), Finishes(), Ends())
+            seen = await to_the_end(states)
+
+            assert [state.activity for state in seen][-3:] == ["working", "idle", "ended"]
+            assert all(a != b for a, b in pairwise(seen))
+            assert [state.since for state in seen] == sorted(state.since for state in seen)

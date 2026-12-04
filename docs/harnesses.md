@@ -1,0 +1,252 @@
+# Writing a harness plugin
+
+A harness is the program an agent runs in. A harness plugin tells the kernel how to start that program in a place of work, and delivers what the kernel needs from it, the same way for every harness. Read [Writing a plugin](plugins.md) first: a harness plugin is a plugin with a module that contributes to `harnesses`.
+
+## What a harness delivers
+
+`Harness` and `HarnessSession` in `qoqpit.plugin_api` are the contract. A harness:
+
+- **declares its capabilities** once: whether its agent runs in a terminal a person can attach to, whether it can resume a conversation, whether it reports its own state, and which models it offers;
+- **launches** a session: `launch(request, place)` returns what to run in the place (a command, a folder, environment variables). Files the launch needs go into the place with `place.prepare(session, files)`, which returns the folder they are in;
+- **opens** a launched session: `open(running, place)` is an async context manager giving a `HarnessSession` with the agent's state, its conversation, its token use, a way to give it a message and a way to stop its turn.
+
+Whatever the source, these rules hold, and the contract suite checks them:
+
+- **State** is working, idle, waiting for the person (a question or a permission) or ended, with the moment it began. A turn that ends with a question to the person is waiting, even where the program itself calls it idle.
+- **The conversation** is an ordered stream of events with stable ids: the person's message, the agent's words, a tool call (its input as JSON), a tool result. `events()` gives the history, then new events, with no duplicate and no gap; `events(after)` continues after an event. A session opened again, after the kernel restarts, gives the same events with the same ids.
+- **Usage** is counted once per reply, whatever number of times the program reports it. The input the person sees is fresh input plus cache writes plus cache reads (`Usage.input`).
+- **A message** to an agent that is working is `queued`, otherwise `delivered`. The person's message appears in the conversation once, when the agent takes it, even where the program also records that it queued it.
+- **Stopping** ends the current turn; it does nothing when the agent is not working.
+
+A harness reaches its place only through `Place`. Nothing outside harness plugins names a harness.
+
+## Where a harness takes things from
+
+Each harness chooses its source for each thing; most combine two.
+
+- **A terminal and the program's own files.** The program runs in a terminal of the place and writes its conversation to files; the harness follows them with `place.follow` and types into the terminal through `place.attach`. Choose it for an interactive program a person may want to attach to. Every program writes its files differently, and the obvious file is often the wrong one: find the conversation from the session's own id (fixed at launch, or found from the terminal's process, `TerminalInfo.pid`), never by taking the newest file.
+- **The program's own reports (hooks).** The program calls a hook on each change of state; the hook writes a line into a file of the launch's folder, which the harness follows. It is the quickest and most reliable source of state, but it does not carry the conversation, so it goes with the files above. Declare `reports_state=True`.
+- **An agent control protocol**, such as the Agent Client Protocol: the program speaks structured messages and has no terminal. Declare `terminal=False`; nothing in the kernel requires a terminal. Places do not yet offer a process with pipes, which such a harness needs to run its program.
+
+## An example: an agent that keeps a log
+
+The agent in this example is a program, `log-agent`, that runs in a terminal and writes each event as one JSON line to the log named by `--log`: `person`, `assistant`, `tool-call` and `tool-result` lines for the conversation, `permission`, `idle` and `ended` lines for its state, and a `queued` line when it notes a message typed while it works. The harness follows the log and types into the terminal.
+
+```toml log-agent/plugin.toml
+id = "log-agent"
+name = "Log agent"
+version = "0.1.0"
+api = "v1"
+description = "The harness of an agent that keeps its log as JSON lines."
+module = "plugin.py"
+
+[contributes.harnesses]
+```
+
+```python log-agent/plugin.py
+import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+import anyio
+
+from qoqpit.plugin_api import (
+    HARNESSES,
+    Activity,
+    AgentState,
+    Capabilities,
+    ConversationEvent,
+    Delivery,
+    EventKind,
+    Launch,
+    LaunchRequest,
+    Model,
+    Place,
+    Plugin,
+    Running,
+    SessionEndedError,
+    Usage,
+    WaitingFor,
+)
+
+CAPABILITIES = Capabilities(
+    terminal=True,
+    resume=True,
+    reports_state=False,
+    models=(Model("small", "Small"), Model("large", "Large")),
+)
+EVENTS: dict[str, EventKind] = {
+    "person": "person",
+    "assistant": "assistant",
+    "tool-call": "tool-call",
+    "tool-result": "tool-result",
+}
+ESCAPE = b"\x1b"
+
+
+def log_path(folder: str, conversation: str) -> str:
+    return f"{folder}/.log-agent/{conversation}.jsonl"
+
+
+class LogAgentSession:
+    """Reads the agent's log; types into its terminal."""
+
+    def __init__(self, running: Running, place: Place) -> None:
+        self._running, self._place = running, place
+        self._conversation = running.launch.conversation or running.session
+        self._events: list[ConversationEvent] = []
+        self._states = [AgentState("idle", datetime.now(UTC))]
+        self._usage: dict[str, Usage] = {}
+        self._asked = False
+        self._changed = anyio.Event()
+
+    async def read_log(self) -> None:
+        path = log_path(self._running.launch.folder, self._conversation)
+        async for line in self._place.follow(path, from_start=True):
+            self._read(json.loads(line))
+            self._changed.set()
+            self._changed = anyio.Event()
+
+    def _read(self, entry: dict[str, Any]) -> None:
+        at = datetime.fromisoformat(entry["at"])
+        kind = entry["type"]
+        if kind in EVENTS:
+            self._events.append(
+                ConversationEvent(
+                    entry["id"],
+                    EVENTS[kind],
+                    at,
+                    entry["text"],
+                    entry.get("reply"),
+                    entry.get("tool"),
+                    entry.get("call"),
+                    entry.get("error", False),
+                )
+            )
+        if "usage" in entry:
+            self._usage[entry["reply"]] = Usage(entry["reply"], **entry["usage"])
+        if kind == "assistant":
+            self._asked = entry["text"].rstrip().endswith("?")
+        elif kind in ("person", "tool-result"):
+            self._become("working", at)
+        elif kind == "permission":
+            self._become("waiting", at, "permission")
+        elif kind == "idle":
+            self._become(*(("waiting", at, "question") if self._asked else ("idle", at)))
+        elif kind == "ended":
+            self._become("ended", at)
+
+    def _become(
+        self, activity: Activity, at: datetime, waiting_for: WaitingFor | None = None
+    ) -> None:
+        if activity == "working":
+            self._asked = False
+        last = self._states[-1]
+        if (last.activity, last.waiting_for) != (activity, waiting_for):
+            self._states.append(AgentState(activity, at, waiting_for))
+
+    async def _follow[T](self, items: list[T], start: int) -> AsyncIterator[T]:
+        index = start
+        while True:
+            while index < len(items):
+                yield items[index]
+                index += 1
+            if self._states[-1].activity == "ended":
+                return
+            await self._changed.wait()
+
+    async def state(self) -> AgentState:
+        return self._states[-1]
+
+    def states(self) -> AsyncIterator[AgentState]:
+        return self._follow(self._states, len(self._states) - 1)
+
+    def events(self, after: str | None = None) -> AsyncIterator[ConversationEvent]:
+        ids = [event.id for event in self._events]
+        if after is not None and after not in ids:
+            raise ValueError(f"no event {after!r}")
+        return self._follow(self._events, 0 if after is None else ids.index(after) + 1)
+
+    async def usage(self) -> list[Usage]:
+        return list(self._usage.values())
+
+    async def conversation(self) -> str | None:
+        return self._conversation
+
+    async def send(self, text: str) -> Delivery:
+        activity = self._states[-1].activity
+        if activity == "ended":
+            raise SessionEndedError(self._running.session)
+        await self._type(text.encode() + b"\r")
+        return "queued" if activity == "working" else "delivered"
+
+    async def stop(self) -> None:
+        if self._states[-1].activity == "working":
+            await self._type(ESCAPE)
+
+    async def _type(self, data: bytes) -> None:
+        async with self._place.attach(self._running.terminal or self._running.session) as terminal:
+            await terminal.send(data)
+
+
+@dataclass(frozen=True)
+class LogAgent:
+    id: str = "log-agent"
+    name: str = "Log agent"
+    capabilities: Capabilities = CAPABILITIES
+
+    async def launch(self, request: LaunchRequest, place: Place) -> Launch:
+        if request.model is not None and request.model not in {m.id for m in CAPABILITIES.models}:
+            raise ValueError(f"log-agent offers no model {request.model!r}")
+        conversation = request.resume or request.session
+        command = ["log-agent", "--log", log_path(request.folder, conversation)]
+        if request.model is not None:
+            command += ["--model", request.model]
+        if request.instructions is not None:
+            files = {"instructions.md": request.instructions.encode()}
+            folder = await place.prepare(request.session, files)
+            command += ["--instructions", f"{folder}/instructions.md"]
+        return Launch(command, request.folder, conversation=conversation)
+
+    @asynccontextmanager
+    async def open(self, running: Running, place: Place) -> AsyncIterator[LogAgentSession]:
+        session = LogAgentSession(running, place)
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(session.read_log)
+            yield session
+            tasks.cancel_scope.cancel()
+
+
+def setup(plugin: Plugin) -> None:
+    plugin.contribute(HARNESSES, LogAgent())
+```
+
+A harness of a real program does the same with that program's own files, reports or protocol.
+
+## Testing a harness
+
+Every harness passes the same contract suite, `HarnessContract` in `qoqpit.testing.harnesses`. Name your harness, and a driver: the suite tells the driver what the agent does, in steps (`Takes`, `Says`, `Asks`, `Calls`, `AsksPermission`, `Returns`, `Finishes`, `Interrupted`, `Ends`, in `qoqpit.testing.fake_harness`), and the driver writes into the place what the real program would write. The driver also says what the agent was given, `received()`, and how many times it was told to stop, `stops()`. The place is a `FakePlace` unless you name another.
+
+```python
+import pytest
+
+from qoqpit.plugin_api import Harness, Place
+from qoqpit.testing.harnesses import Drive, HarnessContract
+
+
+class TestLogAgent(HarnessContract):
+    @pytest.fixture
+    def harness(self) -> Harness:
+        return LogAgent()
+
+    @pytest.fixture
+    def drive(self, harness: Harness, place: Place) -> Drive:
+        return lambda running: LogDriver(place, running)
+```
+
+`tests/contracts/test_harnesses.py` runs it for this example; its `LogDriver` is a driver to copy.
+
+Code built on harnesses, such as sessions or chat, is tested with `FakeHarness`, which needs no terminal and no real agent. A test plays steps on its session (`harness.session(id).play(...)`), or gives it an `answer`, the steps it plays by itself for every message it takes.
