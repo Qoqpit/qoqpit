@@ -26,6 +26,10 @@
   --state-waiting: #ec7a08;
   --state-quiet: #8c959f;
 
+  --terminal-surface: #111418;
+  --terminal-text: #e6e6e6;
+  --terminal-selection: rgb(255 255 255 / 30%);
+
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --text-scale: 1;
@@ -95,4 +99,6 @@
   --state-idle: #4ac26b;
   --state-waiting: #ffa94d;
   --state-quiet: #6e7781;
+
+  --terminal-surface: #0b0d10;
 }

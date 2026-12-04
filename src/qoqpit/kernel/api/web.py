@@ -36,10 +36,15 @@ CLOSE_WAIT = 5
 PAGE = Path(str(files("qoqpit") / "page"))
 """The page's static files; the kernel serves them and imports nothing of the page."""
 PAGE_POLICY = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-    "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    "default-src 'none'; script-src 'self'; style-src 'self'; "
+    "style-src-elem 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; "
+    "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+    "frame-ancestors 'none'"
 )
-"""The page loads its own files and reaches the kernel's API only."""
+"""The page loads its own files and reaches the kernel's API only. The terminal view needs
+inline styles, which xterm.js writes as it draws: `<style>` elements for its cells and the
+colours of its theme (`style-src-elem`), and a `style` attribute on every cell drawn in a
+24-bit colour (`style-src-attr`). Scripts and connections stay the page's own."""
 PAGE_SUFFIXES = frozenset({".html", ".css", ".js", ".svg"})
 
 

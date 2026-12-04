@@ -1,54 +1,17 @@
 """The page's API client and the logic of its parts, run as modules in a browser."""
 
 from collections.abc import Iterator
-from typing import Any
 
 import pytest
-from playwright.sync_api import Browser, Page, Route
+from playwright.sync_api import Browser, Page
 
-from qoqpit.kernel.api.web import PAGE
-
-ORIGIN = "http://page.test"
-SUPPORT = PAGE.parents[2] / "tests" / "page_support.js"
-BLANK = "<!doctype html><title>Unit tests</title>"
-
-
-def answer(route: Route) -> None:
-    path = route.request.url.removeprefix(ORIGIN)
-    if path == "/":
-        route.fulfill(body=BLANK, content_type="text/html")
-    elif path == "/support.js":
-        route.fulfill(path=SUPPORT, content_type="text/javascript")
-    elif (PAGE / path.lstrip("/")).is_file():
-        route.fulfill(path=PAGE / path.lstrip("/"), content_type="text/javascript")
-    else:
-        route.fulfill(status=404)
+from tests.page_modules import modules, run
 
 
 @pytest.fixture
 def page(browser: Browser) -> Iterator[Page]:
-    context = browser.new_context()
-    context.route(f"{ORIGIN}/**", answer)
-    page = context.new_page()
-    errors: list[str] = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
-    page.goto(f"{ORIGIN}/")
-    yield page
-    context.close()
-    assert errors == []
-
-
-def run(page: Page, body: str) -> Any:
-    """Run `body` as an async function with the modules imported, and return its result."""
-    return page.evaluate(
-        f"""async () => {{
-            const api = await import('/api.js');
-            const sidebar = await import('/sidebar.js');
-            const main = await import('/main-area.js');
-            const {{ fakeKernel, fakeSidebar, settle }} = await import('/support.js');
-            {body}
-        }}"""
-    )
+    with modules(browser) as page:
+        yield page
 
 
 def test_the_first_connection_subscribes_from_now_and_reads_everything(page: Page) -> None:

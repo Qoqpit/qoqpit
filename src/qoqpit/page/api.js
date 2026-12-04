@@ -85,6 +85,7 @@ export class KernelClient {
     this.nextId = 1;
     this.pending = new Map();
     this.handlers = new Map();
+    this.notificationHandlers = new Map();
     this.readyHandlers = [];
     this.statusHandlers = [];
   }
@@ -93,6 +94,14 @@ export class KernelClient {
   on(topic, handler) {
     if (!this.handlers.has(topic)) this.handlers.set(topic, []);
     this.handlers.get(topic).push(handler);
+  }
+
+  // Notifications of `method`, a stream that is not an event, such as a terminal's
+  // output, go to `handler` with their params. They are not replayed after a new
+  // connection: what asked for them asks again in its `onReady`.
+  onNotification(method, handler) {
+    if (!this.notificationHandlers.has(method)) this.notificationHandlers.set(method, []);
+    this.notificationHandlers.get(method).push(handler);
   }
 
   // After every subscription, `handler` learns whether the client has to read the
@@ -153,6 +162,10 @@ export class KernelClient {
     const message = JSON.parse(text);
     if (message.method === 'kernel.event') {
       this.event(message.params);
+      return;
+    }
+    if (message.method !== undefined) {
+      for (const handler of this.notificationHandlers.get(message.method) ?? []) handler(message.params);
       return;
     }
     const waiting = this.pending.get(message.id);

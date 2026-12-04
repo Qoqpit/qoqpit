@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import Browser, Page
 
-from tests.test_page_logic import ORIGIN, answer
+from tests.page_modules import ORIGIN, answer
 
 
 @pytest.fixture

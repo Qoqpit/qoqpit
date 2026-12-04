@@ -7,6 +7,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <script src="theme.js"></script>
 <link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="vendor/xterm/xterm.css">
 <link rel="stylesheet" href="page.css">
 <link rel="stylesheet" href="chat.css">
 <script type="module" src="app.js"></script>
@@ -30,9 +31,11 @@
 <main class="main" data-slot="main">
   <header class="bar" data-slot="main-bar">
     <h1 id="title">Choose a session</h1>
+    <div class="segmented" id="views" role="radiogroup" aria-label="View" hidden></div>
   </header>
-  <div class="workspace">
+  <div class="workspace" id="workspace">
     <section class="chat" id="chat" data-slot="chat" aria-label="Chat"></section>
+    <section class="terminal" id="terminal" data-slot="terminal" aria-label="Terminal" hidden></section>
     <section class="note" data-slot="note" aria-label="Note" hidden></section>
   </div>
 </main>

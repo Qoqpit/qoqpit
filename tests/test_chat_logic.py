@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import Browser, Page, Route
 
-from tests.test_page_logic import ORIGIN, answer
+from tests.page_modules import ORIGIN, answer
 
 CHAT_SUPPORT = Path(__file__).with_name("chat_support.js")
 

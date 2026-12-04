@@ -3,7 +3,8 @@ run as modules in a browser."""
 
 from playwright.sync_api import Page
 
-from tests.test_page_logic import page, run
+from tests.page_modules import run
+from tests.test_page_logic import page
 
 __all__ = ["page"]
 """The fixture of the page's modules in a browser, which the tests take by its name."""

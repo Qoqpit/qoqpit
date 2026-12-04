@@ -3,6 +3,7 @@
 
 import { KernelClient } from '/api.js';
 import { Sidebar } from '/sidebar.js';
+import { TERMINAL_TOPICS, TerminalView, toBase64, typedText } from '/terminal.js';
 
 export const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -31,6 +32,10 @@ export class FakeSocket {
   event(topic, sequence, payload) {
     const params = { topic, sequence, payload };
     this.onmessage({ data: JSON.stringify({ jsonrpc: '2.0', method: 'kernel.event', params }) });
+  }
+
+  notify(method, params) {
+    this.onmessage({ data: JSON.stringify({ jsonrpc: '2.0', method, params }) });
   }
 
   close() {
@@ -73,4 +78,26 @@ export async function fakeSidebar() {
   );
   const sent = () => kernel.socket().sent.map((request) => request.method);
   return { kernel, sidebar, rows, sent };
+}
+
+// The terminal view in a room of its own, on a fake kernel that is connected. `notice`
+// reads what the view says, `sent` the requests of a method on the connection, and
+// `output` gives the view a notification of its terminal `name`.
+export async function fakeTerminalView() {
+  const root = document.createElement('section');
+  root.style.cssText = 'width: 640px; height: 360px; display: flex';
+  document.body.append(root);
+  const kernel = fakeKernel(TERMINAL_TOPICS);
+  const view = new TerminalView({ kernel: kernel.client, root, mac: false });
+  kernel.client.start();
+  kernel.socket().open();
+  kernel.socket().reply({ sequence: 1, reload: false, run: 'a' });
+  await settle();
+  const notice = () => (root.querySelector('.terminal-notice').hidden
+    ? null : root.querySelector('.terminal-notice').textContent);
+  const sent = (method) => kernel.socket().sent.filter((request) => request.method === method);
+  const output = (name, text, more = {}) => kernel.socket().notify('kernel.terminals.output',
+    { place: 'local', name, data: toBase64(typedText(text)), ...more });
+  const session = (name) => ({ id: name, place: 'local', terminal: name, state: 'idle' });
+  return { kernel, view, root, notice, sent, output, session };
 }

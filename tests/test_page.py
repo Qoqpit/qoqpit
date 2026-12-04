@@ -6,12 +6,12 @@ from pathlib import Path
 from typing import Literal
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, ConsoleMessage, Locator, expect
+from playwright.sync_api import Browser, expect
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.testing.fake_harness import FakeHarness, Takes
 from tests.kernel import free_port
-from tests.page import Served, served
+from tests.page import Opened, Served, served
 
 SECOND = 1000
 
@@ -25,36 +25,6 @@ def harness() -> FakeHarness:
 def kernel(tmp_path: Path, harness: FakeHarness) -> Iterator[Served]:
     with served(tmp_path / "data", free_port(), harness) as serving:
         yield serving
-
-
-class Opened:
-    """The page in a browser context of its own, with what it requested and reported."""
-
-    def __init__(self, context: BrowserContext, address: str) -> None:
-        self.context = context
-        self.requests: list[str] = []
-        self.errors: list[str] = []
-        """Errors the page's code raised."""
-        self.console: list[str] = []
-        """Errors the browser reported, such as a connection that failed."""
-        context.on("request", lambda request: self.requests.append(request.url))
-        self.page = context.new_page()
-        self.page.on("websocket", lambda socket: self.requests.append(socket.url))
-        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
-        self.page.on("console", self.reported)
-        self.page.goto(address)
-        expect(self.page.locator("body")).to_have_attribute("data-connection", "connected")
-
-    def reported(self, message: ConsoleMessage) -> None:
-        if message.type == "error":
-            self.console.append(message.text)
-
-    def row(self, name: str) -> Locator:
-        return self.page.locator(".row", has_text=name)
-
-    def close(self) -> None:
-        self.context.close()
-        assert self.errors == []
 
 
 @pytest.fixture
@@ -92,6 +62,8 @@ def test_a_session_is_created_and_ended_from_the_sidebar_over_the_api_only(
     expect(page.locator("#chat .chat-text")).to_have_attribute(
         "placeholder", "Message Fix the login flow"
     )
+    expect(page.locator("#views")).to_be_hidden()
+    expect(page.locator("#terminal")).to_be_hidden()
 
     row.hover()
     row.get_by_role("button", name="End Fix the login flow").click()
@@ -130,6 +102,10 @@ PAGE_FILES = (
     "settings-window.js",
     "icons.js",
     "icon.svg",
+    "terminal.js",
+    "vendor/xterm/xterm.css",
+    "vendor/xterm/xterm.js",
+    "vendor/xterm/addon-fit.js",
 )
 
 

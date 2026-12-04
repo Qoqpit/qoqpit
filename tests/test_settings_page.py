@@ -11,8 +11,8 @@ from playwright.sync_api import Browser, Locator, Page, WebSocket, expect
 
 from qoqpit.testing.fake_harness import FakeHarness
 from tests.kernel import free_port
-from tests.page import Served, served
-from tests.test_page import SECOND, Opened, Scheme
+from tests.page import Opened, Served, served
+from tests.test_page import SECOND, Scheme
 
 PLUGIN = Path(__file__).parent / "plugins" / "every-setting"
 PLACEHOLDER = "test-only-placeholder-secret-0000"

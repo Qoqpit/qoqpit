@@ -1,5 +1,5 @@
-// The page: the API client, the sidebar, the main area with its chat, and the settings,
-// put together.
+// The page: the API client, the sidebar, the main area with its chat and terminal views,
+// and the settings, put together.
 
 import { KernelClient, apiAddress, deviceId, pageStorage } from './api.js';
 import { followAppearance } from './appearance.js';
@@ -9,12 +9,13 @@ import { MainArea } from './main-area.js';
 import { SETTINGS_TOPICS, SettingStore } from './settings-store.js';
 import { SettingsWindow } from './settings-window.js';
 import { Sidebar, TOPICS } from './sidebar.js';
+import { TERMINAL_TOPICS, TerminalView } from './terminal.js';
 
 const storage = pageStorage();
 const device = deviceId(storage);
 const kernel = new KernelClient({
   url: apiAddress(location),
-  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS],
+  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS],
   device,
 });
 const store = new SettingStore({ kernel, device });
@@ -26,12 +27,13 @@ const chat = new ChatView({
   storage,
   nameOf: (id) => sidebar.list.get(id)?.name ?? null,
 });
-const main = new MainArea(document.body, { chat });
+const terminal = new TerminalView({ kernel, root: document.getElementById('terminal') });
+const main = new MainArea({ root: document.body, storage, chat, terminal });
 const sidebar = new Sidebar({
   kernel,
   root: document.body,
   storage,
-  onChoose: (session) => main.show(session),
+  onChoose: (session) => main.show(session, sidebar.harnesses ?? []),
 });
 
 const connection = document.getElementById('connection');

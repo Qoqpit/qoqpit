@@ -14,8 +14,8 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.testing.fake_harness import AsksPermission, FakeHarness, Says, Takes
 from tests import chat_script
 from tests.kernel import free_port
-from tests.page import Served, served
-from tests.test_page import PAGE_FILES, SECOND, Opened
+from tests.page import Opened, Served, served
+from tests.test_page import PAGE_FILES, SECOND
 
 Scheme = Literal["light", "dark"]
 NEW = {"harness": "fake", "place": "fake", "folder": "/work"}

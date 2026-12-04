@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import uvicorn
+from playwright.sync_api import BrowserContext, ConsoleMessage, Locator, expect
 
 from qoqpit.kernel.api.web import create_app
 from qoqpit.kernel.core import Kernel
@@ -107,3 +108,33 @@ def served(
         serving.server.should_exit = True
         runner.join(timeout=10)
     assert not serving.failure, serving.failure
+
+
+class Opened:
+    """The page in a browser context of its own, with what it requested and reported."""
+
+    def __init__(self, context: BrowserContext, address: str) -> None:
+        self.context = context
+        self.requests: list[str] = []
+        self.errors: list[str] = []
+        """Errors the page's code raised."""
+        self.console: list[str] = []
+        """Errors the browser reported, such as a connection that failed."""
+        context.on("request", lambda request: self.requests.append(request.url))
+        self.page = context.new_page()
+        self.page.on("websocket", lambda socket: self.requests.append(socket.url))
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.page.on("console", self.reported)
+        self.page.goto(address)
+        expect(self.page.locator("body")).to_have_attribute("data-connection", "connected")
+
+    def reported(self, message: ConsoleMessage) -> None:
+        if message.type == "error":
+            self.console.append(message.text)
+
+    def row(self, name: str) -> Locator:
+        return self.page.locator(".row", has_text=name)
+
+    def close(self) -> None:
+        self.context.close()
+        assert self.errors == []
