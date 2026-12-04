@@ -2,6 +2,7 @@ import json
 import signal
 import socket
 import struct
+import urllib.request
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,16 @@ def test_kernel_info_answers_with_name_and_versions(
         "version": version("qoqpit"),
         "apiVersion": "v1",
     }
+
+
+def test_the_kernel_serves_its_page_at_its_address(start_kernel: StartKernel) -> None:
+    kernel = start_kernel()
+
+    with urllib.request.urlopen(f"http://127.0.0.1:{kernel.port}/", timeout=5) as page:
+        text = page.read().decode()
+
+    assert "<title>Qoqpit</title>" in text
+    assert 'data-slot="sessions"' in text
 
 
 def test_port_can_come_from_the_environment(start_kernel: StartKernel) -> None:

@@ -1174,6 +1174,18 @@
             "default": null,
             "title": "Device"
           },
+          "run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Run"
+          },
           "topics": {
             "items": {
               "type": "string"
@@ -1195,6 +1207,10 @@
             "title": "Reload",
             "type": "boolean"
           },
+          "run": {
+            "title": "Run",
+            "type": "string"
+          },
           "sequence": {
             "title": "Sequence",
             "type": "integer"
@@ -1202,7 +1218,8 @@
         },
         "required": [
           "sequence",
-          "reload"
+          "reload",
+          "run"
         ],
         "title": "Subscription",
         "type": "object"
@@ -2023,6 +2040,22 @@
             ],
             "default": null,
             "title": "After"
+          }
+        },
+        {
+          "name": "run",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Run"
           }
         },
         {

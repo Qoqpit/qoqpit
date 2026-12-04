@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import secrets
 from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -90,6 +91,8 @@ class EventHub:
         self, table: MethodTable, history: int = HISTORY, history_size: int = HISTORY_SIZE
     ) -> None:
         self.table = table
+        self.run = secrets.token_hex(8)
+        """This run of the kernel; sequence numbers count anew in every run."""
         self.sequence = 0
         self.history: deque[Event] = deque()
         self.history_limits = (history, history_size)
@@ -125,9 +128,11 @@ class EventHub:
         topics: Iterable[str],
         after: int | None,
         device: str | None = None,
+        run: str | None = None,
     ) -> bool:
         """Subscribe, as `device` when given, and replay what came after `after`; True when
-        it is gone and the client has to reload instead."""
+        it is gone and the client has to reload instead. `after` counts in the kernel's
+        `run` when given, and nothing of another run is replayed."""
         wanted = set(topics)
         unknown = sorted(wanted - self.table.topics.keys())
         if unknown:
@@ -138,7 +143,8 @@ class EventHub:
         reload = False
         if after is not None:
             oldest = self.history[0].sequence if self.history else self.sequence + 1
-            reload = after > self.sequence or after < oldest - 1
+            other_run = run is not None and run != self.run
+            reload = other_run or after > self.sequence or after < oldest - 1
             missed = tuple(
                 event.notification
                 for event in self.history

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qoqpit</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<script src="theme.js"></script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="page.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<aside class="sidebar" data-slot="sidebar">
+  <div class="side-top" data-slot="sidebar-top">
+    <span class="brand">Qoqpit</span>
+    <button type="button" class="icon" id="new-session" title="New session" aria-label="New session"></button>
+  </div>
+  <div class="side-head">
+    <h2>Sessions</h2>
+    <span class="count" id="session-count"></span>
+  </div>
+  <nav class="sessions" id="sessions" data-slot="sessions" aria-label="Sessions"></nav>
+  <div class="side-bottom" data-slot="sidebar-bottom">
+    <p class="connection" id="connection" role="status" hidden></p>
+    <div class="segmented" id="theme" role="radiogroup" aria-label="Theme"></div>
+  </div>
+</aside>
+<main class="main" data-slot="main">
+  <header class="bar" data-slot="main-bar">
+    <h1 id="title">Choose a session</h1>
+  </header>
+  <div class="workspace">
+    <section class="chat" id="chat" data-slot="chat" aria-label="Chat"></section>
+    <section class="note" data-slot="note" aria-label="Note" hidden></section>
+  </div>
+</main>
+<dialog class="dialog" id="create-dialog" aria-labelledby="create-title">
+  <form method="dialog" id="create-form">
+    <h2 id="create-title">New session</h2>
+    <label class="field">Harness <select name="harness" required></select></label>
+    <label class="field">Place <select name="place" required></select></label>
+    <label class="field">Folder <input name="folder" required autofocus autocomplete="off" spellcheck="false" placeholder="/path/to/the/work"></label>
+    <label class="field">Name <input name="name" autocomplete="off" placeholder="Optional"></label>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" value="cancel" class="cancel">Cancel</button>
+      <button type="submit" class="primary">Start</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="dialog" id="end-dialog" aria-labelledby="end-title">
+  <form method="dialog" id="end-form">
+    <h2 id="end-title">End this session?</h2>
+    <p class="note-text"></p>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" value="cancel" class="cancel">Cancel</button>
+      <button type="submit" class="danger">End session</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

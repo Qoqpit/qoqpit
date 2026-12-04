@@ -13,6 +13,7 @@ done
 uv run --locked lint-imports
 uv run --locked deptry .
 uv run --locked python scripts/rules.py
+uv run --locked playwright install --only-shell chromium
 uv run --locked coverage erase
 uv run --locked coverage run -m pytest
 uv run --locked coverage combine --quiet

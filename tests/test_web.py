@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from starlette.testclient import TestClient
+from starlette.testclient import TestClient, WebSocketTestSession
 from starlette.websockets import WebSocketDisconnect
 
 from qoqpit.kernel.api.events import QUEUE
@@ -15,7 +15,7 @@ from qoqpit.kernel.api.table import (
     NEEDS_WEBSOCKET,
     PARSE_ERROR,
 )
-from qoqpit.kernel.api.web import create_app
+from qoqpit.kernel.api.web import PAGE_POLICY, create_app
 from qoqpit.kernel.core import Kernel
 
 PORT = 7800
@@ -111,12 +111,18 @@ def ping(client: TestClient, message: str) -> None:
     )
 
 
+def subscribed(websocket: WebSocketTestSession) -> tuple[int, bool]:
+    result = websocket.receive_json()["result"]
+    assert result.keys() == {"sequence", "reload", "run"}
+    return result["sequence"], result["reload"]
+
+
 def test_a_subscriber_receives_events_in_order_and_after_a_reconnect_exactly_the_missed_ones(
     client: TestClient,
 ) -> None:
     with client.websocket_connect("/api/v1/ws") as websocket:
         websocket.send_json(request("kernel.subscribe", {"topics": ["kernel.ping"]}))
-        assert websocket.receive_json()["result"] == {"sequence": 0, "reload": False}
+        assert subscribed(websocket) == (0, False)
         for message in ("one", "two", "three"):
             ping(client, message)
         assert events(websocket, 3) == [(1, "one"), (2, "two"), (3, "three")]
@@ -127,7 +133,7 @@ def test_a_subscriber_receives_events_in_order_and_after_a_reconnect_exactly_the
     with client.websocket_connect("/api/v1/ws") as websocket:
         websocket.send_json(request("kernel.subscribe", {"topics": ["kernel.ping"], "after": 3}))
         assert events(websocket, 2) == [(4, "four"), (5, "five")]
-        assert websocket.receive_json()["result"] == {"sequence": 5, "reload": False}
+        assert subscribed(websocket) == (5, False)
         ping(client, "six")
         assert events(websocket, 1) == [(6, "six")]
 
@@ -139,7 +145,7 @@ def test_a_reconnecting_client_gets_a_replay_longer_than_its_queue(client: TestC
     with client.websocket_connect("/api/v1/ws") as websocket:
         websocket.send_json(request("kernel.subscribe", {"topics": ["kernel.ping"], "after": 0}))
         assert events(websocket, count) == [(n + 1, str(n)) for n in range(count)]
-        assert websocket.receive_json()["result"] == {"sequence": count, "reload": False}
+        assert subscribed(websocket) == (count, False)
         ping(client, "next")
         assert events(websocket, 1) == [(count + 1, "next")]
 
@@ -154,11 +160,61 @@ def test_a_client_whose_events_are_gone_is_told_to_reload() -> None:
             websocket.send_json(
                 request("kernel.subscribe", {"topics": ["kernel.ping"], "after": 0})
             )
-            assert websocket.receive_json()["result"] == {"sequence": 3, "reload": True}
+            assert subscribed(websocket) == (3, True)
             websocket.send_json(
                 request("kernel.subscribe", {"topics": ["kernel.ping"], "after": 9})
             )
-            assert websocket.receive_json()["result"] == {"sequence": 3, "reload": True}
+            assert subscribed(websocket) == (3, True)
+
+
+def test_a_client_of_an_earlier_run_of_the_kernel_is_told_to_reload() -> None:
+    earlier, later = Kernel(), Kernel()
+    with TestClient(create_app(earlier, PORT)) as client:
+        ping(client, "before the restart")
+        with client.websocket_connect("/api/v1/ws") as websocket:
+            websocket.send_json(request("kernel.subscribe", {"topics": ["kernel.ping"]}))
+            run = websocket.receive_json()["result"]["run"]
+    with TestClient(create_app(later, PORT)) as client:
+        for message in ("one", "two", "three"):
+            ping(client, message)
+        with client.websocket_connect("/api/v1/ws") as websocket:
+            params = {"topics": ["kernel.ping"], "after": 1, "run": run}
+            websocket.send_json(request("kernel.subscribe", params))
+            assert websocket.receive_json()["result"] == {
+                "sequence": 3,
+                "reload": True,
+                "run": later.events.run,
+            }
+            params["run"] = later.events.run
+            websocket.send_json(request("kernel.subscribe", params))
+            assert events(websocket, 2) == [(2, "two"), (3, "three")]
+            assert subscribed(websocket) == (3, False)
+
+    assert run == earlier.events.run != later.events.run
+
+
+def test_the_page_is_served_with_a_policy_that_keeps_it_to_its_files_and_the_api(
+    client: TestClient,
+) -> None:
+    page = client.get("/")
+    script = client.get("/app.js")
+
+    assert page.status_code == 200
+    assert page.headers["content-type"].startswith("text/html")
+    assert '<script type="module" src="app.js">' in page.text
+    assert script.headers["content-type"].startswith("text/javascript")
+    for response in (page, script):
+        assert response.headers["content-security-policy"] == PAGE_POLICY
+        assert response.headers["cache-control"] == "no-cache"
+
+
+@pytest.mark.parametrize("path", ["/__init__.py", "/nothing.js", "/api/v2", "/__pycache__/"])
+def test_only_the_page_files_are_served(client: TestClient, path: str) -> None:
+    assert client.get(path).status_code == 404
+
+
+def test_the_api_takes_no_get(client: TestClient) -> None:
+    assert client.get("/api/v1").status_code == 404
 
 
 def test_an_unknown_topic_is_invalid_params(client: TestClient) -> None:

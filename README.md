@@ -1,6 +1,6 @@
 # qoqpit
 
-Qoqpit is a minimal kernel for building agent-based applications. It is meant to start agent harnesses in different places, let the agents message each other, define specialised agents by their instructions, and provide the page skeleton, settings and voice, with everything else a plugin. All of that is planned on the [task board](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki); so far the kernel starts, serves its public API, loads plugins and runs terminals on this computer in tmux, which clients watch and type into through the API.
+Qoqpit is a minimal kernel for building agent-based applications. It is meant to start agent harnesses in different places, let the agents message each other, define specialised agents by their instructions, and provide the page skeleton, settings and voice, with everything else a plugin. All of that is planned on the [task board](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki); so far the kernel starts, serves its public API and its page, loads plugins, runs terminals on this computer in tmux, which clients watch and type into through the API, and keeps sessions of agents.
 
 ## Run it
 
@@ -13,6 +13,8 @@ qoqpit serve
 
 The kernel listens on `127.0.0.1` only, on port 7800, or the one given by `--port` or `QOQPIT_PORT`. Ctrl+C or SIGTERM stops it. Its data lives in `~/.qoqpit`, or in the directory named by `QOQPIT_HOME`.
 
+Open `http://127.0.0.1:7800/` for the page: the sessions on the left, where a session is created and ended, and the chosen session on the right. It follows the system's light or dark theme, or the one chosen at the bottom of the sidebar, and connects again by itself when the kernel restarts.
+
 ## The API
 
 One API serves the page, other programs and plugins: JSON-RPC 2.0 over `POST /api/v1`, and over the WebSocket `/api/v1/ws`, which also carries events.
@@ -22,7 +24,7 @@ curl -d '{"jsonrpc":"2.0","id":1,"method":"kernel.info"}' http://127.0.0.1:7800/
 # {"jsonrpc":"2.0","id":1,"result":{"name":"qoqpit","version":"0.1.0","apiVersion":"v1"}}
 ```
 
-`rpc.discover` returns the description of every method and event topic ([OpenRPC](https://open-rpc.org)); `qoqpit schema` prints it and `schema/openrpc-v1.json` is its committed copy. On the WebSocket, `kernel.subscribe` with `topics` (and `after`, the last sequence number seen, when reconnecting) delivers `kernel.event` notifications with a topic, a sequence number and a payload; when the missed events are no longer kept, its result says `reload`.
+`rpc.discover` returns the description of every method and event topic ([OpenRPC](https://open-rpc.org)); `qoqpit schema` prints it and `schema/openrpc-v1.json` is its committed copy. On the WebSocket, `kernel.subscribe` with `topics` (and, when reconnecting, `after`, the last sequence number seen, with `run`, the run of the kernel the subscription's result named) delivers `kernel.event` notifications with a topic, a sequence number and a payload; when the missed events are no longer kept, or the kernel has started again since, its result says `reload`.
 
 The kernel takes requests without an `Origin` header (programs) and from its own page; a page from any other origin is refused. A WebSocket client that falls 256 messages behind is disconnected with a reason; the kernel keeps at most 1000 events, of at most 4 MiB together, for clients that reconnect.
 
@@ -45,4 +47,4 @@ git config core.hooksPath .githooks
 scripts/check
 ```
 
-The first command, once per checkout, makes every push run the checks first and refuses a push that fails them. `scripts/check` runs formatting, lint, strict type checks, import boundaries, dependency and size rules, and the tests with branch coverage; [`AGENTS.md`](AGENTS.md) lists what each enforces. While developing, `uv run qoqpit serve` runs the kernel from the checkout without installing it.
+The first command, once per checkout, makes every push run the checks first and refuses a push that fails them. The page's tests run in Playwright's headless Chromium, which `scripts/check` downloads once into `~/.cache/ms-playwright`; on Linux it needs the libraries Chromium needs (`uv run playwright install-deps chromium` installs them, with root). `scripts/check` runs formatting, lint, strict type checks, import boundaries, dependency and size rules, and the tests with branch coverage; [`AGENTS.md`](AGENTS.md) lists what each enforces. While developing, `uv run qoqpit serve` runs the kernel from the checkout without installing it.

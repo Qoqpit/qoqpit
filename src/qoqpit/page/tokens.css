@@ -1,0 +1,77 @@
+/* The named tokens every part of the page is drawn with: colours for the light and the
+   dark theme, type, spacing and shape. Parts use these names, never raw values. */
+:root {
+  color-scheme: light;
+  --surface: #ffffff;
+  --surface-side: #f7f7f7;
+  --surface-raised: #ffffff;
+  --text: #1f1f1f;
+  --text-muted: #6e6e6e;
+  --line: #e5e5e5;
+  --hover: rgb(0 0 0 / 4.5%);
+  --selected: rgb(0 0 0 / 7.5%);
+  --accent: #0b41cd;
+  --danger: #b42318;
+  --warning: #b54708;
+  --backdrop: rgb(0 0 0 / 45%);
+  --shadow-raised: 0 10px 28px rgb(0 0 0 / 28%);
+  --shadow-chosen: 0 1px 2px rgb(0 0 0 / 20%);
+
+  --state-working: #0b41cd;
+  --state-idle: #1a7f37;
+  --state-waiting: #ec7a08;
+  --state-quiet: #8c959f;
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-base: 14px;
+  --text-lg: 15px;
+  --text-xl: 18px;
+  --leading: 1.4;
+
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 10px;
+  --space-6: 12px;
+  --space-7: 14px;
+  --space-8: 16px;
+  --space-9: 24px;
+
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-control: 7px;
+  --radius-group: 8px;
+  --radius-dialog: 12px;
+  --radius-pill: 999px;
+
+  --sidebar-width: 260px;
+  --row-height: 30px;
+  --control-height: 34px;
+  --icon-button: 28px;
+  --dot: 8px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #1e1e1e;
+  --surface-side: #171717;
+  --surface-raised: #262626;
+  --text: #ececec;
+  --text-muted: #8f8f8f;
+  --line: #2e2e2e;
+  --hover: rgb(255 255 255 / 5%);
+  --selected: rgb(255 255 255 / 8.5%);
+  --accent: #8fb0ff;
+  --danger: #ff8a80;
+  --warning: #fdb022;
+
+  --state-working: #8fb0ff;
+  --state-idle: #4ac26b;
+  --state-waiting: #ffa94d;
+  --state-quiet: #6e7781;
+}

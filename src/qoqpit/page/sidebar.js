@@ -1,0 +1,308 @@
+// The sidebar: the kernel's sessions, kept current by their events, the chosen one, and
+// creating and ending a session. The functions above `Sidebar` hold its logic and know
+// nothing of the page; `Sidebar` draws them.
+
+import { icon } from './icons.js';
+
+export const TOPICS = ['kernel.sessions.changed', 'kernel.sessions.removed'];
+const CHOSEN = 'qoqpit.session';
+
+const STATES = {
+  starting: 'Starting',
+  working: 'Working',
+  idle: 'Idle',
+  waiting: 'Waiting for you',
+  interrupted: 'Interrupted',
+  unknown: 'Unknown',
+  ended: 'Ended',
+};
+const WAITING_FOR = { question: 'Waiting for an answer', permission: 'Waiting for permission' };
+
+// The sessions as the kernel last told them. A reading of the whole list replaces them the
+// moment it arrives: it comes over the same connection as the events, after every event
+// published before it was read, so an event that arrives later is newer and applies on top.
+export class SessionList {
+  constructor() {
+    this.sessions = new Map();
+  }
+
+  replace(sessions) {
+    this.sessions = new Map(sessions.map((session) => [session.id, session]));
+  }
+
+  change(session) {
+    this.sessions.set(session.id, session);
+  }
+
+  remove(id) {
+    this.sessions.delete(id);
+  }
+
+  get(id) {
+    return this.sessions.get(id) ?? null;
+  }
+
+  // The oldest first, as the kernel lists them.
+  ordered() {
+    return [...this.sessions.values()].sort(
+      (a, b) => a.created.localeCompare(b.created) || a.id.localeCompare(b.id),
+    );
+  }
+}
+
+export function stateLabel(session) {
+  if (session.state === 'waiting' && session.waitingFor in WAITING_FOR) {
+    return WAITING_FOR[session.waitingFor];
+  }
+  return STATES[session.state] ?? session.state;
+}
+
+// What a row shows: the session's name, its harness and place by their names when the
+// kernel gave them, and its state.
+export function describe(session, names) {
+  return {
+    name: session.name,
+    harness: names.harnesses.get(session.harness) ?? session.harness,
+    place: names.places.get(session.place) ?? session.place,
+    state: session.state,
+    stateLabel: stateLabel(session),
+    reason: session.reason ?? null,
+    ended: session.state === 'ended',
+  };
+}
+
+// The session to show: the one chosen before, while it is listed.
+export function chosen(stored, list) {
+  return stored !== null && list.get(stored) !== null ? stored : null;
+}
+
+// The params of kernel.sessions.create from the form's values; an empty name is left
+// for the kernel to choose.
+export function newSession({ harness, place, folder, name }) {
+  const params = { harness, place, folder: folder.trim() };
+  if (name.trim() !== '') params.name = name.trim();
+  return params;
+}
+
+// The places offered for a new session: every place, the unreachable ones disabled with
+// their reason.
+export function placeChoices(places) {
+  return places.map((place) => ({
+    value: place.id,
+    label: place.reachable ? place.name : `${place.name} (${place.reason ?? 'unreachable'})`,
+    disabled: !place.reachable,
+  }));
+}
+
+export function errorText(error) {
+  return error.reason ? `${error.message}: ${error.reason}` : error.message;
+}
+
+export class Sidebar {
+  constructor({ kernel, root, storage, onChoose }) {
+    this.kernel = kernel;
+    this.root = root;
+    this.storage = storage;
+    this.onChoose = onChoose;
+    this.list = new SessionList();
+    this.names = { harnesses: new Map(), places: new Map() };
+    this.choice = storage.getItem(CHOSEN);
+    this.loaded = false;
+    this.synced = false;
+    this.container = root.querySelector('#sessions');
+    kernel.on('kernel.sessions.changed', (session) => this.changed(() => this.list.change(session)));
+    kernel.on('kernel.sessions.removed', ({ id }) => this.changed(() => this.list.remove(id)));
+    kernel.onReady(({ reload }) => (reload || !this.synced) && this.load());
+    this.setUpCreating();
+    this.setUpEnding();
+  }
+
+  // Read the sessions and the names of the harnesses and places, each applied as soon as
+  // its answer comes: the list's answer is followed by the events published after it, so
+  // it has to be in place before them. Until all three are read, every new connection
+  // reads them again, even one that caught up through the events.
+  async load() {
+    this.synced = false;
+    const reading = [
+      this.kernel.call('kernel.sessions.list').then(({ sessions }) => {
+        this.loaded = true;
+        this.changed(() => this.list.replace(sessions));
+      }),
+      this.kernel.call('kernel.harnesses.list').then(({ harnesses }) => {
+        this.harnesses = harnesses;
+        this.changed(() => { this.names.harnesses = new Map(harnesses.map((h) => [h.id, h.name])); });
+      }),
+      this.kernel.call('kernel.terminals.list').then(({ places }) => {
+        this.places = places;
+        this.changed(() => { this.names.places = new Map(places.map((p) => [p.id, p.name])); });
+      }),
+    ];
+    try {
+      await Promise.all(reading);
+      this.synced = true;
+    } catch {
+      // The connection dropped; the next one reads again.
+    }
+  }
+
+  changed(update) {
+    update();
+    this.draw();
+  }
+
+  choose(id) {
+    this.choice = id;
+    this.storage.setItem(CHOSEN, id);
+    this.draw();
+  }
+
+  draw() {
+    const sessions = this.list.ordered();
+    const current = this.loaded ? chosen(this.choice, this.list) : null;
+    this.root.querySelector('#session-count').textContent = sessions.length || '';
+    this.container.replaceChildren(
+      ...(sessions.length
+        ? sessions.map((session) => this.row(session, session.id === current))
+        : [this.emptyNote()]),
+    );
+    if (this.loaded) this.onChoose(current === null ? null : this.list.get(current));
+  }
+
+  emptyNote() {
+    const note = document.createElement('p');
+    note.className = 'empty';
+    note.textContent = this.loaded ? 'No sessions yet' : 'Loading…';
+    return note;
+  }
+
+  row(session, isCurrent) {
+    const shown = describe(session, this.names);
+    const row = element('div', 'row');
+    row.dataset.id = session.id;
+    row.classList.toggle('ended', shown.ended);
+    if (isCurrent) row.setAttribute('aria-current', 'true');
+    const main = element('button', 'row-main');
+    main.type = 'button';
+    main.title = shown.reason ? `${shown.stateLabel}: ${shown.reason}` : shown.stateLabel;
+    main.addEventListener('click', () => this.choose(session.id));
+    const dot = element('span', 'dot');
+    dot.dataset.state = shown.state;
+    const state = element('span', 'state', shown.stateLabel);
+    state.dataset.state = shown.state;
+    const facts = element('span', 'row-facts');
+    facts.append(state, element('span', 'harness', shown.harness), element('span', 'place', shown.place));
+    main.append(dot, element('span', 'row-name', shown.name), facts);
+    row.append(main, this.actions(session, shown));
+    return row;
+  }
+
+  actions(session, shown) {
+    const actions = element('span', 'row-actions');
+    const action = shown.ended
+      ? iconButton('remove', `Remove ${shown.name}`, () => this.remove(session))
+      : iconButton('stop', `End ${shown.name}`, () => this.askToEnd(session));
+    action.classList.add('danger');
+    actions.append(action);
+    return actions;
+  }
+
+  async remove(session) {
+    try {
+      await this.kernel.call('kernel.sessions.remove', { id: session.id });
+    } catch {
+      // A failed removal leaves the row as it was; the kernel's events tell the truth.
+    }
+  }
+
+  setUpCreating() {
+    const dialog = document.getElementById('create-dialog');
+    const form = dialog.querySelector('form');
+    const button = this.root.querySelector('#new-session');
+    button.append(icon('plus'));
+    button.addEventListener('click', () => this.openCreating(dialog, form));
+    form.querySelector('.cancel').addEventListener('click', () => dialog.close());
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const values = Object.fromEntries(new FormData(form));
+      await this.submit(dialog, form, () => this.kernel.call('kernel.sessions.create', newSession(values)),
+        (session) => this.choose(session.id));
+    });
+  }
+
+  openCreating(dialog, form) {
+    fill(form.elements.harness, (this.harnesses ?? []).map((h) => ({ value: h.id, label: h.name })));
+    fill(form.elements.place, placeChoices(this.places ?? []));
+    showError(form, null);
+    dialog.showModal();
+  }
+
+  setUpEnding() {
+    const dialog = document.getElementById('end-dialog');
+    const form = dialog.querySelector('form');
+    form.querySelector('.cancel').addEventListener('click', () => dialog.close());
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const id = this.ending;
+      await this.submit(dialog, form, () => this.kernel.call('kernel.sessions.end', { id }), () => {});
+    });
+  }
+
+  askToEnd(session) {
+    const dialog = document.getElementById('end-dialog');
+    this.ending = session.id;
+    dialog.querySelector('#end-title').textContent = `End ${session.name}?`;
+    dialog.querySelector('.note-text').textContent =
+      'Its agent is stopped. The session stays in the list, ended, until it is removed.';
+    showError(dialog.querySelector('form'), null);
+    dialog.showModal();
+  }
+
+  async submit(dialog, form, request, done) {
+    const button = form.querySelector('[type="submit"]');
+    button.disabled = true;
+    try {
+      const result = await request();
+      dialog.close();
+      done(result);
+    } catch (error) {
+      showError(form, errorText(error));
+    } finally {
+      button.disabled = false;
+    }
+  }
+}
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function iconButton(name, label, onClick) {
+  const button = element('button', 'icon');
+  button.type = 'button';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.append(icon(name));
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+function fill(select, choices) {
+  select.replaceChildren(
+    ...choices.map(({ value, label, disabled }) => {
+      const option = new Option(label, value);
+      option.disabled = Boolean(disabled);
+      return option;
+    }),
+  );
+  const first = choices.find((choice) => !choice.disabled);
+  if (first) select.value = first.value;
+}
+
+function showError(form, text) {
+  const error = form.querySelector('.error');
+  error.hidden = text === null;
+  error.textContent = text ?? '';
+}

@@ -5,6 +5,8 @@ import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from functools import partial
+from importlib.resources import files
+from pathlib import Path, PurePosixPath
 
 import anyio
 from anyio.abc import TaskGroup
@@ -13,8 +15,9 @@ from starlette.datastructures import Headers
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
-from starlette.routing import Route, WebSocketRoute
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.routing import Mount, Route, WebSocketRoute
+from starlette.staticfiles import StaticFiles
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocket, WebSocketClose
 
 from qoqpit.kernel.api.events import Connection
@@ -29,6 +32,15 @@ WEBSOCKET_PATH = f"/api/{API_VERSION}/ws"
 POLICY_VIOLATION = 1008
 CLOSE_WAIT = 5
 """Seconds a client cut off for being slow has to take the close frame with the reason."""
+
+PAGE = Path(str(files("qoqpit") / "page"))
+"""The page's static files; the kernel serves them and imports nothing of the page."""
+PAGE_POLICY = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+"""The page loads its own files and reaches the kernel's API only."""
+PAGE_SUFFIXES = frozenset({".html", ".css", ".js", ".svg"})
 
 
 def page_origins(port: int) -> frozenset[str]:
@@ -57,6 +69,30 @@ class SameOrigin:
                 await refusal(scope, receive, send)
                 return
         await self.app(scope, receive, send)
+
+
+class PageFiles:
+    """The page's static files, with a policy that keeps the page to them and the API.
+    The folder's Python files are not the page's and are not served."""
+
+    def __init__(self, folder: Path) -> None:
+        self.files = StaticFiles(directory=folder, html=True)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        path = PurePosixPath(scope["path"])
+        if path.suffix not in PAGE_SUFFIXES and not scope["path"].endswith("/"):
+            await PlainTextResponse("Not Found", status_code=404)(scope, receive, send)
+            return
+
+        async def send_with_policy(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = [*message.get("headers", [])]
+                headers.append((b"content-security-policy", PAGE_POLICY.encode()))
+                headers.append((b"cache-control", b"no-cache"))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.files(scope, receive, send_with_policy)
 
 
 async def _read(kernel: Kernel, websocket: WebSocket, connection: Connection) -> None:
@@ -131,6 +167,7 @@ def create_app(kernel: Kernel, port: int) -> Starlette:
         routes=[
             Route(HTTP_PATH, call, methods=["POST"]),
             WebSocketRoute(WEBSOCKET_PATH, connect),
+            Mount("/", PageFiles(PAGE)),
         ],
         middleware=[Middleware(SameOrigin, origins=page_origins(port))],
     )

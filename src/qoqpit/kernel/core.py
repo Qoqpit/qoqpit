@@ -46,12 +46,16 @@ class KernelInfo(ApiModel):
 class Subscribe(ApiModel):
     topics: list[str]
     after: int | None = Field(default=None, ge=0)
+    run: str | None = None
+    """The kernel run `after` counts in, as an earlier subscription gave it."""
     device: Device | None = None
 
 
 class Subscription(ApiModel):
     sequence: int
     reload: bool
+    run: str
+    """This run of the kernel; sequence numbers count anew when the kernel starts again."""
 
 
 class Unsubscribe(ApiModel):
@@ -197,16 +201,19 @@ class Kernel:
             """Receive events of the topics as kernel.event notifications (WebSocket only).
 
             With `after`, the kept events after that sequence number come first; when
-            they are no longer kept, `reload` is true and nothing is replayed. With `device`,
+            they are no longer kept, `reload` is true and nothing is replayed. Sequence
+            numbers count anew when the kernel starts again: with `run`, the run `after`
+            counts in, a client that was subscribed to an earlier run is told to reload
+            rather than given events of this one as if they followed. With `device`,
             the client also receives the events meant for that device only, such as a change
             of its device settings; without it, only the events meant for everyone.
             """
             if caller.connection is None:
                 raise RpcError(NEEDS_WEBSOCKET, "Events need the WebSocket")
             reload = self.events.subscribe(
-                caller.connection, params.topics, params.after, params.device
+                caller.connection, params.topics, params.after, params.device, params.run
             )
-            return Subscription(sequence=self.events.sequence, reload=reload)
+            return Subscription(sequence=self.events.sequence, reload=reload, run=self.events.run)
 
         @kernel.method("unsubscribe")
         async def unsubscribe(params: Unsubscribe, caller: Caller) -> None:

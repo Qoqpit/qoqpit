@@ -15,7 +15,7 @@ Qoqpit is a minimal kernel for building agent-based applications. The task board
 - `src/qoqpit/plugins/` holds the built-in plugins, one folder with a `plugin.toml` each. A plugin imports only `qoqpit.plugin_api` and reaches the kernel and other plugins only through the public API.
 - `src/qoqpit/testing/` holds each kind's shared contract suite and fake, for tests only.
 - `docs/plugins.md` is the guide to writing a plugin, and `docs/harnesses.md` to writing a harness plugin; `tests/` builds their examples from the guides' code blocks, and runs the harness guide's example through the harness contract suite, so keep them working.
-- `src/qoqpit/page/` holds the page served to the browser.
+- `src/qoqpit/page/` holds the page served to the browser; see [The page](#the-page).
 - `src/qoqpit/remote/` holds the code that runs on a machine other than the kernel's.
 - `tests/` holds the tests; `tests/kernel.py` starts the kernel as a separate process the way a person does.
 - `scripts/check` runs every check, and `.githooks/pre-push` runs it before every push. The `Check` workflow in `.github/workflows/` runs the same command on every pull request once hosted runners are available.
@@ -39,6 +39,18 @@ The page, a phone app and every plugin use the same API, JSON-RPC 2.0 over `POST
 - A stream that is not an event, such as a terminal's output, is a notification declared with `namespace(owner).notification(name, Params, summary)` (`x-notifications` in the schema). It does not go through the event history; its source keeps its own messages within a budget and holds at most one place in the connection's queue (`Pending`), so a client that falls behind costs only that budget.
 - After a change to the API, run `uv run qoqpit schema > schema/openrpc-v1.json` and commit it. A released method or event may be added to, never removed, renamed or changed incompatibly: `tests/test_schema.py` checks the schema against every file in `schema/released/`, whose hashes it fixes, so regenerating the snapshot cannot move a release. A release copies the snapshot into `schema/released/` and adds its hash there; a released file is never edited. A break needs a new API version.
 
+## The page
+
+The kernel serves `src/qoqpit/page/` at its root address as static files (`PageFiles` in `web.py`: only `.html`, `.css`, `.js` and `.svg`, under a Content-Security-Policy that keeps the page to its own files and same-origin connections). The page is a client of the public API like any other and has no routes of its own. It is plain JavaScript modules with no build step and no framework, one module per part:
+
+- `index.html` is the layout: the sidebar and the main area, with named places (`data-slot`) where later parts and plugins put theirs: `sidebar-top`, `sessions`, `sidebar-bottom`, `main-bar`, `chat` and `note`.
+- `tokens.css` holds the named tokens of the cockpit's look, rebuilt: colours of the light and the dark theme, type, spacing and shape. `page.css` draws every part with those names only; a new colour or size is a new token.
+- `theme.js` applies the theme before the page is drawn: the system's, or the one chosen in this browser (`qoqpit.theme` in `localStorage`).
+- `api.js` is the API client (`KernelClient`): JSON-RPC over the WebSocket, events by topic, and reconnecting by itself. After every subscription it tells its parts whether to read the current state again (`onReady`'s `reload`); otherwise the events missed were replayed from the sequence number and kernel `run` it last saw.
+- `sidebar.js` lists the sessions (`kernel.sessions.*` and their events) and creates and ends them; the chosen session is kept in `localStorage` (`qoqpit.session`). `main-area.js` shows the chosen session; `app.js` puts the parts together. `icons.js` draws the icons.
+
+Keep a part's logic in functions that know nothing of the page, above the class that draws it, so that it is tested without the DOM. `tests/test_page_logic.py` imports the modules in a browser and tests that logic and the API client against a fake WebSocket (`tests/page_support.js`); `tests/test_page.py` loads the page against a kernel served in the test's process with the fake harness and place (`tests/page.py`). Both use Playwright for Python with its Chromium, which `scripts/check` installs; no test reaches the network.
+
 ## Plugins and contracts
 
 - Every kind of contribution has a written contract (a runtime-checkable protocol in its module), a fake, and one contract suite in `src/qoqpit/testing/` that the fake and every real implementation pass by naming themselves in a subclass. The suite knows only the contract and the public API. `uv run pytest tests/contracts` runs every suite.
@@ -48,7 +60,7 @@ The page, a phone app and every plugin use the same API, JSON-RPC 2.0 over `POST
 
 ## Checks
 
-In a new checkout, run `git config core.hooksPath .githooks` once: the pre-push hook then runs `scripts/check` on what is pushed and refuses the push when it fails. Run `scripts/check` before every pull request too; it needs only `uv`, and every tool is a development dependency run with `uv run --locked`. It enforces:
+In a new checkout, run `git config core.hooksPath .githooks` once: the pre-push hook then runs `scripts/check` on what is pushed and refuses the push when it fails. Run `scripts/check` before every pull request too; it needs only `uv`, and every tool is a development dependency run with `uv run --locked`. The first run downloads Playwright's headless Chromium for the page's tests into `~/.cache/ms-playwright`; later runs find it there. It enforces:
 
 - formatting and every stable Ruff rule except those `pyproject.toml` leaves out with a reason, with ceilings of complexity 10, 50 statements, 12 branches, 6 returns and 5 arguments per function;
 - strict types (mypy);
