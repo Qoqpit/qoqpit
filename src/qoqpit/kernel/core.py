@@ -32,6 +32,9 @@ from qoqpit.kernel.session_methods import declare as declare_sessions
 from qoqpit.kernel.sessions import Sessions
 from qoqpit.kernel.settings import Device, SettingChanged, SettingInfo, Settings
 from qoqpit.kernel.terminals import CHANGED, Terminals
+from qoqpit.kernel.usage import UsageBook
+from qoqpit.kernel.usage_methods import declare as declare_usage
+from qoqpit.kernel.usage_methods import prices
 
 NAME = "qoqpit"
 SETTINGS_CHANGED = "kernel.settings.changed"
@@ -134,8 +137,10 @@ class Kernel:
         self.info = KernelInfo(name=NAME, version=version(NAME), api_version=API_VERSION)
         self.contributions = Contributions()
         self.agent_kinds = AgentKinds(data, self.contributions, self.events.publish)
+        self.usage = UsageBook(data, prices(self.settings), self.events.publish)
+        kinds = SessionKinds(data, self.agent_kinds)
         self.sessions = Sessions(
-            data, self.contributions, self.events.publish, SessionKinds(data, self.agent_kinds)
+            data, self.contributions, self.events.publish, kinds, self.usage.counting
         )
         folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])
         self.plugins = Plugins(self, folders)
@@ -157,7 +162,12 @@ class Kernel:
         agents until the context ends; the sessions' agents keep running after it, and are
         found again when the kernel next runs."""
         await self.start()
-        async with self.sessions.running(), anyio.create_task_group() as tasks:
+        await self.usage.load()
+        async with (
+            self.sessions.running(),
+            self.usage.running(self.sessions),
+            anyio.create_task_group() as tasks,
+        ):
             tasks.start_soon(self.agent_kinds.watch)
             try:
                 yield
@@ -180,7 +190,8 @@ class Kernel:
         declare_agent_kinds(self.table.namespace("kernel"), self.agent_kinds)
         self._declare_harnesses()
         self.terminals.declare(self.table.namespace("kernel"))
-        declare_sessions(self.table.namespace("kernel"), self.sessions)
+        declare_sessions(self.table.namespace("kernel"), self.sessions, self.usage)
+        declare_usage(self.table.namespace("kernel"), self.sessions, self.usage, self.settings)
 
     def _declare_own(self) -> None:
         kernel, rpc = self.table.namespace("kernel"), self.table.namespace("rpc")

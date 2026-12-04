@@ -71,6 +71,8 @@ class Setting[T: (bool, int, float, str)]:
     secret: bool = False
     """A secret is a shared string whose value no client ever reads back."""
     choices: tuple[T, ...] | None = None
+    valid: Callable[[T], str | None] | None = None
+    """Why a value of the right type does not fit, or None when it does."""
     owner: str = ""
     """The kernel or a plugin's id; set by `Settings.declare`."""
 
@@ -86,6 +88,9 @@ class Setting[T: (bool, int, float, str)]:
             raise self._refused(invalid.errors()[0]["msg"]) from None
         if self.choices is not None and checked not in self.choices:
             raise self._refused("Input should be one of " + ", ".join(map(repr, self.choices)))
+        reason = None if self.valid is None else self.valid(checked)
+        if reason is not None:
+            raise self._refused(reason)
         return checked
 
     def _refused(self, reason: str) -> RpcError:

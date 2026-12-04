@@ -371,6 +371,93 @@
         "title": "ModelInfo",
         "type": "object"
       },
+      "ModelName": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "ModelName",
+        "type": "object"
+      },
+      "ModelPrice": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PriceInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "model",
+          "price"
+        ],
+        "title": "ModelPrice",
+        "type": "object"
+      },
+      "ModelUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An estimate at list prices, in US dollars: the tokens of each kind times the model's list price for that kind. Null when the model has no price, which is not a cost of zero.",
+            "title": "Cost"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PriceInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The list price per million tokens; null when the model has no price."
+          },
+          "replies": {
+            "title": "Replies",
+            "type": "integer"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/Tokens"
+          }
+        },
+        "required": [
+          "model",
+          "replies",
+          "tokens",
+          "price",
+          "cost"
+        ],
+        "title": "ModelUsage",
+        "type": "object"
+      },
       "NewSession": {
         "additionalProperties": false,
         "properties": {
@@ -616,6 +703,58 @@
           "plugins"
         ],
         "title": "PluginList",
+        "type": "object"
+      },
+      "PriceInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "rates": {
+            "$ref": "#/components/schemas/Rates"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rates",
+          "source"
+        ],
+        "title": "PriceInfo",
+        "type": "object"
+      },
+      "Rates": {
+        "additionalProperties": false,
+        "description": "US dollars per million tokens of each kind.",
+        "properties": {
+          "cacheRead": {
+            "minimum": 0,
+            "title": "Cacheread",
+            "type": "number"
+          },
+          "cacheWrite": {
+            "minimum": 0,
+            "title": "Cachewrite",
+            "type": "number"
+          },
+          "freshInput": {
+            "minimum": 0,
+            "title": "Freshinput",
+            "type": "number"
+          },
+          "output": {
+            "minimum": 0,
+            "title": "Output",
+            "type": "number"
+          }
+        },
+        "required": [
+          "freshInput",
+          "cacheWrite",
+          "cacheRead",
+          "output"
+        ],
+        "title": "Rates",
         "type": "object"
       },
       "SessionId": {
@@ -878,6 +1017,61 @@
           "id"
         ],
         "title": "SessionRemoved",
+        "type": "object"
+      },
+      "SessionUsage": {
+        "additionalProperties": false,
+        "description": "A session's token use, by kind and by model, and its estimated cost.",
+        "properties": {
+          "cost": {
+            "description": "An estimate at list prices, in US dollars, of the priced models' tokens only; `unpriced` names the models it leaves out. Not a provider's own spending figure, and never to be added to one.",
+            "title": "Cost",
+            "type": "number"
+          },
+          "lastReply": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastreply"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "session": {
+            "title": "Session",
+            "type": "string"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/Tokens"
+          },
+          "unpriced": {
+            "description": "The models with replies but no price, whose tokens the cost leaves out.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unpriced",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session",
+          "tokens",
+          "models",
+          "cost",
+          "unpriced",
+          "lastReply"
+        ],
+        "title": "SessionUsage",
         "type": "object"
       },
       "SettingChanged": {
@@ -1431,6 +1625,38 @@
         "title": "TerminalResize",
         "type": "object"
       },
+      "Tokens": {
+        "additionalProperties": false,
+        "properties": {
+          "cacheRead": {
+            "default": 0,
+            "title": "Cacheread",
+            "type": "integer"
+          },
+          "cacheWrite": {
+            "default": 0,
+            "title": "Cachewrite",
+            "type": "integer"
+          },
+          "freshInput": {
+            "default": 0,
+            "title": "Freshinput",
+            "type": "integer"
+          },
+          "input": {
+            "default": 0,
+            "title": "Input",
+            "type": "integer"
+          },
+          "output": {
+            "default": 0,
+            "title": "Output",
+            "type": "integer"
+          }
+        },
+        "title": "Tokens",
+        "type": "object"
+      },
       "Unsubscribe": {
         "additionalProperties": false,
         "properties": {
@@ -1451,6 +1677,23 @@
           }
         },
         "title": "Unsubscribe",
+        "type": "object"
+      },
+      "UsageList": {
+        "additionalProperties": false,
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionUsage"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "title": "UsageList",
         "type": "object"
       }
     }
@@ -1613,6 +1856,27 @@
         }
       },
       "summary": "Every plugin found, enabled, disabled or failed and why."
+    },
+    {
+      "name": "kernel.prices.get",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "model",
+          "required": true,
+          "schema": {
+            "title": "Model",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ModelPrice"
+        }
+      },
+      "summary": "A model's list price per million tokens of each kind, and where it comes from: the person's prices in settings, else the table shipped with the kernel."
     },
     {
       "name": "kernel.sessions.create",
@@ -1804,7 +2068,7 @@
           "type": "null"
         }
       },
-      "summary": "Remove an ended session's record."
+      "summary": "Remove an ended session's record and its token use."
     },
     {
       "name": "kernel.sessions.rename",
@@ -2399,6 +2663,39 @@
       "summary": "Stop receiving events of the topics, or of all topics."
     },
     {
+      "name": "kernel.usage.get",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionUsage"
+        }
+      },
+      "summary": "A session's tokens by kind and by model, and its cost: an estimate at list prices, which leaves out the models without a price and names them."
+    },
+    {
+      "name": "kernel.usage.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/UsageList"
+        }
+      },
+      "summary": "The same as kernel.usage.get for every session, the oldest first, in one call."
+    },
+    {
       "name": "rpc.discover",
       "paramStructure": "by-name",
       "params": [],
@@ -2464,6 +2761,13 @@
           "$ref": "#/components/schemas/TerminalChanged"
         },
         "summary": "A terminal was started or ended through the API, or a watched one is gone; whether a terminal's command still runs is read with kernel.terminals.list."
+      },
+      {
+        "name": "kernel.usage.changed",
+        "payload": {
+          "$ref": "#/components/schemas/SessionUsage"
+        },
+        "summary": "A session's token use changed, or the prices of its models did; with its tokens and its cost, an estimate at list prices. At most one a second per session."
       }
     ]
   },

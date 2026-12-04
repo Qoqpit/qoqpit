@@ -118,7 +118,11 @@ class AgentState:
 
 @dataclass(frozen=True)
 class Usage:
-    """The tokens of one reply, by kind, and the model that wrote it."""
+    """The tokens of one reply, by kind, and the model that wrote it.
+
+    A reply reported again, as a harness may while the reply grows, carries its newest
+    counts; the kernel keeps the newest figures of each reply and never adds them up.
+    """
 
     reply: str
     """The reply's id, the same for every part of the reply."""
@@ -127,6 +131,8 @@ class Usage:
     cache_write: int = 0
     cache_read: int = 0
     output: int = 0
+    at: datetime | None = None
+    """When the reply was written, when the harness knows it."""
 
     @property
     def input(self) -> int:

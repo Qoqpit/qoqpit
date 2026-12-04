@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints, ValidationError
 
-from qoqpit.kernel.api.table import ApiModel
+from qoqpit.kernel.api.table import REFUSED, ApiModel, RpcError
 from qoqpit.kernel.data import read_json, write_json
 from qoqpit.kernel.harnesses import Launch, WaitingFor
 
@@ -23,6 +23,11 @@ Name = Annotated[str, StringConstraints(min_length=1, max_length=200, pattern=r"
 
 def now() -> datetime:
     return datetime.now(UTC)
+
+
+def refused(reason: str, **data: str) -> RpcError:
+    """A refusal in the session's current state, with the reason."""
+    return RpcError(REFUSED, "Refused", {"reason": reason, **data})
 
 
 class StoredLaunch(ApiModel):

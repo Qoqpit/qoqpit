@@ -7,8 +7,10 @@ from qoqpit.kernel.session_records import (
     SessionInfo,
     SessionInstructions,
     SessionRemoved,
+    refused,
 )
-from qoqpit.kernel.sessions import Sessions, refused
+from qoqpit.kernel.sessions import Sessions
+from qoqpit.kernel.usage import UsageBook
 
 
 class SessionId(ApiModel):
@@ -24,7 +26,7 @@ class SessionList(ApiModel):
     sessions: list[SessionInfo]
 
 
-def declare(kernel: Namespace, sessions: Sessions) -> None:
+def declare(kernel: Namespace, sessions: Sessions, usage: UsageBook) -> None:
     kernel.topic(
         "sessions.changed",
         SessionInfo,
@@ -84,5 +86,6 @@ def declare(kernel: Namespace, sessions: Sessions) -> None:
 
     @kernel.method("sessions.remove")
     async def remove(params: SessionId) -> None:
-        """Remove an ended session's record."""
+        """Remove an ended session's record and its token use."""
         await sessions.remove(params.id)
+        await usage.forget(params.id)

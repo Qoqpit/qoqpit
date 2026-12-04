@@ -1,0 +1,74 @@
+"""The public API of token use and cost: `kernel.usage.*`, `kernel.prices.get` and the
+setting `kernel.prices`."""
+
+from qoqpit.kernel.api.table import ApiModel, Namespace, NoParams
+from qoqpit.kernel.prices import OwnPrices, Prices, own_prices_problem, shipped
+from qoqpit.kernel.sessions import Sessions
+from qoqpit.kernel.settings import Setting, Settings
+from qoqpit.kernel.usage import PriceInfo, SessionUsage, UsageBook
+
+PRICES = Setting(
+    name="prices",
+    value_type=str,
+    default="",
+    label="Model prices",
+    description="Your own list prices in US dollars per million tokens, as JSON: "
+    '{"gpt-6-sol": {"freshInput": 2, "cacheWrite": 2.5, "cacheRead": 0.2, "output": 10}}. '
+    "A model named here takes these prices instead of the shipped table's.",
+    valid=own_prices_problem,
+)
+
+
+class SessionId(ApiModel):
+    id: str
+
+
+class UsageList(ApiModel):
+    sessions: list[SessionUsage]
+
+
+class ModelName(ApiModel):
+    model: str
+
+
+class ModelPrice(ApiModel):
+    model: str
+    price: PriceInfo | None
+    """Null when nobody gives the model a price."""
+
+
+def prices(settings: Settings) -> Prices:
+    """The price lookup with the person's prices, read from `kernel.prices`."""
+    setting = settings.declare("kernel", PRICES)
+    return Prices(OwnPrices(lambda: settings.value(setting)), shipped())
+
+
+def declare(kernel: Namespace, sessions: Sessions, book: UsageBook, settings: Settings) -> None:
+    settings.watch(settings.setting("kernel.prices"), lambda _value, _device: book.announce_all())
+    kernel.topic(
+        "usage.changed",
+        SessionUsage,
+        "A session's token use changed, or the prices of its models did; with its tokens and "
+        "its cost, an estimate at list prices. At most one a second per session.",
+    )
+
+    @kernel.method("usage.get")
+    async def get(params: SessionId) -> SessionUsage:
+        """A session's tokens by kind and by model, and its cost: an estimate at list prices,
+        which leaves out the models without a price and names them."""
+        sessions.record(params.id)
+        return book.usage(params.id)
+
+    @kernel.method("usage.list")
+    async def list_usage(_params: NoParams) -> UsageList:
+        """The same as kernel.usage.get for every session, the oldest first, in one call."""
+        records = sorted(sessions.records.values(), key=lambda record: record.created)
+        return UsageList(sessions=[book.usage(record.id) for record in records])
+
+    @kernel.method("prices.get")
+    async def get_price(params: ModelName) -> ModelPrice:
+        """A model's list price per million tokens of each kind, and where it comes from:
+        the person's prices in settings, else the table shipped with the kernel."""
+        price = book.prices.price(params.model)
+        info = None if price is None else PriceInfo(rates=price.rates, source=price.source)
+        return ModelPrice(model=params.model, price=info)

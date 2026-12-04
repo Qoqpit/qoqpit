@@ -166,6 +166,7 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
 
     listed = kernel.call("kernel.settings.list")["result"]["settings"]
     assert [(s["key"], s["value"]) for s in listed] == [
+        ("kernel.prices", ""),
         ("basic-agents.enabled", True),
         ("local-place.enabled", True),
     ]

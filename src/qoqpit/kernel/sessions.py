@@ -15,8 +15,8 @@ without a terminal is opened as it is, since places have no other way to run a p
 
 import logging
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass, field
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
+from dataclasses import astuple, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -27,7 +27,7 @@ import anyio.to_thread
 from anyio.abc import TaskGroup, TaskStatus
 
 from qoqpit.kernel import session_records
-from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED, ApiModel, RpcError
+from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
 from qoqpit.kernel.harnesses import (
     HARNESSES,
     AgentState,
@@ -49,6 +49,7 @@ from qoqpit.kernel.session_records import (
     SessionState,
     StoredLaunch,
     now,
+    refused,
 )
 
 log = logging.getLogger(__name__)
@@ -57,10 +58,6 @@ CHANGED = "kernel.sessions.changed"
 REMOVED = "kernel.sessions.removed"
 END_TIME = 30
 """Seconds a harness has to end an agent that runs without a terminal."""
-
-
-def refused(reason: str, **data: str) -> RpcError:
-    return RpcError(REFUSED, "Refused", {"reason": reason, **data})
 
 
 @dataclass
@@ -87,6 +84,7 @@ class Sessions:
     contributions: Contributions
     publish: Callable[[str, ApiModel], object]
     kinds: SessionKinds
+    counting: Callable[[str, HarnessSession], AbstractAsyncContextManager[None]]
     records: dict[str, SessionRecord] = field(default_factory=dict)
     live: dict[str, Live] = field(default_factory=dict)
     starting: set[str] = field(default_factory=set)
@@ -137,12 +135,10 @@ class Sessions:
             state, since = "ended", record.ended
         elif id in self.starting:
             state = "starting"
+        elif live is not None and live.state.activity == "ended":
+            state, since, reason = "interrupted", live.state.since, "the agent ended"
         elif live is not None:
-            state, since, waiting_for = (
-                live.state.activity,
-                live.state.since,
-                live.state.waiting_for,
-            )
+            state, since, waiting_for = astuple(live.state)
         elif id in self.reasons:
             reason, since = self.reasons[id]
         fields = record.model_dump(exclude={"launch", "ended"})
@@ -272,7 +268,10 @@ class Sessions:
         reason = "the agent ended"
         try:
             with anyio.CancelScope() as scope:
-                async with opening.harness.open(running, opening.place) as session:
+                async with (
+                    opening.harness.open(running, opening.place) as session,
+                    self.counting(record.id, session),
+                ):
                     mine = Live(session, await session.state(), scope)
                     self.live[record.id] = mine
                     self.reasons.pop(record.id, None)
@@ -342,8 +341,7 @@ class Sessions:
             self.reasons[record.id] = (f"the harness could not open it: {error}", now())
 
     async def _terminal_alive(self, record: SessionRecord, place: Place) -> bool:
-        terminals = await place.terminals()
-        return any(t.name == record.terminal and t.alive for t in terminals)
+        return any(t.name == record.terminal and t.alive for t in await place.terminals())
 
     async def send(self, id: str, text: str) -> None:
         live = self.live.get(id)

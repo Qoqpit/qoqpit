@@ -1,0 +1,295 @@
+"""Token use per session, and its cost estimated at list prices.
+
+Each session's replies are kept by their id with their newest figures, in
+`usage/<session>.json` of the data directory, so that a reply a harness reports again,
+also after a kernel restart, replaces its figures and is never added twice. The cost is
+worked out on every reading from the current prices; a model without a price has no cost,
+never a cost of zero.
+"""
+
+import logging
+import math
+import time
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+
+import anyio
+import anyio.to_thread
+from anyio.abc import TaskGroup
+from pydantic import Field, ValidationError
+
+from qoqpit.kernel.api.table import ApiModel
+from qoqpit.kernel.data import read_json, write_json
+from qoqpit.kernel.harnesses import AgentState, HarnessSession, Usage
+from qoqpit.kernel.prices import KINDS, Prices, Rates
+from qoqpit.kernel.session_records import now
+from qoqpit.kernel.sessions import Live, Sessions
+
+log = logging.getLogger(__name__)
+
+USAGE_DIR = "usage"
+CHANGED = "kernel.usage.changed"
+INTERVAL = 1.0
+"""Seconds between readings of a working agent's usage, and between two events of one
+session."""
+LAST_READING = 10
+"""Seconds the last reading of a closing session may take."""
+
+
+class Reply(ApiModel):
+    """What is kept of one reply."""
+
+    model: str
+    fresh_input: int
+    cache_write: int
+    cache_read: int
+    output: int
+    at: datetime
+    """When it was written, or when the kernel first saw it if the harness does not say."""
+
+
+class Tokens(ApiModel):
+    fresh_input: int = 0
+    cache_write: int = 0
+    cache_read: int = 0
+    output: int = 0
+    input: int = 0
+    """The input as people see it: fresh input, cache writes and cache reads."""
+
+
+class PriceInfo(ApiModel):
+    rates: Rates
+    source: str
+    """Where the price comes from: the person's settings or the shipped table, with its
+    date and source."""
+
+
+class ModelUsage(ApiModel):
+    model: str
+    """As named in the replies."""
+    replies: int
+    tokens: Tokens
+    price: PriceInfo | None = Field(
+        description="The list price per million tokens; null when the model has no price."
+    )
+    cost: float | None = Field(
+        description="An estimate at list prices, in US dollars: the tokens of each kind times "
+        "the model's list price for that kind. Null when the model has no price, which is not "
+        "a cost of zero."
+    )
+
+
+class SessionUsage(ApiModel):
+    """A session's token use, by kind and by model, and its estimated cost."""
+
+    session: str
+    tokens: Tokens
+    """Every model's tokens together."""
+    models: list[ModelUsage]
+    """The models that wrote the replies, the most used first."""
+    cost: float = Field(
+        description="An estimate at list prices, in US dollars, of the priced models' tokens "
+        "only; `unpriced` names the models it leaves out. Not a provider's own spending "
+        "figure, and never to be added to one."
+    )
+    unpriced: list[str] = Field(
+        description="The models with replies but no price, whose tokens the cost leaves out."
+    )
+    last_reply: datetime | None
+    """When the newest reply was written."""
+
+
+def tokens(replies: list[Reply]) -> Tokens:
+    counts = {kind: sum(getattr(reply, kind) for reply in replies) for kind in KINDS}
+    return Tokens(
+        **counts, input=counts["fresh_input"] + counts["cache_write"] + counts["cache_read"]
+    )
+
+
+class UsageBook:
+    """Every session's replies, kept in the data directory, or only in memory without one.
+
+    While it runs, it reads the usage of each session the kernel follows when the session
+    is opened, on each change of its state and every `interval` while its agent works, and
+    once more as the session closes. The readings of one session are taken one at a time,
+    in order, and none is kept once the session is removed.
+    """
+
+    def __init__(
+        self, data: Path | None, prices: Prices, publish: Callable[[str, ApiModel], object]
+    ) -> None:
+        self.data = data
+        self.prices = prices
+        self.publish = publish
+        self.interval = INTERVAL
+        self.replies: dict[str, dict[str, Reply]] = {}
+        self._seen: dict[str, AgentState] = {}
+        self._reading: set[str] = set()
+        self._locks: dict[str, anyio.Lock] = {}
+        self._gone: set[str] = set()
+        self._published: dict[str, float] = {}
+        self._due: set[str] = set()
+        self._tasks: TaskGroup | None = None
+
+    async def load(self) -> None:
+        """Read the kept replies; done before the sessions are opened again."""
+        if self.data is not None:
+            self.replies = await anyio.to_thread.run_sync(load, self.data / USAGE_DIR)
+
+    @asynccontextmanager
+    async def running(self, sessions: Sessions) -> AsyncIterator[None]:
+        """Count the usage of the sessions that `sessions` follows, and send the events
+        that wait for their turn, while the context lasts."""
+        async with anyio.create_task_group() as tasks:
+            self._tasks = tasks
+            tasks.start_soon(self._count, sessions, tasks)
+            try:
+                yield
+            finally:
+                self._tasks = None
+                tasks.cancel_scope.cancel()
+
+    async def _count(self, sessions: Sessions, tasks: TaskGroup) -> None:
+        while True:
+            self._look(sessions.live, tasks)
+            await anyio.sleep(self.interval)
+
+    def _look(self, live: Mapping[str, Live], tasks: TaskGroup) -> None:
+        """Start a reading of each open session that is new, changed its state or works."""
+        for id in self._seen.keys() - live.keys():
+            del self._seen[id]
+        for id, session in live.items():
+            state = session.state
+            fresh = self._seen.get(id) != state or state.activity == "working"
+            if fresh and id not in self._reading:
+                self._seen[id] = state
+                self._reading.add(id)
+                tasks.start_soon(self._take, id, session.session)
+
+    @asynccontextmanager
+    async def counting(self, id: str, session: HarnessSession) -> AsyncIterator[None]:
+        """Read the session's usage once more when the context ends, before its harness
+        closes it, so that the replies of an agent that ended between two readings count."""
+        try:
+            yield
+        finally:
+            with anyio.CancelScope(shield=True), anyio.move_on_after(LAST_READING):
+                await self._take(id, session)
+
+    async def _take(self, id: str, session: HarnessSession) -> None:
+        try:
+            async with self._locks.setdefault(id, anyio.Lock()):
+                if id not in self._gone:
+                    await self._read(id, await session.usage())
+        except Exception as error:  # noqa: BLE001 - a failed reading is tried again at the next look
+            log.warning("the usage of session %s could not be read: %s", id, error)
+            self._seen.pop(id, None)
+        finally:
+            self._reading.discard(id)
+
+    async def _read(self, id: str, usages: list[Usage]) -> None:
+        if id in self._gone:
+            return
+        kept = self.replies.get(id, {})
+        replies = dict(kept)
+        for usage in usages:
+            known = kept.get(usage.reply)
+            at = usage.at or (known.at if known is not None else now())
+            counts = {kind: getattr(usage, kind) for kind in KINDS}
+            replies[usage.reply] = Reply(model=usage.model, at=at, **counts)
+        if replies == kept:
+            return
+        if self.data is not None:
+            with anyio.CancelScope(shield=True):
+                await anyio.to_thread.run_sync(save, self.data / USAGE_DIR, id, replies)
+        self.replies[id] = replies
+        self.announce(id)
+
+    def announce(self, id: str) -> None:
+        """Publish the session's usage now, or once `interval` has passed since its last
+        event."""
+        if id in self._due:
+            return
+        wait = self._published.get(id, -math.inf) + self.interval - time.monotonic()
+        if wait <= 0 or self._tasks is None:
+            self._publish(id)
+            return
+        self._due.add(id)
+        self._tasks.start_soon(self._publish_later, id, wait)
+
+    def announce_all(self) -> None:
+        """Publish the usage of every session with replies, as when prices change."""
+        for id in list(self.replies):
+            self.announce(id)
+
+    async def _publish_later(self, id: str, wait: float) -> None:
+        await anyio.sleep(wait)
+        self._due.discard(id)
+        if id in self.replies and id not in self._gone:
+            self._publish(id)
+
+    def _publish(self, id: str) -> None:
+        self._published[id] = time.monotonic()
+        self.publish(CHANGED, self.usage(id))
+
+    def usage(self, id: str) -> SessionUsage:
+        replies = list(self.replies.get(id, {}).values())
+        by_model: dict[str, list[Reply]] = {}
+        for reply in replies:
+            by_model.setdefault(reply.model, []).append(reply)
+        models = [self._model(model, kept) for model, kept in by_model.items()]
+        models.sort(key=lambda usage: (-usage.tokens.input - usage.tokens.output, usage.model))
+        return SessionUsage(
+            session=id,
+            tokens=tokens(replies),
+            models=models,
+            cost=sum(usage.cost for usage in models if usage.cost is not None),
+            unpriced=sorted(usage.model for usage in models if usage.cost is None),
+            last_reply=max((reply.at for reply in replies), default=None),
+        )
+
+    def _model(self, model: str, replies: list[Reply]) -> ModelUsage:
+        counted, price = tokens(replies), self.prices.price(model)
+        return ModelUsage(
+            model=model,
+            replies=len(replies),
+            tokens=counted,
+            price=None if price is None else PriceInfo(rates=price.rates, source=price.source),
+            cost=None
+            if price is None
+            else price.cost({kind: getattr(counted, kind) for kind in KINDS}),
+        )
+
+    async def forget(self, id: str) -> None:
+        """Drop a removed session's replies, after a reading under way, and take no more."""
+        self._gone.add(id)
+        async with self._locks.setdefault(id, anyio.Lock()):
+            self.replies.pop(id, None)
+            self._published.pop(id, None)
+            if self.data is not None:
+                path = self.data / USAGE_DIR / f"{id}.json"
+                await anyio.to_thread.run_sync(lambda: path.unlink(missing_ok=True))
+        self._locks.pop(id, None)
+
+
+def load(folder: Path) -> dict[str, dict[str, Reply]]:
+    """The replies kept in `folder` by session; a file that cannot be read is left out."""
+    kept = {}
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            entries = read_json(path).get("replies", {})
+            kept[path.stem] = {
+                reply: Reply.model_validate(entry) for reply, entry in entries.items()
+            }
+        except (ValidationError, AttributeError) as error:
+            log.warning(
+                "the usage in %s/%s is unreadable: %s", USAGE_DIR, path.name, type(error).__name__
+            )
+    return kept
+
+
+def save(folder: Path, id: str, replies: dict[str, Reply]) -> None:
+    content = {"replies": {reply: kept.model_dump(mode="json") for reply, kept in replies.items()}}
+    write_json(folder / f"{id}.json", content)

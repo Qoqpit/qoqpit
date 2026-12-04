@@ -91,7 +91,8 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
 async def test_a_declared_setting_is_listed_with_its_description_and_value() -> None:
     kernel = example_kernel()
 
-    listed = (await kernel.call("kernel.settings.list"))["settings"]
+    every = (await kernel.call("kernel.settings.list"))["settings"]
+    listed = [setting for setting in every if setting["owner"] == "example"]
 
     assert [setting["key"] for setting in listed] == [
         "example.retries",
@@ -349,7 +350,8 @@ async def test_a_forgotten_owner_keeps_its_values_for_when_it_returns(tmp_path: 
     await kernel.call("kernel.settings.set", {"key": "example.retries", "value": 8})
 
     kernel.settings.forget("example")
-    assert (await kernel.call("kernel.settings.list"))["settings"] == []
+    listed = (await kernel.call("kernel.settings.list"))["settings"]
+    assert [setting["key"] for setting in listed] == ["kernel.prices"]
     with pytest.raises(RpcError) as unknown:
         await kernel.call("kernel.settings.get", {"key": "example.retries"})
     assert unknown.value.code == INVALID_PARAMS
