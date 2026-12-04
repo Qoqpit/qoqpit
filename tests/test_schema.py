@@ -7,6 +7,7 @@ import pytest
 
 from qoqpit.kernel.api.schema import breaking_changes, openrpc
 from qoqpit.kernel.api.table import ApiModel, NoParams
+from qoqpit.kernel.cli import started_kernel
 from qoqpit.kernel.core import Kernel, Pinged
 
 SCHEMA = Path(__file__).parents[1] / "schema"
@@ -34,8 +35,11 @@ async def test_discovery_lists_every_method_and_event_topic() -> None:
     assert discovered["info"]["version"] == "v1"
 
 
-def test_the_committed_snapshot_equals_the_schema() -> None:
-    assert json.loads(SNAPSHOT.read_text()) == openrpc(Kernel().table), (
+@pytest.mark.anyio
+async def test_the_committed_snapshot_equals_the_schema() -> None:
+    published = openrpc((await started_kernel()).table)
+
+    assert json.loads(SNAPSHOT.read_text()) == published, (
         "regenerate it with: uv run qoqpit schema > schema/openrpc-v1.json"
     )
 
@@ -48,9 +52,12 @@ def test_released_schemas_are_never_changed() -> None:
         assert hashlib.sha256(files[name].read_bytes()).hexdigest() == digest, name
 
 
+@pytest.mark.anyio
 @pytest.mark.parametrize("name", sorted(RELEASED))
-def test_the_schema_keeps_every_released_method_and_event(name: str) -> None:
-    assert breaking_changes(released(name), openrpc(Kernel().table)) == []
+async def test_the_schema_keeps_every_released_method_and_event(name: str) -> None:
+    published = openrpc((await started_kernel()).table)
+
+    assert breaking_changes(released(name), published) == []
 
 
 class Info(ApiModel):

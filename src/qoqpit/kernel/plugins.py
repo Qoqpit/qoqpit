@@ -1,0 +1,363 @@
+"""Plugins: folders with a manifest, found, loaded, enabled and disabled while running.
+
+A plugin is a folder with `plugin.toml`. It contributes declaratively, by files the
+kernel reads, and in code, by a Python module whose `setup(plugin)` registers methods,
+topics and contributions through the `Plugin` it is given.
+"""
+
+import importlib.util
+import inspect
+import logging
+import sys
+import tomllib
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import CodeType, ModuleType
+from typing import TYPE_CHECKING, Any, Literal
+
+import anyio
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from qoqpit.kernel.agent_kinds import AGENT_KINDS
+from qoqpit.kernel.api.table import API_VERSION, NAMESPACE, ApiModel, H, Topic
+from qoqpit.kernel.kinds import Kind
+
+if TYPE_CHECKING:
+    from qoqpit.kernel.core import Kernel
+
+log = logging.getLogger(__name__)
+
+MANIFEST = "plugin.toml"
+BUILT_IN = Path(__file__).parents[1] / "plugins"
+RESERVED = {"kernel", "rpc"}
+KINDS: dict[str, Kind[Any]] = {kind.name: kind for kind in (AGENT_KINDS,)}
+
+State = Literal["enabled", "disabled", "failed"]
+
+
+def _relative(path: str) -> str:
+    if Path(path).is_absolute() or ".." in Path(path).parts:
+        raise ValueError(f"{path!r} is not inside the plugin folder")
+    return path
+
+
+class KindContribution(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    files: list[str] = Field(default_factory=list)
+    """Patterns of files in the plugin folder, read as contributions of this kind."""
+
+    @field_validator("files")
+    @classmethod
+    def _inside(cls, files: list[str]) -> list[str]:
+        return [_relative(pattern) for pattern in files]
+
+
+class Manifest(BaseModel):
+    """`plugin.toml`."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str = Field(pattern=NAMESPACE.pattern)
+    name: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+    api: str
+    description: str = ""
+    module: str | None = None
+    """A Python file in the plugin folder whose `setup(plugin)` is called."""
+    contributes: dict[str, KindContribution] = Field(default_factory=dict)
+    """What the plugin gives, by kind; a module may only give the kinds named here."""
+
+    @field_validator("id")
+    @classmethod
+    def _not_reserved(cls, id: str) -> str:
+        if id in RESERVED:
+            raise ValueError(f"{id!r} is reserved")
+        return id
+
+    @field_validator("api")
+    @classmethod
+    def _served(cls, api: str) -> str:
+        if api != API_VERSION:
+            raise ValueError(f"written for API {api}; this kernel serves {API_VERSION}")
+        return api
+
+    @field_validator("contributes")
+    @classmethod
+    def _known_kinds(cls, contributes: dict[str, KindContribution]) -> dict[str, Any]:
+        unknown = sorted(contributes.keys() - KINDS.keys())
+        if unknown:
+            raise ValueError(f"unknown kinds {unknown}; known: {sorted(KINDS)}")
+        for name, contribution in contributes.items():
+            if contribution.files and KINDS[name].from_file is None:
+                raise ValueError(f"{name} are not given by files")
+        return contributes
+
+    @field_validator("module")
+    @classmethod
+    def _inside(cls, module: str | None) -> str | None:
+        return None if module is None else _relative(module)
+
+
+class PluginInfo(ApiModel):
+    id: str
+    name: str
+    version: str
+    description: str
+    folder: str
+    built_in: bool
+    state: State
+    reason: str | None = None
+    contributes: dict[str, list[str]] = Field(default_factory=dict)
+    """While enabled: the ids it gives, by kind."""
+    methods: list[str] = Field(default_factory=list)
+    """While enabled: its methods."""
+
+
+def _reason(error: Exception) -> str:
+    if isinstance(error, ValidationError):
+        return "; ".join(
+            f"{'.'.join(str(part) for part in issue['loc']) or 'manifest'}: {issue['msg']}"
+            for issue in error.errors(include_url=False)
+        )
+    return str(error) or type(error).__name__
+
+
+@dataclass
+class Prepared:
+    """What enabling a plugin needs from disk, read off the event loop."""
+
+    manifest: Manifest
+    files: dict[str, list[Any]]
+    code: CodeType | None
+
+
+def _within(folder: Path, path: Path) -> Path:
+    """`path`, once it is certain that it leads to a file inside `folder`, links followed."""
+    if not path.resolve().is_relative_to(folder.resolve()):
+        raise ValueError(f"{path} leads outside the plugin folder")
+    if not path.is_file():
+        raise ValueError(f"{path} is not a file")
+    return path
+
+
+def _prepare(folder: Path) -> Prepared:
+    file = folder / MANIFEST
+    try:
+        manifest = Manifest.model_validate(tomllib.loads(file.read_text(encoding="utf-8")))
+    except (OSError, ValueError) as error:
+        raise ValueError(f"{file}: {_reason(error)}") from None
+    files: dict[str, list[Any]] = {}
+    for name, contribution in manifest.contributes.items():
+        read = KINDS[name].from_file
+        paths = sorted({path for pattern in contribution.files for path in folder.glob(pattern)})
+        files[name] = [read(_within(folder, path)) for path in paths if read is not None]
+    code = None
+    if manifest.module is not None:
+        path = _within(folder, folder / manifest.module)
+        code = compile(path.read_text(encoding="utf-8"), str(path), "exec")
+    return Prepared(manifest, files, code)
+
+
+class Plugin:
+    """What a plugin's `setup` is given: its own part of the kernel, and the public API."""
+
+    def __init__(self, kernel: "Kernel", manifest: Manifest, folder: Path) -> None:
+        self.id = manifest.id
+        self.folder = folder
+        self._kernel = kernel
+        self._manifest = manifest
+        self._namespace = kernel.table.namespace(manifest.id)
+        self.methods: list[str] = []
+        self.topics: list[str] = []
+        self.contributions: list[tuple[Kind[Any], str]] = []
+
+    def method(self, name: str) -> Callable[[H], H]:
+        """Declare the method `<plugin id>.<name>`, like `MethodTable.namespace().method`."""
+
+        def declare(handler: H) -> H:
+            self._namespace.method(name)(handler)
+            self.methods.append(f"{self.id}.{name}")
+            return handler
+
+        return declare
+
+    def topic(self, name: str, payload: type[ApiModel], summary: str) -> Topic:
+        topic = self._namespace.topic(name, payload, summary)
+        self.topics.append(topic.name)
+        return topic
+
+    def publish(self, topic: str, payload: ApiModel) -> None:
+        """Publish an event on this plugin's topic `<plugin id>.<topic>`."""
+        self._kernel.events.publish(f"{self.id}.{topic}", payload)
+
+    def contribute[T](self, kind: Kind[T], implementation: T) -> None:
+        if kind.name not in self._manifest.contributes:
+            raise ValueError(f"{self.id} does not name {kind.name} under contributes")
+        id = self._kernel.contributions.add(kind, self.id, implementation)
+        self.contributions.append((kind, id))
+
+    async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        """Call a method of the public API, the kernel's or another plugin's."""
+        return await self._kernel.call(method, params)
+
+    def withdraw(self) -> None:
+        for name in self.methods:
+            self._kernel.table.methods.pop(name, None)
+        for name in self.topics:
+            self._kernel.table.topics.pop(name, None)
+        for kind, id in self.contributions:
+            self._kernel.contributions.remove(kind, id)
+        self.methods, self.topics, self.contributions = [], [], []
+
+
+@dataclass
+class Record:
+    id: str
+    folder: Path
+    built_in: bool
+    state: State = "disabled"
+    reason: str | None = None
+    manifest: Manifest | None = None
+    plugin: Plugin | None = None
+    module: ModuleType | None = field(default=None, repr=False)
+
+    def info(self) -> PluginInfo:
+        manifest, plugin = self.manifest, self.plugin
+        contributes: dict[str, list[str]] = {}
+        for kind, id in plugin.contributions if plugin else []:
+            contributes.setdefault(kind.name, []).append(id)
+        return PluginInfo(
+            id=self.id,
+            name=manifest.name if manifest else self.id,
+            version=manifest.version if manifest else "",
+            description=manifest.description if manifest else "",
+            folder=str(self.folder),
+            built_in=self.built_in,
+            state=self.state,
+            reason=self.reason,
+            contributes=contributes,
+            methods=plugin.methods if plugin else [],
+        )
+
+
+class Plugins:
+    """The plugins found in the built-in folder and the person's own folder."""
+
+    def __init__(self, kernel: "Kernel", folders: Iterable[tuple[Path, bool]]) -> None:
+        self._kernel = kernel
+        self._folders = list(folders)
+        self.records: dict[str, Record] = {}
+        self._lock = anyio.Lock()
+        self._started = False
+
+    async def start(self) -> None:
+        """Find every plugin and enable it; a plugin that fails is kept as failed."""
+        found = await anyio.to_thread.run_sync(self._find)
+        async with self._lock:
+            for folder, built_in in found:
+                record = Record(folder.name, folder, built_in)
+                await self._enable(record)
+                if record.id in self.records:
+                    record.id = str(folder)
+                self.records[record.id] = record
+            self._started = True
+
+    def _find(self) -> list[tuple[Path, bool]]:
+        return [
+            (folder, built_in)
+            for root, built_in in self._folders
+            if root.is_dir()
+            for folder in sorted(root.iterdir())
+            if (folder / MANIFEST).is_file()
+        ]
+
+    def record(self, id: str) -> Record:
+        record = self.records.get(id)
+        if record is None:
+            raise KeyError(id)
+        return record
+
+    async def enable(self, id: str) -> PluginInfo:
+        async with self._lock:
+            record = self.record(id)
+            if record.state != "enabled":
+                await self._enable(record)
+                if record.id != id:
+                    del self.records[id]
+                    self.records[record.id] = record
+            return record.info()
+
+    async def disable(self, id: str) -> PluginInfo:
+        async with self._lock:
+            record = self.record(id)
+            if record.state == "enabled":
+                self._withdraw(record)
+                record.state, record.reason = "disabled", None
+                self._changed(record)
+            return record.info()
+
+    async def _enable(self, record: Record) -> None:
+        try:
+            prepared = await anyio.to_thread.run_sync(_prepare, record.folder)
+        except Exception as error:
+            record.state, record.reason = "failed", _reason(error)
+            log.warning("plugin %s failed: %s", record.folder, record.reason)
+            self._changed(record)
+            return
+        id = prepared.manifest.id
+        other = self.records.get(id)
+        reason = None
+        if other is not None and other is not record:
+            reason = f"the id {id} is already used by {other.folder}"
+        elif record.manifest is not None and record.manifest.id != id:
+            reason = f"the id changed from {record.manifest.id} to {id}; restart to take it"
+        if reason is not None:
+            record.state, record.reason = "failed", reason
+            self._changed(record)
+            return
+        record.manifest, record.id = prepared.manifest, id
+        record.plugin = Plugin(self._kernel, prepared.manifest, record.folder)
+        try:
+            for name, implementations in prepared.files.items():
+                for implementation in implementations:
+                    record.plugin.contribute(KINDS[name], implementation)
+            if prepared.code is not None:
+                await self._run_module(record, prepared.code)
+        except Exception as error:
+            self._withdraw(record)
+            record.state, record.reason = "failed", f"{record.folder}: {_reason(error)}"
+            log.warning("plugin %s failed: %s", record.id, record.reason)
+        else:
+            record.state, record.reason = "enabled", None
+        self._changed(record)
+
+    async def _run_module(self, record: Record, code: CodeType) -> None:
+        assert record.plugin is not None
+        name = "qoqpit_plugin_" + record.plugin.id.replace("-", "_")
+        spec = importlib.util.spec_from_loader(name, loader=None, origin=code.co_filename)
+        assert spec is not None
+        module = importlib.util.module_from_spec(spec)
+        module.__file__ = code.co_filename
+        sys.modules[name] = module
+        record.module = module
+        exec(code, module.__dict__)
+        setup = getattr(module, "setup", None)
+        if not callable(setup):
+            raise TypeError(f"{code.co_filename} has no setup(plugin)")
+        outcome = setup(record.plugin)
+        if inspect.isawaitable(outcome):
+            await outcome
+
+    def _withdraw(self, record: Record) -> None:
+        if record.plugin is not None:
+            record.plugin.withdraw()
+            record.plugin = None
+        if record.module is not None:
+            sys.modules.pop(record.module.__name__, None)
+            record.module = None
+
+    def _changed(self, record: Record) -> None:
+        if self._started:
+            self._kernel.events.publish("kernel.plugins.changed", record.info())

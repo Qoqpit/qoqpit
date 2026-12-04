@@ -1,6 +1,6 @@
 # qoqpit
 
-Qoqpit is a minimal kernel for building agent-based applications. It is meant to start agent harnesses in different places, let the agents message each other, define specialised agents by their instructions, and provide the page skeleton, settings and voice, with everything else a plugin. All of that is planned on the [task board](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki); so far the kernel starts and serves its public API.
+Qoqpit is a minimal kernel for building agent-based applications. It is meant to start agent harnesses in different places, let the agents message each other, define specialised agents by their instructions, and provide the page skeleton, settings and voice, with everything else a plugin. All of that is planned on the [task board](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki); so far the kernel starts, serves its public API and loads plugins.
 
 ## Run it
 
@@ -11,7 +11,7 @@ uv tool install .
 qoqpit serve
 ```
 
-The kernel listens on `127.0.0.1` only, on port 7800, or the one given by `--port` or `QOQPIT_PORT`. Ctrl+C or SIGTERM stops it.
+The kernel listens on `127.0.0.1` only, on port 7800, or the one given by `--port` or `QOQPIT_PORT`. Ctrl+C or SIGTERM stops it. Its data lives in `~/.qoqpit`, or in the directory named by `QOQPIT_HOME`.
 
 ## The API
 
@@ -26,7 +26,9 @@ curl -d '{"jsonrpc":"2.0","id":1,"method":"kernel.info"}' http://127.0.0.1:7800/
 
 The kernel takes requests without an `Origin` header (programs) and from its own page; a page from any other origin is refused. A WebSocket client that falls 256 messages behind is disconnected with a reason; the kernel keeps at most 1000 events, of at most 4 MiB together, for clients that reconnect.
 
-Its data lives in `~/.qoqpit`, or in the directory named by `QOQPIT_HOME`.
+## Plugins
+
+Everything beyond the kernel is a plugin: a folder with a `plugin.toml`, built in under `src/qoqpit/plugins/` or the person's own under `plugins/` in the data directory. `kernel.plugins.list`, `kernel.plugins.enable` and `kernel.plugins.disable` manage them while the kernel runs. [docs/plugins.md](docs/plugins.md) shows how to write one.
 
 ## Check it
 

@@ -130,3 +130,16 @@ MEMORY_BOUND = 16 * 1024 * 1024
 """The kept history (HISTORY_SIZE) and socket buffers, with room; the test publishes 36 MiB."""
 
 TOO_SLOW = f"too slow: {QUEUE} messages were waiting".encode()
+
+
+def test_the_kernel_starts_with_a_broken_plugin_and_lists_it_as_failed(
+    start_kernel: StartKernel, tmp_path: Path
+) -> None:
+    broken = tmp_path / "data" / "plugins" / "broken"
+    broken.mkdir(parents=True)
+    (broken / "plugin.toml").write_text("id = [")
+    kernel = start_kernel()
+
+    plugins = kernel.call("kernel.plugins.list")["result"]["plugins"]
+    states = {plugin["id"]: plugin["state"] for plugin in plugins}
+    assert states == {"basic-agents": "enabled", "broken": "failed"}

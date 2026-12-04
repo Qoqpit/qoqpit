@@ -1,0 +1,129 @@
+# Writing a plugin
+
+A plugin adds to Qoqpit without changing the kernel. This guide shows the one kind of contribution delivered so far, **kinds of agents**, given in both ways a plugin can give things: by files, and by Python code. It is all you need to read.
+
+## Where plugins live
+
+A plugin is a folder holding a `plugin.toml`. The kernel finds the folders in two places when it starts:
+
+- the built-in plugins, shipped in `src/qoqpit/plugins/`;
+- your own plugins, in the `plugins` folder of the data directory: `~/.qoqpit/plugins/`, or `$QOQPIT_HOME/plugins/`.
+
+Every plugin found is enabled. One that cannot be loaded is listed as failed, with the file and the reason, and the rest work.
+
+## The manifest
+
+```toml
+id = "my-plugin"              # lowercase letters, digits and dashes; not "kernel" or "rpc"
+name = "My plugin"
+version = "0.1.0"
+api = "v1"                    # the API version the plugin was written for
+description = "What it is for, in one line."
+module = "plugin.py"          # optional: a Python file in this folder, with setup(plugin)
+
+[contributes.agent-kinds]     # one table per kind the plugin gives
+files = ["agents/*.md"]       # optional: files read as contributions of the kind
+```
+
+A plugin's module may only contribute the kinds named under `contributes`.
+
+## A kind of agent, by a file
+
+A kind of agent is defined by the instructions a session of that kind starts with. As a file it is `<id>.md`: a front matter with `name` and an optional one-line `description`, then the instructions. The id is the file name.
+
+```toml reviewers/plugin.toml
+id = "reviewers"
+name = "Reviewers"
+version = "0.1.0"
+api = "v1"
+description = "Kinds of agents that review work."
+
+[contributes.agent-kinds]
+files = ["agents/*.md"]
+```
+
+```markdown reviewers/agents/code-reviewer.md
+---
+name: Code reviewer
+description: Reviews a change for bugs and unclear code.
+---
+Review the change you are given. Report each bug with the line and the reason,
+most serious first, and say plainly when you found none.
+```
+
+## A kind of agent, by Python code
+
+The module's `setup(plugin)` is called when the plugin is enabled; `setup` may also be `async`. Import only from `qoqpit.plugin_api`. A kind of agent is any object with an `id`, a `name`, a `description` and an `async def instructions(self) -> str`, as described by `AgentKind` there.
+
+```toml standup/plugin.toml
+id = "standup"
+name = "Stand-up"
+version = "0.1.0"
+api = "v1"
+description = "A kind of agent that writes the day's stand-up note."
+module = "plugin.py"
+
+[contributes.agent-kinds]
+```
+
+```python standup/plugin.py
+from dataclasses import dataclass
+
+from qoqpit.plugin_api import AGENT_KINDS, ApiModel, NoParams, Plugin
+
+QUESTIONS = ["What did you finish?", "What comes next?", "What is in the way?"]
+
+
+@dataclass(frozen=True)
+class StandupAgent:
+    id: str = "standup"
+    name: str = "Stand-up"
+    description: str = "Writes the day's stand-up note from what changed."
+
+    async def instructions(self) -> str:
+        return "Write a short stand-up note answering: " + " ".join(QUESTIONS) + "\n"
+
+
+class Questions(ApiModel):
+    questions: list[str]
+
+
+def setup(plugin: Plugin) -> None:
+    plugin.contribute(AGENT_KINDS, StandupAgent())
+
+    @plugin.method("questions")
+    async def questions(params: NoParams) -> Questions:
+        """The questions a stand-up note answers."""
+        return Questions(questions=QUESTIONS)
+```
+
+## The plugin's own methods and events
+
+`plugin.method(name)` declares the method `<plugin id>.<name>` in the public API, here `standup.questions`. The handler takes one parameter, an `ApiModel` with the named params (`NoParams` for none), and returns the result type; its type hints are the method's types and its docstring's first paragraph is the method's summary. Add a second parameter `caller: Caller` when the method needs to know its caller. Raise `RpcError(code, message)` for an error the caller should see.
+
+`plugin.topic(name, Payload, summary)` declares the event topic `<plugin id>.<name>`, and `plugin.publish(name, payload)` publishes on it. `await plugin.call(method, params)` calls any method of the public API, the kernel's or another plugin's; a plugin reaches others only that way.
+
+Methods and events appear in the published schema (`rpc.discover`) under the plugin's id while it is enabled. The schema committed in the repository holds only the kernel's and the built-in plugins' methods.
+
+## Enabling and disabling
+
+`kernel.plugins.list` lists every plugin found, with its state (`enabled`, `disabled` or `failed`), the reason for a failure, and what it gives. `kernel.plugins.disable` withdraws its contributions, methods and topics at once; `kernel.plugins.enable` reads it from its folder again and brings them back, so a fixed plugin can be enabled without a restart. Each change is published on `kernel.plugins.changed`. A plugin's enabled state lasts until the kernel restarts.
+
+## Testing a kind of agent
+
+Every kind of agent passes the same contract suite. Name your implementation in a subclass of `AgentKindContract`:
+
+```python
+import pytest
+
+from qoqpit.plugin_api import AgentKind
+from qoqpit.testing.agent_kinds import AgentKindContract
+
+
+class TestStandupAgent(AgentKindContract):
+    @pytest.fixture
+    def kind(self) -> AgentKind:
+        return StandupAgent()
+```
+
+The suite checks the contract only. In this repository, `uv run pytest tests/contracts` runs it for every implementation.

@@ -3,7 +3,7 @@
 import contextlib
 import json
 import logging
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 
 import anyio
 from anyio.abc import TaskGroup
@@ -101,7 +101,13 @@ def create_app(kernel: Kernel, port: int) -> Starlette:
             with anyio.move_on_after(CLOSE_WAIT), contextlib.suppress(Exception):
                 await websocket.close(POLICY_VIOLATION, connection.reason)
 
+    @contextlib.asynccontextmanager
+    async def lifespan(app: Starlette) -> AsyncIterator[None]:
+        await kernel.start()
+        yield
+
     return Starlette(
+        lifespan=lifespan,
         routes=[
             Route(HTTP_PATH, call, methods=["POST"]),
             WebSocketRoute(WEBSOCKET_PATH, connect),

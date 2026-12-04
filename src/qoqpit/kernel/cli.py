@@ -1,6 +1,7 @@
 """The `qoqpit` command."""
 
 import argparse
+import asyncio
 import json
 import os
 from collections.abc import Sequence
@@ -39,11 +40,18 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+async def started_kernel() -> Kernel:
+    """The kernel with the built-in plugins only, whose API is the published one."""
+    kernel = Kernel()
+    await kernel.start()
+    return kernel
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     arguments = parser.parse_args(argv)
     if arguments.command == "schema":
-        print(json.dumps(openrpc(Kernel().table), indent=2, sort_keys=True))
+        print(json.dumps(openrpc(asyncio.run(started_kernel()).table), indent=2, sort_keys=True))
         return 0
     port: int | None = arguments.port
     if port is None:

@@ -1,15 +1,18 @@
 """The kernel: its method table, its events and its own methods."""
 
 from importlib.metadata import version
+from pathlib import Path
 from typing import Any
 
 from pydantic import Field
 
+from qoqpit.kernel.agent_kinds import AGENT_KINDS
 from qoqpit.kernel.api.events import EventHub
 from qoqpit.kernel.api.rpc import answer
 from qoqpit.kernel.api.schema import openrpc
 from qoqpit.kernel.api.table import (
     API_VERSION,
+    INVALID_PARAMS,
     NEEDS_WEBSOCKET,
     ApiModel,
     Caller,
@@ -17,6 +20,8 @@ from qoqpit.kernel.api.table import (
     NoParams,
     RpcError,
 )
+from qoqpit.kernel.kinds import Contributions
+from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
 
 NAME = "qoqpit"
 
@@ -49,12 +54,53 @@ class Pinged(ApiModel):
     sequence: int
 
 
+class PluginId(ApiModel):
+    id: str
+
+
+class PluginList(ApiModel):
+    plugins: list[PluginInfo]
+
+
+class AgentKindInfo(ApiModel):
+    id: str
+    name: str
+    description: str
+    plugin: str
+
+
+class AgentKindList(ApiModel):
+    agent_kinds: list[AgentKindInfo]
+
+
+class AgentKindId(ApiModel):
+    id: str
+
+
+class Instructions(ApiModel):
+    text: str
+
+
 class Kernel:
-    def __init__(self) -> None:
+    """The kernel, with the built-in plugins and, given its data directory, the person's."""
+
+    def __init__(self, data: Path | None = None) -> None:
+        self.data = data
+        """The data directory; None keeps nothing on disk."""
         self.table = MethodTable()
         self.events = EventHub(self.table)
         self.info = KernelInfo(name=NAME, version=version(NAME), api_version=API_VERSION)
+        self.contributions = Contributions()
+        folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])
+        self.plugins = Plugins(self, folders)
+        self._started = False
         self._declare()
+
+    async def start(self) -> None:
+        """Load the plugins; done once, before the kernel takes requests."""
+        if not self._started:
+            self._started = True
+            await self.plugins.start()
 
     async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
         """Call a method in-process, as a client would; raise `RpcError` on an error."""
@@ -101,3 +147,52 @@ class Kernel:
         async def ping(params: Ping) -> Pinged:
             """Publish a kernel.ping event."""
             return Pinged(sequence=self.events.publish("kernel.ping", params).sequence)
+
+        kernel.topic("plugins.changed", PluginInfo, "A plugin was enabled, disabled or failed.")
+
+        def known_plugin(id: str) -> None:
+            if id not in self.plugins.records:
+                raise RpcError(INVALID_PARAMS, "Unknown plugin", {"id": id})
+
+        @kernel.method("plugins.list")
+        async def list_plugins(params: NoParams) -> PluginList:
+            """Every plugin found, enabled, disabled or failed and why."""
+            return PluginList(plugins=[record.info() for record in self.plugins.records.values()])
+
+        @kernel.method("plugins.enable")
+        async def enable_plugin(params: PluginId) -> PluginInfo:
+            """Enable a plugin, reading it from its folder again."""
+            known_plugin(params.id)
+            return await self.plugins.enable(params.id)
+
+        @kernel.method("plugins.disable")
+        async def disable_plugin(params: PluginId) -> PluginInfo:
+            """Disable a plugin, withdrawing its contributions and methods."""
+            known_plugin(params.id)
+            return await self.plugins.disable(params.id)
+
+        @kernel.method("agentKinds.list")
+        async def list_agent_kinds(params: NoParams) -> AgentKindList:
+            """The kinds of agents the enabled plugins give."""
+            kinds = sorted(
+                self.contributions.of(AGENT_KINDS).values(), key=lambda c: c.implementation.id
+            )
+            return AgentKindList(
+                agent_kinds=[
+                    AgentKindInfo(
+                        id=c.implementation.id,
+                        name=c.implementation.name,
+                        description=c.implementation.description,
+                        plugin=c.plugin,
+                    )
+                    for c in kinds
+                ]
+            )
+
+        @kernel.method("agentKinds.instructions")
+        async def agent_kind_instructions(params: AgentKindId) -> Instructions:
+            """The instructions a session of a kind of agent starts with."""
+            contribution = self.contributions.of(AGENT_KINDS).get(params.id)
+            if contribution is None:
+                raise RpcError(INVALID_PARAMS, "Unknown agent kind", {"id": params.id})
+            return Instructions(text=await contribution.implementation.instructions())

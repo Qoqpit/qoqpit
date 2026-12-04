@@ -7,7 +7,10 @@ Qoqpit is a minimal kernel for building agent-based applications. The task board
 - `src/qoqpit/kernel/` is the kernel. Keep it small: what is not needed by every application belongs in a plugin. `core.py` holds the kernel's own methods.
 - `src/qoqpit/kernel/api/` is the one public API: the method table (`table.py`), JSON-RPC (`rpc.py`), events (`events.py`), the OpenRPC schema and its compatibility check (`schema.py`), and HTTP with the WebSocket (`web.py`).
 - `schema/openrpc-v1.json` is the committed snapshot of the API's schema; `schema/released/` holds the schema of each release as released.
-- `src/qoqpit/plugins/` holds the built-in plugins. A plugin reaches the kernel and other plugins only through the public API.
+- `src/qoqpit/kernel/plugins.py` finds, enables and disables plugins; `kinds.py` is the mechanism behind every kind of contribution, and each kind has its contract in one module (`agent_kinds.py`).
+- `src/qoqpit/plugins/` holds the built-in plugins, one folder with a `plugin.toml` each. A plugin imports only `qoqpit.plugin_api` and reaches the kernel and other plugins only through the public API.
+- `src/qoqpit/testing/` holds each kind's shared contract suite and fake, for tests only.
+- `docs/plugins.md` is the guide to writing a plugin; `tests/` builds its examples from the guide's code blocks, so keep them working.
 - `src/qoqpit/page/` holds the page served to the browser.
 - `tests/` holds the tests; `tests/kernel.py` starts the kernel as a separate process the way a person does.
 - `scripts/check` runs every check. The `Check` workflow in `.github/workflows/` runs the same command on every pull request.
@@ -29,6 +32,12 @@ The page, a phone app and every plugin use the same API, JSON-RPC 2.0 over `POST
 - Names start with the owner's namespace: `kernel.` or the plugin's id. `rpc.` is JSON-RPC's own (`rpc.discover`).
 - Test a method through `Kernel.call`, without HTTP or WebSocket code of its own.
 - After a change to the API, run `uv run qoqpit schema > schema/openrpc-v1.json` and commit it. A released method or event may be added to, never removed, renamed or changed incompatibly: `tests/test_schema.py` checks the schema against every file in `schema/released/`, whose hashes it fixes, so regenerating the snapshot cannot move a release. A release copies the snapshot into `schema/released/` and adds its hash there; a released file is never edited. A break needs a new API version.
+
+## Plugins and contracts
+
+- Every kind of contribution has a written contract (a runtime-checkable protocol in its module), a fake, and one contract suite in `src/qoqpit/testing/` that the fake and every real implementation pass by naming themselves in a subclass. The suite knows only the contract and the public API. `uv run pytest tests/contracts` runs every suite.
+- A new kind is a `Kind` in its contract module, added to `KINDS` in `plugins.py`.
+- A plugin's methods and topics are `<plugin id>.<name>`; `kernel` and `rpc` are reserved. Disabling a plugin withdraws everything it registered.
 
 ## Checks
 

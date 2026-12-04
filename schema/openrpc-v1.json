@@ -1,6 +1,80 @@
 {
   "components": {
     "schemas": {
+      "AgentKindId": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "AgentKindId",
+        "type": "object"
+      },
+      "AgentKindInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "plugin": {
+            "title": "Plugin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "plugin"
+        ],
+        "title": "AgentKindInfo",
+        "type": "object"
+      },
+      "AgentKindList": {
+        "additionalProperties": false,
+        "properties": {
+          "agentKinds": {
+            "items": {
+              "$ref": "#/components/schemas/AgentKindInfo"
+            },
+            "title": "Agentkinds",
+            "type": "array"
+          }
+        },
+        "required": [
+          "agentKinds"
+        ],
+        "title": "AgentKindList",
+        "type": "object"
+      },
+      "Instructions": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "Instructions",
+        "type": "object"
+      },
       "KernelInfo": {
         "additionalProperties": false,
         "properties": {
@@ -55,6 +129,115 @@
           "sequence"
         ],
         "title": "Pinged",
+        "type": "object"
+      },
+      "PluginId": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "PluginId",
+        "type": "object"
+      },
+      "PluginInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "builtIn": {
+            "title": "Builtin",
+            "type": "boolean"
+          },
+          "contributes": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Contributes",
+            "type": "object"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "enabled",
+              "disabled",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "description",
+          "folder",
+          "builtIn",
+          "state"
+        ],
+        "title": "PluginInfo",
+        "type": "object"
+      },
+      "PluginList": {
+        "additionalProperties": false,
+        "properties": {
+          "plugins": {
+            "items": {
+              "$ref": "#/components/schemas/PluginInfo"
+            },
+            "title": "Plugins",
+            "type": "array"
+          }
+        },
+        "required": [
+          "plugins"
+        ],
+        "title": "PluginList",
         "type": "object"
       },
       "Subscribe": {
@@ -136,6 +319,39 @@
   },
   "methods": [
     {
+      "name": "kernel.agentKinds.instructions",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Instructions"
+        }
+      },
+      "summary": "The instructions a session of a kind of agent starts with."
+    },
+    {
+      "name": "kernel.agentKinds.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/AgentKindList"
+        }
+      },
+      "summary": "The kinds of agents the enabled plugins give."
+    },
+    {
       "name": "kernel.info",
       "paramStructure": "by-name",
       "params": [],
@@ -168,6 +384,60 @@
         }
       },
       "summary": "Publish a kernel.ping event."
+    },
+    {
+      "name": "kernel.plugins.disable",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PluginInfo"
+        }
+      },
+      "summary": "Disable a plugin, withdrawing its contributions and methods."
+    },
+    {
+      "name": "kernel.plugins.enable",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PluginInfo"
+        }
+      },
+      "summary": "Enable a plugin, reading it from its folder again."
+    },
+    {
+      "name": "kernel.plugins.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PluginList"
+        }
+      },
+      "summary": "Every plugin found, enabled, disabled or failed and why."
     },
     {
       "name": "kernel.subscribe",
@@ -266,6 +536,13 @@
           "$ref": "#/components/schemas/Ping"
         },
         "summary": "Published by kernel.ping; for testing clients."
+      },
+      {
+        "name": "kernel.plugins.changed",
+        "payload": {
+          "$ref": "#/components/schemas/PluginInfo"
+        },
+        "summary": "A plugin was enabled, disabled or failed."
       }
     ]
   }

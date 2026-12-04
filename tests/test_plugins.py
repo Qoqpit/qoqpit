@@ -1,0 +1,281 @@
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from starlette.testclient import TestClient
+
+from qoqpit.kernel.api.table import INVALID_PARAMS, METHOD_NOT_FOUND, RpcError
+from qoqpit.kernel.api.web import create_app
+from qoqpit.kernel.core import Kernel
+from tests.plugin_folders import manifest, write_guide_examples, write_plugin
+
+pytestmark = pytest.mark.anyio
+
+AGENT_FILE = "---\nname: Helper\n---\nHelp.\n"
+
+
+async def started(data: Path) -> Kernel:
+    kernel = Kernel(data)
+    await kernel.start()
+    return kernel
+
+
+def plugins_of(listing: Any) -> dict[str, Any]:
+    return {plugin["id"]: plugin for plugin in listing["plugins"]}
+
+
+async def agent_kind_ids(kernel: Kernel) -> list[str]:
+    return [kind["id"] for kind in (await kernel.call("kernel.agentKinds.list"))["agentKinds"]]
+
+
+async def test_the_guide_examples_load_and_give_what_they_say(tmp_path: Path) -> None:
+    assert write_guide_examples(tmp_path / "plugins") == ["reviewers", "standup"]
+    kernel = await started(tmp_path)
+
+    plugins = plugins_of(await kernel.call("kernel.plugins.list"))
+    assert {plugins[id]["state"] for id in ("basic-agents", "reviewers", "standup")} == {"enabled"}
+    assert plugins["standup"]["methods"] == ["standup.questions"]
+    assert plugins["reviewers"]["contributes"] == {"agent-kinds": ["code-reviewer"]}
+    assert await agent_kind_ids(kernel) == ["code-reviewer", "general", "standup"]
+    assert len((await kernel.call("standup.questions"))["questions"]) == 3
+
+
+def test_a_plugin_method_is_called_through_the_api_and_published_under_its_id(
+    tmp_path: Path,
+) -> None:
+    write_guide_examples(tmp_path / "plugins")
+    call = {"jsonrpc": "2.0", "id": 1, "method": "standup.questions"}
+    with TestClient(create_app(Kernel(tmp_path), 7800)) as client:
+        over_http = client.post("/api/v1", json=call).json()
+        with client.websocket_connect("/api/v1/ws") as websocket:
+            websocket.send_json(call)
+            over_websocket = websocket.receive_json()
+        schema = client.post("/api/v1", json={**call, "method": "rpc.discover"}).json()["result"]
+
+    assert over_http == over_websocket
+    assert over_http["result"]["questions"][0] == "What did you finish?"
+    method = next(m for m in schema["methods"] if m["name"] == "standup.questions")
+    assert method["summary"] == "The questions a stand-up note answers."
+    assert method["result"]["schema"] == {"$ref": "#/components/schemas/Questions"}
+    assert "Questions" in schema["components"]["schemas"]
+
+
+async def test_disabling_withdraws_and_enabling_brings_back_without_a_restart(
+    tmp_path: Path,
+) -> None:
+    write_guide_examples(tmp_path / "plugins")
+    kernel = await started(tmp_path)
+
+    disabled = await kernel.call("kernel.plugins.disable", {"id": "standup"})
+    assert disabled["state"] == "disabled"
+    assert disabled["methods"] == []
+    assert "standup" not in await agent_kind_ids(kernel)
+    with pytest.raises(RpcError) as error:
+        await kernel.call("standup.questions")
+    assert error.value.code == METHOD_NOT_FOUND
+    discovered = await kernel.call("rpc.discover")
+    assert "standup.questions" not in [m["name"] for m in discovered["methods"]]
+
+    enabled = await kernel.call("kernel.plugins.enable", {"id": "standup"})
+    assert enabled["state"] == "enabled"
+    assert "standup" in await agent_kind_ids(kernel)
+    assert len((await kernel.call("standup.questions"))["questions"]) == 3
+
+    await kernel.call("kernel.plugins.disable", {"id": "reviewers"})
+    assert await agent_kind_ids(kernel) == ["general", "standup"]
+    await kernel.call("kernel.plugins.enable", {"id": "reviewers"})
+    assert await agent_kind_ids(kernel) == ["code-reviewer", "general", "standup"]
+
+
+@pytest.mark.parametrize(
+    ("files", "reason"),
+    [
+        ({"plugin.toml": "id = [broken"}, "plugin.toml: "),
+        (
+            {"plugin.toml": manifest("odd", colour='"red"')},
+            "colour: Extra inputs are not permitted",
+        ),
+        ({"plugin.toml": manifest("kernel")}, "'kernel' is reserved"),
+        ({"plugin.toml": manifest("odd").replace('"v1"', '"v9"')}, "written for API v9"),
+        ({"plugin.toml": manifest("odd") + "[contributes.screens]\n"}, "unknown kinds ['screens']"),
+        (
+            {"plugin.toml": manifest("odd") + '[contributes.agent-kinds]\nfiles = ["*.md"]\n'}
+            | {"bad.md": "no front matter"},
+            "bad.md: no front matter",
+        ),
+        ({"plugin.toml": manifest("odd", module='"plugin.py"')}, "plugin.py"),
+        (
+            {"plugin.toml": manifest("odd", module='"plugin.py"'), "plugin.py": "x = 1\n"},
+            "has no setup(plugin)",
+        ),
+        (
+            {"plugin.toml": manifest("odd", module='"../elsewhere.py"')},
+            "module: Value error, '../elsewhere.py' is not inside the plugin folder",
+        ),
+        (
+            {"plugin.toml": manifest("odd", module='"/tmp/elsewhere.py"')},
+            "'/tmp/elsewhere.py' is not inside the plugin folder",
+        ),
+        (
+            {"plugin.toml": manifest("odd") + '[contributes.agent-kinds]\nfiles = ["../*.md"]\n'},
+            "contributes.agent-kinds.files: Value error, '../*.md' is not inside the plugin folder",
+        ),
+        (
+            {"plugin.toml": manifest("odd", module='"agents"'), "agents/x.md": "x"},
+            "agents is not a file",
+        ),
+    ],
+)
+async def test_an_invalid_plugin_is_listed_as_failed_with_the_file_and_the_reason(
+    tmp_path: Path, files: dict[str, str], reason: str
+) -> None:
+    folder = write_plugin(tmp_path / "plugins", "odd", files)
+    kernel = await started(tmp_path)
+
+    failed = plugins_of(await kernel.call("kernel.plugins.list"))["odd"]
+    assert failed["state"] == "failed"
+    assert str(folder) in failed["reason"]
+    assert reason in failed["reason"]
+    assert await agent_kind_ids(kernel) == ["general"]
+
+
+async def test_a_plugin_whose_setup_fails_leaves_nothing_behind(tmp_path: Path) -> None:
+    write_plugin(
+        tmp_path / "plugins",
+        "half",
+        {
+            "plugin.toml": manifest("half", module='"plugin.py"')
+            + '[contributes.agent-kinds]\nfiles = ["agents/*.md"]\n',
+            "agents/helper.md": AGENT_FILE,
+            "plugin.py": (
+                "from qoqpit.plugin_api import NoParams, Plugin\n\n"
+                "def setup(plugin: Plugin) -> None:\n"
+                "    @plugin.method('early')\n"
+                "    async def early(params: NoParams) -> NoParams:\n"
+                "        return params\n\n"
+                "    raise RuntimeError('setup broke')\n"
+            ),
+        },
+    )
+    kernel = await started(tmp_path)
+
+    half = plugins_of(await kernel.call("kernel.plugins.list"))["half"]
+    assert half["state"] == "failed"
+    assert half["reason"].endswith("setup broke")
+    assert "half.early" not in kernel.table.methods
+    assert await agent_kind_ids(kernel) == ["general"]
+
+
+async def test_a_module_gives_only_the_kinds_its_manifest_names(tmp_path: Path) -> None:
+    write_plugin(
+        tmp_path / "plugins",
+        "sly",
+        {
+            "plugin.toml": manifest("sly", module='"plugin.py"'),
+            "plugin.py": (
+                "from qoqpit.plugin_api import AGENT_KINDS, Plugin\n"
+                "from qoqpit.testing.agent_kinds import FakeAgentKind\n\n"
+                "def setup(plugin: Plugin) -> None:\n"
+                "    plugin.contribute(AGENT_KINDS, FakeAgentKind())\n"
+            ),
+        },
+    )
+    kernel = await started(tmp_path)
+
+    sly = plugins_of(await kernel.call("kernel.plugins.list"))["sly"]
+    assert sly["state"] == "failed"
+    assert "does not name agent-kinds under contributes" in sly["reason"]
+
+
+async def test_two_plugins_cannot_share_an_id_or_an_agent_kind(tmp_path: Path) -> None:
+    plugins = tmp_path / "plugins"
+    kinds = '[contributes.agent-kinds]\nfiles = ["*.md"]\n'
+    write_plugin(plugins, "a", {"plugin.toml": manifest("same") + kinds, "helper.md": AGENT_FILE})
+    write_plugin(plugins, "b", {"plugin.toml": manifest("same")})
+    write_plugin(plugins, "c", {"plugin.toml": manifest("other") + kinds, "helper.md": AGENT_FILE})
+    kernel = await started(tmp_path)
+
+    listed = (await kernel.call("kernel.plugins.list"))["plugins"]
+    states = {Path(plugin["folder"]).name: plugin for plugin in listed}
+    assert states["a"]["state"] == "enabled"
+    assert states["b"]["state"] == "failed"
+    assert "the id same is already used by" in states["b"]["reason"]
+    assert states["c"]["state"] == "failed"
+    assert "agent-kinds 'helper' is already given by same" in states["c"]["reason"]
+
+
+@pytest.mark.parametrize("id", ["late", "renamed"])
+async def test_a_fixed_plugin_is_enabled_without_a_restart(tmp_path: Path, id: str) -> None:
+    folder = write_plugin(tmp_path / "plugins", "late", {"plugin.toml": "broken"})
+    kernel = await started(tmp_path)
+    assert plugins_of(await kernel.call("kernel.plugins.list"))["late"]["state"] == "failed"
+
+    (folder / "plugin.toml").write_text(manifest(id))
+    enabled = await kernel.call("kernel.plugins.enable", {"id": "late"})
+
+    assert enabled == {**enabled, "id": id, "state": "enabled", "reason": None}
+    assert plugins_of(await kernel.call("kernel.plugins.list"))[id]["state"] == "enabled"
+    assert "late" not in plugins_of(await kernel.call("kernel.plugins.list")) or id == "late"
+    disabled = await kernel.call("kernel.plugins.disable", {"id": enabled["id"]})
+    assert disabled["state"] == "disabled"
+    assert (await kernel.call("kernel.plugins.enable", {"id": id}))["state"] == "enabled"
+
+
+async def test_files_that_lead_outside_the_plugin_folder_are_refused(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "stolen.md").write_text(AGENT_FILE)
+    (outside / "plugin.py").write_text("def setup(plugin):\n    pass\n")
+    kinds = '[contributes.agent-kinds]\nfiles = ["agents/*.md"]\n'
+    linked = write_plugin(
+        tmp_path / "plugins", "linked", {"plugin.toml": manifest("linked") + kinds}
+    )
+    (linked / "agents").mkdir()
+    (linked / "agents" / "stolen.md").symlink_to(outside / "stolen.md")
+    module = write_plugin(
+        tmp_path / "plugins", "module", {"plugin.toml": manifest("module", module='"plugin.py"')}
+    )
+    (module / "plugin.py").symlink_to(outside / "plugin.py")
+    kernel = await started(tmp_path)
+
+    plugins = plugins_of(await kernel.call("kernel.plugins.list"))
+    assert plugins["linked"]["state"] == "failed"
+    assert plugins["linked"]["reason"].endswith("agents/stolen.md leads outside the plugin folder")
+    assert plugins["module"]["state"] == "failed"
+    assert plugins["module"]["reason"].endswith("plugin.py leads outside the plugin folder")
+    assert await agent_kind_ids(kernel) == ["general"]
+
+
+async def test_an_unknown_plugin_is_invalid_params(tmp_path: Path) -> None:
+    kernel = await started(tmp_path)
+
+    with pytest.raises(RpcError) as error:
+        await kernel.call("kernel.plugins.disable", {"id": "nothing"})
+    assert error.value.code == INVALID_PARAMS
+
+
+@pytest.fixture
+def client(tmp_path: Path) -> Iterator[TestClient]:
+    write_guide_examples(tmp_path / "plugins")
+    with TestClient(create_app(Kernel(tmp_path), 7800)) as client:
+        yield client
+
+
+def test_a_change_of_the_plugin_list_is_an_event(client: TestClient) -> None:
+    def call(method: str, params: dict[str, Any]) -> Any:
+        body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+        return client.post("/api/v1", json=body).json()
+
+    with client.websocket_connect("/api/v1/ws") as websocket:
+        subscribe = {"topics": ["kernel.plugins.changed"]}
+        websocket.send_json(
+            {"jsonrpc": "2.0", "id": 1, "method": "kernel.subscribe", "params": subscribe}
+        )
+        websocket.receive_json()
+        call("kernel.plugins.disable", {"id": "standup"})
+        event = websocket.receive_json()
+
+    assert event["params"]["topic"] == "kernel.plugins.changed"
+    assert event["params"]["payload"]["id"] == "standup"
+    assert event["params"]["payload"]["state"] == "disabled"
