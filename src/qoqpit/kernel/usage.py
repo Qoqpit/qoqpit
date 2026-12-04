@@ -231,8 +231,9 @@ class UsageBook:
             self._publish(id)
 
     def _publish(self, id: str) -> None:
+        usage = self.usage(id)
         self._published[id] = time.monotonic()
-        self.publish(CHANGED, self.usage(id))
+        self.publish(CHANGED, usage)
 
     def usage(self, id: str) -> SessionUsage:
         replies = list(self.replies.get(id, {}).values())

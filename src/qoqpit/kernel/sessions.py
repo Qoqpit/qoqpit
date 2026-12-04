@@ -28,17 +28,19 @@ from anyio.abc import TaskGroup, TaskStatus
 
 from qoqpit.kernel import session_records
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
+from qoqpit.kernel.chat_records import PERSON, Sender, Sent
+from qoqpit.kernel.chats import Chats
 from qoqpit.kernel.harnesses import (
     HARNESSES,
     AgentState,
     Harness,
-    HarnessError,
     HarnessSession,
     LaunchRequest,
     Running,
 )
-from qoqpit.kernel.kinds import Contributions
+from qoqpit.kernel.kinds import Contributions, Kind
 from qoqpit.kernel.places import PLACES, Place, PlaceError, TerminalNotFoundError
+from qoqpit.kernel.session_end import end_agent
 from qoqpit.kernel.session_kinds import SessionKinds, kind_launch
 from qoqpit.kernel.session_records import (
     Name,
@@ -56,8 +58,6 @@ log = logging.getLogger(__name__)
 
 CHANGED = "kernel.sessions.changed"
 REMOVED = "kernel.sessions.removed"
-END_TIME = 30
-"""Seconds a harness has to end an agent that runs without a terminal."""
 
 
 @dataclass
@@ -93,8 +93,12 @@ class Sessions:
     """The sessions not ended whose agent is known to have stopped."""
     reasons: dict[str, tuple[str, datetime]] = field(default_factory=dict)
     """Why each session the kernel does not follow is interrupted, and since when."""
+    chats: Chats = field(init=False)
     _lock: anyio.Lock = field(default_factory=anyio.Lock)
     _tasks: TaskGroup | None = None
+
+    def __post_init__(self) -> None:
+        self.chats = Chats(self.data, self.publish)
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
@@ -156,16 +160,10 @@ class Sessions:
         if id in self.records:
             self.publish(CHANGED, self.info(id))
 
-    def _harness(self, id: str) -> Harness:
-        contribution = self.contributions.of(HARNESSES).get(id)
+    def _contributed[T](self, kind: Kind[T], name: str, id: str) -> T:
+        contribution = self.contributions.of(kind).get(id)
         if contribution is None:
-            raise RpcError(INVALID_PARAMS, "Unknown harness", {"harness": id})
-        return contribution.implementation
-
-    def _place(self, id: str) -> Place:
-        contribution = self.contributions.of(PLACES).get(id)
-        if contribution is None:
-            raise RpcError(INVALID_PARAMS, "Unknown place", {"place": id})
+            raise RpcError(INVALID_PARAMS, f"Unknown {name}", {name: id})
         return contribution.implementation
 
     def _available(self, record: SessionRecord) -> tuple[Harness, Place] | str:
@@ -190,7 +188,8 @@ class Sessions:
         harness_id = params.harness or (snapshot.harness if snapshot else None)
         if harness_id is None:
             raise RpcError(INVALID_PARAMS, "No harness: name one, or a kind that names one")
-        harness, place = self._harness(harness_id), self._place(params.place)
+        harness = self._contributed(HARNESSES, "harness", harness_id)
+        place = self._contributed(PLACES, "place", params.place)
         async with self._lock:
             moment = now()
             record = SessionRecord(
@@ -277,15 +276,19 @@ class Sessions:
                     self.reasons.pop(record.id, None)
                     self.stopped.discard(record.id)
                     await self._touch(record.id)
+                    await self.chats.open(record.id)
                     started = True
                     task_status.started()
-                    await self._follow(record.id, session)
+                    await self.chats.follow_beside(record.id, session, self._follow)
                     ended = True
         except Exception as error:
             if not started:
                 raise
             log.exception("session %s failed", record.id)
-            reason = f"the harness failed: {error}"
+            failure: BaseException = error
+            while isinstance(failure, BaseExceptionGroup):
+                failure = failure.exceptions[0]
+            reason = f"the harness failed: {failure}"
         finally:
             if mine is not None and self.live.get(record.id) is mine:
                 del self.live[record.id]
@@ -343,15 +346,22 @@ class Sessions:
     async def _terminal_alive(self, record: SessionRecord, place: Place) -> bool:
         return any(t.name == record.terminal and t.alive for t in await place.terminals())
 
-    async def send(self, id: str, text: str) -> None:
+    def _running(self, id: str) -> Live:
+        self.record(id)
         live = self.live.get(id)
         if live is None:
             raise refused("the session's agent is not running", id=id)
-        try:
-            await live.session.send(text)
-        except HarnessError as error:
-            raise refused(f"the agent took no message: {error}", id=id) from error
+        return live
+
+    async def send(self, id: str, text: str, sender: Sender = PERSON) -> Sent:
+        sent = await self.chats.send(id, self._running(id).session, text, sender)
         await self._touch(id)
+        return sent
+
+    async def stop(self, id: str) -> SessionInfo:
+        live = self._running(id)
+        await self.chats.stop(id, live.session, working=live.state.activity == "working")
+        return self.info(id)
 
     async def rename(self, id: str, name: Name) -> SessionInfo:
         self.record(id)
@@ -407,23 +417,32 @@ class Sessions:
         finally:
             self.starting.discard(id)
             self._changed(id)
+        await self.chats.notice(id, "The agent was started again in this conversation.")
         return self.info(id)
+
+    def _runs(self, id: str) -> bool:
+        """Whether the session's agent is followed, starting or ending, and not known to
+        have ended."""
+        live = self.live.get(id)
+        followed = live is not None and live.state.activity != "ended"
+        return followed or id in self.starting or id in self.ending
 
     def _resumable(self, record: SessionRecord) -> tuple[Harness, Place]:
         if record.ended is not None:
             raise refused("the session has ended", id=record.id)
-        if record.id in self.live or record.id in self.starting or record.id in self.ending:
+        if self._runs(record.id):
             raise refused("the session is running", id=record.id)
         if self._unknown(record):
             reason = self.reasons[record.id][0]
             raise refused(f"it is not known whether the agent still runs: {reason}", id=record.id)
-        harness, place = self._harness(record.harness), self._place(record.place)
+        harness = self._contributed(HARNESSES, "harness", record.harness)
+        place = self._contributed(PLACES, "place", record.place)
         if not harness.capabilities.resume:
             raise refused(f"{harness.name} cannot resume a conversation", id=record.id)
         if record.conversation is None:
             raise refused("the session has no conversation to resume yet", id=record.id)
         for other in self._sharing(record):
-            if {other.id} & (self.live.keys() | self.starting | self.ending):
+            if self._runs(other.id):
                 raise refused(f"{other.name} runs this conversation", id=record.id, other=other.id)
             if self._unknown(other):
                 why = self.reasons[other.id][0]
@@ -442,11 +461,17 @@ class Sessions:
                 raise refused("the session is starting or ending", id=id)
             self.ending.add(id)
         try:
-            place = await self._end_agent(record)
+            available = self._available(record)
+            if isinstance(available, str):
+                raise refused(f"the agent did not end: {available}", id=id)
+            harness, place = available
+            following = self.live.get(id)
+            await end_agent(record, harness, place, following.session if following else None)
             live = self.live.pop(id, None)
             if live is not None:
                 live.scope.cancel()
             await self._update(id, ended=now(), active=now())
+            await self.chats.ended(id)
             self.reasons.pop(id, None)
             for launch in (id, kind_launch(id)):
                 try:
@@ -458,35 +483,6 @@ class Sessions:
         self._changed(id)
         return self.info(id)
 
-    async def _end_agent(self, record: SessionRecord) -> Place:
-        """End the agent and return once that is confirmed: its terminal is gone, or its
-        harness, followed now or opened again for it, has ended it."""
-        available = self._available(record)
-        if isinstance(available, str):
-            raise refused(f"the agent did not end: {available}", id=record.id)
-        harness, place = available
-        try:
-            if record.terminal is not None:
-                with suppress(TerminalNotFoundError):
-                    await place.end(record.terminal)
-            elif record.launch is not None:
-                await self._end_without_terminal(record.id, record.launch, harness, place)
-        except Exception as error:
-            raise refused(f"the agent did not end: {error}", id=record.id) from error
-        return place
-
-    async def _end_without_terminal(
-        self, id: str, launch: StoredLaunch, harness: Harness, place: Place
-    ) -> None:
-        live = self.live.get(id)
-        with anyio.fail_after(END_TIME):
-            if live is not None:
-                await live.session.end()
-                return
-            running = Running(id, launch.launch(), None)
-            async with harness.open(running, place) as session:
-                await session.end()
-
     async def remove(self, id: str) -> None:
         async with self._lock:
             record = self.record(id)
@@ -495,4 +491,5 @@ class Sessions:
             del self.records[id]
             await self._save()
         await self.kinds.forget(record.kind_version, self.records)
+        await self.chats.remove(id)
         self.publish(REMOVED, SessionRemoved(id=id))

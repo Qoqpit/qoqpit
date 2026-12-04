@@ -63,6 +63,7 @@ TIMEOUT = 5
 
 FIX = "Fix the failing test, please."
 ALSO = "Also run the linter."
+AGAIN = "Check it again:\n- the test\n- the linter"
 MODEL = "contract-model"
 
 
@@ -367,6 +368,33 @@ class HarnessContract:
 
             assert [text for kind, text in told(got) if kind == "person"] == [FIX, ALSO]
             assert await driver.received() == [FIX, ALSO]
+
+    @pytest.mark.anyio
+    async def test_messages_are_taken_in_the_order_given_each_with_its_own_text(
+        self, harness: Harness, place: Place, drive: Drive
+    ) -> None:
+        async with self.started(harness, place, drive) as (session, driver):
+            await session.send(FIX)
+            await driver.play(Takes(FIX))
+            await until(session, "working")
+
+            assert await session.send(AGAIN) == "queued"
+            assert await session.send(AGAIN) == "queued"
+            await driver.play(
+                Says("Fixed.", usage("r1")),
+                Finishes(),
+                Takes(AGAIN),
+                Says("Checked.", usage("r2")),
+                Finishes(),
+                Takes(AGAIN),
+                Says("Checked twice.", usage("r3")),
+                Finishes(),
+            )
+            got = await until_text(session.events(), "Checked twice.")
+
+            people = [event for event in got if event.kind == "person"]
+            assert [event.text.strip() for event in people] == [FIX, AGAIN, AGAIN]
+            assert len({event.id for event in people}) == len(people)
 
     @pytest.mark.anyio
     async def test_stopping_ends_the_turn(

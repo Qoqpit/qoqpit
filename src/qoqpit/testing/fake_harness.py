@@ -160,7 +160,13 @@ class FakeSession:
     given. `received` holds every message sent to it and `stops` counts the times it
     was told to stop while working; `conversation_id` is the conversation it reports."""
 
-    def __init__(self, id: str, conversation: str, answer: Answer | None) -> None:
+    def __init__(
+        self,
+        id: str,
+        conversation: str,
+        answer: Answer | None,
+        history: Sequence[ConversationEvent] = (),
+    ) -> None:
         self.id = id
         self.received: list[str] = []
         self.queue: list[str] = []
@@ -168,6 +174,7 @@ class FakeSession:
         self.conversation_id = conversation
         self._answer = answer
         self._events: Log[ConversationEvent] = Log()
+        self._events.items.extend(history)
         self._states: Log[AgentState] = Log()
         self._states.add(AgentState("idle", now()))
         self._usage: dict[str, Usage] = {}
@@ -234,6 +241,11 @@ class FakeSession:
         self.play(Takes(text), *self._answer(text))
 
     @property
+    def history(self) -> list[ConversationEvent]:
+        """The events of the conversation so far."""
+        return list(self._events.items)
+
+    @property
     def ended(self) -> bool:
         return self._activity == "ended"
 
@@ -284,7 +296,8 @@ class FakeSession:
 class FakeHarness:
     """A harness whose sessions do what the test plays, kept by session id so that a
     session opened again delivers the same conversation. A session that has ended and
-    is opened with a new launch, as a resumed one is, is a new agent.
+    is opened with a new launch, as a resumed one is, is a new agent, which continues
+    the conversation so far when it resumes it.
 
     `program`, when set, is what its launches run in place of `fake-agent`, for a test
     whose place runs it."""
@@ -335,7 +348,9 @@ class FakeHarness:
         again = self.launches.get(running.session) == running.launch
         if session is None or (session.ended and not again):
             conversation = running.launch.conversation or f"conversation-{running.session}"
-            session = FakeSession(running.session, conversation, self._answer)
+            resumed = session is not None and session.conversation_id == conversation
+            history = session.history if session is not None and resumed else []
+            session = FakeSession(running.session, conversation, self._answer, history)
             self.sessions[running.session] = session
             self.launches[running.session] = running.launch
         yield session

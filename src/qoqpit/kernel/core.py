@@ -24,6 +24,7 @@ from qoqpit.kernel.api.table import (
     NoParams,
     RpcError,
 )
+from qoqpit.kernel.chat_methods import declare as declare_chats
 from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
@@ -192,6 +193,7 @@ class Kernel:
         self.terminals.declare(self.table.namespace("kernel"))
         declare_sessions(self.table.namespace("kernel"), self.sessions, self.usage)
         declare_usage(self.table.namespace("kernel"), self.sessions, self.usage, self.settings)
+        declare_chats(self.table.namespace("kernel"), self.sessions)
 
     def _declare_own(self) -> None:
         kernel, rpc = self.table.namespace("kernel"), self.table.namespace("rpc")

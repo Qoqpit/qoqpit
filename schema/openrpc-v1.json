@@ -268,6 +268,207 @@
         "title": "CapabilitiesInfo",
         "type": "object"
       },
+      "ChatChanged": {
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/ChatEvent"
+          },
+          "gone": {
+            "default": false,
+            "title": "Gone",
+            "type": "boolean"
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Replaces"
+          },
+          "session": {
+            "title": "Session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session",
+          "event"
+        ],
+        "title": "ChatChanged",
+        "type": "object"
+      },
+      "ChatEvent": {
+        "additionalProperties": false,
+        "description": "One event of a conversation.\n\n`message`: words, in `text`, from the person, another session's agent or this\nsession's agent. `tool`: the agent calls `tool` with its input in `text`, as JSON;\n`result` is its output once it returns. `notice`: the kernel's words, in `text`.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "call": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Call"
+          },
+          "error": {
+            "default": false,
+            "title": "Error",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "message",
+              "tool",
+              "notice"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reply": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reply"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Result"
+          },
+          "sender": {
+            "$ref": "#/components/schemas/Sender"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tool"
+          },
+          "uncertain": {
+            "default": false,
+            "title": "Uncertain",
+            "type": "boolean"
+          },
+          "waiting": {
+            "default": false,
+            "title": "Waiting",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "at",
+          "sender"
+        ],
+        "title": "ChatEvent",
+        "type": "object"
+      },
+      "ChatPage": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ChatEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "waiting": {
+            "items": {
+              "$ref": "#/components/schemas/ChatEvent"
+            },
+            "title": "Waiting",
+            "type": "array"
+          }
+        },
+        "required": [
+          "events",
+          "more",
+          "waiting"
+        ],
+        "title": "ChatPage",
+        "type": "object"
+      },
+      "ChatRead": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ChatRead",
+        "type": "object"
+      },
       "HarnessInfo": {
         "additionalProperties": false,
         "properties": {
@@ -456,6 +657,39 @@
           "cost"
         ],
         "title": "ModelUsage",
+        "type": "object"
+      },
+      "NewMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "fromSession": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Fromsession"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "title": "NewMessage",
         "type": "object"
       },
       "NewSession": {
@@ -755,6 +989,61 @@
           "output"
         ],
         "title": "Rates",
+        "type": "object"
+      },
+      "Sender": {
+        "additionalProperties": false,
+        "description": "Who an event is from: the person, the session's own agent, another session's\nagent, or the kernel.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "person",
+              "agent",
+              "session",
+              "kernel"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "Sender",
+        "type": "object"
+      },
+      "Sent": {
+        "additionalProperties": false,
+        "properties": {
+          "delivery": {
+            "enum": [
+              "delivered",
+              "queued"
+            ],
+            "title": "Delivery",
+            "type": "string"
+          },
+          "event": {
+            "$ref": "#/components/schemas/ChatEvent"
+          }
+        },
+        "required": [
+          "delivery",
+          "event"
+        ],
+        "title": "Sent",
         "type": "object"
       },
       "SessionId": {
@@ -1879,6 +2168,54 @@
       "summary": "A model's list price per million tokens of each kind, and where it comes from: the person's prices in settings, else the table shipped with the kernel."
     },
     {
+      "name": "kernel.sessions.chat",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "limit",
+          "required": false,
+          "schema": {
+            "default": 50,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "before",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ChatPage"
+        }
+      },
+      "summary": "The latest events of a session's conversation, or those before an event."
+    },
+    {
       "name": "kernel.sessions.create",
       "paramStructure": "by-name",
       "params": [
@@ -2122,6 +2459,74 @@
         }
       },
       "summary": "Start an interrupted session's agent again, in its own conversation, or follow it again when it is found to run after all."
+    },
+    {
+      "name": "kernel.sessions.send",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "text",
+          "required": true,
+          "schema": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        {
+          "name": "fromSession",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Fromsession"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Sent"
+        }
+      },
+      "summary": "Give a session's agent a message, from the person or from another session's agent."
+    },
+    {
+      "name": "kernel.sessions.stop",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionInfo"
+        }
+      },
+      "summary": "Stop the current turn of a session's agent; nothing when it is not working."
     },
     {
       "name": "kernel.settings.get",
@@ -2740,6 +3145,13 @@
           "$ref": "#/components/schemas/SessionInfo"
         },
         "summary": "A session was created, renamed, resumed or ended, or its state changed."
+      },
+      {
+        "name": "kernel.sessions.chat.changed",
+        "payload": {
+          "$ref": "#/components/schemas/ChatChanged"
+        },
+        "summary": "A session's conversation gained an event, or an event of it changed."
       },
       {
         "name": "kernel.sessions.removed",
