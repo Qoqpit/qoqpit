@@ -1,0 +1,8 @@
+id = "local-place"
+name = "This computer"
+version = "0.1.0"
+api = "v1"
+description = "The computer the kernel runs on, as a place of work; terminals run in tmux."
+module = "plugin.py"
+
+[contributes.places]

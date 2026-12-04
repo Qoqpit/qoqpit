@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from qoqpit.kernel.agent_kinds import AGENT_KINDS
 from qoqpit.kernel.api.table import API_VERSION, NAMESPACE, ApiModel, H, Topic
 from qoqpit.kernel.kinds import Kind
+from qoqpit.kernel.places import PLACES
 from qoqpit.kernel.settings import Setting
 
 if TYPE_CHECKING:
@@ -34,7 +35,7 @@ BUILT_IN = Path(__file__).parents[1] / "plugins"
 RESERVED = {"kernel", "rpc"}
 ENABLED = "enabled"
 """The setting `<plugin id>.enabled`, kept by the kernel: whether the plugin starts enabled."""
-KINDS: dict[str, Kind[Any]] = {kind.name: kind for kind in (AGENT_KINDS,)}
+KINDS: dict[str, Kind[Any]] = {kind.name: kind for kind in (AGENT_KINDS, PLACES)}
 
 State = Literal["enabled", "disabled", "failed"]
 
@@ -169,6 +170,9 @@ class Plugin:
     def __init__(self, kernel: "Kernel", manifest: Manifest, folder: Path) -> None:
         self.id = manifest.id
         self.folder = folder
+        self.data = None if kernel.data is None else kernel.data / "plugin-data" / manifest.id
+        """The plugin's own folder of the data directory, made by the plugin when it needs
+        it; None when the kernel keeps nothing on disk."""
         self._kernel = kernel
         self._manifest = manifest
         self._namespace = kernel.table.namespace(manifest.id)

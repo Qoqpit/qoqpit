@@ -1,6 +1,6 @@
 # Writing a plugin
 
-A plugin adds to Qoqpit without changing the kernel. This guide shows the one kind of contribution delivered so far, **kinds of agents**, given in both ways a plugin can give things: by files, and by Python code. It is all you need to read.
+A plugin adds to Qoqpit without changing the kernel. This guide shows the kinds of contribution delivered so far: **kinds of agents**, given in both ways a plugin can give things, by files and by Python code, and **places of work**, given by code. It is all you need to read.
 
 ## Where plugins live
 
@@ -97,6 +97,26 @@ def setup(plugin: Plugin) -> None:
         return Questions(questions=QUESTIONS)
 ```
 
+## A place of work, by Python code
+
+A place of work is where terminals run, short commands run and files are read: this computer, or another machine. The kernel never knows where a place is; it asks the place, and every place answers in the same way. A place is any object that follows `Place` in `qoqpit.plugin_api`, contributed to `PLACES`:
+
+- `id` (lowercase letters, digits and dashes) and `name`, one line for people; `state()` says whether it can be reached now, and why not;
+- terminals: `start(TerminalSpec)`, `terminals()`, `attach(name)`, an async context that gives an `Attachment` to `read`, `send` and `resize`, its first read being the current screen, and `end(name)`; a terminal outlives the kernel and keeps its screen after its command ends, until `end`;
+- `run(command, time_limit, folder)` for a short command, stopped after its time limit;
+- `prepare(launch, files, executable)` writes the files one launch needs, such as an agent's settings, into a private folder of the place and returns its path; `discard(launch)` removes it, and nothing outside that folder is written. `launch_files` checks what `prepare` is given;
+- `read_file(path)` and `follow(path, from_start=...)`, which yields lines appended to a file as they come.
+
+Every method but `state` raises `PlaceUnreachableError` when the place cannot be reached, and none of them starts a stopped machine. A command is a program and its arguments, never a shell line. Text is UTF-8 both ways.
+
+The built-in `local-place` plugin is the place `local`, "This computer": a tmux session per terminal, on a socket of the plugin's own in its data folder, `plugin-data/local-place/`, so a person can attach to a terminal from their own terminal:
+
+```sh
+cd ~/.qoqpit/plugin-data/local-place && tmux -u -S tmux.sock attach -t =<name>
+```
+
+A plugin's `plugin.data` is that folder, the plugin's own in the data directory, or None when the kernel keeps nothing on disk; then the local place is unreachable.
+
 ## The plugin's own methods and events
 
 `plugin.method(name)` declares the method `<plugin id>.<name>` in the public API, here `standup.questions`. The handler takes one parameter, an `ApiModel` with the named params (`NoParams` for none, named `_params` since it is unused), and returns the result type; its type hints are the method's types and its docstring's first paragraph is the method's summary. Add a second parameter `caller: Caller` when the method needs to know its caller. Raise `RpcError(code, message)` for an error the caller should see.
@@ -170,3 +190,20 @@ class TestStandupAgent(AgentKindContract):
 ```
 
 The suite checks the contract only. In this repository, `uv run pytest tests/contracts` runs it for every implementation.
+
+## Testing a place
+
+Every place passes `PlaceContract` the same way. Besides the place, it takes `files`, a `PlaceFiles` that writes, appends to and replaces files in a folder of the place, so that the suite can check `read_file` and `follow`:
+
+```python
+class TestMyPlace(PlaceContract):
+    @pytest.fixture
+    def place(self) -> Place:
+        return MyPlace()
+
+    @pytest.fixture
+    def files(self, tmp_path: Path) -> PlaceFiles:
+        return MyPlaceFiles(tmp_path)
+```
+
+`FakePlace` from `qoqpit.testing.places` is a place in memory for testing code that uses a place: its terminals echo what is typed, `run` knows `echo`, `sleep`, `true` and `false` and keeps each command in `runs`, and a test gives it files with `write_file`, `append_file` and `replace_file`. A test of a real place starts its tmux, or anything else, only in the test's temporary folder.

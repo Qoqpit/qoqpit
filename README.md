@@ -1,6 +1,6 @@
 # qoqpit
 
-Qoqpit is a minimal kernel for building agent-based applications. It is meant to start agent harnesses in different places, let the agents message each other, define specialised agents by their instructions, and provide the page skeleton, settings and voice, with everything else a plugin. All of that is planned on the [task board](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki); so far the kernel starts, serves its public API and loads plugins.
+Qoqpit is a minimal kernel for building agent-based applications. It is meant to start agent harnesses in different places, let the agents message each other, define specialised agents by their instructions, and provide the page skeleton, settings and voice, with everything else a plugin. All of that is planned on the [task board](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki); so far the kernel starts, serves its public API, loads plugins and runs terminals on this computer in tmux.
 
 ## Run it
 

@@ -8,7 +8,7 @@ Qoqpit is a minimal kernel for building agent-based applications. The task board
 - `src/qoqpit/kernel/api/` is the one public API: the method table (`table.py`), JSON-RPC (`rpc.py`), events (`events.py`), the OpenRPC schema and its compatibility check (`schema.py`), and HTTP with the WebSocket (`web.py`).
 - `src/qoqpit/kernel/settings.py` is the settings store. A setting is described once as a `Setting` (name, type, default, label, description, scope, secret, choices) and declared with `kernel.settings.declare(owner, setting)` as `<owner>.<name>` and read with its type through `kernel.settings.value` and `watch`; a plugin does the same through `plugin.setting(setting)`, `value` and `watch`, and its declarations go when it is disabled. Clients use the `kernel.settings.*` methods; an event meant for one device (`EventHub.publish(..., device=)`) reaches only the subscribers that named it.
 - `schema/openrpc-v1.json` is the committed snapshot of the API's schema; `schema/released/` holds the schema of each release as released.
-- `src/qoqpit/kernel/plugins.py` finds, enables and disables plugins; `kinds.py` is the mechanism behind every kind of contribution, and each kind has its contract in one module (`agent_kinds.py`).
+- `src/qoqpit/kernel/plugins.py` finds, enables and disables plugins; `kinds.py` is the mechanism behind every kind of contribution, and each kind has its contract in one module (`agent_kinds.py`, `places.py`).
 - `src/qoqpit/plugins/` holds the built-in plugins, one folder with a `plugin.toml` each. A plugin imports only `qoqpit.plugin_api` and reaches the kernel and other plugins only through the public API.
 - `src/qoqpit/testing/` holds each kind's shared contract suite and fake, for tests only.
 - `docs/plugins.md` is the guide to writing a plugin; `tests/` builds its examples from the guide's code blocks, so keep them working.
@@ -24,7 +24,7 @@ The kernel keeps all its data in one directory: `$QOQPIT_HOME`, else `~/.qoqpit`
 - Typed code everywhere. The type checker's strict mode is part of the checks (`[tool.mypy]` in `pyproject.toml`); no per-line opt-outs (`# type: ignore`, `# noqa`) without a reason next to them.
 - Code that must run on a machine other than the kernel's uses the standard library only, since a remote machine is assumed to have Python and nothing else. Kernel-side code may use well-maintained packages; each new one is named in its pull request with the reason.
 - Asynchronous I/O in the kernel; blocking calls go off the event loop.
-- Tests never touch the real data directory, the network, or real agents.
+- Tests never touch the real data directory, the network, or real agents. A test's tmux runs on a socket in the test's temporary folder, with the test's own HOME, so the person's sessions and configuration are never reached; stop it by that socket, never by `kill-server` on another.
 
 ## The public API
 

@@ -145,7 +145,7 @@ def test_the_kernel_starts_with_a_broken_plugin_and_lists_it_as_failed(
 
     plugins = kernel.call("kernel.plugins.list")["result"]["plugins"]
     states = {plugin["id"]: plugin["state"] for plugin in plugins}
-    assert states == {"basic-agents": "enabled", "broken": "failed"}
+    assert states == {"basic-agents": "enabled", "local-place": "enabled", "broken": "failed"}
 
 
 def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
@@ -154,7 +154,10 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
     kernel = start_kernel()
 
     listed = kernel.call("kernel.settings.list")["result"]["settings"]
-    assert [(s["key"], s["value"]) for s in listed] == [("basic-agents.enabled", True)]
+    assert [(s["key"], s["value"]) for s in listed] == [
+        ("basic-agents.enabled", True),
+        ("local-place.enabled", True),
+    ]
     assert kernel.call("kernel.settings.get", {"key": "kernel.nothing"})["error"]["data"] == {
         "key": "kernel.nothing"
     }
