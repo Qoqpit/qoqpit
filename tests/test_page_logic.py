@@ -405,17 +405,6 @@ def test_the_form_gives_the_params_of_a_new_session_and_offers_reachable_places(
 
 
 def test_the_main_area_names_the_chosen_session(page: Page) -> None:
-    result = run(
-        page,
-        """
-        const session = { id: 's1', name: 'Fix it' };
-        return [null, session].flatMap((shown) => [main.heading(shown), main.placeholder(shown)]);
-        """,
-    )
+    result = run(page, "return [null, { id: 's1', name: 'Fix it' }].map(main.heading);")
 
-    assert result == [
-        "Choose a session",
-        "Choose a session on the left, or start a new one with +.",
-        "Fix it",
-        "The chat of Fix it will be shown here.",
-    ]
+    assert result == ["Choose a session", "Fix it"]

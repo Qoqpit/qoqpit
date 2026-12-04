@@ -3,6 +3,8 @@
 const PATHS = {
   plus: ['M12 5v14', 'M5 12h14'],
   stop: ['M6 6h12v12H6z'],
+  send: ['M12 19V5', 'M5 12l7-7 7 7'],
+  down: ['M12 5v14', 'M19 12l-7 7-7-7'],
   remove: ['M4 7h16', 'M10 11v6', 'M14 11v6', 'M6 7l1 13h10l1-13', 'M9 7V4h6v3'],
 };
 

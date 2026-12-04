@@ -31,6 +31,7 @@
   --text-lg: 15px;
   --text-xl: 18px;
   --leading: 1.4;
+  --leading-chat: 1.5;
 
   --space-1: 2px;
   --space-2: 4px;
@@ -48,12 +49,15 @@
   --radius-group: 8px;
   --radius-dialog: 12px;
   --radius-pill: 999px;
+  --radius-bubble: 12px 12px 2px 12px;
 
   --sidebar-width: 260px;
   --row-height: 30px;
   --control-height: 34px;
   --icon-button: 28px;
   --dot: 8px;
+  --chat-width: 860px;
+  --chat-box-height: 180px;
 }
 
 :root[data-theme="dark"] {

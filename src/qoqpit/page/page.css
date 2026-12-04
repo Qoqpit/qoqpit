@@ -117,14 +117,14 @@ button.icon.danger:hover:not(:disabled) { color: var(--danger); }
 .segmented button { min-height: 26px; padding: 0 var(--space-5); border: 0; border-radius: var(--radius); background: transparent; color: var(--text-muted); font-size: var(--text-sm); }
 .segmented button[aria-checked="true"] { background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-chosen); }
 
-/* The main area: a bar naming the session, and the room for the chat and its note. */
+/* The main area: a bar naming the session, and the room for the chat (chat.css) and its note. */
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100vh; height: 100dvh; }
 .bar { display: flex; align-items: center; gap: var(--space-4); min-height: 49px; padding: var(--space-5) var(--space-7); border-bottom: 1px solid var(--line); }
 .bar h1 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-lg); text-overflow: ellipsis; white-space: nowrap; }
 .workspace { flex: 1; min-height: 0; display: flex; }
-.chat { flex: 1; min-width: 0; display: grid; place-items: center; padding: var(--space-9); }
+.chat { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .note { flex: 0 1 40%; min-width: 0; border-left: 1px solid var(--line); }
-.placeholder { max-width: 32em; margin: 0; color: var(--text-muted); text-align: center; }
+.placeholder { max-width: 32em; margin: auto; padding: var(--space-9); color: var(--text-muted); text-align: center; }
 
 /* Dialogs: a raised card over a dimmed page. */
 .dialog {

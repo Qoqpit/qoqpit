@@ -1,13 +1,21 @@
-// The page: the API client, the sidebar and the main area, put together.
+// The page: the API client, the sidebar, the main area and its chat, put together.
 
 import { KernelClient, apiAddress } from './api.js';
+import { ChatView } from './chat.js';
+import { CHAT_TOPICS } from './chat-model.js';
 import { MainArea } from './main-area.js';
 import { Sidebar, TOPICS } from './sidebar.js';
 
 const THEMES = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']];
 
-const kernel = new KernelClient({ url: apiAddress(location), topics: TOPICS });
-const main = new MainArea(document.body);
+const kernel = new KernelClient({ url: apiAddress(location), topics: [...TOPICS, ...CHAT_TOPICS] });
+const chat = new ChatView({
+  kernel,
+  root: document.getElementById('chat'),
+  storage: localStorage,
+  nameOf: (id) => sidebar.list.get(id)?.name ?? null,
+});
+const main = new MainArea(document.body, { chat });
 const sidebar = new Sidebar({
   kernel,
   root: document.body,

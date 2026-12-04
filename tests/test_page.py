@@ -89,7 +89,9 @@ def test_a_session_is_created_and_ended_from_the_sidebar_over_the_api_only(
     (created,) = kernel.call("kernel.sessions.list")["sessions"]
     assert (created["source"], created["model"]) == ("own", "fake-large")
     expect(page.locator("#title")).to_have_text("Fix the login flow")
-    expect(page.locator("#chat")).to_contain_text("The chat of Fix the login flow")
+    expect(page.locator("#chat .chat-text")).to_have_attribute(
+        "placeholder", "Message Fix the login flow"
+    )
 
     row.hover()
     row.get_by_role("button", name="End Fix the login flow").click()
@@ -118,6 +120,11 @@ PAGE_FILES = (
     "api.js",
     "sidebar.js",
     "main-area.js",
+    "chat.css",
+    "chat.js",
+    "chat-model.js",
+    "markdown.js",
+    "vendor/marked.js",
     "icons.js",
     "icon.svg",
 )

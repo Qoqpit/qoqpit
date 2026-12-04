@@ -1,0 +1,278 @@
+"""The chat in a browser against a kernel with the fake harness and a scripted conversation:
+what is drawn, loading in parts, following, sending, drafts and the session's state."""
+
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, Literal
+
+import anyio
+import pytest
+from playwright.sync_api import Browser, Page, expect
+
+from qoqpit.kernel.core import Kernel
+from qoqpit.testing.fake_harness import AsksPermission, FakeHarness, Says, Takes
+from tests import chat_script
+from tests.kernel import free_port
+from tests.page import Served, served
+from tests.test_page import PAGE_FILES, SECOND, Opened
+
+Scheme = Literal["light", "dark"]
+NEW = {"harness": "fake", "place": "fake", "folder": "/work"}
+
+
+@pytest.fixture
+def harness() -> FakeHarness:
+    return FakeHarness()
+
+
+@pytest.fixture
+def kernel(tmp_path: Path, harness: FakeHarness) -> Iterator[Served]:
+    with served(tmp_path / "data", free_port(), harness) as serving:
+        yield serving
+
+
+@pytest.fixture
+def opened(browser: Browser, kernel: Served) -> Iterator[Opened]:
+    opened = Opened(browser.new_context(color_scheme="light"), kernel.address)
+    yield opened
+    opened.close()
+
+
+def create(kernel: Served, name: str) -> str:
+    id: str = kernel.call("kernel.sessions.create", {**NEW, "name": name})["id"]
+    return id
+
+
+def play(kernel: Served, id: str, *steps: Any) -> None:
+    async def work() -> None:
+        kernel.harness.session(id).play(*steps)
+
+    kernel.run(work)
+
+
+def choose(page: Page, name: str) -> None:
+    page.locator(".row", has_text=name).locator(".row-main").click()
+
+
+def list_metrics(page: Page) -> dict[str, float]:
+    metrics: dict[str, float] = page.locator(".chat-list").evaluate(
+        "(l) => ({ top: l.scrollTop, height: l.scrollHeight, client: l.clientHeight })"
+    )
+    return metrics
+
+
+def at_end(page: Page) -> bool:
+    metrics = list_metrics(page)
+    return metrics["height"] - metrics["top"] - metrics["client"] <= 2
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_a_scripted_conversation_shows_words_markdown_and_folded_tool_calls(
+    browser: Browser, kernel: Served, scheme: Scheme
+) -> None:
+    other, id = create(kernel, "Review the API"), create(kernel, "Fix the login flow")
+    chat_script.play(kernel.harness.session(id))
+    text = "Please also check the logout form."
+    kernel.call("kernel.sessions.send", {"id": id, "text": text, "fromSession": other})
+    play(kernel, id, Takes(text))
+    opened = Opened(browser.new_context(color_scheme=scheme), kernel.address)
+    page = opened.page
+    choose(page, "Fix the login flow")
+
+    chat = page.locator("#chat")
+    expect(chat.locator(".msg.person .msg-body").first).to_have_text("Why does the login fail?")
+    run = chat.locator("details.tools")
+    expect(run.locator(".fold-line")).to_have_text("3 tool calls" + "Read, Grep, Bash" + "1 failed")
+    expect(run.locator(".fold-content")).to_be_empty()
+    run.locator(".fold-line").click()
+    expect(run.locator("details.tool")).to_have_count(3)
+    bash = run.locator("details.tool", has_text="Bash")
+    expect(bash).to_have_attribute("data-outcome", "failed")
+    bash.locator(".fold-line").click()
+    expect(bash.locator(".tool-result")).to_have_text("1 failed")
+    expect(chat.locator("details.tool:not(.tools details)", has_text="Edit")).to_have_count(1)
+    answer = chat.locator(".msg.agent .markdown", has_text="sends the password")
+    expect(answer.locator("strong")).to_have_text("twice")
+    expect(answer.locator("pre code.language-python")).to_contain_text("def login(form):")
+    expect(answer.locator("a")).to_have_attribute("href", "https://example.com/guide")
+    markup = chat.locator(".msg.agent", has_text="Shown as text")
+    expect(markup.locator(".msg-body")).to_have_text(chat_script.MARKUP)
+    expect(markup.locator("script, img")).to_have_count(0)
+    from_other = chat.locator(".msg.session")
+    expect(from_other.locator(".msg-from")).to_have_text("From Review the API")
+    expect(from_other.locator(".msg-body")).to_have_text(text)
+    assert page.evaluate("window.ran") is None
+    background = chat.locator(".msg.person .msg-body").first.evaluate(
+        "(body) => getComputedStyle(body).backgroundColor"
+    )
+    expect(page.locator("html")).to_have_attribute("data-theme", scheme)
+    assert background.startswith({"light": "rgba(0, 0, 0,", "dark": "rgba(255, 255, 255,"}[scheme])
+
+    origin = kernel.address.rstrip("/")
+    api = {f"{origin}/api/v1", f"ws://{origin.removeprefix('http://')}/api/v1/ws"}
+    static = {f"{origin}/{name}" for name in PAGE_FILES}
+    assert set(opened.requests) <= api | static, set(opened.requests) - api - static
+    assert opened.console == []
+    opened.close()
+
+
+LONG_TURNS = 1200
+
+
+def test_a_long_conversation_opens_within_a_second_and_older_parts_keep_the_reading_place(
+    browser: Browser,
+) -> None:
+    harness = FakeHarness()
+
+    async def long_conversation(kernel: Kernel) -> None:
+        created = await kernel.call("kernel.sessions.create", {**NEW, "name": "Long"})
+        harness.session(created["id"]).play(*chat_script.long_steps(LONG_TURNS))
+        last = f"Answer {LONG_TURNS - 1}: the part is **fine**."
+        params = {"id": created["id"], "limit": 1}
+        while True:
+            latest = (await kernel.call("kernel.sessions.chat", params))["events"]
+            if [event["text"] for event in latest] == [last]:
+                return
+            await anyio.sleep(0.02)
+
+    with served(None, free_port(), harness, long_conversation) as kernel:
+        id = kernel.call("kernel.sessions.list")["sessions"][0]["id"]
+        assert count_events(kernel, id) == 3 * LONG_TURNS
+        opened = Opened(browser.new_context(), kernel.address)
+        page = opened.page
+        expect(page.locator(".row", has_text="Long")).to_be_visible()
+
+        started = time.monotonic()
+        choose(page, "Long")
+        last = f"Answer {LONG_TURNS - 1}: the part is fine."
+        expect(page.locator(".msg.agent .msg-body").last).to_have_text(last, timeout=SECOND)
+        assert time.monotonic() - started < 1
+        expect(page.locator(".chat-earlier")).to_be_visible()
+        assert at_end(page)
+
+        drawn = page.locator(".chat-items > *").count()
+        before = page.locator(".chat-list").evaluate(
+            """(list) => {
+                window.anchor = list.querySelector('.chat-items').firstElementChild;
+                list.scrollTop = 0;
+                return window.anchor.getBoundingClientRect().top;
+            }"""
+        )
+        expect(page.locator(".chat-items > *")).not_to_have_count(drawn)
+        after = page.evaluate("() => window.anchor.getBoundingClientRect().top")
+        assert abs(after - before) < 2
+        assert list_metrics(page)["top"] > 0
+        opened.close()
+
+
+def count_events(kernel: Served, id: str) -> int:
+    """The number of events of a conversation, read in parts as the page does."""
+    count, before = 0, None
+    while True:
+        params = {"id": id, "limit": 500} | ({"before": before} if before else {})
+        page = kernel.call("kernel.sessions.chat", params)
+        count += len(page["events"])
+        if not page["more"]:
+            return count
+        before = page["events"][0]["id"]
+
+
+def test_new_output_follows_at_the_bottom_and_leaves_a_reader_who_scrolled_up_alone(
+    opened: Opened, kernel: Served
+) -> None:
+    page = opened.page
+    id = create(kernel, "Busy")
+    play(kernel, id, *chat_script.long_steps(20))
+    choose(page, "Busy")
+    expect(page.locator(".msg.agent .msg-body").last).to_have_text("Answer 19: the part is fine.")
+    assert at_end(page)
+
+    play(kernel, id, Takes("More"), Says("Following.", chat_script.usage("f1")))
+    expect(page.locator(".msg.agent .msg-body").last).to_have_text("Following.")
+    page.wait_for_function(
+        "() => { const l = document.querySelector('.chat-list');"
+        " return l.scrollHeight - l.scrollTop - l.clientHeight <= 2; }"
+    )
+
+    page.locator(".chat-list").evaluate("(l) => { l.scrollTop = l.scrollHeight / 2; }")
+    page.wait_for_timeout(100)
+    before = list_metrics(page)["top"]
+    play(kernel, id, Says("Not followed.", chat_script.usage("f1")))
+    expect(page.locator(".msg.agent .msg-body").last).to_have_text("Not followed.")
+    expect(page.locator(".chat-latest")).to_be_visible()
+    assert list_metrics(page)["top"] == before
+
+    page.locator(".chat-latest").click()
+    expect(page.locator(".chat-latest")).to_be_hidden()
+    assert at_end(page)
+
+
+def test_a_message_to_a_working_agent_shows_once_waiting_until_the_agent_takes_it(
+    opened: Opened, kernel: Served
+) -> None:
+    page = opened.page
+    id = create(kernel, "Working")
+    play(kernel, id, Takes("Start"))
+    choose(page, "Working")
+    expect(page.locator(".chat-state")).to_have_text("Working")
+
+    page.fill(".chat-text", "Also the tests")
+    page.press(".chat-text", "Enter")
+    expect(page.locator(".chat-text")).to_have_value("")
+    message = page.locator(".msg", has_text="Also the tests")
+    expect(message).to_have_count(1)
+    expect(message).to_have_class("msg person waiting")
+    expect(message.locator(".msg-mark")).to_have_text("Waiting for the agent")
+
+    play(kernel, id, Takes("Also the tests"))
+    expect(message).to_have_class("msg person")
+    expect(message).to_have_count(1)
+    expect(message.locator(".msg-mark")).to_have_count(0)
+
+
+def test_a_draft_belongs_to_its_session_through_switching_and_a_reload(
+    opened: Opened, kernel: Served
+) -> None:
+    page = opened.page
+    first, second = create(kernel, "First"), create(kernel, "Second")
+    choose(page, "First")
+    page.fill(".chat-text", "Draft for the first")
+    choose(page, "Second")
+    expect(page.locator(".chat-text")).to_have_value("")
+    page.fill(".chat-text", "Sent to the second")
+    page.press(".chat-text", "Enter")
+    expect(page.locator(".msg", has_text="Sent to the second")).to_have_count(1)
+
+    choose(page, "First")
+    expect(page.locator(".chat-text")).to_have_value("Draft for the first")
+    page.reload()
+    expect(page.locator(".chat-text")).to_have_value("Draft for the first")
+    other = opened.context.new_page()
+    other.goto(kernel.address)
+    choose(other, "Second")
+    choose(page, "First")
+    page.fill(".chat-text", "Changed in the first tab")
+    choose(other, "First")
+    expect(other.locator(".chat-text")).to_have_value("Changed in the first tab")
+    assert kernel.harness.session(second).received == ["Sent to the second"]
+    assert kernel.harness.session(first).received == []
+
+
+def test_the_state_line_stops_a_turn_and_says_when_the_terminal_waits_for_the_person(
+    opened: Opened, kernel: Served
+) -> None:
+    page = opened.page
+    id = create(kernel, "Asking")
+    choose(page, "Asking")
+    expect(page.locator(".chat-state")).to_have_text("Idle")
+    expect(page.locator(".chat-stop")).to_be_hidden()
+
+    play(kernel, id, Takes("Go"))
+    page.locator(".chat-stop").click()
+    expect(page.locator(".chat-notice")).to_have_text("The turn was stopped.")
+    assert kernel.harness.session(id).stops == 1
+
+    play(kernel, id, AsksPermission("Bash", '{"command": "make"}', "p1", chat_script.usage("p")))
+    expect(page.locator(".chat-state")).to_have_text("Waiting for permission", timeout=SECOND)
+    expect(page.locator(".chat-state-note")).to_have_text("Allow or refuse it in the terminal.")

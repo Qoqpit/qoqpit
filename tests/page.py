@@ -27,7 +27,7 @@ class PreparedKernel(Kernel):
     """A kernel with the fake harness and place that runs `prepare` once its sessions
     are open, before the server takes connections."""
 
-    def __init__(self, data: Path, harness: FakeHarness, prepare: Prepare | None) -> None:
+    def __init__(self, data: Path | None, harness: FakeHarness, prepare: Prepare | None) -> None:
         super().__init__(data)
         self.contributions.add(HARNESSES, "test", harness)
         self.contributions.add(PLACES, "test", FakePlace())
@@ -74,9 +74,10 @@ class Served:
 
 @contextmanager
 def served(
-    data: Path, port: int, harness: FakeHarness, prepare: Prepare | None = None
+    data: Path | None, port: int, harness: FakeHarness, prepare: Prepare | None = None
 ) -> Iterator[Served]:
-    """Serve a kernel on `port` in a thread of its own until the context ends."""
+    """Serve a kernel on `port` in a thread of its own until the context ends; without
+    `data`, it keeps everything in memory."""
     serving = Served(port, harness)
 
     async def serve() -> None:
