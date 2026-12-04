@@ -92,14 +92,14 @@ def setup(plugin: Plugin) -> None:
     plugin.contribute(AGENT_KINDS, StandupAgent())
 
     @plugin.method("questions")
-    async def questions(params: NoParams) -> Questions:
+    async def questions(_params: NoParams) -> Questions:
         """The questions a stand-up note answers."""
         return Questions(questions=QUESTIONS)
 ```
 
 ## The plugin's own methods and events
 
-`plugin.method(name)` declares the method `<plugin id>.<name>` in the public API, here `standup.questions`. The handler takes one parameter, an `ApiModel` with the named params (`NoParams` for none), and returns the result type; its type hints are the method's types and its docstring's first paragraph is the method's summary. Add a second parameter `caller: Caller` when the method needs to know its caller. Raise `RpcError(code, message)` for an error the caller should see.
+`plugin.method(name)` declares the method `<plugin id>.<name>` in the public API, here `standup.questions`. The handler takes one parameter, an `ApiModel` with the named params (`NoParams` for none, named `_params` since it is unused), and returns the result type; its type hints are the method's types and its docstring's first paragraph is the method's summary. Add a second parameter `caller: Caller` when the method needs to know its caller. Raise `RpcError(code, message)` for an error the caller should see.
 
 `plugin.topic(name, Payload, summary)` declares the event topic `<plugin id>.<name>`, and `plugin.publish(name, payload)` publishes on it. `await plugin.call(method, params)` calls any method of the public API, the kernel's or another plugin's; a plugin reaches others only that way.
 

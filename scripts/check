@@ -4,4 +4,16 @@ cd "$(dirname "$0")/.."
 uv run --locked ruff format --check
 uv run --locked ruff check
 uv run --locked mypy
-uv run --locked pytest
+for plugin in src/qoqpit/plugins/*/; do
+    modules=$(find "$plugin" -name '*.py')
+    if [ -n "$modules" ]; then
+        uv run --locked mypy $modules
+    fi
+done
+uv run --locked lint-imports
+uv run --locked deptry .
+uv run --locked python scripts/rules.py
+uv run --locked coverage erase
+uv run --locked coverage run -m pytest
+uv run --locked coverage combine --quiet
+uv run --locked coverage report

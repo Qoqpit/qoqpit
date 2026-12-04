@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+root=$(git rev-parse --show-toplevel)
+zero=0000000000000000000000000000000000000000
+while read -r _ local_sha _ _; do
+    if [ "$local_sha" = "$zero" ]; then
+        continue
+    fi
+    if [ "$local_sha" = "$(git rev-parse HEAD)" ] && [ -z "$(git -C "$root" status --porcelain)" ]; then
+        "$root/scripts/check"
+        continue
+    fi
+    tree=$(mktemp -d)
+    trap 'git -C "$root" worktree remove --force "$tree"' EXIT
+    git -C "$root" worktree add --quiet --detach "$tree" "$local_sha"
+    "$tree/scripts/check"
+    git -C "$root" worktree remove --force "$tree"
+    trap - EXIT
+done

@@ -73,9 +73,9 @@ async def test_a_name_is_declared_once_and_well_formed() -> None:
     async def greet(params: Greeting) -> Greeted:
         return Greeted(text=params.name)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="declared twice"):
         kernel.table.namespace("kernel").method("info")(greet)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="not a method or topic name"):
         kernel.table.namespace("example").method("Greet me")(greet)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="not a namespace"):
         kernel.table.namespace("Example")

@@ -12,8 +12,9 @@ Qoqpit is a minimal kernel for building agent-based applications. The task board
 - `src/qoqpit/testing/` holds each kind's shared contract suite and fake, for tests only.
 - `docs/plugins.md` is the guide to writing a plugin; `tests/` builds its examples from the guide's code blocks, so keep them working.
 - `src/qoqpit/page/` holds the page served to the browser.
+- `src/qoqpit/remote/` holds the code that runs on a machine other than the kernel's.
 - `tests/` holds the tests; `tests/kernel.py` starts the kernel as a separate process the way a person does.
-- `scripts/check` runs every check. The `Check` workflow in `.github/workflows/` runs the same command on every pull request.
+- `scripts/check` runs every check, and `.githooks/pre-push` runs it before every push. The `Check` workflow in `.github/workflows/` runs the same command on every pull request once hosted runners are available.
 
 The kernel keeps all its data in one directory: `$QOQPIT_HOME`, else `~/.qoqpit` (`qoqpit.kernel.data.data_dir`). Nothing is written outside it.
 
@@ -41,6 +42,13 @@ The page, a phone app and every plugin use the same API, JSON-RPC 2.0 over `POST
 
 ## Checks
 
-Run `scripts/check` before every pull request: formatting and lint (Ruff), strict types (mypy) and tests (pytest). It needs only `uv`.
+In a new checkout, run `git config core.hooksPath .githooks` once: the pre-push hook then runs `scripts/check` on what is pushed and refuses the push when it fails. Run `scripts/check` before every pull request too; it needs only `uv`, and every tool is a development dependency run with `uv run --locked`. It enforces:
 
-Look up the current documentation of every tool and package before using it.
+- formatting and every stable Ruff rule except those `pyproject.toml` leaves out with a reason, with ceilings of complexity 10, 50 statements, 12 branches, 6 returns and 5 arguments per function;
+- strict types (mypy);
+- import boundaries (import-linter, `[tool.importlinter]`): the kernel imports no plugin and nothing from the page, only tests import `qoqpit.testing`, and `qoqpit.remote` imports nothing else of Qoqpit;
+- declared dependencies are the imported ones (deptry);
+- `scripts/rules.py` (`[tool.qoqpit.checks]`): at most 500 lines per module; a plugin's module imports nothing of Qoqpit but `qoqpit.plugin_api` (it is loaded from its folder, so import-linter does not see it); `src/qoqpit/remote/` imports the standard library only; a `# noqa`, `# type: ignore` or `# pragma: no cover` names its rule and gives a reason on the same line (`# noqa: BLE001 - why`), and an unused one fails in Ruff or mypy;
+- the tests, with branch coverage of at least 93% (`fail_under`); raise the floor when coverage grows, never lower it.
+
+Fix the code rather than suppress a rule; suppress only where the rule is wrong for that line. Look up the current documentation of every tool and package before using it.

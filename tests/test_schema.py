@@ -91,7 +91,7 @@ def test_adding_a_required_parameter_breaks() -> None:
     del kernel.table.methods["kernel.ping"]
 
     @kernel.table.namespace("kernel").method("ping")
-    async def ping(params: WithRequired) -> Pinged:
+    async def ping(_params: WithRequired) -> Pinged:
         return Pinged(sequence=0)
 
     assert breaking_changes(released(), openrpc(kernel.table)) == [
@@ -104,7 +104,7 @@ def test_adding_an_optional_parameter_is_allowed() -> None:
     del kernel.table.methods["kernel.ping"]
 
     @kernel.table.namespace("kernel").method("ping")
-    async def ping(params: WithOptional) -> Pinged:
+    async def ping(_params: WithOptional) -> Pinged:
         return Pinged(sequence=0)
 
     assert breaking_changes(released(), openrpc(kernel.table)) == []
@@ -115,7 +115,7 @@ def test_dropping_a_result_field_breaks() -> None:
     del kernel.table.methods["kernel.info"]
 
     @kernel.table.namespace("kernel").method("info")
-    async def info(params: NoParams) -> Fewer:
+    async def info(_params: NoParams) -> Fewer:
         return Fewer(name="qoqpit", version="0")
 
     assert breaking_changes(released(), openrpc(kernel.table)) == [
@@ -136,7 +136,7 @@ def test_adding_a_method_is_allowed() -> None:
     kernel = Kernel()
 
     @kernel.table.namespace("kernel").method("hello")
-    async def hello(params: NoParams) -> Info:
+    async def hello(_params: NoParams) -> Info:
         return Info(name="hello")
 
     assert breaking_changes(released(), openrpc(kernel.table)) == []

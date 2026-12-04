@@ -105,7 +105,7 @@ def inline(components: dict[str, Schema], schema: Schema, path: tuple[str, ...] 
 STRUCTURE = {"anyOf", "properties", "required", "items"}
 
 
-def fits(old: Schema, new: Schema, output: bool) -> bool:
+def fits(old: Schema, new: Schema, *, output: bool) -> bool:
     """Whether a client written for `old` still works with `new`, both inlined.
 
     For what clients send (`output` false), `new` has to accept every value `old`
@@ -117,23 +117,26 @@ def fits(old: Schema, new: Schema, output: bool) -> bool:
     if "anyOf" in old or "anyOf" in new:
         olds, news = old.get("anyOf", [old]), new.get("anyOf", [new])
         if output:
-            return all(any(fits(o, n, output) for o in olds) for n in news)
-        return all(any(fits(o, n, output) for n in news) for o in olds)
+            return all(any(fits(o, n, output=output) for o in olds) for n in news)
+        return all(any(fits(o, n, output=output) for n in news) for o in olds)
+    properties = new.get("properties", {})
+    return _same_frame(old, new, output=output) and all(
+        key in properties and fits(value, properties[key], output=output)
+        for key, value in old.get("properties", {}).items()
+    )
+
+
+def _same_frame(old: Schema, new: Schema, *, output: bool) -> bool:
+    """Whether `old` and `new` agree on everything but their properties' own schemas."""
     rest = {key: value for key, value in old.items() if key not in STRUCTURE}
     if rest != {key: value for key, value in new.items() if key not in STRUCTURE}:
         return False
     if ("items" in old) != ("items" in new):
         return False
-    if "items" in old and not fits(old["items"], new["items"], output):
+    if "items" in old and not fits(old["items"], new["items"], output=output):
         return False
     old_required, new_required = set(old.get("required", [])), set(new.get("required", []))
-    if not (old_required <= new_required if output else new_required <= old_required):
-        return False
-    properties = new.get("properties", {})
-    return all(
-        key in properties and fits(value, properties[key], output)
-        for key, value in old.get("properties", {}).items()
-    )
+    return old_required <= new_required if output else new_required <= old_required
 
 
 def _params_object(method: Schema) -> Schema:
@@ -149,8 +152,8 @@ def breaking_changes(released: Schema, current: Schema) -> list[str]:
     old_components = released.get("components", {}).get("schemas", {})
     new_components = current.get("components", {}).get("schemas", {})
 
-    def compatible(old: Schema, new: Schema, output: bool) -> bool:
-        return fits(inline(old_components, old), inline(new_components, new), output)
+    def compatible(old: Schema, new: Schema, *, output: bool) -> bool:
+        return fits(inline(old_components, old), inline(new_components, new), output=output)
 
     problems: list[str] = []
     methods = {method["name"]: method for method in current["methods"]}

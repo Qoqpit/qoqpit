@@ -301,7 +301,7 @@ class Plugins:
     async def _enable(self, record: Record) -> None:
         try:
             prepared = await anyio.to_thread.run_sync(_prepare, record.folder)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - a plugin that fails is listed as failed
             record.state, record.reason = "failed", _reason(error)
             log.warning("plugin %s failed: %s", record.folder, record.reason)
             self._changed(record)
@@ -325,7 +325,7 @@ class Plugins:
                     record.plugin.contribute(KINDS[name], implementation)
             if prepared.code is not None:
                 await self._run_module(record, prepared.code)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - a plugin that fails is listed as failed
             self._withdraw(record)
             record.state, record.reason = "failed", f"{record.folder}: {_reason(error)}"
             log.warning("plugin %s failed: %s", record.id, record.reason)
@@ -334,15 +334,17 @@ class Plugins:
         self._changed(record)
 
     async def _run_module(self, record: Record, code: CodeType) -> None:
-        assert record.plugin is not None
+        if record.plugin is None:
+            raise RuntimeError(f"{record.folder} is not enabled")
         name = "qoqpit_plugin_" + record.plugin.id.replace("-", "_")
         spec = importlib.util.spec_from_loader(name, loader=None, origin=code.co_filename)
-        assert spec is not None
+        if spec is None:
+            raise ImportError(f"{code.co_filename} cannot be loaded")
         module = importlib.util.module_from_spec(spec)
         module.__file__ = code.co_filename
         sys.modules[name] = module
         record.module = module
-        exec(code, module.__dict__)
+        exec(code, module.__dict__)  # noqa: S102 - this is how a plugin's own module is run
         setup = getattr(module, "setup", None)
         if not callable(setup):
             raise TypeError(f"{code.co_filename} has no setup(plugin)")

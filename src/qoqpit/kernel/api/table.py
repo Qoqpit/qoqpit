@@ -24,6 +24,9 @@ NEEDS_WEBSOCKET = -32000
 NAMESPACE = re.compile(r"[a-z][a-z0-9-]*")
 SHORT_NAME = re.compile(r"[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*")
 
+WITH_CALLER = 2
+"""Parameters of a handler that takes the caller after its params."""
+
 
 class ApiModel(BaseModel):
     """A message of the API: camelCase on the wire, no unknown fields."""
@@ -119,12 +122,12 @@ class Namespace:
             full = self._full_name(name, self.table.methods)
             hints = get_type_hints(handler)
             arguments = list(inspect.signature(handler).parameters)
-            if not 1 <= len(arguments) <= 2 or "return" not in hints:
+            if not 1 <= len(arguments) <= WITH_CALLER or "return" not in hints:
                 raise TypeError(f"{full}: the handler needs typed params and result")
             params = hints.get(arguments[0])
             if not (isinstance(params, type) and issubclass(params, ApiModel)):
                 raise TypeError(f"{full}: the params type must be an ApiModel")
-            wants_caller = len(arguments) == 2
+            wants_caller = len(arguments) == WITH_CALLER
             if wants_caller and hints.get(arguments[1]) is not Caller:
                 raise TypeError(f"{full}: the second parameter must be a Caller")
             summary = (inspect.getdoc(handler) or "").split("\n\n")[0].replace("\n", " ")

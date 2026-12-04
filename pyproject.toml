@@ -21,7 +21,10 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "coverage>=7.18.0",
+    "deptry>=0.25.1",
     "httpx2>=2.18.0",
+    "import-linter>=2.17",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
@@ -31,12 +34,122 @@ dev = [
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+# Every stable rule; a family or rule is left out only with its reason below.
+select = ["ALL"]
+ignore = [
+    "D",       # docstring rules are out of scope (Task 27)
+    "DOC",     # the same, for pydoclint
+    "CPY",     # files carry no copyright notice
+    "ANN",     # mypy's strict mode checks every annotation, and Any is the type of JSON values
+    "COM812",  # conflicts with the formatter, which places trailing commas itself
+    "EM",      # an exception's message is written where it is raised
+    "TRY003",  # the same: a message passed to the exception is fine
+    "AIR",     # Airflow
+    "DJ",      # Django
+    "FAST",    # FastAPI
+    "NPY",     # NumPy
+    "PD",      # pandas
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "S101",    # a test asserts
+    "PLR2004", # a test compares with the literal values it expects
+    "S603",    # a test starts the kernel as a person does, from a fixed command
+    "S310",    # a test opens URLs of the kernel it started on the loopback interface
+]
+"src/qoqpit/plugins/**" = [
+    "INP001",  # a plugin is a folder with a manifest; its module is loaded from it, not imported
+]
+"src/qoqpit/testing/**" = [
+    "S101",    # the shared contract suites are tests, and a test asserts
+]
+"scripts/*.py" = [
+    "INP001",  # a script is run as a file, not imported from a package
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 5
+max-positional-args = 5
+max-branches = 12
+max-statements = 50
+max-returns = 6
+
+[tool.ruff.lint.flake8-builtins]
+ignorelist = ["id"]  # `id` is a request's id and a plugin's id throughout the API
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
 
 [tool.mypy]
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "scripts"]
+# A plugin's folder is not a package, so two plugins' `plugin.py` would be one module
+# to mypy; scripts/check checks each plugin's modules in a run of their own.
+exclude = ["^src/qoqpit/plugins/[^/]+/"]
 plugins = ["pydantic.mypy"]
+enable_error_code = ["ignore-without-code"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = ["--strict-markers", "--strict-config"]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+branch = true
+source = ["qoqpit"]
+patch = ["subprocess"]
+
+[tool.coverage.report]
+fail_under = 93
+show_missing = true
+skip_covered = true
+
+[tool.deptry]
+known_first_party = ["qoqpit"]
+
+[tool.deptry.per_rule_ignores]
+DEP002 = [
+    "websockets",  # Uvicorn serves the WebSocket with it; nothing imports it by name
+]
+DEP004 = [
+    "pytest",  # qoqpit.testing holds the shared contract suites, which only tests import
+]
+
+[tool.importlinter]
+root_package = "qoqpit"
+
+[[tool.importlinter.contracts]]
+name = "The kernel imports no plugin and nothing from the page"
+type = "forbidden"
+source_modules = ["qoqpit.kernel"]
+forbidden_modules = ["qoqpit.plugins", "qoqpit.page"]
+
+[[tool.importlinter.contracts]]
+name = "Only tests import the shared contract suites"
+type = "forbidden"
+source_modules = [
+    "qoqpit.kernel",
+    "qoqpit.plugin_api",
+    "qoqpit.plugins",
+    "qoqpit.page",
+    "qoqpit.remote",
+]
+forbidden_modules = ["qoqpit.testing"]
+
+[[tool.importlinter.contracts]]
+name = "Code for another machine imports nothing else of Qoqpit"
+type = "forbidden"
+source_modules = ["qoqpit.remote"]
+forbidden_modules = ["qoqpit.kernel", "qoqpit.plugins", "qoqpit.page"]
+
+# Checked by scripts/rules.py. A plugin's module is loaded from its folder, not imported,
+# so import-linter does not see it; the script does.
+[tool.qoqpit.checks]
+max-module-lines = 500
+remote = "src/qoqpit/remote"
+plugins = "src/qoqpit/plugins"
+plugin-api = "qoqpit.plugin_api"

@@ -4,6 +4,7 @@ import contextlib
 import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from functools import partial
 
 import anyio
 from anyio.abc import TaskGroup
@@ -58,51 +59,62 @@ class SameOrigin:
         await self.app(scope, receive, send)
 
 
+async def _read(kernel: Kernel, websocket: WebSocket, connection: Connection) -> None:
+    while True:
+        message = await websocket.receive()
+        if message["type"] == "websocket.disconnect":
+            return
+        text = message.get("text") or message.get("bytes") or ""
+        reply = await answer_text(kernel.table, text, Caller(connection))
+        if reply is not None:
+            connection.send(json.dumps(reply))
+
+
+async def _write(websocket: WebSocket, connection: Connection) -> None:
+    while True:
+        outgoing = await connection.queue.get()
+        for text in (outgoing,) if isinstance(outgoing, str) else outgoing:
+            await websocket.send_text(text)
+
+
+async def _until_done(part: Callable[[], Awaitable[None]], tasks: TaskGroup) -> None:
+    try:
+        await part()
+    except Exception as error:  # noqa: BLE001 - a broken connection ends that connection only
+        log.warning("WebSocket connection ended: %r", error)
+    finally:
+        tasks.cancel_scope.cancel()
+
+
+async def _connect(kernel: Kernel, websocket: WebSocket) -> None:
+    await websocket.accept()
+    connection = Connection()
+    parts: tuple[Callable[[], Awaitable[None]], ...] = (
+        partial(_read, kernel, websocket, connection),
+        partial(_write, websocket, connection),
+        connection.wait_closed,
+    )
+    try:
+        async with anyio.create_task_group() as tasks:
+            for part in parts:
+                tasks.start_soon(_until_done, part, tasks)
+    finally:
+        kernel.events.unsubscribe(connection)
+    if connection.reason:
+        with anyio.move_on_after(CLOSE_WAIT), contextlib.suppress(Exception):
+            await websocket.close(POLICY_VIOLATION, connection.reason)
+
+
 def create_app(kernel: Kernel, port: int) -> Starlette:
     async def call(request: Request) -> Response:
         reply = await answer_text(kernel.table, await request.body(), Caller())
         return Response(status_code=204) if reply is None else JSONResponse(reply)
 
     async def connect(websocket: WebSocket) -> None:
-        await websocket.accept()
-        connection = Connection()
-
-        async def read() -> None:
-            while True:
-                message = await websocket.receive()
-                if message["type"] == "websocket.disconnect":
-                    return
-                text = message.get("text") or message.get("bytes") or ""
-                reply = await answer_text(kernel.table, text, Caller(connection))
-                if reply is not None:
-                    connection.send(json.dumps(reply))
-
-        async def write() -> None:
-            while True:
-                outgoing = await connection.queue.get()
-                for text in (outgoing,) if isinstance(outgoing, str) else outgoing:
-                    await websocket.send_text(text)
-
-        async def until_done(part: Callable[[], Awaitable[None]], tasks: TaskGroup) -> None:
-            try:
-                await part()
-            except Exception as error:
-                log.warning("WebSocket connection ended: %r", error)
-            finally:
-                tasks.cancel_scope.cancel()
-
-        try:
-            async with anyio.create_task_group() as tasks:
-                for part in (read, write, connection.wait_closed):
-                    tasks.start_soon(until_done, part, tasks)
-        finally:
-            kernel.events.unsubscribe(connection)
-        if connection.reason:
-            with anyio.move_on_after(CLOSE_WAIT), contextlib.suppress(Exception):
-                await websocket.close(POLICY_VIOLATION, connection.reason)
+        await _connect(kernel, websocket)
 
     @contextlib.asynccontextmanager
-    async def lifespan(app: Starlette) -> AsyncIterator[None]:
+    async def lifespan(_app: Starlette) -> AsyncIterator[None]:
         await kernel.start()
         yield
 

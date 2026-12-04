@@ -13,7 +13,7 @@ from qoqpit.kernel.core import Kernel
 HOST = "127.0.0.1"
 
 
-def _exit_cleanly(signum: int, frame: FrameType | None) -> None:
+def _exit_cleanly(_signum: int, _frame: FrameType | None) -> None:
     sys.exit(0)
 
 

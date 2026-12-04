@@ -112,16 +112,21 @@ class Kernel:
         return response["result"]
 
     def _declare(self) -> None:
+        self._declare_own()
+        self._declare_plugins()
+        self._declare_agent_kinds()
+
+    def _declare_own(self) -> None:
         kernel, rpc = self.table.namespace("kernel"), self.table.namespace("rpc")
         kernel.topic("ping", Ping, "Published by kernel.ping; for testing clients.")
 
         @kernel.method("info")
-        async def info(params: NoParams) -> KernelInfo:
+        async def info(_params: NoParams) -> KernelInfo:
             """The kernel's name and version, and the API version."""
             return self.info
 
         @rpc.method("discover")
-        async def discover(params: NoParams) -> dict[str, Any]:
+        async def discover(_params: NoParams) -> dict[str, Any]:
             """The OpenRPC description of every method and event topic."""
             return openrpc(self.table)
 
@@ -148,6 +153,8 @@ class Kernel:
             """Publish a kernel.ping event."""
             return Pinged(sequence=self.events.publish("kernel.ping", params).sequence)
 
+    def _declare_plugins(self) -> None:
+        kernel = self.table.namespace("kernel")
         kernel.topic("plugins.changed", PluginInfo, "A plugin was enabled, disabled or failed.")
 
         def known_plugin(id: str) -> None:
@@ -155,7 +162,7 @@ class Kernel:
                 raise RpcError(INVALID_PARAMS, "Unknown plugin", {"id": id})
 
         @kernel.method("plugins.list")
-        async def list_plugins(params: NoParams) -> PluginList:
+        async def list_plugins(_params: NoParams) -> PluginList:
             """Every plugin found, enabled, disabled or failed and why."""
             return PluginList(plugins=[record.info() for record in self.plugins.records.values()])
 
@@ -171,8 +178,11 @@ class Kernel:
             known_plugin(params.id)
             return await self.plugins.disable(params.id)
 
+    def _declare_agent_kinds(self) -> None:
+        kernel = self.table.namespace("kernel")
+
         @kernel.method("agentKinds.list")
-        async def list_agent_kinds(params: NoParams) -> AgentKindList:
+        async def list_agent_kinds(_params: NoParams) -> AgentKindList:
             """The kinds of agents the enabled plugins give."""
             kinds = sorted(
                 self.contributions.of(AGENT_KINDS).values(), key=lambda c: c.implementation.id

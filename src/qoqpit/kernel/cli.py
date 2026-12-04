@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import os
+import sys
 from collections.abc import Sequence
 from importlib.metadata import version
 
@@ -14,6 +15,7 @@ from qoqpit.kernel.server import serve
 
 PORT_VARIABLE = "QOQPIT_PORT"
 DEFAULT_PORT = 7800
+MAX_PORT = 65535
 
 
 def _port(text: str) -> int:
@@ -21,7 +23,7 @@ def _port(text: str) -> int:
         port = int(text)
     except ValueError:
         raise argparse.ArgumentTypeError(f"not a port number: {text!r}") from None
-    if not 1 <= port <= 65535:
+    if not 1 <= port <= MAX_PORT:
         raise argparse.ArgumentTypeError(f"port out of range: {port}")
     return port
 
@@ -51,7 +53,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     arguments = parser.parse_args(argv)
     if arguments.command == "schema":
-        print(json.dumps(openrpc(asyncio.run(started_kernel()).table), indent=2, sort_keys=True))
+        schema = openrpc(asyncio.run(started_kernel()).table)
+        sys.stdout.write(json.dumps(schema, indent=2, sort_keys=True) + "\n")
         return 0
     port: int | None = arguments.port
     if port is None:

@@ -33,6 +33,23 @@ def _valid_id(id: Any) -> bool:
     return id is None or (isinstance(id, int | float | str) and not isinstance(id, bool))
 
 
+async def _run(table: MethodTable, name: str, params: Any, caller: Caller) -> Any:
+    method = table.methods.get(name)
+    if method is None:
+        raise RpcError(METHOD_NOT_FOUND, "Method not found", {"method": name})
+    if not isinstance(params, dict):
+        raise RpcError(INVALID_PARAMS, "Invalid params: pass them by name")
+    try:
+        arguments = method.params.model_validate(params)
+    except ValidationError as invalid:
+        raise RpcError(
+            INVALID_PARAMS,
+            "Invalid params",
+            json.loads(invalid.json(include_url=False)),
+        ) from None
+    return method.result.dump_python(await method.run(arguments, caller), mode="json")
+
+
 async def _answer(table: MethodTable, request: Any, caller: Caller) -> Response | None:
     if not isinstance(request, dict) or not _valid_id(request.get("id")):
         return error_response(None, RpcError(INVALID_REQUEST, "Invalid Request"))
@@ -42,20 +59,7 @@ async def _answer(table: MethodTable, request: Any, caller: Caller) -> Response 
     if request.get("jsonrpc") != "2.0" or not isinstance(name, str):
         return error_response(id, RpcError(INVALID_REQUEST, "Invalid Request"))
     try:
-        method = table.methods.get(name)
-        if method is None:
-            raise RpcError(METHOD_NOT_FOUND, "Method not found", {"method": name})
-        if not isinstance(params, dict):
-            raise RpcError(INVALID_PARAMS, "Invalid params: pass them by name")
-        try:
-            arguments = method.params.model_validate(params)
-        except ValidationError as invalid:
-            raise RpcError(
-                INVALID_PARAMS,
-                "Invalid params",
-                json.loads(invalid.json(include_url=False)),
-            ) from None
-        result = method.result.dump_python(await method.run(arguments, caller), mode="json")
+        result = await _run(table, name, params, caller)
     except RpcError as error:
         return None if is_notification else error_response(id, error)
     except Exception:

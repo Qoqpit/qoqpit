@@ -33,7 +33,8 @@ Everything beyond the kernel is a plugin: a folder with a `plugin.toml`, built i
 ## Check it
 
 ```sh
+git config core.hooksPath .githooks
 scripts/check
 ```
 
-runs formatting, lint, strict type checks and tests, the same as the pull request workflow. While developing, `uv run qoqpit serve` runs the kernel from the checkout without installing it.
+The first command, once per checkout, makes every push run the checks first and refuses a push that fails them. `scripts/check` runs formatting, lint, strict type checks, import boundaries, dependency and size rules, and the tests with branch coverage; [`AGENTS.md`](AGENTS.md) lists what each enforces. While developing, `uv run qoqpit serve` runs the kernel from the checkout without installing it.

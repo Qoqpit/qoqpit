@@ -88,7 +88,11 @@ def test_a_batch_answers_each_request_and_no_notification(client: TestClient) ->
     notification = {"jsonrpc": "2.0", "method": "kernel.info"}
     answers = client.post(
         "/api/v1",
-        json=[request("kernel.info", id=1), notification, request("kernel.nothing", id=2)],
+        json=[
+            request("kernel.info", id=1),
+            notification,
+            request("kernel.nothing", id=2),
+        ],
     ).json()
 
     assert [answer["id"] for answer in answers] == [1, 2]
