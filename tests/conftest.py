@@ -9,7 +9,7 @@ from tests.kernel import QOQPIT, Kernel, StartKernel, free_port, wait_until_list
 
 
 @pytest.fixture
-def start_kernel(tmp_path: Path) -> Iterator[StartKernel]:
+def start_kernel(tmp_path: Path, tmp_path_factory: pytest.TempPathFactory) -> Iterator[StartKernel]:
     started: list[Kernel] = []
 
     def start(*arguments: str, data_variable: bool = True, port_variable: bool = False) -> Kernel:
@@ -28,14 +28,16 @@ def start_kernel(tmp_path: Path) -> Iterator[StartKernel]:
             environment["QOQPIT_PORT"] = str(port)
         else:
             arguments = (*arguments, "--port", str(port))
-        process = subprocess.Popen(
-            [str(QOQPIT), "serve", *arguments],
-            cwd=work,
-            env=environment,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        kernel = Kernel(process, port, home, data)
+        log = tmp_path_factory.mktemp("log") / "kernel.log"
+        with log.open("wb") as output:
+            process = subprocess.Popen(
+                [str(QOQPIT), "serve", *arguments],
+                cwd=work,
+                env=environment,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+            )
+        kernel = Kernel(process, port, home, data, log)
         started.append(kernel)
         wait_until_listening(kernel)
         return kernel

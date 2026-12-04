@@ -6,6 +6,7 @@ Qoqpit is a minimal kernel for building agent-based applications. The task board
 
 - `src/qoqpit/kernel/` is the kernel. Keep it small: what is not needed by every application belongs in a plugin. `core.py` holds the kernel's own methods.
 - `src/qoqpit/kernel/api/` is the one public API: the method table (`table.py`), JSON-RPC (`rpc.py`), events (`events.py`), the OpenRPC schema and its compatibility check (`schema.py`), and HTTP with the WebSocket (`web.py`).
+- `src/qoqpit/kernel/settings.py` is the settings store. A setting is described once as a `Setting` (name, type, default, label, description, scope, secret, choices) and declared with `kernel.settings.declare(owner, setting)` as `<owner>.<name>` and read with its type through `kernel.settings.value` and `watch`; a plugin does the same through `plugin.setting(setting)`, `value` and `watch`, and its declarations go when it is disabled. Clients use the `kernel.settings.*` methods; an event meant for one device (`EventHub.publish(..., device=)`) reaches only the subscribers that named it.
 - `schema/openrpc-v1.json` is the committed snapshot of the API's schema; `schema/released/` holds the schema of each release as released.
 - `src/qoqpit/kernel/plugins.py` finds, enables and disables plugins; `kinds.py` is the mechanism behind every kind of contribution, and each kind has its contract in one module (`agent_kinds.py`).
 - `src/qoqpit/plugins/` holds the built-in plugins, one folder with a `plugin.toml` each. A plugin imports only `qoqpit.plugin_api` and reaches the kernel and other plugins only through the public API.
@@ -16,7 +17,7 @@ Qoqpit is a minimal kernel for building agent-based applications. The task board
 - `tests/` holds the tests; `tests/kernel.py` starts the kernel as a separate process the way a person does.
 - `scripts/check` runs every check, and `.githooks/pre-push` runs it before every push. The `Check` workflow in `.github/workflows/` runs the same command on every pull request once hosted runners are available.
 
-The kernel keeps all its data in one directory: `$QOQPIT_HOME`, else `~/.qoqpit` (`qoqpit.kernel.data.data_dir`). Nothing is written outside it.
+The kernel keeps all its data in one directory: `$QOQPIT_HOME`, else `~/.qoqpit` (`qoqpit.kernel.data.data_dir`). Nothing is written outside it. `Kernel(data)` takes it; `Kernel()` keeps everything in memory, which is what tests use unless they pass a temporary directory.
 
 ## Rules
 
@@ -49,6 +50,6 @@ In a new checkout, run `git config core.hooksPath .githooks` once: the pre-push 
 - import boundaries (import-linter, `[tool.importlinter]`): the kernel imports no plugin and nothing from the page, only tests import `qoqpit.testing`, and `qoqpit.remote` imports nothing else of Qoqpit;
 - declared dependencies are the imported ones (deptry);
 - `scripts/rules.py` (`[tool.qoqpit.checks]`): at most 500 lines per module; a plugin's module imports nothing of Qoqpit but `qoqpit.plugin_api` (it is loaded from its folder, so import-linter does not see it); `src/qoqpit/remote/` imports the standard library only; a `# noqa`, `# type: ignore` or `# pragma: no cover` names its rule and gives a reason on the same line (`# noqa: BLE001 - why`), and an unused one fails in Ruff or mypy;
-- the tests, with branch coverage of at least 93% (`fail_under`); raise the floor when coverage grows, never lower it.
+- the tests, with branch coverage of at least 94% (`fail_under`); raise the floor when coverage grows, never lower it.
 
 Fix the code rather than suppress a rule; suppress only where the rule is wrong for that line. Look up the current documentation of every tool and package before using it.

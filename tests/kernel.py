@@ -23,6 +23,8 @@ class Kernel:
     port: int
     home: Path
     data: Path
+    log: Path
+    """Where the kernel's standard output and error go."""
 
     def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
         """Call a method over HTTP and return its whole JSON-RPC response."""

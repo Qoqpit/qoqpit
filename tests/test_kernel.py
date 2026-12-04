@@ -98,9 +98,12 @@ def test_events_reach_a_websocket_client(start_kernel: StartKernel) -> None:
     assert event["params"]["payload"] == {"message": "hello"}
 
 
+def rpc_request(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+
+
 def subscribe_request() -> dict[str, Any]:
-    params = {"topics": ["kernel.ping"]}
-    return {"jsonrpc": "2.0", "id": 1, "method": "kernel.subscribe", "params": params}
+    return rpc_request("kernel.subscribe", {"topics": ["kernel.ping"]})
 
 
 def test_a_websocket_client_that_never_reads_is_closed_with_a_reason(
@@ -143,3 +146,36 @@ def test_the_kernel_starts_with_a_broken_plugin_and_lists_it_as_failed(
     plugins = kernel.call("kernel.plugins.list")["result"]["plugins"]
     states = {plugin["id"]: plugin["state"] for plugin in plugins}
     assert states == {"basic-agents": "enabled", "broken": "failed"}
+
+
+def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
+    start_kernel: StartKernel,
+) -> None:
+    kernel = start_kernel()
+
+    listed = kernel.call("kernel.settings.list")["result"]["settings"]
+    assert [(s["key"], s["value"]) for s in listed] == [("basic-agents.enabled", True)]
+    assert kernel.call("kernel.settings.get", {"key": "kernel.nothing"})["error"]["data"] == {
+        "key": "kernel.nothing"
+    }
+    kernel.stop()
+    assert entries_under(kernel.data) == set()
+
+
+def test_the_kernel_log_holds_no_websocket_message(start_kernel: StartKernel) -> None:
+    kernel = start_kernel()
+    placeholder = "test-only-placeholder-secret-log"
+    with connect(f"ws://127.0.0.1:{kernel.port}/api/v1/ws") as websocket:
+        websocket.send(json.dumps(subscribe_request()))
+        json.loads(websocket.recv(timeout=5))
+        websocket.send(json.dumps(rpc_request("kernel.ping", {"message": placeholder})))
+        received = {json.loads(websocket.recv(timeout=5)).get("method") for _ in range(2)}
+        assert received == {None, "kernel.event"}
+        refused = {"key": "basic-agents.enabled", "value": placeholder}
+        websocket.send(json.dumps(rpc_request("kernel.settings.set", refused)))
+        assert json.loads(websocket.recv(timeout=5))["error"]["message"] == "Invalid value"
+    kernel.stop()
+
+    log = kernel.log.read_text()
+    assert "Uvicorn running" in log
+    assert placeholder not in log

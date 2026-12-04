@@ -1,0 +1,310 @@
+"""Settings: each one declared once, kept in one store, read and written through the API."""
+
+import json
+import logging
+import os
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+import anyio.to_thread
+from pydantic import ConfigDict, JsonValue, StringConstraints, TypeAdapter, ValidationError
+
+from qoqpit.kernel.api.table import INVALID_PARAMS, NAMESPACE, SHORT_NAME, ApiModel, RpcError
+
+log = logging.getLogger(__name__)
+
+SETTINGS_FILE = "settings.json"
+SECRETS_FILE = "secrets.json"
+"""Both in the data directory; written whole, atomically, readable by the owner only."""
+
+Scope = Literal["shared", "device"]
+"""Shared: the person's choice everywhere. Device: one browser or app only."""
+
+Device = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")]
+"""The id a client sends for its device settings."""
+
+TYPES: dict[type, str] = {bool: "boolean", int: "integer", float: "number", str: "string"}
+STRICT = ConfigDict(strict=True)
+ADAPTERS: dict[type, TypeAdapter[Any]] = {kind: TypeAdapter(kind, config=STRICT) for kind in TYPES}
+
+
+class SettingInfo(ApiModel):
+    """A setting as a client sees it: enough to draw a control for it."""
+
+    key: str
+    owner: str
+    type: str
+    """boolean, integer, number or string."""
+    label: str
+    description: str
+    scope: str
+    secret: bool
+    choices: list[JsonValue] | None
+    default: JsonValue
+    value: JsonValue
+    """The current value; null for a secret."""
+    is_set: bool
+    """Whether a value is stored, rather than the default."""
+
+
+class SettingChanged(ApiModel):
+    key: str
+    device: str | None
+    """The device whose setting changed; null for a shared setting."""
+    value: JsonValue
+    """The new value; null for a secret."""
+    is_set: bool
+
+
+@dataclass(frozen=True, kw_only=True)
+class Setting[T: (bool, int, float, str)]:
+    """A setting's description. `Settings.declare` gives it its owner and returns it;
+    `Settings.value` reads it with its type."""
+
+    name: str
+    value_type: type[T]
+    default: T
+    label: str
+    description: str
+    scope: Scope = "shared"
+    secret: bool = False
+    """A secret is a shared string whose value no client ever reads back."""
+    choices: tuple[T, ...] | None = None
+    owner: str = ""
+    """The kernel or a plugin's id; set by `Settings.declare`."""
+
+    @property
+    def key(self) -> str:
+        return f"{self.owner}.{self.name}"
+
+    def check(self, value: Any) -> T:
+        """`value` as this setting's type, or `RpcError` with the reason it does not fit."""
+        try:
+            checked: T = ADAPTERS[self.value_type].validate_python(value)
+        except ValidationError as invalid:
+            raise self._refused(invalid.errors()[0]["msg"]) from None
+        if self.choices is not None and checked not in self.choices:
+            raise self._refused("Input should be one of " + ", ".join(map(repr, self.choices)))
+        return checked
+
+    def _refused(self, reason: str) -> RpcError:
+        return RpcError(INVALID_PARAMS, "Invalid value", {"key": self.key, "reason": reason})
+
+
+Watcher = Callable[[Any, str | None], None]
+
+
+@dataclass
+class Stored:
+    shared: dict[str, Any] = field(default_factory=dict)
+    devices: dict[str, dict[str, Any]] = field(default_factory=dict)
+    secrets: dict[str, str] = field(default_factory=dict)
+
+    def find(self, setting: Setting[Any], device: str | None) -> Any:
+        if setting.secret:
+            return self.secrets.get(setting.key)
+        if setting.scope == "device":
+            return None if device is None else self.devices.get(device, {}).get(setting.key)
+        return self.shared.get(setting.key)
+
+    def changed(self, setting: Setting[Any], value: Any, device: str | None) -> "Stored":
+        """A copy with the setting's value, or without it when `value` is None."""
+        stored = Stored(dict(self.shared), dict(self.devices), dict(self.secrets))
+        values: dict[str, Any] = stored.shared
+        if setting.secret:
+            values = stored.secrets
+        elif device is not None:
+            values = stored.devices[device] = dict(self.devices.get(device, {}))
+        if value is None:
+            values.pop(setting.key, None)
+        else:
+            values[setting.key] = value
+        if device is not None and not values:
+            del stored.devices[device]
+        return stored
+
+
+class Settings:
+    """The store: values in `settings.json`, secrets in `secrets.json`, or only in memory
+    when there is no data directory.
+
+    The files are read once, when the store is made; every change writes the whole file
+    anew under one lock, then tells the watchers and `publish`.
+    """
+
+    def __init__(
+        self,
+        data: Path | None = None,
+        publish: Callable[[SettingChanged], object] | None = None,
+    ) -> None:
+        self.data = data
+        self.publish = publish
+        self.declared: dict[str, Setting[Any]] = {}
+        self._watchers: dict[str, list[Watcher]] = {}
+        self._lock = anyio.Lock()
+        self._stored = Stored() if data is None else _load(data)
+
+    def declare[T: (bool, int, float, str)](self, owner: str, setting: Setting[T]) -> Setting[T]:
+        """Declare `setting` as `<owner>.<name>`, where the owner is `kernel` or a plugin's id."""
+        declared = replace(setting, owner=owner)
+        key = declared.key
+        if not NAMESPACE.fullmatch(owner) or not SHORT_NAME.fullmatch(setting.name):
+            raise ValueError(f"not a setting key: {key!r}")
+        if key in self.declared:
+            raise ValueError(f"{key} is declared twice")
+        if setting.value_type not in TYPES:
+            raise TypeError(f"{key}: a setting is a boolean, integer, number or string")
+        if setting.secret and (
+            setting.value_type is not str or setting.scope != "shared" or setting.choices
+        ):
+            raise TypeError(f"{key}: a secret is a shared string without choices")
+        try:
+            declared.check(setting.default)
+        except RpcError as error:
+            raise TypeError(f"{key}: the default does not fit: {error.data['reason']}") from None
+        self.declared[key] = declared
+        return declared
+
+    def value[T: (bool, int, float, str)](
+        self, setting: Setting[T], device: str | None = None
+    ) -> T:
+        """The setting's current value; for a device setting, that device's."""
+        stored = self._stored.find(setting, device)
+        if stored is None:
+            return setting.default
+        try:
+            return setting.check(stored)
+        except RpcError:
+            return setting.default
+
+    def watch[T: (bool, int, float, str)](
+        self, setting: Setting[T], watcher: Callable[[T, str | None], None]
+    ) -> Callable[[], None]:
+        """Call `watcher` with the new value and the device (None when shared) on every
+        change; the result stops it."""
+        watchers = self._watchers.setdefault(setting.key, [])
+        watchers.append(watcher)
+        return lambda: watchers.remove(watcher)
+
+    def forget(self, owner: str) -> None:
+        """Drop the owner's declarations and watchers, as when a plugin is disabled; its
+        stored values stay for when it is declared again."""
+        for key in [key for key, setting in self.declared.items() if setting.owner == owner]:
+            del self.declared[key]
+            self._watchers.pop(key, None)
+
+    def setting(self, key: str) -> Setting[Any]:
+        setting = self.declared.get(key)
+        if setting is None:
+            raise RpcError(INVALID_PARAMS, "Unknown setting", {"key": key})
+        return setting
+
+    def info(self, setting: Setting[Any], device: str | None = None) -> SettingInfo:
+        return SettingInfo(
+            key=setting.key,
+            owner=setting.owner,
+            type=TYPES[setting.value_type],
+            label=setting.label,
+            description=setting.description,
+            scope=setting.scope,
+            secret=setting.secret,
+            choices=None if setting.choices is None else list(setting.choices),
+            default=None if setting.secret else setting.default,
+            value=None if setting.secret else self.value(setting, device),
+            is_set=self._stored.find(setting, device) is not None,
+        )
+
+    async def write(self, key: str, value: Any, device: str | None = None) -> SettingInfo:
+        """Store a value; one that does not fit the setting's type is refused."""
+        setting = self.setting(key)
+        return await self._change(setting, setting.check(value), device)
+
+    async def reset(self, key: str, device: str | None = None) -> SettingInfo:
+        """Forget the stored value, so that the default applies."""
+        return await self._change(self.setting(key), None, device)
+
+    async def _change(self, setting: Setting[Any], value: Any, device: str | None) -> SettingInfo:
+        if setting.scope != "device":
+            device = None
+        elif device is None:
+            raise RpcError(INVALID_PARAMS, "A device setting needs a device", {"key": setting.key})
+        save = _save_secrets if setting.secret else _save_settings
+        async with self._lock:
+            stored = self._stored.changed(setting, value, device)
+            # A cancelled caller must not leave the file and the memory disagreeing.
+            with anyio.CancelScope(shield=True):
+                if self.data is not None:
+                    await anyio.to_thread.run_sync(save, self.data, stored)
+                self._stored = stored
+        self._tell(setting, device)
+        info = self.info(setting, device)
+        if self.publish is not None:
+            change = SettingChanged(
+                key=setting.key, device=device, value=info.value, is_set=info.is_set
+            )
+            self.publish(change)
+        return info
+
+    def _tell(self, setting: Setting[Any], device: str | None) -> None:
+        current = self.value(setting, device)
+        for watcher in list(self._watchers.get(setting.key, [])):
+            try:
+                watcher(current, device)
+            except Exception as error:
+                if setting.secret:
+                    failure = type(error).__name__
+                    log.error("a watcher of %s failed: %s", setting.key, failure)  # noqa: TRY400 - a traceback could hold the secret
+                else:
+                    log.exception("a watcher of %s failed", setting.key)
+
+
+def _load(data: Path) -> Stored:
+    settings, secrets = _read(data / SETTINGS_FILE), _read(data / SECRETS_FILE)
+    shared, devices = settings.get("shared", {}), settings.get("devices", {})
+    if not isinstance(shared, dict) or not isinstance(devices, dict):
+        shared, devices = {}, {}
+    devices = {name: values for name, values in devices.items() if isinstance(values, dict)}
+    secrets = {key: value for key, value in secrets.items() if isinstance(value, str)}
+    return Stored(shared, devices, secrets)
+
+
+def _read(path: Path) -> dict[str, Any]:
+    try:
+        content = json.loads(path.read_bytes())
+    except FileNotFoundError:
+        return {}
+    except ValueError:
+        content = None
+    if isinstance(content, dict):
+        return content
+    aside = path.with_name(path.name + ".unreadable")
+    path.replace(aside)
+    log.warning("%s is not a settings file; it was moved to %s", path, aside.name)
+    return {}
+
+
+def _save_settings(data: Path, stored: Stored) -> None:
+    _write(data / SETTINGS_FILE, {"shared": stored.shared, "devices": stored.devices})
+
+
+def _save_secrets(data: Path, stored: Stored) -> None:
+    _write(data / SECRETS_FILE, stored.secrets)
+
+
+def _write(path: Path, content: dict[str, Any]) -> None:
+    """Replace `path` with `content` as a whole: a reader sees the old file or the new one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            json.dump(content, file, indent=2, sort_keys=True)
+            file.flush()
+            os.fsync(file.fileno())
+        temporary.replace(path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise

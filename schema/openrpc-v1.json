@@ -75,6 +75,7 @@
         "title": "Instructions",
         "type": "object"
       },
+      "JsonValue": {},
       "KernelInfo": {
         "additionalProperties": false,
         "properties": {
@@ -240,6 +241,209 @@
         "title": "PluginList",
         "type": "object"
       },
+      "SettingChanged": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device"
+          },
+          "isSet": {
+            "title": "Isset",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "required": [
+          "key",
+          "device",
+          "value",
+          "isSet"
+        ],
+        "title": "SettingChanged",
+        "type": "object"
+      },
+      "SettingInfo": {
+        "additionalProperties": false,
+        "description": "A setting as a client sees it: enough to draw a control for it.",
+        "properties": {
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choices"
+          },
+          "default": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "isSet": {
+            "title": "Isset",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "secret": {
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "required": [
+          "key",
+          "owner",
+          "type",
+          "label",
+          "description",
+          "scope",
+          "secret",
+          "choices",
+          "default",
+          "value",
+          "isSet"
+        ],
+        "title": "SettingInfo",
+        "type": "object"
+      },
+      "SettingKey": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Device"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "SettingKey",
+        "type": "object"
+      },
+      "SettingList": {
+        "additionalProperties": false,
+        "properties": {
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingInfo"
+            },
+            "title": "Settings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "settings"
+        ],
+        "title": "SettingList",
+        "type": "object"
+      },
+      "SettingWrite": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Device"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "SettingWrite",
+        "type": "object"
+      },
+      "SettingsQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Device"
+          }
+        },
+        "title": "SettingsQuery",
+        "type": "object"
+      },
       "Subscribe": {
         "additionalProperties": false,
         "properties": {
@@ -255,6 +459,19 @@
             ],
             "default": null,
             "title": "After"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Device"
           },
           "topics": {
             "items": {
@@ -440,6 +657,157 @@
       "summary": "Every plugin found, enabled, disabled or failed and why."
     },
     {
+      "name": "kernel.settings.get",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        {
+          "name": "device",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Device"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SettingInfo"
+        }
+      },
+      "summary": "One setting with its description and current value."
+    },
+    {
+      "name": "kernel.settings.list",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "device",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Device"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SettingList"
+        }
+      },
+      "summary": "Every declared setting with its description and current value."
+    },
+    {
+      "name": "kernel.settings.reset",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        {
+          "name": "device",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Device"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SettingInfo"
+        }
+      },
+      "summary": "Return a setting to its default."
+    },
+    {
+      "name": "kernel.settings.set",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        {
+          "name": "value",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        {
+          "name": "device",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Device"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SettingInfo"
+        }
+      },
+      "summary": "Store a setting's value; a value that does not fit its type is refused."
+    },
+    {
       "name": "kernel.subscribe",
       "paramStructure": "by-name",
       "params": [
@@ -469,6 +837,23 @@
             ],
             "default": null,
             "title": "After"
+          }
+        },
+        {
+          "name": "device",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Device"
           }
         }
       ],
@@ -543,6 +928,13 @@
           "$ref": "#/components/schemas/PluginInfo"
         },
         "summary": "A plugin was enabled, disabled or failed."
+      },
+      {
+        "name": "kernel.settings.changed",
+        "payload": {
+          "$ref": "#/components/schemas/SettingChanged"
+        },
+        "summary": "Published on every change of a setting, with its key and new value; a secret's value is never sent. A device setting's change reaches only the subscribers of that device."
       }
     ]
   }

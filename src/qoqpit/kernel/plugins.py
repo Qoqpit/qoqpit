@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from qoqpit.kernel.agent_kinds import AGENT_KINDS
 from qoqpit.kernel.api.table import API_VERSION, NAMESPACE, ApiModel, H, Topic
 from qoqpit.kernel.kinds import Kind
+from qoqpit.kernel.settings import Setting
 
 if TYPE_CHECKING:
     from qoqpit.kernel.core import Kernel
@@ -31,6 +32,8 @@ log = logging.getLogger(__name__)
 MANIFEST = "plugin.toml"
 BUILT_IN = Path(__file__).parents[1] / "plugins"
 RESERVED = {"kernel", "rpc"}
+ENABLED = "enabled"
+"""The setting `<plugin id>.enabled`, kept by the kernel: whether the plugin starts enabled."""
 KINDS: dict[str, Kind[Any]] = {kind.name: kind for kind in (AGENT_KINDS,)}
 
 State = Literal["enabled", "disabled", "failed"]
@@ -202,6 +205,25 @@ class Plugin:
         """Call a method of the public API, the kernel's or another plugin's."""
         return await self._kernel.call(method, params)
 
+    def setting[T: (bool, int, float, str)](self, setting: Setting[T]) -> Setting[T]:
+        """Declare `setting` as `<plugin id>.<name>`; clients reach it by `kernel.settings.*`."""
+        if setting.name == ENABLED:
+            raise ValueError(f"{self.id}.{ENABLED} is kept by the kernel")
+        return self._kernel.settings.declare(self.id, setting)
+
+    def value[T: (bool, int, float, str)](
+        self, setting: Setting[T], device: str | None = None
+    ) -> T:
+        """A setting's current value, with its type; for a device setting, that device's."""
+        return self._kernel.settings.value(setting, device)
+
+    def watch[T: (bool, int, float, str)](
+        self, setting: Setting[T], watcher: Callable[[T, str | None], None]
+    ) -> Callable[[], None]:
+        """Call `watcher` with the new value and the device on every change of the setting,
+        until the result is called or the plugin is disabled."""
+        return self._kernel.settings.watch(setting, watcher)
+
     def withdraw(self) -> None:
         for name in self.methods:
             self._kernel.table.methods.pop(name, None)
@@ -209,6 +231,7 @@ class Plugin:
             self._kernel.table.topics.pop(name, None)
         for kind, id in self.contributions:
             self._kernel.contributions.remove(kind, id)
+        self._kernel.settings.forget(self.id)
         self.methods, self.topics, self.contributions = [], [], []
 
 
@@ -258,7 +281,7 @@ class Plugins:
         async with self._lock:
             for folder, built_in in found:
                 record = Record(folder.name, folder, built_in)
-                await self._enable(record)
+                await self._enable(record, starting=True)
                 if record.id in self.records:
                     record.id = str(folder)
                 self.records[record.id] = record
@@ -287,6 +310,8 @@ class Plugins:
                 if record.id != id:
                     del self.records[id]
                     self.records[record.id] = record
+                if record.manifest is not None:
+                    await self._kernel.settings.reset(self._enabled(record.manifest).key)
             return record.info()
 
     async def disable(self, id: str) -> PluginInfo:
@@ -296,9 +321,37 @@ class Plugins:
                 self._withdraw(record)
                 record.state, record.reason = "disabled", None
                 self._changed(record)
+            if record.manifest is not None:
+                key = self._enabled(record.manifest).key
+                await self._kernel.settings.write(key, value=False)
             return record.info()
 
-    async def _enable(self, record: Record) -> None:
+    def _enabled(self, manifest: Manifest) -> Setting[bool]:
+        """The plugin's `enabled` setting, declared again after the plugin's own are dropped."""
+        settings = self._kernel.settings
+        declared = settings.declared.get(f"{manifest.id}.{ENABLED}")
+        if declared is not None:
+            return declared
+        enabled = Setting(
+            name=ENABLED,
+            value_type=bool,
+            default=True,
+            label="Enabled",
+            description=f"Whether {manifest.name} is enabled when the kernel starts. "
+            "kernel.plugins.enable and kernel.plugins.disable change it and the plugin at once.",
+        )
+        return settings.declare(manifest.id, enabled)
+
+    def _refusal(self, record: Record, id: str) -> str | None:
+        """Why the plugin in `record` cannot take the id `id`, if it cannot."""
+        other = self.records.get(id)
+        if other is not None and other is not record:
+            return f"the id {id} is already used by {other.folder}"
+        if record.manifest is not None and record.manifest.id != id:
+            return f"the id changed from {record.manifest.id} to {id}; restart to take it"
+        return None
+
+    async def _enable(self, record: Record, *, starting: bool = False) -> None:
         try:
             prepared = await anyio.to_thread.run_sync(_prepare, record.folder)
         except Exception as error:  # noqa: BLE001 - a plugin that fails is listed as failed
@@ -307,17 +360,16 @@ class Plugins:
             self._changed(record)
             return
         id = prepared.manifest.id
-        other = self.records.get(id)
-        reason = None
-        if other is not None and other is not record:
-            reason = f"the id {id} is already used by {other.folder}"
-        elif record.manifest is not None and record.manifest.id != id:
-            reason = f"the id changed from {record.manifest.id} to {id}; restart to take it"
+        reason = self._refusal(record, id)
         if reason is not None:
             record.state, record.reason = "failed", reason
             self._changed(record)
             return
         record.manifest, record.id = prepared.manifest, id
+        if starting and not self._kernel.settings.value(self._enabled(prepared.manifest)):
+            record.state, record.reason = "disabled", None
+            self._changed(record)
+            return
         record.plugin = Plugin(self._kernel, prepared.manifest, record.folder)
         try:
             for name, implementations in prepared.files.items():
@@ -331,6 +383,7 @@ class Plugins:
             log.warning("plugin %s failed: %s", record.id, record.reason)
         else:
             record.state, record.reason = "enabled", None
+        self._enabled(prepared.manifest)
         self._changed(record)
 
     async def _run_module(self, record: Record, code: CodeType) -> None:

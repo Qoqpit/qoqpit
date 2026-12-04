@@ -4,7 +4,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, JsonValue
 
 from qoqpit.kernel.agent_kinds import AGENT_KINDS
 from qoqpit.kernel.api.events import EventHub
@@ -22,8 +22,10 @@ from qoqpit.kernel.api.table import (
 )
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
+from qoqpit.kernel.settings import Device, SettingChanged, SettingInfo, Settings
 
 NAME = "qoqpit"
+SETTINGS_CHANGED = "kernel.settings.changed"
 
 
 class KernelInfo(ApiModel):
@@ -35,6 +37,7 @@ class KernelInfo(ApiModel):
 class Subscribe(ApiModel):
     topics: list[str]
     after: int | None = Field(default=None, ge=0)
+    device: Device | None = None
 
 
 class Subscription(ApiModel):
@@ -81,6 +84,25 @@ class Instructions(ApiModel):
     text: str
 
 
+class SettingsQuery(ApiModel):
+    device: Device | None = None
+
+
+class SettingList(ApiModel):
+    settings: list[SettingInfo]
+
+
+class SettingKey(ApiModel):
+    key: str
+    device: Device | None = None
+
+
+class SettingWrite(ApiModel):
+    key: str
+    value: JsonValue
+    device: Device | None = None
+
+
 class Kernel:
     """The kernel, with the built-in plugins and, given its data directory, the person's."""
 
@@ -89,6 +111,9 @@ class Kernel:
         """The data directory; None keeps nothing on disk."""
         self.table = MethodTable()
         self.events = EventHub(self.table)
+        self.settings = Settings(
+            data, lambda change: self.events.publish(SETTINGS_CHANGED, change, change.device)
+        )
         self.info = KernelInfo(name=NAME, version=version(NAME), api_version=API_VERSION)
         self.contributions = Contributions()
         folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])
@@ -135,11 +160,15 @@ class Kernel:
             """Receive events of the topics as kernel.event notifications (WebSocket only).
 
             With `after`, the kept events after that sequence number come first; when
-            they are no longer kept, `reload` is true and nothing is replayed.
+            they are no longer kept, `reload` is true and nothing is replayed. With `device`,
+            the client also receives the events meant for that device only, such as a change
+            of its device settings; without it, only the events meant for everyone.
             """
             if caller.connection is None:
                 raise RpcError(NEEDS_WEBSOCKET, "Events need the WebSocket")
-            reload = self.events.subscribe(caller.connection, params.topics, params.after)
+            reload = self.events.subscribe(
+                caller.connection, params.topics, params.after, params.device
+            )
             return Subscription(sequence=self.events.sequence, reload=reload)
 
         @kernel.method("unsubscribe")
@@ -206,3 +235,38 @@ class Kernel:
             if contribution is None:
                 raise RpcError(INVALID_PARAMS, "Unknown agent kind", {"id": params.id})
             return Instructions(text=await contribution.implementation.instructions())
+
+        kernel.topic(
+            "settings.changed",
+            SettingChanged,
+            "Published on every change of a setting, with its key and new value; a secret's "
+            "value is never sent. A device setting's change reaches only the subscribers "
+            "of that device.",
+        )
+
+        @kernel.method("settings.list")
+        async def list_settings(params: SettingsQuery) -> SettingList:
+            """Every declared setting with its description and current value.
+
+            Device settings have the device's value, or their default without a device.
+            """
+            declared = self.settings.declared.values()
+            return SettingList(settings=[self.settings.info(s, params.device) for s in declared])
+
+        @kernel.method("settings.get")
+        async def get_setting(params: SettingKey) -> SettingInfo:
+            """One setting with its description and current value."""
+            return self.settings.info(self.settings.setting(params.key), params.device)
+
+        @kernel.method("settings.set")
+        async def set_setting(params: SettingWrite) -> SettingInfo:
+            """Store a setting's value; a value that does not fit its type is refused.
+
+            A device setting needs the device.
+            """
+            return await self.settings.write(params.key, params.value, params.device)
+
+        @kernel.method("settings.reset")
+        async def reset_setting(params: SettingKey) -> SettingInfo:
+            """Return a setting to its default."""
+            return await self.settings.reset(params.key, params.device)

@@ -33,12 +33,17 @@ class Event:
     sequence: int
     notification: str
     """The JSON-RPC notification that carries the event, as sent."""
+    device: str | None = None
+    """The one device whose subscribers receive the event; None for every subscriber."""
 
     @classmethod
-    def of(cls, topic: str, sequence: int, payload: Any) -> "Event":
+    def of(cls, topic: str, sequence: int, payload: Any, device: str | None = None) -> "Event":
         params = {"topic": topic, "sequence": sequence, "payload": payload}
         message = {"jsonrpc": "2.0", "method": EVENT, "params": params}
-        return cls(topic, sequence, json.dumps(message, separators=(",", ":")))
+        return cls(topic, sequence, json.dumps(message, separators=(",", ":")), device)
+
+    def reaches(self, connection: "Connection") -> bool:
+        return self.topic in connection.topics and self.device in (None, connection.device)
 
 
 class Connection:
@@ -47,6 +52,8 @@ class Connection:
     def __init__(self, limit: int = QUEUE) -> None:
         self.queue: asyncio.Queue[Outgoing] = asyncio.Queue(limit)
         self.topics: set[str] = set()
+        self.device: str | None = None
+        """The device the client named when subscribing, for the events meant for it only."""
         self.closed = asyncio.Event()
         self.reason = ""
 
@@ -86,27 +93,38 @@ class EventHub:
         while len(self.history) > count or self._history_size > size:
             self._history_size -= len(self.history.popleft().notification)
 
-    def publish(self, topic: str, payload: ApiModel) -> Event:
+    def publish(self, topic: str, payload: ApiModel, device: str | None = None) -> Event:
+        """Send the event to the topic's subscribers, or with `device` only to those that
+        subscribed as that device; the same holds when it is replayed."""
         declared = self.table.topics.get(topic)
         if declared is None or not isinstance(payload, declared.payload):
             raise ValueError(f"{topic} is not a topic declared for {type(payload).__name__}")
         self.sequence += 1
-        event = Event.of(topic, self.sequence, payload.model_dump(mode="json"))
+        event = Event.of(topic, self.sequence, payload.model_dump(mode="json"), device)
         self._keep(event)
         for connection in list(self.connections):
-            if topic in connection.topics:
+            if event.reaches(connection):
                 connection.send(event.notification)
             if connection.closed.is_set():
                 self.connections.discard(connection)
         return event
 
-    def subscribe(self, connection: Connection, topics: Iterable[str], after: int | None) -> bool:
-        """Subscribe and replay what came after `after`; True when it is gone and the
-        client has to reload instead."""
+    def subscribe(
+        self,
+        connection: Connection,
+        topics: Iterable[str],
+        after: int | None,
+        device: str | None = None,
+    ) -> bool:
+        """Subscribe, as `device` when given, and replay what came after `after`; True when
+        it is gone and the client has to reload instead."""
         wanted = set(topics)
         unknown = sorted(wanted - self.table.topics.keys())
         if unknown:
             raise RpcError(INVALID_PARAMS, "Unknown topics", {"topics": unknown})
+        connection.topics |= wanted
+        if device is not None:
+            connection.device = device
         reload = False
         if after is not None:
             oldest = self.history[0].sequence if self.history else self.sequence + 1
@@ -114,11 +132,10 @@ class EventHub:
             missed = tuple(
                 event.notification
                 for event in self.history
-                if event.sequence > after and event.topic in wanted
+                if event.sequence > after and event.topic in wanted and event.reaches(connection)
             )
             if missed and not reload:
                 connection.send(missed)
-        connection.topics |= wanted
         if not connection.closed.is_set():
             self.connections.add(connection)
         return reload

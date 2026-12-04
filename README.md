@@ -26,6 +26,8 @@ curl -d '{"jsonrpc":"2.0","id":1,"method":"kernel.info"}' http://127.0.0.1:7800/
 
 The kernel takes requests without an `Origin` header (programs) and from its own page; a page from any other origin is refused. A WebSocket client that falls 256 messages behind is disconnected with a reason; the kernel keeps at most 1000 events, of at most 4 MiB together, for clients that reconnect.
 
+Settings are read and written through the same API. `kernel.settings.list` returns every declared setting with its type, default, label, description and current value. `kernel.settings.get`, `kernel.settings.set` and `kernel.settings.reset` take its `key`. A value that does not fit the setting's type is refused with the reason. Each change is published as a `kernel.settings.changed` event. A device setting (one browser or app only) needs the `device` id the client chooses. A change of it goes only to the clients that named that device in `kernel.subscribe`, live and when replayed. A secret is never sent back, by a read or by an event; `isSet` says whether one is stored. Settings are kept in `settings.json` and secrets in `secrets.json`, both readable by the owner only.
+
 ## Plugins
 
 Everything beyond the kernel is a plugin: a folder with a `plugin.toml`, built in under `src/qoqpit/plugins/` or the person's own under `plugins/` in the data directory. `kernel.plugins.list`, `kernel.plugins.enable` and `kernel.plugins.disable` manage them while the kernel runs. [docs/plugins.md](docs/plugins.md) shows how to write one.

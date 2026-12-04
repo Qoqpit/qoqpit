@@ -30,7 +30,7 @@ async def agent_kind_ids(kernel: Kernel) -> list[str]:
 
 
 async def test_the_guide_examples_load_and_give_what_they_say(tmp_path: Path) -> None:
-    assert write_guide_examples(tmp_path / "plugins") == ["reviewers", "standup"]
+    assert write_guide_examples(tmp_path / "plugins") == ["greeting", "reviewers", "standup"]
     kernel = await started(tmp_path)
 
     plugins = plugins_of(await kernel.call("kernel.plugins.list"))
@@ -279,3 +279,70 @@ def test_a_change_of_the_plugin_list_is_an_event(client: TestClient) -> None:
     assert event["params"]["topic"] == "kernel.plugins.changed"
     assert event["params"]["payload"]["id"] == "standup"
     assert event["params"]["payload"]["state"] == "disabled"
+
+
+async def test_a_plugin_setting_is_withdrawn_while_disabled_and_kept_across_a_restart(
+    tmp_path: Path,
+) -> None:
+    write_guide_examples(tmp_path / "plugins")
+    kernel = await started(tmp_path)
+    language = {"key": "greeting.language"}
+
+    listed = await kernel.call("kernel.settings.get", language)
+    assert (listed["owner"], listed["value"], listed["choices"]) == (
+        "greeting",
+        "English",
+        ["English", "Polski"],
+    )
+    await kernel.call("kernel.settings.set", language | {"value": "Polski"})
+    assert (await kernel.call("greeting.greet"))["text"] == "Cześć"
+
+    await kernel.call("kernel.plugins.disable", {"id": "greeting"})
+    keys = [s["key"] for s in (await kernel.call("kernel.settings.list"))["settings"]]
+    assert "greeting.language" not in keys
+    assert "greeting.enabled" in keys
+    with pytest.raises(RpcError) as error:
+        await kernel.call("kernel.settings.get", language)
+    assert error.value.code == INVALID_PARAMS
+
+    await kernel.call("kernel.plugins.enable", {"id": "greeting"})
+    assert (await kernel.call("kernel.settings.get", language))["value"] == "Polski"
+    restarted = await started(tmp_path)
+    assert (await restarted.call("greeting.greet"))["text"] == "Cześć"
+
+
+async def test_a_disabled_plugin_stays_disabled_after_a_restart(tmp_path: Path) -> None:
+    write_guide_examples(tmp_path / "plugins")
+    kernel = await started(tmp_path)
+    await kernel.call("kernel.plugins.disable", {"id": "standup"})
+
+    restarted = await started(tmp_path)
+    standup = plugins_of(await restarted.call("kernel.plugins.list"))["standup"]
+    assert (standup["state"], standup["methods"]) == ("disabled", [])
+    assert "standup" not in await agent_kind_ids(restarted)
+    enabled = await restarted.call("kernel.settings.get", {"key": "standup.enabled"})
+    assert (enabled["value"], enabled["isSet"]) == (False, True)
+
+    assert (await restarted.call("kernel.plugins.enable", {"id": "standup"}))["state"] == "enabled"
+    again = await started(tmp_path)
+    assert plugins_of(await again.call("kernel.plugins.list"))["standup"]["state"] == "enabled"
+    assert "standup" in await agent_kind_ids(again)
+
+
+async def test_a_plugin_cannot_declare_the_kernels_enabled_setting(tmp_path: Path) -> None:
+    code = (
+        "from qoqpit.plugin_api import Setting\n\n"
+        "def setup(plugin):\n"
+        "    plugin.setting(Setting(name='enabled', value_type=bool, default=True,"
+        " label='Enabled', description='Mine.'))\n"
+    )
+    write_plugin(
+        tmp_path / "plugins",
+        "greedy",
+        {"plugin.toml": manifest("greedy", module='"plugin.py"'), "plugin.py": code},
+    )
+    kernel = await started(tmp_path)
+
+    greedy = plugins_of(await kernel.call("kernel.plugins.list"))["greedy"]
+    assert greedy["state"] == "failed"
+    assert "greedy.enabled is kept by the kernel" in greedy["reason"]

@@ -105,9 +105,52 @@ def setup(plugin: Plugin) -> None:
 
 Methods and events appear in the published schema (`rpc.discover`) under the plugin's id while it is enabled. The schema committed in the repository holds only the kernel's and the built-in plugins' methods.
 
+## Settings
+
+`plugin.setting(Setting(name=..., value_type=..., default=..., label=..., description=...))` declares the setting `<plugin id>.<name>`. Its type is `bool`, `int`, `float` or `str`. Optional fields: `choices` (the allowed values); `scope="device"` for a choice that belongs to one browser or app; `secret=True` for a key no client may ever read back. The person and the page reach it through `kernel.settings.list`, `get`, `set` and `reset`, and see each change on `kernel.settings.changed`. `plugin.value(setting)` reads its current value with its type, and `plugin.watch(setting, watcher)` calls `watcher(value, device)` on every change. The name `enabled` is the kernel's (see below).
+
+```toml greeting/plugin.toml
+id = "greeting"
+name = "Greeting"
+version = "0.1.0"
+api = "v1"
+description = "Greets in the language the person chose."
+module = "plugin.py"
+```
+
+```python greeting/plugin.py
+from qoqpit.plugin_api import ApiModel, NoParams, Plugin, Setting
+
+WORDS = {"English": "Hello", "Polski": "Cześć"}
+
+
+class Greeting(ApiModel):
+    text: str
+
+
+def setup(plugin: Plugin) -> None:
+    language = plugin.setting(
+        Setting(
+            name="language",
+            value_type=str,
+            default="English",
+            label="Language",
+            description="The language of the greeting.",
+            choices=tuple(WORDS),
+        )
+    )
+
+    @plugin.method("greet")
+    async def greet(_params: NoParams) -> Greeting:
+        """A greeting in the chosen language."""
+        return Greeting(text=WORDS[plugin.value(language)])
+```
+
+While the plugin is disabled, its settings are not listed; their stored values come back when it is enabled.
+
 ## Enabling and disabling
 
-`kernel.plugins.list` lists every plugin found, with its state (`enabled`, `disabled` or `failed`), the reason for a failure, and what it gives. `kernel.plugins.disable` withdraws its contributions, methods and topics at once; `kernel.plugins.enable` reads it from its folder again and brings them back, so a fixed plugin can be enabled without a restart. Each change is published on `kernel.plugins.changed`. A plugin's enabled state lasts until the kernel restarts.
+`kernel.plugins.list` lists every plugin found, with its state (`enabled`, `disabled` or `failed`), the reason for a failure, and what it gives. `kernel.plugins.disable` withdraws its contributions, methods and topics at once; `kernel.plugins.enable` reads it from its folder again and brings them back, so a fixed plugin can be enabled without a restart. Each change is published on `kernel.plugins.changed`. The kernel keeps a plugin's enabled state in its setting `<plugin id>.enabled`, so a disabled plugin stays disabled after a restart; a write of that setting through `kernel.settings.set` takes effect at the next start.
 
 ## Testing a kind of agent
 
