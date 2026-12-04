@@ -1,0 +1,49 @@
+"""The `qoqpit` command."""
+
+import argparse
+import os
+from collections.abc import Sequence
+
+from qoqpit.kernel.app import kernel_version
+from qoqpit.kernel.data import data_dir
+from qoqpit.kernel.server import serve
+
+PORT_VARIABLE = "QOQPIT_PORT"
+DEFAULT_PORT = 7800
+
+
+def _port(text: str) -> int:
+    try:
+        port = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a port number: {text!r}") from None
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError(f"port out of range: {port}")
+    return port
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="qoqpit", description=__doc__)
+    parser.add_argument("--version", action="version", version=kernel_version().version)
+    commands = parser.add_subparsers(dest="command", required=True)
+    serve_command = commands.add_parser("serve", help="start the kernel on 127.0.0.1")
+    serve_command.add_argument(
+        "--port",
+        type=_port,
+        help=f"port to listen on (default: ${PORT_VARIABLE}, else {DEFAULT_PORT})",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = _parser()
+    arguments = parser.parse_args(argv)
+    port: int | None = arguments.port
+    if port is None:
+        from_environment = os.environ.get(PORT_VARIABLE)
+        try:
+            port = _port(from_environment) if from_environment else DEFAULT_PORT
+        except argparse.ArgumentTypeError as error:
+            parser.error(f"{PORT_VARIABLE}: {error}")
+    serve(port, data_dir())
+    return 0

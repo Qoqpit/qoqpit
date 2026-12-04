@@ -1,0 +1,31 @@
+"""Running the kernel: one process, listening on the loopback interface only."""
+
+import signal
+import sys
+from pathlib import Path
+from types import FrameType
+
+import uvicorn
+
+from qoqpit.kernel.app import create_app
+
+HOST = "127.0.0.1"
+
+
+def _exit_cleanly(signum: int, frame: FrameType | None) -> None:
+    sys.exit(0)
+
+
+def serve(port: int, data: Path) -> None:
+    """Serve the kernel until Ctrl+C or SIGTERM, keeping its data in `data`."""
+    data.mkdir(parents=True, exist_ok=True)
+    server = uvicorn.Server(uvicorn.Config(create_app(), host=HOST, port=port))
+    # Uvicorn shuts down gracefully, then raises the signal again; this handler turns
+    # that SIGTERM into a normal exit instead of the default kill.
+    previous = signal.signal(signal.SIGTERM, _exit_cleanly)
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        signal.signal(signal.SIGTERM, previous)
