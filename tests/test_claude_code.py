@@ -17,6 +17,7 @@ from qoqpit.kernel.harnesses import (
     HarnessError,
     LaunchRequest,
     Running,
+    SourceLaunch,
     Usage,
 )
 from qoqpit.kernel.places import CommandResult, Place
@@ -403,3 +404,44 @@ async def test_a_session_resumed_after_its_agent_ended_runs_again_with_its_histo
         await until(session, "idle")
         assert [u.reply for u in await session.usage()] == ["r1", "r2"]
         assert [(t.name, t.alive) for t in await place.terminals()] == [("s1", True)]
+
+
+async def test_a_launch_with_a_model_source_carries_its_options_model_and_environment() -> None:
+    place, harness = FakePlace(), claude_code()
+    source = SourceLaunch(
+        {"QOQPIT_TEST_ADDRESS": "http://127.0.0.1:9/v1"},
+        {"QOQPIT_TEST_KEY": "synthetic-key-0123456789"},
+        ["--source-option"],
+    )
+
+    launch = await harness.launch(
+        LaunchRequest("s1", "/work", "gateway-large", source=source), place
+    )
+    own = await harness.launch(LaunchRequest("s2", "/work"), place)
+    with pytest.raises(ValueError, match="its own model"):
+        await harness.launch(LaunchRequest("s3", "/work", "gateway-large"), place)
+
+    assert launch.command[:3] == ["claude", "--source-option", "--session-id"]
+    assert launch.command[-2:] == ["--model", "gateway-large"]
+    assert launch.environment == {
+        "QOQPIT_TEST_ADDRESS": "http://127.0.0.1:9/v1",
+        "QOQPIT_TEST_KEY": "synthetic-key-0123456789",
+    }
+    assert "synthetic-key-0123456789" not in " ".join(launch.command)
+    assert (own.environment, "--model" in own.command) == ({}, False)
+
+
+async def test_a_reply_s_model_is_counted_exactly_as_the_reply_names_it() -> None:
+    place, harness = FakePlace(), claude_code()
+    request = LaunchRequest("s1", "/work", "gateway-large", source=SourceLaunch())
+    running, driver = await launched(harness, place, request)
+    models = ["gateway-large-20261001", "gateway-large-fast-20261001", "gateway-large"]
+    async with harness.open(running, place) as session:
+        await driver.play(
+            Takes("Fix it."),
+            *(Says(f"Part {n}.", Usage(f"r{n}", model)) for n, model in enumerate(models)),
+            Finishes(),
+        )
+        await take(session.events(), 4)
+
+        assert [u.model for u in await session.usage()] == models

@@ -32,6 +32,7 @@ from qoqpit.kernel.harnesses import (
     Model,
     Running,
     SessionEndedError,
+    SourceLaunch,
     Usage,
     WaitingFor,
 )
@@ -293,14 +294,19 @@ class FakeSession:
             self.play(Ends())
 
 
+def launched(launch: Launch | None) -> tuple[object, ...] | None:
+    """A launch without its environment, which the kernel keeps without secrets."""
+    return None if launch is None else (launch.command, launch.folder, launch.conversation)
+
+
 class FakeHarness:
     """A harness whose sessions do what the test plays, kept by session id so that a
     session opened again delivers the same conversation. A session that has ended and
     is opened with a new launch, as a resumed one is, is a new agent, which continues
     the conversation so far when it resumes it.
 
-    `program`, when set, is what its launches run in place of `fake-agent`, for a test
-    whose place runs it."""
+    `program`, when set, is what its launches run in place of `fake-agent`, with the
+    same arguments, for a test whose place runs it."""
 
     def __init__(
         self,
@@ -329,23 +335,26 @@ class FakeHarness:
 
     async def launch(self, request: LaunchRequest, place: Place) -> Launch:  # noqa: ARG002 - the fake prepares no files
         offered = {model.id for model in self._capabilities.models}
-        if request.model is not None and request.model not in offered:
+        source = request.source or SourceLaunch()
+        if request.source is None and request.model is not None and request.model not in offered:
             raise ValueError(f"{self._id} offers no model {request.model!r}")
         if request.resume is not None and not self._capabilities.resume:
             raise ValueError(f"{self._id} cannot resume a conversation")
         conversation = request.resume or f"conversation-{request.session}"
-        command = ["fake-agent", "--conversation", conversation]
+        command = ["fake-agent", *source.options, "--conversation", conversation]
         if request.resume is not None:
             command.append("--resume")
         if request.model is not None:
             command += ["--model", request.model]
         environment = {"FAKE_SESSION": request.session, "FAKE_COMMAND": " ".join(command)}
-        return Launch(self.program or command, request.folder, environment, conversation)
+        environment |= {**source.environment, **source.secrets}
+        program = None if self.program is None else [*self.program, *command[1:]]
+        return Launch(program or command, request.folder, environment, conversation)
 
     @asynccontextmanager
     async def open(self, running: Running, place: Place) -> AsyncIterator[FakeSession]:  # noqa: ARG002 - the fake reads nothing from the place
         session = self.sessions.get(running.session)
-        again = self.launches.get(running.session) == running.launch
+        again = launched(self.launches.get(running.session)) == launched(running.launch)
         if session is None or (session.ended and not again):
             conversation = running.launch.conversation or f"conversation-{running.session}"
             resumed = session is not None and session.conversation_id == conversation

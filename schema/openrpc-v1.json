@@ -575,9 +575,33 @@
       "ModelName": {
         "additionalProperties": false,
         "properties": {
+          "harness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Harness"
+          },
           "model": {
             "title": "Model",
             "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source"
           }
         },
         "required": [
@@ -735,6 +759,18 @@
             "default": null,
             "title": "Message"
           },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model"
+          },
           "name": {
             "anyOf": [
               {
@@ -753,6 +789,18 @@
           "place": {
             "title": "Place",
             "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source"
           }
         },
         "required": [
@@ -1068,6 +1116,17 @@
             "title": "Active",
             "type": "string"
           },
+          "answered": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered"
+          },
           "conversation": {
             "anyOf": [
               {
@@ -1118,6 +1177,17 @@
             ],
             "title": "Kindversion"
           },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -1141,6 +1211,10 @@
           "since": {
             "format": "date-time",
             "title": "Since",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
             "type": "string"
           },
           "state": {
@@ -1182,6 +1256,17 @@
             ],
             "default": null,
             "title": "Waitingfor"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
           }
         },
         "required": [
@@ -1192,6 +1277,10 @@
           "kind",
           "kindVersion",
           "folder",
+          "source",
+          "model",
+          "answered",
+          "warning",
           "conversation",
           "terminal",
           "created",
@@ -1564,6 +1653,115 @@
           }
         },
         "title": "SettingsQuery",
+        "type": "object"
+      },
+      "SourceInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/SourceModel"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "plugin": {
+            "title": "Plugin",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "usable": {
+            "title": "Usable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "plugin",
+          "usable",
+          "reason",
+          "models"
+        ],
+        "title": "SourceInfo",
+        "type": "object"
+      },
+      "SourceList": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "title": "Default",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceInfo"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources",
+          "default"
+        ],
+        "title": "SourceList",
+        "type": "object"
+      },
+      "SourceModel": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "SourceModel",
+        "type": "object"
+      },
+      "SourcesQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "harness": {
+            "title": "Harness",
+            "type": "string"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        "required": [
+          "harness",
+          "place"
+        ],
+        "title": "SourcesQuery",
         "type": "object"
       },
       "StartTerminal": {
@@ -2071,6 +2269,35 @@
       "summary": "The kernel's name and version, and the API version."
     },
     {
+      "name": "kernel.modelSources.list",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "harness",
+          "required": true,
+          "schema": {
+            "title": "Harness",
+            "type": "string"
+          }
+        },
+        {
+          "name": "place",
+          "required": true,
+          "schema": {
+            "title": "Place",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SourceList"
+        }
+      },
+      "summary": "The model sources that serve a harness, for a new session of it in a place."
+    },
+    {
       "name": "kernel.ping",
       "paramStructure": "by-name",
       "params": [
@@ -2157,6 +2384,38 @@
             "title": "Model",
             "type": "string"
           }
+        },
+        {
+          "name": "source",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source"
+          }
+        },
+        {
+          "name": "harness",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Harness"
+          }
         }
       ],
       "result": {
@@ -2165,7 +2424,7 @@
           "$ref": "#/components/schemas/ModelPrice"
         }
       },
-      "summary": "A model's list price per million tokens of each kind, and where it comes from: the person's prices in settings, else the table shipped with the kernel."
+      "summary": "A model's list price per million tokens of each kind, and where it comes from: the person's prices in settings, else, with `source` and `harness`, that model source's prices, else the table shipped with the kernel."
     },
     {
       "name": "kernel.sessions.chat",
@@ -2284,6 +2543,38 @@
             ],
             "default": null,
             "title": "Kind"
+          }
+        },
+        {
+          "name": "source",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source"
+          }
+        },
+        {
+          "name": "model",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model"
           }
         },
         {

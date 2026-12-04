@@ -18,9 +18,11 @@ from qoqpit.kernel.harnesses import (
     Model,
     Running,
     SessionEndedError,
+    SourceLaunch,
     Usage,
     WaitingFor,
 )
+from qoqpit.kernel.model_sources import MODEL_SOURCES, ModelSource, SourceCheck
 from qoqpit.kernel.places import (
     PLACES,
     Attachment,
@@ -36,11 +38,13 @@ from qoqpit.kernel.places import (
     launch_files,
 )
 from qoqpit.kernel.plugins import Plugin
+from qoqpit.kernel.prices import Rates
 from qoqpit.kernel.settings import Setting
 
 __all__ = [
     "AGENT_KINDS",
     "HARNESSES",
+    "MODEL_SOURCES",
     "PLACES",
     "Activity",
     "AgentKind",
@@ -59,16 +63,20 @@ __all__ = [
     "Launch",
     "LaunchRequest",
     "Model",
+    "ModelSource",
     "NoParams",
     "Place",
     "PlaceError",
     "PlaceState",
     "PlaceUnreachableError",
     "Plugin",
+    "Rates",
     "RpcError",
     "Running",
     "SessionEndedError",
     "Setting",
+    "SourceCheck",
+    "SourceLaunch",
     "TerminalExistsError",
     "TerminalInfo",
     "TerminalNotFoundError",

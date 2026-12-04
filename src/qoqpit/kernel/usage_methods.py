@@ -3,6 +3,7 @@ setting `kernel.prices`."""
 
 from qoqpit.kernel.api.table import ApiModel, Namespace, NoParams
 from qoqpit.kernel.prices import OwnPrices, Prices, own_prices_problem, shipped
+from qoqpit.kernel.session_sources import SessionSources
 from qoqpit.kernel.sessions import Sessions
 from qoqpit.kernel.settings import Setting, Settings
 from qoqpit.kernel.usage import PriceInfo, SessionUsage, UsageBook
@@ -29,6 +30,9 @@ class UsageList(ApiModel):
 
 class ModelName(ApiModel):
     model: str
+    source: str | None = None
+    """A model source, whose prices for `harness` are asked after the person's."""
+    harness: str | None = None
 
 
 class ModelPrice(ApiModel):
@@ -43,7 +47,13 @@ def prices(settings: Settings) -> Prices:
     return Prices(OwnPrices(lambda: settings.value(setting)), shipped())
 
 
-def declare(kernel: Namespace, sessions: Sessions, book: UsageBook, settings: Settings) -> None:
+def declare(
+    kernel: Namespace,
+    sessions: Sessions,
+    book: UsageBook,
+    settings: Settings,
+    sources: SessionSources,
+) -> None:
     settings.watch(settings.setting("kernel.prices"), lambda _value, _device: book.announce_all())
     kernel.topic(
         "usage.changed",
@@ -68,7 +78,11 @@ def declare(kernel: Namespace, sessions: Sessions, book: UsageBook, settings: Se
     @kernel.method("prices.get")
     async def get_price(params: ModelName) -> ModelPrice:
         """A model's list price per million tokens of each kind, and where it comes from:
-        the person's prices in settings, else the table shipped with the kernel."""
-        price = book.prices.price(params.model)
+        the person's prices in settings, else, with `source` and `harness`, that model
+        source's prices, else the table shipped with the kernel."""
+        source = None
+        if params.source is not None and params.harness is not None:
+            source = sources.prices(params.source, params.harness)
+        price = book.prices.price(params.model, source)
         info = None if price is None else PriceInfo(rates=price.rates, source=price.source)
         return ModelPrice(model=params.model, price=info)

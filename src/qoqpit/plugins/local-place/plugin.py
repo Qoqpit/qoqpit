@@ -9,6 +9,11 @@ Every tmux call uses that socket, UTF-8 (`-u`) and exact names (`=name`). It run
 the socket's folder and names the socket relatively, since a socket's full path may
 be longer than the system allows. Each launch's files go to `launches/<launch>/`.
 
+A terminal's secrets are not given to tmux: they wait in a file of `secrets/`, the
+owner's alone, which a short Python step before the command reads and removes, then
+becomes the command with them in its environment. Only the file's path is on the
+command line. Ending a terminal removes a file its command never took.
+
 A terminal's window keeps its pane when the command ends (`remain-on-exit`) and writes
 no message then (`remain-on-exit-format` empty), since tmux would scroll the screen up
 a line for it. Both are set on the window in the command that creates it, so they hold
@@ -16,14 +21,17 @@ before tmux can see a command end and whatever the person's tmux configuration s
 """
 
 import asyncio
+import json
 import os
 import shlex
 import shutil
 import signal
+import sys
 from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from functools import partial
 from pathlib import Path, PurePosixPath
+from uuid import uuid4
 
 import anyio
 
@@ -47,6 +55,20 @@ READ = 1 << 20
 SEND = 256
 """Bytes typed by one tmux command."""
 BACKSLASH = ord("\\")
+HAND_OVER = (
+    "import json, os, sys\n"
+    "try:\n"
+    "    with open(sys.argv[1], encoding='utf-8') as file:\n"
+    "        secrets = json.load(file)\n"
+    "finally:\n"
+    "    os.unlink(sys.argv[1])\n"
+    "os.environ.update(secrets)\n"
+    "os.execvp(sys.argv[2], sys.argv[2:])\n"
+)
+"""Run before a terminal's command when it has secrets: read them from their file,
+remove it, and become the command with them in its environment."""
+SECRETS = "secrets"
+"""The folder of the secrets handed to terminals' commands, each until it takes them."""
 
 
 def environment() -> dict[str, str]:
@@ -190,17 +212,24 @@ class LocalPlace:
         options = [f"-e{key}={value}" for key, value in spec.environment.items()]
         options += ["-c", spec.folder or str(Path.home())]
         window = ("set-option", "-w", "-t", f"={spec.name}:")
+        command, secrets = list(spec.command), None
+        if spec.secrets:
+            folder = await self._folder()
+            secrets = await anyio.to_thread.run_sync(_hand_over, folder, spec.name, spec.secrets)
+            command = [sys.executable, "-I", "-c", HAND_OVER, str(secrets), *command]
         try:
             pid = await self._tmux(
                 *("new-session", "-d", "-P", "-F", "#{pane_pid}", "-s", spec.name),
                 *("-x", str(spec.width), "-y", str(spec.height), *options),
-                *(shlex.join(spec.command), ";"),
+                *(shlex.join(command), ";"),
                 *(*window, "remain-on-exit", "on", ";"),
                 *(*window, "remain-on-exit-format", "", ";"),
                 *(*window, "window-size", "manual"),
             )
-        except TmuxError as failure:
-            if "duplicate session" in str(failure):
+        except BaseException as failure:
+            if secrets is not None:
+                secrets.unlink(missing_ok=True)
+            if isinstance(failure, TmuxError) and "duplicate session" in str(failure):
                 raise TerminalExistsError(spec.name) from None
             raise
         return TerminalInfo(
@@ -261,6 +290,8 @@ class LocalPlace:
             await self._tmux("kill-session", "-t", f"={name}")
         except TmuxError:
             raise TerminalNotFoundError(name) from None
+        finally:
+            await anyio.to_thread.run_sync(_forget_secrets, await self._folder(), name)
 
     async def run(
         self, command: Sequence[str], time_limit: float, folder: str | None = None
@@ -332,6 +363,30 @@ def _write_launch(folder: Path, files: dict[PurePosixPath, tuple[bytes, int]]) -
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         path.write_bytes(data)
         path.chmod(mode)
+
+
+def _hand_over(folder: Path, name: str, secrets: Mapping[str, str]) -> Path:
+    """Write a terminal's secrets to a file of the owner's alone, for `HAND_OVER`, named
+    `<terminal>.<random>.json`: a terminal's name has no dot, so the name before the
+    first dot is the file's terminal. A file not written whole is removed."""
+    (folder / SECRETS).mkdir(mode=0o700, exist_ok=True)
+    path = folder / SECRETS / f"{name}.{uuid4().hex}.json"
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            json.dump(dict(secrets), file)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    return path
+
+
+def _forget_secrets(folder: Path, name: str) -> None:
+    """Remove the secrets the terminal `name` ended before its command took them, and
+    no other terminal's."""
+    for path in (folder / SECRETS).glob("*.json"):
+        if path.name.split(".", 1)[0] == name:
+            path.unlink(missing_ok=True)
 
 
 def _stat(file: Path) -> os.stat_result | None:

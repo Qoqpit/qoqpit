@@ -1,0 +1,8 @@
+id = "endpoint-source"
+name = "An endpoint with a key"
+version = "0.1.0"
+api = "v1"
+description = "A model source: a vendor's API or a gateway, reached at an address with a key."
+module = "plugin.py"
+
+[contributes.model-sources]

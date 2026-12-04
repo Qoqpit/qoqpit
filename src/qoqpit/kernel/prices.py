@@ -2,8 +2,8 @@
 or none when nobody gives one.
 
 The lookup asks its sources in order: the person's own prices from the setting
-`kernel.prices`, then sources added later (a model source may answer for its models),
-then the table shipped with the kernel, `prices.json`, with the date it was taken and its
+`kernel.prices`, then the prices of the session's model source, when it gives any, then
+the table shipped with the kernel, `prices.json`, with the date it was taken and its
 source. The kernel never fetches prices from the network.
 """
 
@@ -128,18 +128,17 @@ class Prices:
     """The price lookup: the first source that has a price for one of a model's names."""
 
     def __init__(self, own: PriceSource, table: PriceSource) -> None:
-        self.sources = [own, table]
+        self.own, self.table = own, table
 
-    def add(self, source: PriceSource) -> Callable[[], None]:
-        """Ask `source` after the person's prices and before the shipped table; the
-        result takes it away."""
-        self.sources.insert(len(self.sources) - 1, source)
-        return lambda: self.sources.remove(source)
-
-    def price(self, model: str) -> Price | None:
-        for source in self.sources:
+    def price(self, model: str, source: PriceSource | None = None) -> Price | None:
+        """The model's price; `source` is asked after the person's prices and before the
+        shipped table, as a session's model source is."""
+        asked: list[PriceSource] = [self.own, self.table]
+        if source is not None:
+            asked.insert(1, source)
+        for each in asked:
             for name in names(model):
-                price = source.price(name)
+                price = each.price(name)
                 if price is not None:
                     return price
         return None

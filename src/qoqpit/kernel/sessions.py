@@ -16,7 +16,7 @@ without a terminal is opened as it is, since places have no other way to run a p
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
-from dataclasses import astuple, dataclass, field
+from dataclasses import astuple, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -31,17 +31,17 @@ from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
 from qoqpit.kernel.chat_records import PERSON, Sender, Sent
 from qoqpit.kernel.chats import Chats
 from qoqpit.kernel.harnesses import (
-    HARNESSES,
     AgentState,
     Harness,
     HarnessSession,
+    Launch,
     LaunchRequest,
     Running,
 )
-from qoqpit.kernel.kinds import Contributions, Kind
-from qoqpit.kernel.places import PLACES, Place, PlaceError, TerminalNotFoundError
-from qoqpit.kernel.session_end import end_agent
-from qoqpit.kernel.session_kinds import SessionKinds, kind_launch
+from qoqpit.kernel.kinds import Contributions
+from qoqpit.kernel.places import Place, PlaceError, TerminalNotFoundError
+from qoqpit.kernel.session_end import discard, end_agent
+from qoqpit.kernel.session_kinds import SessionKinds
 from qoqpit.kernel.session_records import (
     Name,
     NewSession,
@@ -52,7 +52,9 @@ from qoqpit.kernel.session_records import (
     StoredLaunch,
     now,
     refused,
+    warning,
 )
+from qoqpit.kernel.session_sources import SessionSources, scrub
 
 log = logging.getLogger(__name__)
 
@@ -74,6 +76,8 @@ class Opening:
     record: SessionRecord
     harness: Harness
     place: Place
+    launch: Launch | None = None
+    """What was launched, secrets too; without it, what the record keeps of it."""
 
 
 @dataclass
@@ -85,6 +89,7 @@ class Sessions:
     publish: Callable[[str, ApiModel], object]
     kinds: SessionKinds
     counting: Callable[[str, HarnessSession], AbstractAsyncContextManager[None]]
+    sources: SessionSources
     records: dict[str, SessionRecord] = field(default_factory=dict)
     live: dict[str, Live] = field(default_factory=dict)
     starting: set[str] = field(default_factory=set)
@@ -145,7 +150,7 @@ class Sessions:
             state, since, waiting_for = astuple(live.state)
         elif id in self.reasons:
             reason, since = self.reasons[id]
-        fields = record.model_dump(exclude={"launch", "ended"})
+        fields = record.model_dump(exclude={"launch", "ended"}) | {"warning": warning(record)}
         return SessionInfo(
             **fields, state=state, since=since, waiting_for=waiting_for, reason=reason
         )
@@ -160,22 +165,6 @@ class Sessions:
         if id in self.records:
             self.publish(CHANGED, self.info(id))
 
-    def _contributed[T](self, kind: Kind[T], name: str, id: str) -> T:
-        contribution = self.contributions.of(kind).get(id)
-        if contribution is None:
-            raise RpcError(INVALID_PARAMS, f"Unknown {name}", {name: id})
-        return contribution.implementation
-
-    def _available(self, record: SessionRecord) -> tuple[Harness, Place] | str:
-        """The session's harness and place, or why one of them is not available."""
-        harness = self.contributions.of(HARNESSES).get(record.harness)
-        place = self.contributions.of(PLACES).get(record.place)
-        if harness is None:
-            return f"the harness {record.harness} is not available"
-        if place is None:
-            return f"the place {record.place} is not available"
-        return harness.implementation, place.implementation
-
     def _default_name(self, harness: Harness) -> str:
         taken = {record.name for record in self.records.values()}
         number = 1
@@ -188,8 +177,8 @@ class Sessions:
         harness_id = params.harness or (snapshot.harness if snapshot else None)
         if harness_id is None:
             raise RpcError(INVALID_PARAMS, "No harness: name one, or a kind that names one")
-        harness = self._contributed(HARNESSES, "harness", harness_id)
-        place = self._contributed(PLACES, "place", params.place)
+        harness, place = self.sources.harness(harness_id), self.sources.place(params.place)
+        choice = await self.sources.choose(harness, place.id, params.source, params.model)
         async with self._lock:
             moment = now()
             record = SessionRecord(
@@ -200,6 +189,8 @@ class Sessions:
                 kind=params.kind,
                 kind_version=snapshot.version if snapshot else None,
                 folder=params.folder,
+                source=choice.source.id,
+                model=choice.model,
                 created=moment,
                 active=moment,
             )
@@ -207,19 +198,20 @@ class Sessions:
             self.starting.add(record.id)
             await self._save()
         self._changed(record.id)
+        needs = None
         try:
+            needs = await self.sources.needs(choice, harness.id, place, record.id)
             request = await self.kinds.request(place, record, snapshot)
+            request = replace(request, model=choice.model, source=needs)
             await self._launch(Opening(record, harness, place), request)
         except Exception as error:
-            for launch in (record.id, kind_launch(record.id)):
-                with suppress(PlaceError):
-                    await place.discard(launch)
+            await discard(place, record.id)
             async with self._lock:
                 del self.records[record.id]
                 await self._save()
             await self.kinds.forget(record.kind_version, self.records)
             self.publish(REMOVED, SessionRemoved(id=record.id))
-            raise refused(f"the agent did not start: {error}") from error
+            raise refused(scrub(f"the agent did not start: {error}", needs)) from error
         finally:
             self.starting.discard(record.id)
         if params.message is not None:
@@ -232,18 +224,19 @@ class Sessions:
         record, harness, place = opening.record, opening.harness, opening.place
         launch = await harness.launch(request, place)
         terminal = None
+        secret = () if request.source is None else request.source.secrets.keys()
         if harness.capabilities.terminal:
-            terminal = (await place.start(launch.terminal(record.id))).name
+            terminal = (await place.start(launch.terminal(record.id, secret=secret))).name
         try:
             fields: dict[str, Any] = {
-                "launch": StoredLaunch.of(launch),
+                "launch": StoredLaunch.of(launch, secret),
                 "terminal": terminal,
                 "active": now(),
             }
             if launch.conversation is not None:
                 fields["conversation"] = launch.conversation
             updated = await self._update(record.id, **fields)
-            await self._open(Opening(updated, harness, place))
+            await self._open(Opening(updated, harness, place, launch))
         except BaseException:
             if terminal is not None:
                 with anyio.CancelScope(shield=True):
@@ -263,7 +256,7 @@ class Sessions:
         record, started, mine, ended = opening.record, False, None, False
         if record.launch is None:
             raise RuntimeError(f"session {record.id} was never launched")
-        running = Running(record.id, record.launch.launch(), record.terminal)
+        running = Running(record.id, opening.launch or record.launch.launch(), record.terminal)
         reason = "the agent ended"
         try:
             with anyio.CancelScope() as scope:
@@ -319,10 +312,17 @@ class Sessions:
         with suppress(RpcError):
             await self._update(id, **fields)
 
+    async def answered(self, id: str, model: str) -> None:
+        """Keep the model that wrote the session's newest reply, as the usage counts it."""
+        if id in self.records and self.records[id].answered != model:
+            with suppress(RpcError):
+                await self._update(id, answered=model)
+            self._changed(id)
+
     async def _recover(self, record: SessionRecord) -> None:
         """After a restart, or when the kernel lost it: open a session again when its
         agent still runs, and note when it is known to have stopped."""
-        available = self._available(record)
+        available = self.sources.available(record)
         if isinstance(available, str):
             self.reasons[record.id] = (available, now())
             return
@@ -404,16 +404,21 @@ class Sessions:
             harness, place = self._resumable(record)
             self.starting.add(id)
         self._changed(id)
+        needs = None
         try:
             snapshot = await self.kinds.started_with(record)
+            choice = await self.sources.resumed(record)
+            needs = await self.sources.needs(choice, record.harness, place, id)
             request = await self.kinds.request(place, record, snapshot, record.conversation)
+            request = replace(request, model=record.model, source=needs)
             if record.terminal is not None:
                 with suppress(TerminalNotFoundError):
                     await place.end(record.terminal)
             await self._launch(Opening(record, harness, place), request)
         except Exception as error:
-            self.reasons[id] = (f"the agent did not start: {error}", now())
-            raise refused(f"the agent did not start: {error}", id=id) from error
+            reason = scrub(f"the agent did not start: {error}", needs)
+            self.reasons[id] = (reason, now())
+            raise refused(reason, id=id) from error
         finally:
             self.starting.discard(id)
             self._changed(id)
@@ -435,8 +440,7 @@ class Sessions:
         if self._unknown(record):
             reason = self.reasons[record.id][0]
             raise refused(f"it is not known whether the agent still runs: {reason}", id=record.id)
-        harness = self._contributed(HARNESSES, "harness", record.harness)
-        place = self._contributed(PLACES, "place", record.place)
+        harness, place = self.sources.harness(record.harness), self.sources.place(record.place)
         if not harness.capabilities.resume:
             raise refused(f"{harness.name} cannot resume a conversation", id=record.id)
         if record.conversation is None:
@@ -461,7 +465,7 @@ class Sessions:
                 raise refused("the session is starting or ending", id=id)
             self.ending.add(id)
         try:
-            available = self._available(record)
+            available = self.sources.available(record)
             if isinstance(available, str):
                 raise refused(f"the agent did not end: {available}", id=id)
             harness, place = available
@@ -473,11 +477,7 @@ class Sessions:
             await self._update(id, ended=now(), active=now())
             await self.chats.ended(id)
             self.reasons.pop(id, None)
-            for launch in (id, kind_launch(id)):
-                try:
-                    await place.discard(launch)
-                except PlaceError as error:
-                    log.warning("the files of session %s were left in its place: %s", id, error)
+            await discard(place, id)
         finally:
             self.ending.discard(id)
         self._changed(id)

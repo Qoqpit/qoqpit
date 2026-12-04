@@ -10,7 +10,7 @@ never a cost of zero.
 import logging
 import math
 import time
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -23,7 +23,7 @@ from pydantic import Field, ValidationError
 from qoqpit.kernel.api.table import ApiModel
 from qoqpit.kernel.data import read_json, write_json
 from qoqpit.kernel.harnesses import AgentState, HarnessSession, Usage
-from qoqpit.kernel.prices import KINDS, Prices, Rates
+from qoqpit.kernel.prices import KINDS, Prices, PriceSource, Rates
 from qoqpit.kernel.session_records import now
 from qoqpit.kernel.sessions import Live, Sessions
 
@@ -118,10 +118,20 @@ class UsageBook:
     """
 
     def __init__(
-        self, data: Path | None, prices: Prices, publish: Callable[[str, ApiModel], object]
+        self,
+        data: Path | None,
+        prices: Prices,
+        publish: Callable[[str, ApiModel], object],
+        source_prices: Callable[[str], PriceSource | None] = lambda _id: None,
+        answered: Callable[[str, str], Awaitable[None]] | None = None,
     ) -> None:
         self.data = data
         self.prices = prices
+        self.source_prices = source_prices
+        """The prices of a session's model source, by the session's id."""
+        self.answered = answered
+        """Told the session's id and the model of its newest reply after each reading
+        that found a new or changed reply."""
         self.publish = publish
         self.interval = INTERVAL
         self.replies: dict[str, dict[str, Reply]] = {}
@@ -206,6 +216,8 @@ class UsageBook:
                 await anyio.to_thread.run_sync(save, self.data / USAGE_DIR, id, replies)
         self.replies[id] = replies
         self.announce(id)
+        if self.answered is not None and usages:
+            await self.answered(id, usages[-1].model)
 
     def announce(self, id: str) -> None:
         """Publish the session's usage now, or once `interval` has passed since its last
@@ -240,7 +252,8 @@ class UsageBook:
         by_model: dict[str, list[Reply]] = {}
         for reply in replies:
             by_model.setdefault(reply.model, []).append(reply)
-        models = [self._model(model, kept) for model, kept in by_model.items()]
+        source = self.source_prices(id)
+        models = [self._model(model, kept, source) for model, kept in by_model.items()]
         models.sort(key=lambda usage: (-usage.tokens.input - usage.tokens.output, usage.model))
         return SessionUsage(
             session=id,
@@ -251,8 +264,8 @@ class UsageBook:
             last_reply=max((reply.at for reply in replies), default=None),
         )
 
-    def _model(self, model: str, replies: list[Reply]) -> ModelUsage:
-        counted, price = tokens(replies), self.prices.price(model)
+    def _model(self, model: str, replies: list[Reply], source: PriceSource | None) -> ModelUsage:
+        counted, price = tokens(replies), self.prices.price(model, source)
         return ModelUsage(
             model=model,
             replies=len(replies),

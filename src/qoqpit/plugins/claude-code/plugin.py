@@ -120,10 +120,8 @@ def texts(content: object) -> list[str]:
 
 def question_on(screen: bytes) -> WaitingFor | None:
     """What a question Claude Code shows on the screen waits for, if it shows one."""
-    lines = [
-        " ".join(CODES.sub(b" ", line).decode(errors="replace").split())
-        for line in screen.replace(b"\r", b"").split(b"\n")
-    ]
+    raw = screen.replace(b"\r", b"").split(b"\n")
+    lines = [" ".join(CODES.sub(b" ", line).decode(errors="replace").split()) for line in raw]
     lines = [line for line in lines if line]
     if not any(footer in line for line in lines[-3:] for footer in FOOTERS):
         return None
@@ -139,7 +137,7 @@ class ClaudeCode:
     folders: dict[tuple[str, str], str] = field(default_factory=dict)
 
     async def launch(self, request: api.LaunchRequest, place: Place) -> api.Launch:
-        if request.model is not None:
+        if request.model is not None and request.source is None:
             raise ValueError(f"Claude Code starts with its own model here, not {request.model}")
         try:
             conversation = str(UUID(request.resume or str(uuid5(NAMESPACE, request.session))))
@@ -156,12 +154,16 @@ class ClaudeCode:
         self.folders[place.id, request.session] = folder
         start = "--session-id" if request.resume is None else "--resume"
         command = ["claude", start, conversation, "--settings", f"{folder}/{SETTINGS}"]
+        needs = request.source or api.SourceLaunch()
+        command[1:1] = needs.options
+        command += ["--model", request.model] if request.model is not None else []
         instructions = request.instructions or ""
         if reference is not None:
             instructions += "\n\n" + REFERENCE.format(reference)
         if instructions.strip():
             command += ["--append-system-prompt", instructions.strip()]
-        return api.Launch(command, request.folder, conversation=conversation)
+        environment = {**needs.environment, **needs.secrets}
+        return api.Launch(command, request.folder, environment, conversation=conversation)
 
     @asynccontextmanager
     async def open(self, running: api.Running, place: Place) -> AsyncIterator["ClaudeSession"]:
@@ -190,15 +192,13 @@ class ClaudeSession:
         self.replies: dict[str, Usage] = {}
         self.history: list[AgentState] = []
         self.base: State = ("idle", None)
-        self.asking = False
         self.screen: WaitingFor | None = None
         self.started: datetime | None = None
-        self.prompted = self.ended = self.finished = False
+        self.asking = self.prompted = self.ended = self.finished = False
         self.reported = datetime.min.replace(tzinfo=UTC)
         """When the hooks last reported a state."""
         self.held: list[str] = []
-        self.typing = anyio.Lock()
-        self.changed = anyio.Event()
+        self.typing, self.changed = anyio.Lock(), anyio.Event()
         self.following: anyio.CancelScope | None = None
 
     async def begin(self, tasks: TaskGroup) -> None:
@@ -395,18 +395,15 @@ class ClaudeSession:
         with anyio.move_on_after(self.timing.check):
             async with self.place.attach(self.terminal) as attachment:
                 screen = await attachment.read()
-        question = question_on(screen)
-        if question != self.screen:
+        if (question := question_on(screen)) != self.screen:
             self.screen = question
             self._publish(datetime.now(UTC))
 
     async def _quiet(self, pid: int | None) -> None:
-        """End a working state that no hook ended and that went quiet, as Claude Code's own
-        status says."""
+        """End a working state that no hook ended and that went quiet, as its status says."""
         if self.base != ("working", None) or pid is None or self.transcript is None:
             return
-        quiet = timedelta(seconds=self.timing.quiet)
-        if datetime.now(UTC) - self.reported < quiet:
+        if datetime.now(UTC) - self.reported < timedelta(seconds=self.timing.quiet):
             return
         status = PurePosixPath(self.transcript).parents[2] / "sessions" / f"{pid}.json"
         if parse(await read(self.place, str(status))).get("status") == "idle":

@@ -8,7 +8,7 @@ A terminal is a capability a harness declares, never one the kernel assumes. A
 harness reaches the place its agent runs in only through `Place`.
 """
 
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -53,6 +53,26 @@ class Capabilities:
     models: Sequence[Model] = ()
 
 
+FILES = "{files}"
+"""In a source's environment and options: the folder its files were written to."""
+
+
+@dataclass(frozen=True)
+class SourceLaunch:
+    """What a harness must be started with to use a source.
+
+    `secrets` are environment variables whose values never leave the harness's process:
+    they are kept in no record, shown by no method and written to no log. Options are
+    not secret. `files` are written into a private folder of the place before the
+    launch, and `{files}` in a value or an option stands for that folder.
+    """
+
+    environment: Mapping[str, str] = field(default_factory=dict)
+    secrets: Mapping[str, str] = field(default_factory=dict)
+    options: Sequence[str] = ()
+    files: Mapping[str, bytes] = field(default_factory=dict)
+
+
 @dataclass(frozen=True)
 class LaunchRequest:
     session: str
@@ -70,6 +90,12 @@ class LaunchRequest:
     instructions, `instructions.md`, and its reference material, under `reference/`,
     prepared by the kernel. The harness makes the reference material known to its agent
     in its own way."""
+    source: SourceLaunch | None = field(default=None, kw_only=True)
+    """What the session's model source adds: its environment and secrets go into the
+    launch's environment, its options into the command, where the program takes
+    options. None for the harness's own login, where `model` is one of the harness's
+    own; with a source, `model` is one the source gives and is taken as it is. The
+    source's files are already written, and `{files}` replaced, when the harness gets it."""
 
 
 @dataclass(frozen=True)
@@ -87,9 +113,16 @@ class Launch:
         if not self.command:
             raise ValueError("a launch needs a command")
 
-    def terminal(self, name: str, width: int = 80, height: int = 24) -> TerminalSpec:
-        """The terminal that runs this launch, for a harness that declares one."""
-        return TerminalSpec(name, self.command, self.folder, self.environment, width, height)
+    def terminal(
+        self, name: str, width: int = 80, height: int = 24, *, secret: Collection[str] = ()
+    ) -> TerminalSpec:
+        """The terminal that runs this launch, for a harness that declares one; the
+        environment variables `secret` go to it as secrets."""
+        environment = {k: v for k, v in self.environment.items() if k not in secret}
+        secrets = {k: v for k, v in self.environment.items() if k in secret}
+        return TerminalSpec(
+            name, self.command, self.folder, environment, width, height, secrets=secrets
+        )
 
 
 @dataclass(frozen=True)
@@ -127,6 +160,7 @@ class Usage:
     reply: str
     """The reply's id, the same for every part of the reply."""
     model: str
+    """The model that wrote the reply, exactly as the reply names it."""
     fresh_input: int = 0
     cache_write: int = 0
     cache_read: int = 0

@@ -351,7 +351,7 @@ async def test_a_forgotten_owner_keeps_its_values_for_when_it_returns(tmp_path: 
 
     kernel.settings.forget("example")
     listed = (await kernel.call("kernel.settings.list"))["settings"]
-    assert [setting["key"] for setting in listed] == ["kernel.prices"]
+    assert [setting["key"] for setting in listed if setting["owner"] != "kernel"] == []
     with pytest.raises(RpcError) as unknown:
         await kernel.call("kernel.settings.get", {"key": "example.retries"})
     assert unknown.value.code == INVALID_PARAMS

@@ -48,17 +48,17 @@ async def test_the_person_s_price_wins_and_a_price_source_is_asked_before_the_sh
     None
 ):
     kernel = Kernel()
-    stop = kernel.usage.prices.add(Table({"gpt-6-sol": RATES, "own-model": RATES}, "a source"))
+    source = Table({"gpt-6-sol": RATES, "own-model": RATES}, "a source")
 
-    assert kernel.usage.prices.price("gpt-6-sol") == Price(RATES, "a source")
+    assert kernel.usage.prices.price("gpt-6-sol", source) == Price(RATES, "a source")
     own = {"gpt-6-sol": {"freshInput": 0, "cacheWrite": 0, "cacheRead": 0, "output": 0}}
     await kernel.call("kernel.settings.set", {"key": "kernel.prices", "value": json.dumps(own)})
-    mine = kernel.usage.prices.price("gpt-6-sol")
-    stop()
+    mine = kernel.usage.prices.price("gpt-6-sol", source)
 
     assert mine == Price(
         Rates(fresh_input=0, cache_write=0, cache_read=0, output=0), "your prices in settings"
     )
+    assert kernel.usage.prices.price("own-model", source) == Price(RATES, "a source")
     assert kernel.usage.prices.price("own-model") is None
 
 

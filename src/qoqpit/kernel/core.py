@@ -27,9 +27,13 @@ from qoqpit.kernel.api.table import (
 from qoqpit.kernel.chat_methods import declare as declare_chats
 from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Contributions
+from qoqpit.kernel.model_sources import MODEL_SOURCES, OwnLogin
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
+from qoqpit.kernel.prices import PriceSource
 from qoqpit.kernel.session_kinds import SessionKinds
 from qoqpit.kernel.session_methods import declare as declare_sessions
+from qoqpit.kernel.session_sources import SessionSources
+from qoqpit.kernel.session_sources import declare as declare_sources
 from qoqpit.kernel.sessions import Sessions
 from qoqpit.kernel.settings import Device, SettingChanged, SettingInfo, Settings
 from qoqpit.kernel.terminals import CHANGED, Terminals
@@ -138,10 +142,18 @@ class Kernel:
         self.info = KernelInfo(name=NAME, version=version(NAME), api_version=API_VERSION)
         self.contributions = Contributions()
         self.agent_kinds = AgentKinds(data, self.contributions, self.events.publish)
-        self.usage = UsageBook(data, prices(self.settings), self.events.publish)
+        self.contributions.add(MODEL_SOURCES, "kernel", OwnLogin())
+        self.sources = SessionSources(self.contributions, self.settings)
+        self.usage = UsageBook(
+            data,
+            prices(self.settings),
+            self.events.publish,
+            self._source_prices,
+            self._answered,
+        )
         kinds = SessionKinds(data, self.agent_kinds)
         self.sessions = Sessions(
-            data, self.contributions, self.events.publish, kinds, self.usage.counting
+            data, self.contributions, self.events.publish, kinds, self.usage.counting, self.sources
         )
         folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])
         self.plugins = Plugins(self, folders)
@@ -150,6 +162,14 @@ class Kernel:
         )
         self._started = False
         self._declare()
+
+    async def _answered(self, id: str, model: str) -> None:
+        await self.sessions.answered(id, model)
+
+    def _source_prices(self, session: str) -> PriceSource | None:
+        """The prices of the model source the session uses."""
+        record = self.sessions.records.get(session)
+        return None if record is None else self.sources.prices(record.source, record.harness)
 
     async def start(self) -> None:
         """Load the plugins; done once, before the kernel takes requests."""
@@ -192,8 +212,11 @@ class Kernel:
         self._declare_harnesses()
         self.terminals.declare(self.table.namespace("kernel"))
         declare_sessions(self.table.namespace("kernel"), self.sessions, self.usage)
-        declare_usage(self.table.namespace("kernel"), self.sessions, self.usage, self.settings)
+        declare_usage(
+            self.table.namespace("kernel"), self.sessions, self.usage, self.settings, self.sources
+        )
         declare_chats(self.table.namespace("kernel"), self.sessions)
+        declare_sources(self.table.namespace("kernel"), self.sources)
 
     def _declare_own(self) -> None:
         kernel, rpc = self.table.namespace("kernel"), self.table.namespace("rpc")

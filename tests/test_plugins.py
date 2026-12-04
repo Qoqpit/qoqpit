@@ -30,11 +30,13 @@ async def agent_kind_ids(kernel: Kernel) -> list[str]:
 
 
 async def test_the_guide_examples_load_and_give_what_they_say(tmp_path: Path) -> None:
-    assert write_guide_examples(tmp_path / "plugins") == ["greeting", "reviewers", "standup"]
+    examples = ["greeting", "home-model", "reviewers", "standup"]
+    assert write_guide_examples(tmp_path / "plugins") == examples
     kernel = await started(tmp_path)
 
     plugins = plugins_of(await kernel.call("kernel.plugins.list"))
-    assert {plugins[id]["state"] for id in ("basic-agents", "reviewers", "standup")} == {"enabled"}
+    assert {plugins[id]["state"] for id in ["basic-agents", *examples]} == {"enabled"}
+    assert plugins["home-model"]["contributes"] == {"model-sources": ["home-model"]}
     assert plugins["standup"]["methods"] == ["standup.questions"]
     assert plugins["reviewers"]["contributes"] == {"agent-kinds": ["code-reviewer"]}
     assert await agent_kind_ids(kernel) == ["code-reviewer", "general", "standup"]

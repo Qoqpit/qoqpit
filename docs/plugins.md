@@ -1,6 +1,6 @@
 # Writing a plugin
 
-A plugin adds to Qoqpit without changing the kernel. This guide shows the kinds of contribution delivered so far: **kinds of agents**, given in both ways a plugin can give things, by files and by Python code, and **places of work**, given by code. It is all you need to read, except for a harness, which has a guide of its own: [Writing a harness plugin](harnesses.md).
+A plugin adds to Qoqpit without changing the kernel. This guide shows the kinds of contribution delivered so far: **kinds of agents**, given in both ways a plugin can give things, by files and by Python code, and **places of work** and **model sources**, given by code. It is all you need to read, except for a harness, which has a guide of its own: [Writing a harness plugin](harnesses.md).
 
 ## Where plugins live
 
@@ -108,7 +108,7 @@ def setup(plugin: Plugin) -> None:
 A place of work is where terminals run, short commands run and files are read: this computer, or another machine. The kernel never knows where a place is; it asks the place, and every place answers in the same way. A place is any object that follows `Place` in `qoqpit.plugin_api`, contributed to `PLACES`:
 
 - `id` (lowercase letters, digits and dashes) and `name`, one line for people; `state()` says whether it can be reached now, and why not;
-- terminals: `start(TerminalSpec)`, `terminals()`, `attach(name)`, an async context that gives an `Attachment` to `read`, `send` and `resize`, its first read being the current screen, and `end(name)`; a terminal outlives the kernel and keeps its screen after its command ends, until `end`;
+- terminals: `start(TerminalSpec)`, `terminals()`, `attach(name)`, an async context that gives an `Attachment` to `read`, `send` and `resize`, its first read being the current screen, and `end(name)`; a terminal outlives the kernel and keeps its screen after its command ends, until `end`. A `TerminalSpec`'s `secrets` are environment variables for its command's process only: once the command runs, the place keeps them in no terminal's environment, no command line and no file;
 - `run(command, time_limit, folder)` for a short command, stopped after its time limit;
 - `prepare(launch, files, executable)` writes the files one launch needs, such as an agent's settings, into a private folder of the place and returns its path; `discard(launch)` removes it, and nothing outside that folder is written. `launch_files` checks what `prepare` is given;
 - `read_file(path)` and `follow(path, from_start=...)`, which yields lines appended to a file as they come.
@@ -121,7 +121,74 @@ The built-in `local-place` plugin is the place `local`, "This computer": a tmux 
 cd ~/.qoqpit/plugin-data/local-place && tmux -u -S tmux.sock attach -t =<name>
 ```
 
-A plugin's `plugin.data` is that folder, the plugin's own in the data directory, or None when the kernel keeps nothing on disk; then the local place is unreachable.
+A plugin's `plugin.data` is that folder, the plugin's own in the data directory, or None when the kernel keeps nothing on disk; then the local place is unreachable. The local place hands a terminal's secrets over in a file only its user can read, which a small Python step reads and removes before it runs the command with them; a file a command never took is removed when its terminal ends.
+
+## A model source, by Python code
+
+A model source says where a session's model comes from: the harness's own login, a vendor's API with a key, a company gateway, a model served on this computer. Which one a session uses decides what it costs and whose account pays. A model source is any object that follows `ModelSource` in `qoqpit.plugin_api`, contributed to `MODEL_SOURCES`:
+
+- `id` and `name`, as for a place; `serves(harness)` says whether it serves the harness of that id;
+- `models(harness)` gives its models for the harness, each with the exact id the harness takes and a name for people. A gateway's own list of models cannot be trusted, so give the models you know it serves;
+- `check(harness, place)` says whether a session of the harness in the place can use it now, and why not: signed in, key present, endpoint answering. A source that cannot be used is listed with the reason and cannot be chosen;
+- `launch(harness, model)` gives what the harness must be started with: a `SourceLaunch` of `environment`, `secrets`, `options` and `files`, or None to start the harness as it is. A secret is an environment variable whose value reaches only the harness's process: no session record, method, event or log shows it. Files are written into a private folder of the place, and `{files}` in a value or an option stands for it;
+- `prices(harness)` gives the list prices (`Rates`, per million tokens) of the models it knows them for, or nothing. A session's cost takes the person's own prices first, then those of the session's source, then the shipped table, so two sources may price one model differently.
+
+Keep a key in a secret setting (`secret=True`), declared by the plugin. A harness never reads a source's settings: the kernel asks the source and hands what it gives to the harness's launch.
+
+```toml home-model/plugin.toml
+id = "home-model"
+name = "Home model"
+version = "0.1.0"
+api = "v1"
+description = "A model served on this computer, for the log agent."
+module = "plugin.py"
+
+[contributes.model-sources]
+```
+
+```python home-model/plugin.py
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from qoqpit.plugin_api import (
+    MODEL_SOURCES,
+    Harness,
+    Model,
+    Plugin,
+    Rates,
+    SourceCheck,
+    SourceLaunch,
+)
+
+
+@dataclass(frozen=True)
+class HomeModel:
+    id: str = "home-model"
+    name: str = "A model on this computer"
+
+    def serves(self, harness: str) -> bool:
+        return harness == "log-agent"
+
+    async def models(self, harness: Harness) -> Sequence[Model]:
+        return [Model("home-small", "Home small")]
+
+    async def check(self, harness: str, place: str) -> SourceCheck:
+        return SourceCheck(usable=True)
+
+    async def launch(self, harness: str, model: str | None) -> SourceLaunch | None:
+        return SourceLaunch(environment={"LOG_AGENT_ADDRESS": "http://127.0.0.1:8080"})
+
+    def prices(self, harness: str) -> Mapping[str, Rates]:
+        return {"home-small": Rates(fresh_input=0, cache_write=0, cache_read=0, output=0)}
+
+
+def setup(plugin: Plugin) -> None:
+    plugin.contribute(MODEL_SOURCES, HomeModel())
+```
+
+The kernel gives one source itself, `own`, the harness's own login: it adds nothing to a launch and gives the harness's own models, so a person signed in to their harness needs nothing more. The built-in `endpoint-source` plugin is the source `endpoint`, an address and a key, for a vendor's API or a gateway; its settings name the harnesses it serves, its models, and the environment variables the harness's program reads the address and the key from. For now it works only in the local place, where its key is kept. Its check asks the address within a few seconds, off the kernel's event loop, and counts any answer as reachable: it shows the endpoint can be reached, not that it takes the key.
+
+A session is created with a source and a model (`kernel.sessions.create`, `source` and `model`), by default those of the settings `kernel.sessions.source` and `kernel.sessions.model`, and is resumed with the same ones. `kernel.modelSources.list` offers the sources of a harness for a new session in a place, each with its models and its check. A session shows the model that wrote its newest reply (`answered`), and while that is another model than the one asked for, a warning naming both.
 
 ## The plugin's own methods and events
 
@@ -196,6 +263,23 @@ class TestStandupAgent(AgentKindContract):
 ```
 
 The suite checks the contract only. In this repository, `uv run pytest tests/contracts` runs it for every implementation.
+
+## Testing a model source
+
+Every model source passes `ModelSourceContract` from `qoqpit.testing.model_sources`. Name the source, and the id of a harness it serves when that is not the fake harness, `fake`; a source that reads its settings from its kernel names that kernel too, in the `kernel` fixture:
+
+```python
+class TestHomeModel(ModelSourceContract):
+    @pytest.fixture
+    def source(self) -> ModelSource:
+        return HomeModel()
+
+    @pytest.fixture
+    def served(self) -> str:
+        return "log-agent"
+```
+
+`FakeModelSource` is a source with an address, a key and models of its own, for testing code that uses a source; give it a `reason` to make its check fail.
 
 ## Testing a place
 

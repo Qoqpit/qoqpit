@@ -128,6 +128,7 @@ def test_the_kernel_starts_with_a_broken_plugin_and_lists_it_as_failed(
     assert states == {
         "basic-agents": "enabled",
         "claude-code": "enabled",
+        "endpoint-source": "enabled",
         "local-place": "enabled",
         "broken": "failed",
     }
@@ -140,9 +141,18 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
 
     listed = kernel.call("kernel.settings.list")["result"]["settings"]
     assert [(s["key"], s["value"]) for s in listed] == [
+        ("kernel.sessions.source", "own"),
+        ("kernel.sessions.model", ""),
         ("kernel.prices", ""),
         ("basic-agents.enabled", True),
         ("claude-code.enabled", True),
+        ("endpoint-source.enabled", True),
+        ("endpoint-source.address", ""),
+        ("endpoint-source.key", None),
+        ("endpoint-source.harnesses", ""),
+        ("endpoint-source.addressVariable", ""),
+        ("endpoint-source.keyVariable", ""),
+        ("endpoint-source.models", ""),
         ("local-place.enabled", True),
     ]
     assert kernel.call("kernel.settings.get", {"key": "kernel.nothing"})["error"]["data"] == {

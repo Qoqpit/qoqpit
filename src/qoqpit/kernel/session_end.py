@@ -1,12 +1,17 @@
-"""Ending a session's agent, and confirming that it ended."""
+"""Ending a session's agent, confirming that it ended, and removing its launches."""
 
+import logging
 from contextlib import suppress
 
 import anyio
 
 from qoqpit.kernel.harnesses import Harness, HarnessSession, Running
-from qoqpit.kernel.places import Place, TerminalNotFoundError
+from qoqpit.kernel.places import Place, PlaceError, TerminalNotFoundError
+from qoqpit.kernel.session_kinds import kind_launch
 from qoqpit.kernel.session_records import SessionRecord, refused
+from qoqpit.kernel.session_sources import launch_folder
+
+log = logging.getLogger(__name__)
 
 END_TIME = 30
 """Seconds a harness has to end an agent that runs without a terminal."""
@@ -31,3 +36,12 @@ async def end_agent(
                     await session.end()
     except Exception as error:
         raise refused(f"the agent did not end: {error}", id=record.id) from error
+
+
+async def discard(place: Place, id: str) -> None:
+    """Remove the session's launch folders: the harness's, the kind's and the source's."""
+    for launch in (id, kind_launch(id), launch_folder(id)):
+        try:
+            await place.discard(launch)
+        except PlaceError as error:
+            log.warning("the files of session %s were left in its place: %s", id, error)

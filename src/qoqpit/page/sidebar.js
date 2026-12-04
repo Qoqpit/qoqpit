@@ -58,7 +58,8 @@ export function stateLabel(session) {
 }
 
 // What a row shows: the session's name, its harness and place by their names when the
-// kernel gave them, and its state.
+// kernel gave them, its state, and the model of its newest reply, or the one asked for
+// before the first.
 export function describe(session, names) {
   return {
     name: session.name,
@@ -67,8 +68,17 @@ export function describe(session, names) {
     state: session.state,
     stateLabel: stateLabel(session),
     reason: session.reason ?? null,
+    model: session.answered ?? session.model ?? null,
+    warning: session.warning ?? null,
     ended: session.state === 'ended',
   };
+}
+
+// The row's tooltip: its state with the reason, and the warning of a model that answered
+// in place of the one asked for.
+export function rowTitle(shown) {
+  const state = shown.reason ? `${shown.stateLabel}: ${shown.reason}` : shown.stateLabel;
+  return shown.warning ? `${state}\n${shown.warning}` : state;
 }
 
 // The session to show: the one chosen before, while it is listed.
@@ -77,11 +87,34 @@ export function chosen(stored, list) {
 }
 
 // The params of kernel.sessions.create from the form's values; an empty name is left
-// for the kernel to choose.
-export function newSession({ harness, place, folder, name }) {
+// for the kernel to choose, and so are the source and model when none was offered.
+export function newSession({ harness, place, folder, name, model = '' }) {
   const params = { harness, place, folder: folder.trim() };
   if (name.trim() !== '') params.name = name.trim();
+  if (model !== '') Object.assign(params, JSON.parse(model));
   return params;
+}
+
+// The models offered for a new session, one group per model source of the harness: its
+// default model, which the kernel's settings choose, then each of its models. A source
+// that cannot be used is disabled with its reason. The default source's default model
+// is the one chosen first.
+export function modelChoices({ sources, default: preferred }) {
+  const groups = sources.map((source) => ({
+    label: source.usable ? source.name : `${source.name} (${source.reason})`,
+    disabled: !source.usable,
+    choices: [
+      { value: JSON.stringify({ source: source.id }), label: 'Default model' },
+      ...source.models.map((model) => ({
+        value: JSON.stringify({ source: source.id, model: model.id }),
+        label: model.name,
+      })),
+    ],
+  }));
+  const usable = groups.filter((group) => !group.disabled);
+  const first = groups[sources.findIndex((source) => source.id === preferred)];
+  const group = first && !first.disabled ? first : usable[0];
+  return { groups, chosen: group?.choices[0].value ?? null };
 }
 
 // The places offered for a new session: every place, the unreachable ones disabled with
@@ -183,7 +216,7 @@ export class Sidebar {
     if (isCurrent) row.setAttribute('aria-current', 'true');
     const main = element('button', 'row-main');
     main.type = 'button';
-    main.title = shown.reason ? `${shown.stateLabel}: ${shown.reason}` : shown.stateLabel;
+    main.title = rowTitle(shown);
     main.addEventListener('click', () => this.choose(session.id));
     const dot = element('span', 'dot');
     dot.dataset.state = shown.state;
@@ -191,6 +224,11 @@ export class Sidebar {
     state.dataset.state = shown.state;
     const facts = element('span', 'row-facts');
     facts.append(state, element('span', 'harness', shown.harness), element('span', 'place', shown.place));
+    if (shown.model !== null) {
+      const model = element('span', 'model', shown.model);
+      model.classList.toggle('warning', shown.warning !== null);
+      facts.append(model);
+    }
     main.append(dot, element('span', 'row-name', shown.name), facts);
     row.append(main, this.actions(session, shown));
     return row;
@@ -221,6 +259,9 @@ export class Sidebar {
     button.append(icon('plus'));
     button.addEventListener('click', () => this.openCreating(dialog, form));
     form.querySelector('.cancel').addEventListener('click', () => dialog.close());
+    for (const name of ['harness', 'place']) {
+      form.elements[name].addEventListener('change', () => this.loadModels(form));
+    }
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const values = Object.fromEntries(new FormData(form));
@@ -234,6 +275,25 @@ export class Sidebar {
     fill(form.elements.place, placeChoices(this.places ?? []));
     showError(form, null);
     dialog.showModal();
+    this.loadModels(form);
+  }
+
+  // Read the model sources of the chosen harness in the chosen place. A reading that
+  // fails, or that a newer one overtook, leaves the field as it is, empty at first.
+  async loadModels(form) {
+    const select = form.elements.model;
+    const { harness, place } = form.elements;
+    const reading = (this.modelReading ?? 0) + 1;
+    this.modelReading = reading;
+    select.replaceChildren();
+    if (!harness.value || !place.value) return;
+    try {
+      const list = await this.kernel.call('kernel.modelSources.list',
+        { harness: harness.value, place: place.value });
+      if (reading === this.modelReading) fillGroups(select, modelChoices(list));
+    } catch {
+      // Without the list the kernel's settings choose the source and the model.
+    }
   }
 
   setUpEnding() {
@@ -299,6 +359,19 @@ function fill(select, choices) {
   );
   const first = choices.find((choice) => !choice.disabled);
   if (first) select.value = first.value;
+}
+
+function fillGroups(select, { groups, chosen: first }) {
+  select.replaceChildren(
+    ...groups.map(({ label, disabled, choices }) => {
+      const group = document.createElement('optgroup');
+      group.label = label;
+      group.disabled = disabled;
+      group.append(...choices.map(({ value, label: text }) => new Option(text, value)));
+      return group;
+    }),
+  );
+  if (first !== null) select.value = first;
 }
 
 function showError(form, text) {

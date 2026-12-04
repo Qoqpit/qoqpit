@@ -54,6 +54,9 @@ class TerminalSpec:
     environment: Mapping[str, str] = field(default_factory=dict)
     width: int = 80
     height: int = 24
+    secrets: Mapping[str, str] = field(default_factory=dict, kw_only=True)
+    """Environment variables that reach the command's process only: the place keeps them
+    in no terminal's environment, no command line and no file once the command runs."""
 
     def __post_init__(self) -> None:
         if not TERMINAL_NAME.fullmatch(self.name):

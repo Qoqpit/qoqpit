@@ -7,14 +7,14 @@ A harness is the program an agent runs in. A harness plugin tells the kernel how
 `Harness` and `HarnessSession` in `qoqpit.plugin_api` are the contract. A harness:
 
 - **declares its capabilities** once: whether its agent runs in a terminal a person can attach to, whether it can resume a conversation, whether it reports its own state, and which models it offers;
-- **launches** a session: `launch(request, place)` returns what to run in the place (a command, a folder, environment variables). Files the launch needs go into the place with `place.prepare(session, files)`, which returns the folder they are in. A session of a [kind of agent](agent-kinds.md) comes with the kind's instructions as text, `request.instructions`, and with `request.kind_folder`, a folder of the place the kernel prepared, holding the same instructions as `instructions.md` and the kind's reference material under `reference/`; the harness passes the instructions to its program and makes the reference material known to it in the program's own way. A resume brings the instructions the session started with;
+- **launches** a session: `launch(request, place)` returns what to run in the place (a command, a folder, environment variables). Files the launch needs go into the place with `place.prepare(session, files)`, which returns the folder they are in. A session of a [kind of agent](agent-kinds.md) comes with the kind's instructions as text, `request.instructions`, and with `request.kind_folder`, a folder of the place the kernel prepared, holding the same instructions as `instructions.md` and the kind's reference material under `reference/`; the harness passes the instructions to its program and makes the reference material known to it in the program's own way. A resume brings the instructions the session started with. The launch also carries what the session's model source needs, in `request.source`: its `environment` and `secrets` go into the launch's environment and its `options` into the command. A harness never reads a source's settings. Without a source (`None`, the harness's own login), the model is one of the harness's own and any other is refused; with one, the model is one the source gives, taken as it is;
 - **opens** a launched session: `open(running, place)` is an async context manager giving a `HarnessSession` with the agent's state, its conversation, its token use, a way to give it a message and a way to stop its turn.
 
 Whatever the source, these rules hold, and the contract suite checks them:
 
 - **State** is working, idle, waiting for the person (a question or a permission) or ended, with the moment it began. A turn that ends with a question to the person is waiting, even where the program itself calls it idle.
 - **The conversation** is an ordered stream of events with stable ids: the person's message, the agent's words, a tool call (its input as JSON), a tool result. `events()` gives the history, then new events, with no duplicate and no gap; `events(after)` continues after an event. A session opened again, after the kernel restarts, gives the same events with the same ids.
-- **Usage** is counted once per reply, whatever number of times the program reports it: one `Usage` per reply, keyed by an id that stays the same on every reading, with the newest counts of that reply rather than their sum, the model named in the reply itself, and the reply's time in `at` when the program records it. Fresh input, cache writes and cache reads are kept apart, since each has its own price; the input the person sees is their sum (`Usage.input`). The kernel reads `usage()` when it opens a session, on each change of state and about once a second while the agent works, so a repeated call should be cheap.
+- **Usage** is counted once per reply, whatever number of times the program reports it: one `Usage` per reply, keyed by an id that stays the same on every reading, with the newest counts of that reply rather than their sum, the model named in the reply itself, and the reply's time in `at` when the program records it. Fresh input, cache writes and cache reads are kept apart, since each has its own price; the input the person sees is their sum (`Usage.input`). The kernel reads `usage()` when it opens a session, on each change of state and about once a second while the agent works, so a repeated call should be cheap. Its `model` is the model the reply itself names, exactly as named: the kernel prices that model and warns the person when it is not the one asked for, counting only that model's dated id (`<model>-20261001`) as the same.
 - **A message** to an agent that is working is `queued`, otherwise `delivered`. The person's message appears in the conversation once, when the agent takes it, even where the program also records that it queued it. Messages are taken in the order they were given, each as its own `person` event whose text is the text given, whole, with at most the spaces at its ends changed: two identical messages are two events, and a program's abbreviation of a long paste is expanded. The kernel tells who sent a message by this order and text, since a terminal does not tell whether the person or the harness typed it.
 - **Stopping** ends the current turn; it does nothing when the agent is not working.
 - **Ending** ends the agent's program and returns once it has ended; it does nothing once it has. The kernel ends an agent that runs in a terminal by ending the terminal, so `end` matters most to a harness without one, which the kernel opens again to end it when it does not follow it.
@@ -69,6 +69,7 @@ from qoqpit.plugin_api import (
     Plugin,
     Running,
     SessionEndedError,
+    SourceLaunch,
     Usage,
     WaitingFor,
 )
@@ -207,16 +208,19 @@ class LogAgent:
     capabilities: Capabilities = CAPABILITIES
 
     async def launch(self, request: LaunchRequest, place: Place) -> Launch:
-        if request.model is not None and request.model not in {m.id for m in CAPABILITIES.models}:
+        offered = {m.id for m in CAPABILITIES.models}
+        if request.source is None and request.model not in {None, *offered}:
             raise ValueError(f"log-agent offers no model {request.model!r}")
+        source = request.source or SourceLaunch()
         conversation = request.resume or request.session
-        command = ["log-agent", "--log", log_path(request.folder, conversation)]
+        command = ["log-agent", *source.options, "--log", log_path(request.folder, conversation)]
         if request.model is not None:
             command += ["--model", request.model]
         if request.kind_folder is not None:
             command += ["--instructions", f"{request.kind_folder}/instructions.md"]
             command += ["--reference", f"{request.kind_folder}/reference"]
-        return Launch(command, request.folder, conversation=conversation)
+        environment = {**source.environment, **source.secrets}
+        return Launch(command, request.folder, environment, conversation)
 
     @asynccontextmanager
     async def open(self, running: Running, place: Place) -> AsyncIterator[LogAgentSession]:
@@ -242,6 +246,7 @@ The built-in `claude-code` plugin is the harness of Claude Code. What it does, a
 - **What each event means.** `UserPromptSubmit` and `PreToolUse` are working; `PermissionRequest` is waiting for a permission, and `AskUserQuestion`'s `PreToolUse` waiting for an answer; `Stop` is idle, or waiting for the person when its last words end with a question; `StopFailure` is idle; `SessionEnd` is the end, but for the reasons `clear` and `resume`, after which the program goes on. `UserPromptSubmit` comes when a message is typed, even while the agent works and queues it; messages queued until the end of a turn are then taken with no hook at all, so a new person's entry in the transcript, later than the last hook, means working again. Esc runs no hook; the transcript records `[Request interrupted by user]`. For a turn that ends in some other way without a hook, Claude Code's own status, `<configuration>/sessions/<pid>.json`, says `idle`.
 - **The transcript.** One `user` entry per message the agent takes, its content a string, also for each of several messages queued at once, two equal ones included. A message typed during a tool call is instead an `attachment` of type `queued_command`. The `queue-operation` entries (`enqueue`, `dequeue`, `remove`) only note the queue and are no events. A reply is several `assistant` entries with one `message.id`, a block each, each with the reply's usage so far: count the newest. Replies of the model `<synthetic>` used no tokens; `isSidechain` entries are a side task's, `isMeta` and `<command-name>` entries are not the person's words. A long paste is stored inside `<pasted_content id="…">` tags, and the person's own text that looks like the tag is escaped (`<\pasted_content`); a short paste of several lines is stored as typed. Nothing in an entry tells a message the plugin typed from one the person typed in the terminal: only order and time do.
 - **Questions in the terminal are never answered.** In a folder Claude Code has not been told to trust, it asks whether to trust it before any hook runs and before any transcript or status file exists, so the plugin reads that question off the screen, from its footer (`Enter to confirm`, `Esc to cancel`), and reports it as waiting for a permission; other start-up questions, such as a changed default, are waiting for an answer. A key typed into such a question answers it, so a message given meanwhile is held, and typed once the question is gone. `--add-dir <folder>` asks the same trust question at every launch, so a kind's reference material is named in the instructions (`--append-system-prompt`) and made readable with a permission rule of the launch's settings, `Read(//<folder>/**)`, without a question; the instructions given at the start are kept with the conversation and reach a resumed session too.
+- **A model source.** Without one, Claude Code runs with its own login and model, and a model named for the launch is refused, since the plugin offers no models of its own. With one, the source's options come before the plugin's arguments, the model is `--model <id>`, and the source's environment and secrets are the launch's environment. The endpoint source reaches a gateway when its variables are the ones Claude Code reads: `ANTHROPIC_BASE_URL` for the address, and `ANTHROPIC_AUTH_TOKEN`, or `ANTHROPIC_API_KEY` for a gateway that reads the `x-api-key` header, for the key.
 - **Typing.** A message of one line is typed, then Enter; one of several lines is a bracketed paste, then Enter, since a newline typed alone would send it in parts.
 
 The plugin's tests play its contract driver as Claude Code writes its hooks' events and its transcript, read a transcript made by hand in Claude Code's shapes (`tests/fixtures/claude-code/`, with the usage counted by hand), and run a stand-in for Claude Code on the local place (`tests/claude_stand_in.py`).

@@ -1,0 +1,225 @@
+"""What a session is made of: its harness, its place and its model source. The source
+and the model are chosen when the session is created, with defaults from settings, and
+used again when it is resumed; `kernel.modelSources.*` offers the sources of a harness
+for a new session."""
+
+from dataclasses import dataclass
+
+from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, Namespace, RpcError
+from qoqpit.kernel.harnesses import FILES, HARNESSES, Harness, SourceLaunch
+from qoqpit.kernel.kinds import Contributions
+from qoqpit.kernel.model_sources import MODEL_SOURCES, OWN_LOGIN, ModelSource
+from qoqpit.kernel.places import PLACES, Place
+from qoqpit.kernel.prices import PriceSource, Table
+from qoqpit.kernel.session_records import SessionRecord, refused
+from qoqpit.kernel.settings import Setting, Settings
+
+SOURCE = Setting(
+    name="sessions.source",
+    value_type=str,
+    default=OWN_LOGIN,
+    label="Model source",
+    description="Where a new session's model comes from when none is chosen. A session "
+    "whose harness this source does not serve uses the harness's own login.",
+)
+MODEL = Setting(
+    name="sessions.model",
+    value_type=str,
+    default="",
+    label="Model",
+    description="The model a new session asks for when none is chosen and its source "
+    "gives it; empty for the harness's own default.",
+)
+
+
+def launch_folder(session: str) -> str:
+    """The launch name of the folder a session's source files are written to."""
+    return f"{session}-source"
+
+
+def scrub(text: str, needs: SourceLaunch | None) -> str:
+    """`text` without the values of the source's secrets."""
+    for value in () if needs is None else needs.secrets.values():
+        if value:
+            text = text.replace(value, "***")
+    return text
+
+
+@dataclass(frozen=True)
+class Choice:
+    source: ModelSource
+    model: str | None
+
+
+@dataclass
+class SessionSources:
+    """What a session is made of, found among the contributions: its harness, its place
+    and its model source."""
+
+    contributions: Contributions
+    settings: Settings
+
+    def __post_init__(self) -> None:
+        self.default_source = self.settings.declare("kernel", SOURCE)
+        self.default_model = self.settings.declare("kernel", MODEL)
+
+    def place(self, id: str) -> Place:
+        contribution = self.contributions.of(PLACES).get(id)
+        if contribution is None:
+            raise RpcError(INVALID_PARAMS, "Unknown place", {"place": id})
+        return contribution.implementation
+
+    def available(self, record: SessionRecord) -> tuple[Harness, Place] | str:
+        """The session's harness and place, or why one of them is not available."""
+        harness = self.contributions.of(HARNESSES).get(record.harness)
+        place = self.contributions.of(PLACES).get(record.place)
+        if harness is None:
+            return f"the harness {record.harness} is not available"
+        if place is None:
+            return f"the place {record.place} is not available"
+        return harness.implementation, place.implementation
+
+    def harness(self, id: str) -> Harness:
+        contribution = self.contributions.of(HARNESSES).get(id)
+        if contribution is None:
+            raise RpcError(INVALID_PARAMS, "Unknown harness", {"harness": id})
+        return contribution.implementation
+
+    def source(self, id: str) -> ModelSource:
+        contribution = self.contributions.of(MODEL_SOURCES).get(id)
+        if contribution is None:
+            raise RpcError(INVALID_PARAMS, "Unknown model source", {"source": id})
+        return contribution.implementation
+
+    def prices(self, source: str, harness: str) -> PriceSource | None:
+        """The prices a model source gives for a harness's models, when it is available."""
+        contribution = self.contributions.of(MODEL_SOURCES).get(source)
+        if contribution is None or not contribution.implementation.serves(harness):
+            return None
+        return Table(contribution.implementation.prices(harness), f"model source {source}")
+
+    async def choose(
+        self, harness: Harness, place: str, source: str | None, model: str | None
+    ) -> Choice:
+        """The source and model of a new session, as chosen or by default; refused when
+        the source cannot be used now."""
+        if source is None:
+            chosen = self.default(harness)
+        else:
+            chosen = self.source(source)
+            if not chosen.serves(harness.id):
+                data = {"source": source, "harness": harness.id}
+                raise RpcError(INVALID_PARAMS, "The model source does not serve the harness", data)
+        await self.usable(chosen, harness.id, place)
+        offered = {offered.id for offered in await chosen.models(harness)}
+        if model is None:
+            model = self.settings.value(self.default_model)
+            return Choice(chosen, model if model in offered else None)
+        if model not in offered:
+            data = {"model": model, "source": chosen.id}
+            raise RpcError(INVALID_PARAMS, "The model source gives no such model", data)
+        return Choice(chosen, model)
+
+    def default(self, harness: Harness) -> ModelSource:
+        id = self.settings.value(self.default_source)
+        contribution = self.contributions.of(MODEL_SOURCES).get(id)
+        if contribution is None:
+            raise refused(f"the default model source {id} is not available")
+        if not contribution.implementation.serves(harness.id):
+            return self.source(OWN_LOGIN)
+        return contribution.implementation
+
+    async def resumed(self, record: SessionRecord) -> Choice:
+        """The source and model a session was created with; `ValueError` with the reason
+        when the source cannot be used now."""
+        contribution = self.contributions.of(MODEL_SOURCES).get(record.source)
+        if contribution is None or not contribution.implementation.serves(record.harness):
+            raise ValueError(f"the model source {record.source} is not available")
+        source = contribution.implementation
+        check = await source.check(record.harness, record.place)
+        if not check.usable:
+            raise ValueError(f"{source.name} cannot be used: {check.reason}")
+        return Choice(source, record.model)
+
+    async def usable(self, source: ModelSource, harness: str, place: str) -> None:
+        check = await source.check(harness, place)
+        if not check.usable:
+            raise refused(f"{source.name} cannot be used: {check.reason}", source=source.id)
+
+    async def needs(
+        self, choice: Choice, harness: str, place: Place, session: str
+    ) -> SourceLaunch | None:
+        """What the source adds to the session's launch, its files written in the place."""
+        needs = await choice.source.launch(harness, choice.model)
+        if needs is None or not needs.files:
+            return needs
+        folder = await place.prepare(launch_folder(session), needs.files)
+
+        def placed(text: str) -> str:
+            return text.replace(FILES, folder)
+
+        return SourceLaunch(
+            {name: placed(value) for name, value in needs.environment.items()},
+            {name: placed(value) for name, value in needs.secrets.items()},
+            [placed(option) for option in needs.options],
+            needs.files,
+        )
+
+
+class SourcesQuery(ApiModel):
+    harness: str
+    place: str
+
+
+class SourceModel(ApiModel):
+    id: str
+    name: str
+
+
+class SourceInfo(ApiModel):
+    id: str
+    name: str
+    plugin: str
+    usable: bool
+    reason: str | None
+    """Why it cannot be chosen now."""
+    models: list[SourceModel]
+
+
+class SourceList(ApiModel):
+    sources: list[SourceInfo]
+    default: str
+    """The source a new session of the harness uses when none is chosen."""
+
+
+def declare(kernel: Namespace, sources: SessionSources) -> None:
+    @kernel.method("modelSources.list")
+    async def list_sources(params: SourcesQuery) -> SourceList:
+        """The model sources that serve a harness, for a new session of it in a place.
+
+        A source that cannot be used now is listed with the reason, and a session cannot
+        be created with it.
+        """
+        harness = sources.harness(params.harness)
+        listed = []
+        for id, contribution in sorted(sources.contributions.of(MODEL_SOURCES).items()):
+            source = contribution.implementation
+            if not source.serves(harness.id):
+                continue
+            check = await source.check(harness.id, params.place)
+            models = [SourceModel(id=m.id, name=m.name) for m in await source.models(harness)]
+            listed.append(
+                SourceInfo(
+                    id=id,
+                    name=source.name,
+                    plugin=contribution.plugin,
+                    usable=check.usable,
+                    reason=check.reason,
+                    models=models,
+                )
+            )
+        try:
+            default = sources.default(harness).id
+        except RpcError:
+            default = sources.settings.value(sources.default_source)
+        return SourceList(sources=listed, default=default)

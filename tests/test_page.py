@@ -74,13 +74,20 @@ def test_a_session_is_created_and_ended_from_the_sidebar_over_the_api_only(
     page.click("#new-session")
     page.select_option("#create-dialog select[name=harness]", "fake")
     page.select_option("#create-dialog select[name=place]", "fake")
+    model = page.locator("#create-dialog select[name=model]")
+    expect(model).to_have_value('{"source":"own"}')
+    expect(model.locator("optgroup")).to_have_attribute("label", "The harness's own login")
+    expect(model.locator("option")).to_have_text(["Default model", "Fake small", "Fake large"])
+    model.select_option(label="Fake large")
     page.fill("#create-dialog input[name=folder]", str(tmp_path))
     page.fill("#create-dialog input[name=name]", "Fix the login flow")
     page.click("#create-dialog button[type=submit]")
 
     row = page.locator(".row", has_text="Fix the login flow")
     expect(row).to_have_attribute("aria-current", "true")
-    expect(row.locator(".row-facts")).to_have_text("IdleFakeFake place")
+    expect(row.locator(".row-facts")).to_have_text("IdleFakeFake placefake-large")
+    (created,) = kernel.call("kernel.sessions.list")["sessions"]
+    assert (created["source"], created["model"]) == ("own", "fake-large")
     expect(page.locator("#title")).to_have_text("Fix the login flow")
     expect(page.locator("#chat")).to_contain_text("The chat of Fix the login flow")
 

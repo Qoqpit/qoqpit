@@ -41,6 +41,7 @@ from qoqpit.kernel.harnesses import (
     LaunchRequest,
     Running,
     SessionEndedError,
+    SourceLaunch,
     Usage,
     WaitingFor,
 )
@@ -215,6 +216,24 @@ class HarnessContract:
     ) -> None:
         with pytest.raises(ValueError, match="no-such-model"):
             await harness.launch(LaunchRequest("s1", "/work", "no-such-model"), place)
+
+    @pytest.mark.anyio
+    async def test_a_launch_carries_what_its_model_source_needs(
+        self, harness: Harness, place: Place
+    ) -> None:
+        source = SourceLaunch(
+            environment={"CONTRACT_ADDRESS": "http://127.0.0.1:9/v1"},
+            secrets={"CONTRACT_KEY": "contract-secret"},
+            options=["--contract-option"],
+        )
+        request = LaunchRequest("s1", "/work", "source-model", source=source)
+
+        launch = await harness.launch(request, place)
+
+        assert launch.environment["CONTRACT_ADDRESS"] == "http://127.0.0.1:9/v1"
+        assert launch.environment["CONTRACT_KEY"] == "contract-secret"
+        assert "--contract-option" in launch.command
+        assert "contract-secret" not in launch.command
 
     @pytest.mark.anyio
     async def test_a_resume_is_done_as_declared(
