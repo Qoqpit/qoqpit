@@ -1,10 +1,13 @@
 """The `qoqpit` command."""
 
 import argparse
+import json
 import os
 from collections.abc import Sequence
+from importlib.metadata import version
 
-from qoqpit.kernel.app import kernel_version
+from qoqpit.kernel.api.schema import openrpc
+from qoqpit.kernel.core import NAME, Kernel
 from qoqpit.kernel.data import data_dir
 from qoqpit.kernel.server import serve
 
@@ -24,7 +27,7 @@ def _port(text: str) -> int:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="qoqpit", description=__doc__)
-    parser.add_argument("--version", action="version", version=kernel_version().version)
+    parser.add_argument("--version", action="version", version=version(NAME))
     commands = parser.add_subparsers(dest="command", required=True)
     serve_command = commands.add_parser("serve", help="start the kernel on 127.0.0.1")
     serve_command.add_argument(
@@ -32,12 +35,16 @@ def _parser() -> argparse.ArgumentParser:
         type=_port,
         help=f"port to listen on (default: ${PORT_VARIABLE}, else {DEFAULT_PORT})",
     )
+    commands.add_parser("schema", help="print the API's OpenRPC description")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     arguments = parser.parse_args(argv)
+    if arguments.command == "schema":
+        print(json.dumps(openrpc(Kernel().table), indent=2, sort_keys=True))
+        return 0
     port: int | None = arguments.port
     if port is None:
         from_environment = os.environ.get(PORT_VARIABLE)

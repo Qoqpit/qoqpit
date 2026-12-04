@@ -12,17 +12,13 @@ from tests.kernel import QOQPIT, Kernel, StartKernel, free_port, wait_until_list
 def start_kernel(tmp_path: Path) -> Iterator[StartKernel]:
     started: list[Kernel] = []
 
-    def start(
-        *arguments: str, data_variable: bool = True, port_variable: bool = False
-    ) -> Kernel:
+    def start(*arguments: str, data_variable: bool = True, port_variable: bool = False) -> Kernel:
         home, work = tmp_path / "home", tmp_path / "work"
         home.mkdir(exist_ok=True)
         work.mkdir(exist_ok=True)
         port = free_port()
         environment = {
-            key: value
-            for key, value in os.environ.items()
-            if not key.startswith("QOQPIT_")
+            key: value for key, value in os.environ.items() if not key.startswith("QOQPIT_")
         }
         environment.update(HOME=str(home), PYTHONDONTWRITEBYTECODE="1")
         data = tmp_path / "data" if data_variable else home / ".qoqpit"
@@ -49,3 +45,8 @@ def start_kernel(tmp_path: Path) -> Iterator[StartKernel]:
         if kernel.process.poll() is None:
             kernel.process.kill()
             kernel.process.wait()
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"

@@ -1,0 +1,272 @@
+{
+  "components": {
+    "schemas": {
+      "KernelInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "apiVersion": {
+            "title": "Apiversion",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "apiVersion"
+        ],
+        "title": "KernelInfo",
+        "type": "object"
+      },
+      "NoParams": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "NoParams",
+        "type": "object"
+      },
+      "Ping": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "default": "ping",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "Ping",
+        "type": "object"
+      },
+      "Pinged": {
+        "additionalProperties": false,
+        "properties": {
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sequence"
+        ],
+        "title": "Pinged",
+        "type": "object"
+      },
+      "Subscribe": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "After"
+          },
+          "topics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Topics",
+            "type": "array"
+          }
+        },
+        "required": [
+          "topics"
+        ],
+        "title": "Subscribe",
+        "type": "object"
+      },
+      "Subscription": {
+        "additionalProperties": false,
+        "properties": {
+          "reload": {
+            "title": "Reload",
+            "type": "boolean"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sequence",
+          "reload"
+        ],
+        "title": "Subscription",
+        "type": "object"
+      },
+      "Unsubscribe": {
+        "additionalProperties": false,
+        "properties": {
+          "topics": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Topics"
+          }
+        },
+        "title": "Unsubscribe",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Qoqpit kernel API",
+    "version": "v1"
+  },
+  "methods": [
+    {
+      "name": "kernel.info",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/KernelInfo"
+        }
+      },
+      "summary": "The kernel's name and version, and the API version."
+    },
+    {
+      "name": "kernel.ping",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "message",
+          "required": false,
+          "schema": {
+            "default": "ping",
+            "title": "Message",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Pinged"
+        }
+      },
+      "summary": "Publish a kernel.ping event."
+    },
+    {
+      "name": "kernel.subscribe",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "topics",
+          "required": true,
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Topics",
+            "type": "array"
+          }
+        },
+        {
+          "name": "after",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "After"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Subscription"
+        }
+      },
+      "summary": "Receive events of the topics as kernel.event notifications (WebSocket only)."
+    },
+    {
+      "name": "kernel.unsubscribe",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "topics",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Topics"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "Stop receiving events of the topics, or of all topics."
+    },
+    {
+      "name": "rpc.discover",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "additionalProperties": true,
+          "type": "object"
+        }
+      },
+      "summary": "The OpenRPC description of every method and event topic."
+    }
+  ],
+  "openrpc": "1.3.2",
+  "x-events": {
+    "notification": "kernel.event",
+    "topics": [
+      {
+        "name": "kernel.ping",
+        "payload": {
+          "$ref": "#/components/schemas/Ping"
+        },
+        "summary": "Published by kernel.ping; for testing clients."
+      }
+    ]
+  }
+}

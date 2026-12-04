@@ -1,6 +1,6 @@
 # qoqpit
 
-Qoqpit is a minimal kernel for building agent-based applications. It is meant to start agent harnesses in different places, let the agents message each other, define specialised agents by their instructions, and provide the page skeleton, settings and voice, with everything else a plugin. All of that is planned on the [task board](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki); so far the kernel starts and answers a version request.
+Qoqpit is a minimal kernel for building agent-based applications. It is meant to start agent harnesses in different places, let the agents message each other, define specialised agents by their instructions, and provide the page skeleton, settings and voice, with everything else a plugin. All of that is planned on the [task board](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki); so far the kernel starts and serves its public API.
 
 ## Run it
 
@@ -13,10 +13,18 @@ qoqpit serve
 
 The kernel listens on `127.0.0.1` only, on port 7800, or the one given by `--port` or `QOQPIT_PORT`. Ctrl+C or SIGTERM stops it.
 
+## The API
+
+One API serves the page, other programs and plugins: JSON-RPC 2.0 over `POST /api/v1`, and over the WebSocket `/api/v1/ws`, which also carries events.
+
 ```sh
-curl http://127.0.0.1:7800/version
-# {"name":"qoqpit","version":"0.1.0"}
+curl -d '{"jsonrpc":"2.0","id":1,"method":"kernel.info"}' http://127.0.0.1:7800/api/v1
+# {"jsonrpc":"2.0","id":1,"result":{"name":"qoqpit","version":"0.1.0","apiVersion":"v1"}}
 ```
+
+`rpc.discover` returns the description of every method and event topic ([OpenRPC](https://open-rpc.org)); `qoqpit schema` prints it and `schema/openrpc-v1.json` is its committed copy. On the WebSocket, `kernel.subscribe` with `topics` (and `after`, the last sequence number seen, when reconnecting) delivers `kernel.event` notifications with a topic, a sequence number and a payload; when the missed events are no longer kept, its result says `reload`.
+
+The kernel takes requests without an `Origin` header (programs) and from its own page; a page from any other origin is refused. A WebSocket client that falls 256 messages behind is disconnected with a reason; the kernel keeps at most 1000 events, of at most 4 MiB together, for clients that reconnect.
 
 Its data lives in `~/.qoqpit`, or in the directory named by `QOQPIT_HOME`.
 

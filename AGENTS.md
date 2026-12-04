@@ -4,7 +4,9 @@ Qoqpit is a minimal kernel for building agent-based applications. The task board
 
 ## Layout
 
-- `src/qoqpit/kernel/` is the kernel. Keep it small: what is not needed by every application belongs in a plugin.
+- `src/qoqpit/kernel/` is the kernel. Keep it small: what is not needed by every application belongs in a plugin. `core.py` holds the kernel's own methods.
+- `src/qoqpit/kernel/api/` is the one public API: the method table (`table.py`), JSON-RPC (`rpc.py`), events (`events.py`), the OpenRPC schema and its compatibility check (`schema.py`), and HTTP with the WebSocket (`web.py`).
+- `schema/openrpc-v1.json` is the committed snapshot of the API's schema; `schema/released/` holds the schema of each release as released.
 - `src/qoqpit/plugins/` holds the built-in plugins. A plugin reaches the kernel and other plugins only through the public API.
 - `src/qoqpit/page/` holds the page served to the browser.
 - `tests/` holds the tests; `tests/kernel.py` starts the kernel as a separate process the way a person does.
@@ -18,6 +20,15 @@ The kernel keeps all its data in one directory: `$QOQPIT_HOME`, else `~/.qoqpit`
 - Code that must run on a machine other than the kernel's uses the standard library only, since a remote machine is assumed to have Python and nothing else. Kernel-side code may use well-maintained packages; each new one is named in its pull request with the reason.
 - Asynchronous I/O in the kernel; blocking calls go off the event loop.
 - Tests never touch the real data directory, the network, or real agents.
+
+## The public API
+
+The page, a phone app and every plugin use the same API, JSON-RPC 2.0 over `POST /api/v1` and the WebSocket `/api/v1/ws`; nothing has private routes, and plugins reach each other only through it.
+
+- A method is one declaration: `@table.namespace(owner).method(name)` on `async def f(params: SomeParams) -> Result`, where the params are an `ApiModel`; add `caller: Caller` as a second parameter when it needs the connection. Routing, validation and the schema all come from it. An event topic is `namespace(owner).topic(name, Payload, summary)`, published with `kernel.events.publish`.
+- Names start with the owner's namespace: `kernel.` or the plugin's id. `rpc.` is JSON-RPC's own (`rpc.discover`).
+- Test a method through `Kernel.call`, without HTTP or WebSocket code of its own.
+- After a change to the API, run `uv run qoqpit schema > schema/openrpc-v1.json` and commit it. A released method or event may be added to, never removed, renamed or changed incompatibly: `tests/test_schema.py` checks the schema against every file in `schema/released/`, whose hashes it fixes, so regenerating the snapshot cannot move a release. A release copies the snapshot into `schema/released/` and adds its hash there; a released file is never edited. A break needs a new API version.
 
 ## Checks
 

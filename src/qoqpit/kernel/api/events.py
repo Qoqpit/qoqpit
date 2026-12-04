@@ -1,0 +1,129 @@
+"""Events: topics, sequence numbers, a bounded history, bounded queues per client."""
+
+import asyncio
+import json
+from collections import deque
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any
+
+from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, MethodTable, RpcError
+
+HISTORY = 1000
+"""Events kept for clients that reconnect, at most."""
+
+HISTORY_SIZE = 4 * 1024 * 1024
+"""Characters of the kept events, at most; older events are dropped first."""
+
+QUEUE = 256
+"""Messages waiting for one client; a client with more is disconnected. An event is
+serialized once and shared by every queue that holds it, and the events replayed to
+a client that reconnects take one place together."""
+
+Outgoing = str | tuple[str, ...]
+"""One message to send, or the replayed events to send in order."""
+
+EVENT = "kernel.event"
+"""The JSON-RPC notification that carries an event to a subscriber."""
+
+
+@dataclass(frozen=True)
+class Event:
+    topic: str
+    sequence: int
+    notification: str
+    """The JSON-RPC notification that carries the event, as sent."""
+
+    @classmethod
+    def of(cls, topic: str, sequence: int, payload: Any) -> "Event":
+        params = {"topic": topic, "sequence": sequence, "payload": payload}
+        message = {"jsonrpc": "2.0", "method": EVENT, "params": params}
+        return cls(topic, sequence, json.dumps(message, separators=(",", ":")))
+
+
+class Connection:
+    """The outgoing side of one client: what waits to be written to it."""
+
+    def __init__(self, limit: int = QUEUE) -> None:
+        self.queue: asyncio.Queue[Outgoing] = asyncio.Queue(limit)
+        self.topics: set[str] = set()
+        self.closed = asyncio.Event()
+        self.reason = ""
+
+    def send(self, message: Outgoing) -> None:
+        if self.closed.is_set():
+            return
+        try:
+            self.queue.put_nowait(message)
+        except asyncio.QueueFull:
+            self.close(f"too slow: {self.queue.maxsize} messages were waiting")
+
+    async def wait_closed(self) -> None:
+        await self.closed.wait()
+
+    def close(self, reason: str) -> None:
+        self.reason = reason
+        self.closed.set()
+        while not self.queue.empty():
+            self.queue.get_nowait()
+
+
+class EventHub:
+    def __init__(
+        self, table: MethodTable, history: int = HISTORY, history_size: int = HISTORY_SIZE
+    ) -> None:
+        self.table = table
+        self.sequence = 0
+        self.history: deque[Event] = deque()
+        self.history_limits = (history, history_size)
+        self._history_size = 0
+        self.connections: set[Connection] = set()
+
+    def _keep(self, event: Event) -> None:
+        self.history.append(event)
+        self._history_size += len(event.notification)
+        count, size = self.history_limits
+        while len(self.history) > count or self._history_size > size:
+            self._history_size -= len(self.history.popleft().notification)
+
+    def publish(self, topic: str, payload: ApiModel) -> Event:
+        declared = self.table.topics.get(topic)
+        if declared is None or not isinstance(payload, declared.payload):
+            raise ValueError(f"{topic} is not a topic declared for {type(payload).__name__}")
+        self.sequence += 1
+        event = Event.of(topic, self.sequence, payload.model_dump(mode="json"))
+        self._keep(event)
+        for connection in list(self.connections):
+            if topic in connection.topics:
+                connection.send(event.notification)
+            if connection.closed.is_set():
+                self.connections.discard(connection)
+        return event
+
+    def subscribe(self, connection: Connection, topics: Iterable[str], after: int | None) -> bool:
+        """Subscribe and replay what came after `after`; True when it is gone and the
+        client has to reload instead."""
+        wanted = set(topics)
+        unknown = sorted(wanted - self.table.topics.keys())
+        if unknown:
+            raise RpcError(INVALID_PARAMS, "Unknown topics", {"topics": unknown})
+        reload = False
+        if after is not None:
+            oldest = self.history[0].sequence if self.history else self.sequence + 1
+            reload = after > self.sequence or after < oldest - 1
+            missed = tuple(
+                event.notification
+                for event in self.history
+                if event.sequence > after and event.topic in wanted
+            )
+            if missed and not reload:
+                connection.send(missed)
+        connection.topics |= wanted
+        if not connection.closed.is_set():
+            self.connections.add(connection)
+        return reload
+
+    def unsubscribe(self, connection: Connection, topics: Iterable[str] | None = None) -> None:
+        connection.topics -= connection.topics if topics is None else set(topics)
+        if not connection.topics:
+            self.connections.discard(connection)
