@@ -106,6 +106,9 @@ PAGE_FILES = (
     "vendor/xterm/xterm.css",
     "vendor/xterm/xterm.js",
     "vendor/xterm/addon-fit.js",
+    "screen-host.js",
+    "screens.js",
+    "plugin-list.js",
 )
 
 

@@ -12,13 +12,16 @@ class Kind[T]:
 
     `name` is the kind's key under `contributes` in a manifest. `interface` is its
     contract, a runtime-checkable protocol. `from_file` reads a declarative
-    contribution, for kinds that have one.
+    contribution from a file, and `from_entry` one written in the manifest itself, given
+    the folder of the plugin's static files (None when it has none), for kinds that
+    have them.
     """
 
     name: str
     interface: type
     id_of: Callable[[T], str]
     from_file: Callable[[Path], T] | None = None
+    from_entry: Callable[[dict[str, Any], Path | None], T] | None = None
 
 
 @dataclass(frozen=True)

@@ -30,7 +30,7 @@ async def agent_kind_ids(kernel: Kernel) -> list[str]:
 
 
 async def test_the_guide_examples_load_and_give_what_they_say(tmp_path: Path) -> None:
-    examples = ["greeting", "home-model", "reviewers", "standup"]
+    examples = ["greeting", "home-model", "overview", "reviewers", "standup"]
     assert write_guide_examples(tmp_path / "plugins") == examples
     kernel = await started(tmp_path)
 
@@ -39,6 +39,8 @@ async def test_the_guide_examples_load_and_give_what_they_say(tmp_path: Path) ->
     assert plugins["home-model"]["contributes"] == {"model-sources": ["home-model"]}
     assert plugins["standup"]["methods"] == ["standup.questions"]
     assert plugins["reviewers"]["contributes"] == {"agent-kinds": ["code-reviewer"]}
+    assert plugins["reviewers"]["kinds"] == ["agent-kinds"]
+    assert plugins["overview"]["contributes"] == {"screens": ["overview", "overview-details"]}
     assert await agent_kind_ids(kernel) == ["code-reviewer", "general", "standup"]
     assert len((await kernel.call("standup.questions"))["questions"]) == 3
 
@@ -100,7 +102,10 @@ async def test_disabling_withdraws_and_enabling_brings_back_without_a_restart(
         ),
         ({"plugin.toml": manifest("kernel")}, "'kernel' is reserved"),
         ({"plugin.toml": manifest("odd").replace('"v1"', '"v9"')}, "written for API v9"),
-        ({"plugin.toml": manifest("odd") + "[contributes.screens]\n"}, "unknown kinds ['screens']"),
+        (
+            {"plugin.toml": manifest("odd") + "[contributes.canvases]\n"},
+            "unknown kinds ['canvases']",
+        ),
         (
             {"plugin.toml": manifest("odd") + '[contributes.agent-kinds]\nfiles = ["*.md"]\n'}
             | {"bad.md": "no front matter"},

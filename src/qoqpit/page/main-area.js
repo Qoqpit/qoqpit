@@ -1,7 +1,8 @@
 // The main area: the bar naming the chosen session, with the choice of its views, and the
 // room for them. A view names the sections of the workspace it shows: the chat (chat.js),
 // the terminal (terminal.js) when the session's harness declares one, or both; more come
-// with `addView`.
+// with `addView`. A sidebar tab's screen (screens.js) is shown in place of the session
+// while its tab is chosen.
 
 import { hasTerminal } from './terminal.js';
 
@@ -39,11 +40,14 @@ export class MainArea {
     this.chatRoom = root.querySelector('#chat');
     this.workspace = root.querySelector('#workspace');
     this.switch = root.querySelector('#views');
+    this.screen = root.querySelector('#screen');
     this.storage = storage;
     this.chat = chat;
     this.terminal = terminal;
     this.session = null;
     this.harnesses = [];
+    this.tab = null;
+    this.current = null;
     this.room = root.querySelector('#terminal');
     this.views = [
       { id: 'chat', label: 'Chat', available: () => true, sections: [this.chatRoom] },
@@ -53,9 +57,15 @@ export class MainArea {
   }
 
   // Offer one more view: `available(session, harnesses)` says whether the session has it,
-  // and `sections` are the workspace's sections it shows.
+  // `sections` are the workspace's sections it shows, and `shown()`, when given, is called
+  // each time it becomes the view shown.
   addView(view) {
     this.views.push(view);
+    this.draw();
+  }
+
+  removeView(id) {
+    this.views = this.views.filter((view) => view.id !== id);
     this.draw();
   }
 
@@ -63,7 +73,13 @@ export class MainArea {
   show(session, harnesses = []) {
     this.session = session;
     this.harnesses = harnesses;
-    this.title.textContent = heading(session);
+    this.draw();
+  }
+
+  // Show a sidebar tab's screen, { title }, in place of the session; null shows the
+  // session again.
+  showTab(tab) {
+    this.tab = tab;
     this.draw();
   }
 
@@ -73,17 +89,24 @@ export class MainArea {
   }
 
   draw() {
+    const tab = this.tab !== null;
+    this.title.textContent = tab ? this.tab.title : heading(this.session);
+    this.screen.hidden = !tab;
+    this.workspace.hidden = tab;
     const available = this.views.filter((view) => view.available(this.session, this.harnesses));
     const id = viewOf(readViews(this.storage), this.session, available.map((view) => view.id));
-    const shown = available.find((view) => view.id === id).sections;
-    for (const section of new Set(this.views.flatMap((view) => view.sections))) {
-      section.hidden = !shown.includes(section);
+    const view = available.find((each) => each.id === id);
+    for (const section of new Set(this.views.flatMap((each) => each.sections))) {
+      section.hidden = !view.sections.includes(section);
     }
     this.workspace.dataset.view = id;
-    this.drawSwitch(available.length > 1 ? available : [], id);
+    this.drawSwitch(!tab && available.length > 1 ? available : [], id);
     const terminal = hasTerminal(this.session, this.harnesses) ? this.session : null;
-    this.terminal.show(terminal, shown.includes(this.room));
+    this.terminal.show(terminal, !tab && view.sections.includes(this.room));
     this.chat.show(this.session);
+    const current = tab ? null : view;
+    if (current !== this.current) current?.shown?.();
+    this.current = current;
   }
 
   drawSwitch(views, current) {

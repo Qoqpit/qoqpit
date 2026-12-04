@@ -82,6 +82,7 @@ export class KernelClient {
     this.sequence = null;
     this.run = null;
     this.attempt = 0;
+    this.extra = new Set();
     this.nextId = 1;
     this.pending = new Map();
     this.handlers = new Map();
@@ -120,6 +121,17 @@ export class KernelClient {
     this.connect();
   }
 
+  // Subscribe to `topics` besides the client's own, now and on every connection, for
+  // parts that come and go, such as the plugins' screens. Their missed events are not
+  // replayed: the ready handlers tell the parts to read again. Rejects with the kernel's
+  // reason, such as an unknown topic, and then keeps none of them.
+  async subscribe(topics) {
+    const added = topics.filter((topic) => !this.topics.includes(topic) && !this.extra.has(topic));
+    if (added.length === 0) return;
+    if (this.status === 'connected') await this.call('kernel.subscribe', { topics: added });
+    for (const topic of added) this.extra.add(topic);
+  }
+
   call(method, params = {}) {
     if (this.socket === null || this.status !== 'connected') {
       return Promise.reject(new RpcError(UNREACHABLE, 'The kernel cannot be reached'));
@@ -154,7 +166,22 @@ export class KernelClient {
     const reload = this.sequence === null || subscription.reload;
     this.run = subscription.run;
     if (reload) this.sequence = subscription.sequence;
+    await this.subscribeExtra();
     for (const handler of this.readyHandlers) handler({ reload });
+  }
+
+  // The extra topics on a new connection; those the kernel no longer knows are dropped.
+  async subscribeExtra() {
+    while (this.extra.size > 0) {
+      try {
+        await this.call('kernel.subscribe', { topics: [...this.extra] });
+        return;
+      } catch (error) {
+        const known = this.extra.size;
+        for (const topic of error.data?.topics ?? []) this.extra.delete(topic);
+        if (this.extra.size === known) return;
+      }
+    }
   }
 
   received(socket, text) {

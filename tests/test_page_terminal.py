@@ -309,6 +309,10 @@ def test_theme_text_size_views_and_sessions_change_with_the_terminal_open(
     page.keyboard.press("Escape")
     expect(page.locator("#settings")).to_be_hidden()
     dark, larger = page.evaluate(LOOKS), settled_size(kernel, first, changed_from=before)
+    page.locator("#chat .chat-text").fill("Draft for the first")
+    page.get_by_role("radio", name="Terminal").click()
+    expect(page.locator("#chat")).to_be_hidden()
+    page.get_by_role("radio", name="Both").click()
 
     second = kernel.call(
         "kernel.sessions.create",
@@ -318,12 +322,13 @@ def test_theme_text_size_views_and_sessions_change_with_the_terminal_open(
     expect(page.get_by_role("radio", name="Both")).to_have_attribute("aria-checked", "true")
     page.get_by_role("radio", name="Chat").click()
     expect(page.locator("#terminal")).to_be_hidden()
-    expect(page.locator("#chat .chat-text")).to_be_visible()
+    expect(page.locator("#chat .chat-text")).to_have_value("")
     other = settled_size(kernel, second["terminal"])
     page.click(f'.row[data-id="{session["id"]}"] .row-main')
 
     screen(page).to_contain_text("first-2")
     expect(page.get_by_role("radio", name="Both")).to_have_attribute("aria-checked", "true")
+    expect(page.locator("#chat .chat-text")).to_have_value("Draft for the first")
     assert (light["surface"], dark["surface"]) == ("rgb(17, 20, 24)", "rgb(11, 13, 16)")
     assert dark["line"] > light["line"]
     assert larger[0] < before[0]

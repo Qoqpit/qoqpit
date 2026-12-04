@@ -132,11 +132,14 @@ export function errorText(error) {
 }
 
 export class Sidebar {
-  constructor({ kernel, root, storage, onChoose }) {
+  // `onChoose` learns of the session to show on every drawing; `onPick` only when the
+  // person, or a screen on their behalf, picks one.
+  constructor({ kernel, root, storage, onChoose, onPick = () => {} }) {
     this.kernel = kernel;
     this.root = root;
     this.storage = storage;
     this.onChoose = onChoose;
+    this.onPick = onPick;
     this.list = new SessionList();
     this.names = { harnesses: new Map(), places: new Map() };
     this.choice = storage.getItem(CHOSEN);
@@ -186,6 +189,7 @@ export class Sidebar {
   choose(id) {
     this.choice = id;
     this.storage.setItem(CHOSEN, id);
+    this.onPick(id);
     this.draw();
   }
 

@@ -1,26 +1,32 @@
 // The page: the API client, the sidebar, the main area with its chat and terminal views,
-// and the settings, put together.
+// the plugins' screens and the settings, put together.
 
 import { KernelClient, apiAddress, deviceId, pageStorage } from './api.js';
 import { followAppearance } from './appearance.js';
 import { ChatView } from './chat.js';
 import { CHAT_TOPICS } from './chat-model.js';
 import { MainArea } from './main-area.js';
+import { PluginList } from './plugin-list.js';
+import { LIMITS, ScreenHost, refusalError } from './screen-host.js';
+import { SCREEN_TOPICS, Screens } from './screens.js';
 import { SETTINGS_TOPICS, SettingStore } from './settings-store.js';
 import { SettingsWindow } from './settings-window.js';
 import { Sidebar, TOPICS } from './sidebar.js';
 import { TERMINAL_TOPICS, TerminalView } from './terminal.js';
 
+const MESSAGE_TIME = 5000;
+
 const storage = pageStorage();
 const device = deviceId(storage);
 const kernel = new KernelClient({
   url: apiAddress(location),
-  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS],
+  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS],
   device,
 });
 const store = new SettingStore({ kernel, device });
 followAppearance(store, storage);
 const settings = new SettingsWindow({ store, root: document.body, opener: document.getElementById('open-settings') });
+settings.addPage(new PluginList({ kernel, refresh: () => settings.refresh('plugins') }).page());
 const chat = new ChatView({
   kernel,
   root: document.getElementById('chat'),
@@ -29,11 +35,36 @@ const chat = new ChatView({
 });
 const terminal = new TerminalView({ kernel, root: document.getElementById('terminal') });
 const main = new MainArea({ root: document.body, storage, chat, terminal });
+const toast = document.getElementById('toast');
+let hideToast = null;
+
+// What a screen may ask of the page. A message names the screen it comes from, so that no
+// screen speaks as the page.
+const host = new ScreenHost({
+  kernel,
+  requests: {
+    selectSession: ({ id }) => {
+      if (sidebar.list.get(id) === null) throw refusalError('No such session');
+      sidebar.choose(id);
+    },
+    showMessage: ({ text }, screen) => {
+      toast.textContent = `${screen.title}: ${text}`;
+      toast.hidden = false;
+      clearTimeout(hideToast);
+      hideToast = setTimeout(() => { toast.hidden = true; }, MESSAGE_TIME);
+    },
+  },
+});
+const screens = new Screens({ kernel, host, main, root: document.body, storage });
 const sidebar = new Sidebar({
   kernel,
   root: document.body,
   storage,
-  onChoose: (session) => main.show(session, sidebar.harnesses ?? []),
+  onChoose: (session) => {
+    main.show(session, sidebar.harnesses ?? []);
+    host.setSession(session);
+  },
+  onPick: () => screens.open(null),
 });
 
 const connection = document.getElementById('connection');
@@ -46,3 +77,4 @@ kernel.onStatus((status) => {
 main.show(null);
 sidebar.draw();
 kernel.start();
+setInterval(() => host.check(), LIMITS.tick);

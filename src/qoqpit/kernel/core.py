@@ -31,6 +31,7 @@ from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.model_sources import MODEL_SOURCES, OwnLogin
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
 from qoqpit.kernel.prices import PriceSource
+from qoqpit.kernel.screens import declare as declare_screens
 from qoqpit.kernel.session_kinds import SessionKinds
 from qoqpit.kernel.session_methods import declare as declare_sessions
 from qoqpit.kernel.session_sources import SessionSources
@@ -218,6 +219,7 @@ class Kernel:
         )
         declare_chats(self.table.namespace("kernel"), self.sessions)
         declare_sources(self.table.namespace("kernel"), self.sources)
+        declare_screens(self.table.namespace("kernel"), self.contributions)
 
     def _declare_own(self) -> None:
         kernel, rpc = self.table.namespace("kernel"), self.table.namespace("rpc")

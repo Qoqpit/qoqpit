@@ -18,6 +18,7 @@
     <span class="brand">Qoqpit</span>
     <button type="button" class="icon" id="new-session" title="New session" aria-label="New session"></button>
   </div>
+  <nav class="screens" id="screens" data-slot="screens" aria-label="Screens" hidden></nav>
   <div class="side-head">
     <h2>Sessions</h2>
     <span class="count" id="session-count"></span>
@@ -38,7 +39,9 @@
     <section class="terminal" id="terminal" data-slot="terminal" aria-label="Terminal" hidden></section>
     <section class="note" data-slot="note" aria-label="Note" hidden></section>
   </div>
+  <section class="screen" id="screen" data-slot="screen" hidden></section>
 </main>
+<p class="toast" id="toast" role="status" hidden></p>
 <dialog class="dialog" id="create-dialog" aria-labelledby="create-title">
   <form method="dialog" id="create-form">
     <h2 id="create-title">New session</h2>

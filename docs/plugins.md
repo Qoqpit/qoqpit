@@ -1,6 +1,6 @@
 # Writing a plugin
 
-A plugin adds to Qoqpit without changing the kernel. This guide shows the kinds of contribution delivered so far: **kinds of agents**, given in both ways a plugin can give things, by files and by Python code, and **places of work** and **model sources**, given by code. It is all you need to read, except for a harness, which has a guide of its own: [Writing a harness plugin](harnesses.md).
+A plugin adds to Qoqpit without changing the kernel. This guide shows the kinds of contribution delivered so far: **kinds of agents**, given in both ways a plugin can give things, by files and by Python code, **places of work** and **model sources**, given by code, and **screens**, given by files. It is all you need to read, except for a harness, which has a guide of its own: [Writing a harness plugin](harnesses.md).
 
 ## Where plugins live
 
@@ -24,6 +24,8 @@ module = "plugin.py"          # optional: a Python file in this folder, with set
 [contributes.agent-kinds]     # one table per kind the plugin gives
 files = ["agents/*.md"]       # optional: files read as contributions of the kind
 ```
+
+Screens are written in the manifest itself, with the folder of the plugin's static files; see [A screen, by files](#a-screen-by-files).
 
 A plugin's module may only contribute the kinds named under `contributes`.
 
@@ -190,6 +192,142 @@ The kernel gives one source itself, `own`, the harness's own login: it adds noth
 
 A session is created with a source and a model (`kernel.sessions.create`, `source` and `model`), by default those of the settings `kernel.sessions.source` and `kernel.sessions.model`, and is resumed with the same ones. `kernel.modelSources.list` offers the sources of a harness for a new session in a place, each with its models and its check. A session shows the model that wrote its newest reply (`answered`), and while that is another model than the one asked for, a warning naming both.
 
+## A screen, by files
+
+A screen is a page of the plugin's own, shown in the page of Qoqpit in one of two places: a **tab in the sidebar** (`place = "sidebar"`), which opens the screen in the main area, or a **view of the chosen session** (`place = "session"`), offered beside its chat. A screen is plain HTML, CSS and JavaScript among the plugin's static files, the folder `static` names; the kernel serves them at `/plugins/<plugin id>/` while the plugin is enabled, and only files ending in `.html`, `.css`, `.js`, `.mjs`, `.json`, `.svg`, `.png`, `.jpg`, `.webp` and `.woff2`. Each screen is declared in the manifest: an `id` unique among every plugin's screens, a `title` of one line, an optional `icon` (an SVG drawing among the static files, drawn in the colour of the text around it), its `place` and its `entry`, the HTML file the screen opens.
+
+```toml overview/plugin.toml
+id = "overview"
+name = "Overview"
+version = "0.1.0"
+api = "v1"
+description = "A tab listing every session, and a view of the chosen one."
+static = "web"
+
+[[contributes.screens.entries]]
+id = "overview"
+title = "Overview"
+icon = "overview.svg"
+place = "sidebar"
+entry = "overview.html"
+
+[[contributes.screens.entries]]
+id = "overview-details"
+title = "Details"
+place = "session"
+entry = "details.html"
+```
+
+A screen runs in a frame of its own, sandboxed: it cannot read or restyle the page, and an error in it leaves the rest of the page working, as does an endless loop where the browser runs the frame in a process of its own, as desktop Chrome does. A screen connects to the page through the client; one that has not connected ten seconds after it was shown, or stops answering for ten seconds, is closed with its reason and a button that loads it again. It loads only its own plugin's files and the client module: no inline scripts or styles, no other plugin's files, nothing from another site. A plugin that needs another site names it in the manifest, `sites = ["https://cdn.example.com"]`; such a plugin starts disabled until the person enables it.
+
+A screen reaches the kernel only through the public API, by the client module the kernel serves at `/screen-client.js`. `await connect()` gives the client:
+
+- `call(method, params)` calls a method of the public API, the kernel's or a plugin's, and rejects with a `ScreenError` (`code`, `message`, `reason`);
+- `on(topic, handler)` subscribes to an event topic; `onReady(handler)` is called after the page connected to the kernel again, when events may have been missed;
+- `session`, the chosen session or null, and `onSession(handler)` for its changes;
+- `theme`, `{ name, tokens }`, and `onTheme(handler)`. The client gives the screen's document the page's theme: `data-theme` on its root element and every token of the page as a custom property, so `var(--surface)`, `var(--text)` and `var(--font-sans)` follow the page in the light and the dark theme and its text size;
+- `selectSession(id)`, `openNote(id)` and `showMessage(text)`, the only things a screen may ask of the page. A message is shown with the screen's title.
+
+```html overview/web/overview.html
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Overview</title>
+<link rel="stylesheet" href="screen.css">
+<script type="module" src="overview.js"></script>
+</head>
+<body>
+<h1>Every session</h1>
+<ul id="sessions"></ul>
+</body>
+</html>
+```
+
+```javascript overview/web/overview.js
+import { connect } from '/screen-client.js';
+
+const qoqpit = await connect();
+const list = document.getElementById('sessions');
+
+async function draw() {
+  const { sessions } = await qoqpit.call('kernel.sessions.list');
+  list.replaceChildren(...sessions.map((session) => {
+    const button = document.createElement('button');
+    button.textContent = `${session.name}: ${session.state}`;
+    button.addEventListener('click', () => qoqpit.selectSession(session.id));
+    const item = document.createElement('li');
+    item.append(button);
+    return item;
+  }));
+}
+
+await qoqpit.on('kernel.sessions.changed', draw);
+qoqpit.onReady(draw);
+await draw();
+```
+
+```html overview/web/details.html
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Details</title>
+<link rel="stylesheet" href="screen.css">
+<script type="module" src="details.js"></script>
+</head>
+<body>
+<h1 id="name">No session chosen</h1>
+<p id="folder"></p>
+<button type="button" id="tell">Tell me the folder</button>
+</body>
+</html>
+```
+
+```javascript overview/web/details.js
+import { connect } from '/screen-client.js';
+
+const qoqpit = await connect();
+
+async function draw(chosen) {
+  if (chosen === null) return;
+  const session = await qoqpit.call('kernel.sessions.get', { id: chosen.id });
+  document.getElementById('name').textContent = session.name;
+  document.getElementById('folder').textContent = session.folder;
+}
+
+document.getElementById('tell').addEventListener('click', () => {
+  if (qoqpit.session) qoqpit.showMessage(`The folder is ${qoqpit.session.folder}`);
+});
+qoqpit.onSession(draw);
+await draw(qoqpit.session);
+```
+
+```css overview/web/screen.css
+body {
+  margin: 0;
+  padding: var(--space-9);
+  background: var(--surface);
+  color: var(--text);
+  font: var(--text-base) / var(--leading) var(--font-sans);
+}
+h1 { margin: 0 0 var(--space-6); font-size: var(--text-xl); }
+ul { margin: 0; padding: 0; list-style: none; }
+button {
+  font: inherit;
+  margin: var(--space-1) 0;
+  padding: var(--space-3) var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+```
+
+```svg overview/web/overview.svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+```
+
 ## The plugin's own methods and events
 
 `plugin.method(name)` declares the method `<plugin id>.<name>` in the public API, here `standup.questions`. The handler takes one parameter, an `ApiModel` with the named params (`NoParams` for none, named `_params` since it is unused), and returns the result type; its type hints are the method's types and its docstring's first paragraph is the method's summary. Add a second parameter `caller: Caller` when the method needs to know its caller. Raise `RpcError(code, message)` for an error the caller should see.
@@ -243,7 +381,7 @@ While the plugin is disabled, its settings are not listed; their stored values c
 
 ## Enabling and disabling
 
-`kernel.plugins.list` lists every plugin found, with its state (`enabled`, `disabled` or `failed`), the reason for a failure, and what it gives. `kernel.plugins.disable` withdraws its contributions, methods and topics at once; `kernel.plugins.enable` reads it from its folder again and brings them back, so a fixed plugin can be enabled without a restart. Each change is published on `kernel.plugins.changed`. The kernel keeps a plugin's enabled state in its setting `<plugin id>.enabled`, so a disabled plugin stays disabled after a restart; a write of that setting through `kernel.settings.set` takes effect at the next start.
+`kernel.plugins.list` lists every plugin found, with its state (`enabled`, `disabled` or `failed`), the reason for a failure, the kinds its manifest names and what it gives; the page shows the same list in its settings window, with a switch for each plugin. `kernel.plugins.disable` withdraws its contributions, methods and topics at once; `kernel.plugins.enable` reads it from its folder again and brings them back, so a fixed plugin can be enabled without a restart. Each change is published on `kernel.plugins.changed`. The kernel keeps a plugin's enabled state in its setting `<plugin id>.enabled`, so a disabled plugin stays disabled after a restart; a write of that setting through `kernel.settings.set` takes effect at the next start.
 
 ## Testing a kind of agent
 

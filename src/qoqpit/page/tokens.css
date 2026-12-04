@@ -76,6 +76,8 @@
   --settings-nav-width: 240px;
   --settings-page-width: 720px;
   --settings-control-width: 260px;
+  --screen-icon: 16px;
+  --toast-width: 420px;
 }
 
 :root[data-theme="dark"] {

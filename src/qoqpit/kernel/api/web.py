@@ -22,8 +22,10 @@ from starlette.websockets import WebSocket, WebSocketClose
 
 from qoqpit.kernel.api.events import Connection
 from qoqpit.kernel.api.rpc import answer_text
+from qoqpit.kernel.api.screen_files import screen_files
 from qoqpit.kernel.api.table import API_VERSION, Caller
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.screens import CLIENT, FILES
 
 log = logging.getLogger(__name__)
 
@@ -38,13 +40,16 @@ PAGE = Path(str(files("qoqpit") / "page"))
 PAGE_POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; "
     "style-src-elem 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; "
-    "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
-    "frame-ancestors 'none'"
+    "img-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; "
+    "form-action 'none'; frame-ancestors 'none'"
 )
-"""The page loads its own files and reaches the kernel's API only. The terminal view needs
-inline styles, which xterm.js writes as it draws: `<style>` elements for its cells and the
-colours of its theme (`style-src-elem`), and a `style` attribute on every cell drawn in a
-24-bit colour (`style-src-attr`). Scripts and connections stay the page's own."""
+"""The page loads its own files, frames the plugins' screens and reaches the kernel's API
+only. The terminal view needs inline styles, which xterm.js writes as it draws: `<style>`
+elements for its cells and the colours of its theme (`style-src-elem`), and a `style`
+attribute on every cell drawn in a 24-bit colour (`style-src-attr`). Scripts and
+connections stay the page's own."""
+OPAQUE = "null"
+"""The origin a sandboxed frame, such as a plugin's screen, sends."""
 PAGE_SUFFIXES = frozenset({".html", ".css", ".js", ".svg"})
 
 
@@ -52,10 +57,21 @@ def page_origins(port: int) -> frozenset[str]:
     return frozenset({f"http://127.0.0.1:{port}", f"http://localhost:{port}"})
 
 
+def _screen_read(scope: Scope) -> bool:
+    path: str = scope["path"]
+    return (
+        scope["type"] == "http"
+        and scope["method"] in ("GET", "HEAD")
+        and (path.startswith(FILES) or path == CLIENT)
+    )
+
+
 class SameOrigin:
     """Refuse browser requests and WebSocket handshakes from any page but the kernel's.
 
-    Requests without an `Origin` come from programs, not pages, and are let in.
+    Requests without an `Origin` come from programs, not pages, and are let in. A screen
+    in its sandboxed frame has no origin of its own (`null`): it may read the screens'
+    static files and the client module, and reaches nothing else, the API included.
     """
 
     def __init__(self, app: ASGIApp, origins: Iterable[str]) -> None:
@@ -65,6 +81,9 @@ class SameOrigin:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] in ("http", "websocket"):
             origin = Headers(scope=scope).get("origin")
+            if origin == OPAQUE and _screen_read(scope):
+                await self.app(scope, receive, partial(_shared_with_screens, send))
+                return
             if origin is not None and origin not in self.origins:
                 refusal: ASGIApp
                 if scope["type"] == "http":
@@ -74,6 +93,13 @@ class SameOrigin:
                 await refusal(scope, receive, send)
                 return
         await self.app(scope, receive, send)
+
+
+async def _shared_with_screens(send: Send, message: Message) -> None:
+    if message["type"] == "http.response.start":
+        headers = [*message.get("headers", []), (b"access-control-allow-origin", OPAQUE.encode())]
+        message = {**message, "headers": headers}
+    await send(message)
 
 
 class PageFiles:
@@ -172,6 +198,11 @@ def create_app(kernel: Kernel, port: int) -> Starlette:
         routes=[
             Route(HTTP_PATH, call, methods=["POST"]),
             WebSocketRoute(WEBSOCKET_PATH, connect),
+            Route(
+                FILES + "{plugin}/{path:path}",
+                screen_files(kernel.plugins),
+                methods=["GET", "HEAD"],
+            ),
             Mount("/", PageFiles(PAGE)),
         ],
         middleware=[Middleware(SameOrigin, origins=page_origins(port))],

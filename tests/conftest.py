@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser, sync_playwright
+from playwright.sync_api import Browser, Playwright, sync_playwright
 
 from tests.kernel import QOQPIT, Kernel, StartKernel, free_port, wait_until_listening
 
@@ -70,10 +70,27 @@ def no_tmux_of_the_person(
     monkeypatch.setenv("TMUX_TMPDIR", str(tmp_path))
 
 
+ISOLATED = ["--site-per-process", "--enable-features=IsolateSandboxedIframes"]
+
+
 @pytest.fixture(scope="module")
-def browser() -> Iterator[Browser]:
-    """A headless Chromium for a module's page tests; each test opens its own context."""
+def playwright() -> Iterator[Playwright]:
     with sync_playwright() as playwright:
-        chromium = playwright.chromium.launch()
-        yield chromium
-        chromium.close()
+        yield playwright
+
+
+@pytest.fixture(scope="module")
+def browser(playwright: Playwright) -> Iterator[Browser]:
+    """A headless Chromium for a module's page tests; each test opens its own context."""
+    chromium = playwright.chromium.launch()
+    yield chromium
+    chromium.close()
+
+
+@pytest.fixture(scope="module")
+def isolated_browser(playwright: Playwright) -> Iterator[Browser]:
+    """A headless Chromium that keeps sites and sandboxed frames in processes of their own,
+    as a person's desktop Chrome does; headless Chromium shares one process otherwise."""
+    chromium = playwright.chromium.launch(args=ISOLATED)
+    yield chromium
+    chromium.close()

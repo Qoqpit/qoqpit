@@ -25,6 +25,7 @@ from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.model_sources import MODEL_SOURCES
 from qoqpit.kernel.places import PLACES
+from qoqpit.kernel.screens import SCREENS, SITE
 from qoqpit.kernel.settings import Setting
 
 if TYPE_CHECKING:
@@ -38,7 +39,7 @@ RESERVED = {"kernel", "rpc"}
 ENABLED = "enabled"
 """The setting `<plugin id>.enabled`, kept by the kernel: whether the plugin starts enabled."""
 KINDS: dict[str, Kind[Any]] = {
-    kind.name: kind for kind in (AGENT_KINDS, PLACES, HARNESSES, MODEL_SOURCES)
+    kind.name: kind for kind in (AGENT_KINDS, PLACES, HARNESSES, MODEL_SOURCES, SCREENS)
 }
 
 State = Literal["enabled", "disabled", "failed"]
@@ -55,6 +56,8 @@ class KindContribution(BaseModel):
 
     files: list[str] = Field(default_factory=list)
     """Patterns of files in the plugin folder, read as contributions of this kind."""
+    entries: list[dict[str, Any]] = Field(default_factory=list)
+    """Contributions of this kind written in the manifest itself."""
 
     @field_validator("files")
     @classmethod
@@ -76,6 +79,11 @@ class Manifest(BaseModel):
     """A Python file in the plugin folder whose `setup(plugin)` is called."""
     contributes: dict[str, KindContribution] = Field(default_factory=dict)
     """What the plugin gives, by kind; a module may only give the kinds named here."""
+    static: str | None = None
+    """A folder in the plugin folder whose files the kernel serves at /plugins/<id>/."""
+    sites: list[str] = Field(default_factory=list)
+    """Outside sites the plugin's screens may load from; a plugin that names any starts
+    disabled until the person enables it."""
 
     @field_validator("id")
     @classmethod
@@ -100,7 +108,22 @@ class Manifest(BaseModel):
         for name, contribution in contributes.items():
             if contribution.files and KINDS[name].from_file is None:
                 raise ValueError(f"{name} are not given by files")
+            if contribution.entries and KINDS[name].from_entry is None:
+                raise ValueError(f"{name} are not written in the manifest")
         return contributes
+
+    @field_validator("static")
+    @classmethod
+    def _static_inside(cls, static: str | None) -> str | None:
+        return None if static is None else _relative(static)
+
+    @field_validator("sites")
+    @classmethod
+    def _sites(cls, sites: list[str]) -> list[str]:
+        for site in sites:
+            if not SITE.fullmatch(site):
+                raise ValueError(f"{site!r} is not https://host or https://host:port")
+        return sites
 
     @field_validator("module")
     @classmethod
@@ -117,6 +140,10 @@ class PluginInfo(ApiModel):
     built_in: bool
     state: State
     reason: str | None = None
+    kinds: list[str] = Field(default_factory=list)
+    """The kinds its manifest names, once the manifest was read."""
+    sites: list[str] = Field(default_factory=list)
+    """The outside sites its screens may load from."""
     contributes: dict[str, list[str]] = Field(default_factory=dict)
     """While enabled: the ids it gives, by kind."""
     methods: list[str] = Field(default_factory=list)
@@ -150,17 +177,32 @@ def _within(folder: Path, path: Path) -> Path:
     return path
 
 
+def _static(folder: Path, manifest: Manifest) -> Path | None:
+    if manifest.static is None:
+        return None
+    path = folder / manifest.static
+    if not path.resolve().is_relative_to(folder.resolve()) or not path.is_dir():
+        raise ValueError(f"static: {path} is not a folder inside the plugin folder")
+    return path
+
+
 def _prepare(folder: Path) -> Prepared:
     file = folder / MANIFEST
     try:
         manifest = Manifest.model_validate(tomllib.loads(file.read_text(encoding="utf-8")))
     except (OSError, ValueError) as error:
         raise ValueError(f"{file}: {_reason(error)}") from None
+    static = _static(folder, manifest)
     files: dict[str, list[Any]] = {}
     for name, contribution in manifest.contributes.items():
-        read = KINDS[name].from_file
+        kind = KINDS[name]
+        read, entry = kind.from_file, kind.from_entry
         paths = sorted({path for pattern in contribution.files for path in folder.glob(pattern)})
         files[name] = [read(_within(folder, path)) for path in paths if read is not None]
+        try:
+            files[name] += [entry(item, static) for item in contribution.entries if entry]
+        except ValueError as error:
+            raise ValueError(f"{file}: contributes.{name}: {_reason(error)}") from None
     code = None
     if manifest.module is not None:
         path = _within(folder, folder / manifest.module)
@@ -268,6 +310,8 @@ class Record:
             built_in=self.built_in,
             state=self.state,
             reason=self.reason,
+            kinds=sorted(manifest.contributes) if manifest else [],
+            sites=manifest.sites if manifest else [],
             contributes=contributes,
             methods=plugin.methods if plugin else [],
         )
@@ -304,6 +348,18 @@ class Plugins:
             if (folder / MANIFEST).is_file()
         ]
 
+    def static(self, id: str) -> tuple[Path, list[str]] | None:
+        """The folder of an enabled plugin's static files and its outside sites; None when
+        the plugin is not enabled or has no static files. Reads the disk."""
+        record = self.records.get(id)
+        manifest = None if record is None or record.state != "enabled" else record.manifest
+        if record is None or manifest is None or manifest.static is None:
+            return None
+        folder = record.folder / manifest.static
+        if not folder.resolve().is_relative_to(record.folder.resolve()):
+            return None
+        return folder, manifest.sites
+
     def record(self, id: str) -> Record:
         record = self.records.get(id)
         if record is None:
@@ -319,7 +375,11 @@ class Plugins:
                     del self.records[id]
                     self.records[record.id] = record
                 if record.manifest is not None:
-                    await self._kernel.settings.reset(self._enabled(record.manifest).key)
+                    enabled = self._enabled(record.manifest)
+                    if enabled.default:
+                        await self._kernel.settings.reset(enabled.key)
+                    else:
+                        await self._kernel.settings.write(enabled.key, value=True)
             return record.info()
 
     async def disable(self, id: str) -> PluginInfo:
@@ -343,7 +403,7 @@ class Plugins:
         enabled = Setting(
             name=ENABLED,
             value_type=bool,
-            default=True,
+            default=not manifest.sites,
             label="Enabled",
             description=f"Whether {manifest.name} is enabled when the kernel starts. "
             "kernel.plugins.enable and kernel.plugins.disable change it and the plugin at once.",

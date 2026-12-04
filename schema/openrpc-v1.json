@@ -921,6 +921,13 @@
             "title": "Id",
             "type": "string"
           },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
           "methods": {
             "items": {
               "type": "string"
@@ -943,6 +950,13 @@
             ],
             "default": null,
             "title": "Reason"
+          },
+          "sites": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sites",
+            "type": "array"
           },
           "state": {
             "enum": [
@@ -1037,6 +1051,73 @@
           "output"
         ],
         "title": "Rates",
+        "type": "object"
+      },
+      "ScreenInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "place": {
+            "enum": [
+              "sidebar",
+              "session"
+            ],
+            "title": "Place",
+            "type": "string"
+          },
+          "plugin": {
+            "title": "Plugin",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "plugin",
+          "title",
+          "place",
+          "address",
+          "icon"
+        ],
+        "title": "ScreenInfo",
+        "type": "object"
+      },
+      "ScreenList": {
+        "additionalProperties": false,
+        "properties": {
+          "screens": {
+            "items": {
+              "$ref": "#/components/schemas/ScreenInfo"
+            },
+            "title": "Screens",
+            "type": "array"
+          }
+        },
+        "required": [
+          "screens"
+        ],
+        "title": "ScreenList",
         "type": "object"
       },
       "Sender": {
@@ -2458,6 +2539,18 @@
         }
       },
       "summary": "A model's list price per million tokens of each kind, and where it comes from: the person's prices in settings, else, with `source` and `harness`, that model source's prices, else the table shipped with the kernel."
+    },
+    {
+      "name": "kernel.screens.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ScreenList"
+        }
+      },
+      "summary": "The screens of the enabled plugins, by id; kernel.plugins.changed tells when they may have changed."
     },
     {
       "name": "kernel.sessions.chat",
