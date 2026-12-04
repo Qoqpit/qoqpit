@@ -191,6 +191,12 @@ class HarnessSession(Protocol):
         """Stop the agent's current turn; nothing when it is not working."""
         ...
 
+    async def end(self) -> None:
+        """End the agent's program, returning once it has ended, when the state is
+        `ended`; nothing once it has. `HarnessError` when it cannot be ended. The kernel
+        ends an agent that runs in a terminal by ending the terminal."""
+        ...
+
 
 @runtime_checkable
 class Harness(Protocol):

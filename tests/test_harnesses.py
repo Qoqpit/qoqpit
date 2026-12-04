@@ -84,9 +84,9 @@ async def test_a_fake_launch_names_the_model_and_the_resumed_conversation() -> N
 
     launch = await FakeHarness().launch(request, FakePlace())
 
-    assert launch.command[-2:] == ["--model", "fake-large"]
+    assert launch.command[-3:] == ["--resume", "--model", "fake-large"]
     assert launch.conversation == "earlier"
-    assert launch.environment == {"FAKE_SESSION": "s1"}
+    assert launch.environment["FAKE_SESSION"] == "s1"
 
 
 def test_an_agent_waits_for_something_exactly_while_it_is_waiting() -> None:

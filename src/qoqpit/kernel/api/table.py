@@ -20,6 +20,8 @@ METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 NEEDS_WEBSOCKET = -32000
+REFUSED = -32004
+"""Understood, but refused in the current state; the error's data says why, in `reason`."""
 
 NAMESPACE = re.compile(r"[a-z][a-z0-9-]*")
 SHORT_NAME = re.compile(r"[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*")

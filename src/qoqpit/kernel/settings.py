@@ -1,9 +1,6 @@
 """Settings: each one declared once, kept in one store, read and written through the API."""
 
-import json
 import logging
-import os
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -13,6 +10,7 @@ import anyio.to_thread
 from pydantic import ConfigDict, JsonValue, StringConstraints, TypeAdapter, ValidationError
 
 from qoqpit.kernel.api.table import INVALID_PARAMS, NAMESPACE, SHORT_NAME, ApiModel, RpcError
+from qoqpit.kernel.data import read_json, write_json
 
 log = logging.getLogger(__name__)
 
@@ -262,7 +260,7 @@ class Settings:
 
 
 def _load(data: Path) -> Stored:
-    settings, secrets = _read(data / SETTINGS_FILE), _read(data / SECRETS_FILE)
+    settings, secrets = read_json(data / SETTINGS_FILE), read_json(data / SECRETS_FILE)
     shared, devices = settings.get("shared", {}), settings.get("devices", {})
     if not isinstance(shared, dict) or not isinstance(devices, dict):
         shared, devices = {}, {}
@@ -271,40 +269,9 @@ def _load(data: Path) -> Stored:
     return Stored(shared, devices, secrets)
 
 
-def _read(path: Path) -> dict[str, Any]:
-    try:
-        content = json.loads(path.read_bytes())
-    except FileNotFoundError:
-        return {}
-    except ValueError:
-        content = None
-    if isinstance(content, dict):
-        return content
-    aside = path.with_name(path.name + ".unreadable")
-    path.replace(aside)
-    log.warning("%s is not a settings file; it was moved to %s", path, aside.name)
-    return {}
-
-
 def _save_settings(data: Path, stored: Stored) -> None:
-    _write(data / SETTINGS_FILE, {"shared": stored.shared, "devices": stored.devices})
+    write_json(data / SETTINGS_FILE, {"shared": stored.shared, "devices": stored.devices})
 
 
 def _save_secrets(data: Path, stored: Stored) -> None:
-    _write(data / SECRETS_FILE, stored.secrets)
-
-
-def _write(path: Path, content: dict[str, Any]) -> None:
-    """Replace `path` with `content` as a whole: a reader sees the old file or the new one."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    temporary = Path(name)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-            json.dump(content, file, indent=2, sort_keys=True)
-            file.flush()
-            os.fsync(file.fileno())
-        temporary.replace(path)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
+    write_json(data / SECRETS_FILE, stored.secrets)

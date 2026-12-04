@@ -123,8 +123,8 @@ def create_app(kernel: Kernel, port: int) -> Starlette:
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: Starlette) -> AsyncIterator[None]:
-        await kernel.start()
-        yield
+        async with kernel.running():
+            yield
 
     return Starlette(
         lifespan=lifespan,

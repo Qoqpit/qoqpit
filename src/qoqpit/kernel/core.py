@@ -1,5 +1,7 @@
 """The kernel: its method table, its events and its own methods."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -23,6 +25,8 @@ from qoqpit.kernel.api.table import (
 from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
+from qoqpit.kernel.session_methods import declare as declare_sessions
+from qoqpit.kernel.sessions import Sessions
 from qoqpit.kernel.settings import Device, SettingChanged, SettingInfo, Settings
 from qoqpit.kernel.terminals import CHANGED, Terminals
 
@@ -141,6 +145,7 @@ class Kernel:
         )
         self.info = KernelInfo(name=NAME, version=version(NAME), api_version=API_VERSION)
         self.contributions = Contributions()
+        self.sessions = Sessions(data, self.contributions, self.events.publish)
         folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])
         self.plugins = Plugins(self, folders)
         self.terminals = Terminals(
@@ -154,6 +159,14 @@ class Kernel:
         if not self._started:
             self._started = True
             await self.plugins.start()
+
+    @asynccontextmanager
+    async def running(self) -> AsyncIterator[None]:
+        """Start, then keep the kernel's sessions open until the context ends; their
+        agents keep running after it, and are found again when the kernel next runs."""
+        await self.start()
+        async with self.sessions.running():
+            yield
 
     async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
         """Call a method in-process, as a client would; raise `RpcError` on an error."""
@@ -170,6 +183,7 @@ class Kernel:
         self._declare_agent_kinds()
         self._declare_harnesses()
         self.terminals.declare(self.table.namespace("kernel"))
+        declare_sessions(self.table.namespace("kernel"), self.sessions)
 
     def _declare_own(self) -> None:
         kernel, rpc = self.table.namespace("kernel"), self.table.namespace("rpc")

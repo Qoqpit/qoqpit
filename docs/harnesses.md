@@ -17,8 +17,9 @@ Whatever the source, these rules hold, and the contract suite checks them:
 - **Usage** is counted once per reply, whatever number of times the program reports it. The input the person sees is fresh input plus cache writes plus cache reads (`Usage.input`).
 - **A message** to an agent that is working is `queued`, otherwise `delivered`. The person's message appears in the conversation once, when the agent takes it, even where the program also records that it queued it.
 - **Stopping** ends the current turn; it does nothing when the agent is not working.
+- **Ending** ends the agent's program and returns once it has ended; it does nothing once it has. The kernel ends an agent that runs in a terminal by ending the terminal, so `end` matters most to a harness without one, which the kernel opens again to end it when it does not follow it.
 
-A harness reaches its place only through `Place`. Nothing outside harness plugins names a harness.
+The kernel's sessions run each launch as a terminal of the place, named after the session, when the harness declares a terminal, and open the session with that terminal's name in `Running.terminal`; after a restart they open it again with the same launch. A harness reaches its place only through `Place`. Nothing outside harness plugins names a harness.
 
 ## Where a harness takes things from
 
@@ -186,6 +187,13 @@ class LogAgentSession:
     async def stop(self) -> None:
         if self._states[-1].activity == "working":
             await self._type(ESCAPE)
+
+    async def end(self) -> None:
+        if self._states[-1].activity != "ended":
+            await self._type(b"/quit\r")
+            async for state in self.states():
+                if state.activity == "ended":
+                    return
 
     async def _type(self, data: bytes) -> None:
         async with self._place.attach(self._running.terminal or self._running.session) as terminal:

@@ -436,7 +436,7 @@ def test_a_failed_write_leaves_the_file_and_the_value_as_they_were(
     def full_disk(_descriptor: int) -> None:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr("qoqpit.kernel.settings.os.fsync", full_disk)
+    monkeypatch.setattr("qoqpit.kernel.data.os.fsync", full_disk)
     with pytest.raises(RpcError, match="Internal error"):
         anyio.run(kernel.call, "kernel.settings.set", params | {"value": 5})
 

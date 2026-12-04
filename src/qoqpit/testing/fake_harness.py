@@ -158,14 +158,14 @@ def now() -> datetime:
 class FakeSession:
     """One session of the fake harness: what it was told to produce, and what it was
     given. `received` holds every message sent to it and `stops` counts the times it
-    was told to stop while working."""
+    was told to stop while working; `conversation_id` is the conversation it reports."""
 
     def __init__(self, id: str, conversation: str, answer: Answer | None) -> None:
         self.id = id
         self.received: list[str] = []
         self.queue: list[str] = []
         self.stops = 0
-        self._conversation = conversation
+        self.conversation_id = conversation
         self._answer = answer
         self._events: Log[ConversationEvent] = Log()
         self._states: Log[AgentState] = Log()
@@ -234,6 +234,10 @@ class FakeSession:
         self.play(Takes(text), *self._answer(text))
 
     @property
+    def ended(self) -> bool:
+        return self._activity == "ended"
+
+    @property
     def _activity(self) -> Activity:
         return self._states.items[-1].activity
 
@@ -253,7 +257,7 @@ class FakeSession:
         return list(self._usage.values())
 
     async def conversation(self) -> str | None:
-        return self._conversation
+        return self.conversation_id
 
     async def send(self, text: str) -> Delivery:
         if self._activity == "ended":
@@ -272,10 +276,18 @@ class FakeSession:
             if self._answer is not None:
                 self.play(Interrupted())
 
+    async def end(self) -> None:
+        if not self.ended:
+            self.play(Ends())
+
 
 class FakeHarness:
     """A harness whose sessions do what the test plays, kept by session id so that a
-    session opened again delivers the same conversation."""
+    session opened again delivers the same conversation. A session that has ended and
+    is opened with a new launch, as a resumed one is, is a new agent.
+
+    `program`, when set, is what its launches run in place of `fake-agent`, for a test
+    whose place runs it."""
 
     def __init__(
         self,
@@ -287,6 +299,8 @@ class FakeHarness:
         self._id, self._name, self._capabilities = id, name, capabilities
         self._answer = answer
         self.sessions: dict[str, FakeSession] = {}
+        self.launches: dict[str, Launch] = {}
+        self.program: Sequence[str] | None = None
 
     @property
     def id(self) -> str:
@@ -308,17 +322,22 @@ class FakeHarness:
             raise ValueError(f"{self._id} cannot resume a conversation")
         conversation = request.resume or f"conversation-{request.session}"
         command = ["fake-agent", "--conversation", conversation]
+        if request.resume is not None:
+            command.append("--resume")
         if request.model is not None:
             command += ["--model", request.model]
-        return Launch(command, request.folder, {"FAKE_SESSION": request.session}, conversation)
+        environment = {"FAKE_SESSION": request.session, "FAKE_COMMAND": " ".join(command)}
+        return Launch(self.program or command, request.folder, environment, conversation)
 
     @asynccontextmanager
     async def open(self, running: Running, place: Place) -> AsyncIterator[FakeSession]:  # noqa: ARG002 - the fake reads nothing from the place
         session = self.sessions.get(running.session)
-        if session is None:
+        again = self.launches.get(running.session) == running.launch
+        if session is None or (session.ended and not again):
             conversation = running.launch.conversation or f"conversation-{running.session}"
             session = FakeSession(running.session, conversation, self._answer)
             self.sessions[running.session] = session
+            self.launches[running.session] = running.launch
         yield session
 
     def session(self, id: str) -> FakeSession:

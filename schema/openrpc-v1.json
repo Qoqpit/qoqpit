@@ -196,6 +196,69 @@
         "title": "ModelInfo",
         "type": "object"
       },
+      "NewSession": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "harness": {
+            "title": "Harness",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Kind"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Message"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^[^\\n]*\\S[^\\n]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        "required": [
+          "harness",
+          "place",
+          "folder"
+        ],
+        "title": "NewSession",
+        "type": "object"
+      },
       "NoParams": {
         "additionalProperties": false,
         "properties": {},
@@ -371,6 +434,203 @@
           "plugins"
         ],
         "title": "PluginList",
+        "type": "object"
+      },
+      "SessionId": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SessionId",
+        "type": "object"
+      },
+      "SessionInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "format": "date-time",
+            "title": "Active",
+            "type": "string"
+          },
+          "conversation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation"
+          },
+          "created": {
+            "format": "date-time",
+            "title": "Created",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "harness": {
+            "title": "Harness",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "starting",
+              "working",
+              "idle",
+              "waiting",
+              "interrupted",
+              "unknown",
+              "ended"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "terminal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminal"
+          },
+          "waitingFor": {
+            "anyOf": [
+              {
+                "enum": [
+                  "question",
+                  "permission"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Waitingfor"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "harness",
+          "place",
+          "kind",
+          "folder",
+          "conversation",
+          "terminal",
+          "created",
+          "active",
+          "state",
+          "since"
+        ],
+        "title": "SessionInfo",
+        "type": "object"
+      },
+      "SessionList": {
+        "additionalProperties": false,
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionInfo"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "title": "SessionList",
+        "type": "object"
+      },
+      "SessionName": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\n]*\\S[^\\n]*$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "SessionName",
+        "type": "object"
+      },
+      "SessionRemoved": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SessionRemoved",
         "type": "object"
       },
       "SettingChanged": {
@@ -1070,6 +1330,222 @@
       "summary": "Every plugin found, enabled, disabled or failed and why."
     },
     {
+      "name": "kernel.sessions.create",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "harness",
+          "required": true,
+          "schema": {
+            "title": "Harness",
+            "type": "string"
+          }
+        },
+        {
+          "name": "place",
+          "required": true,
+          "schema": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        {
+          "name": "folder",
+          "required": true,
+          "schema": {
+            "title": "Folder",
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^[^\\n]*\\S[^\\n]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          }
+        },
+        {
+          "name": "kind",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Kind"
+          }
+        },
+        {
+          "name": "message",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Message"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionInfo"
+        }
+      },
+      "summary": "Start a session: launch the harness's agent in the place and open it."
+    },
+    {
+      "name": "kernel.sessions.end",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionInfo"
+        }
+      },
+      "summary": "Stop a session's agent and keep its record, as ended."
+    },
+    {
+      "name": "kernel.sessions.get",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionInfo"
+        }
+      },
+      "summary": "One session."
+    },
+    {
+      "name": "kernel.sessions.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionList"
+        }
+      },
+      "summary": "Every session, the oldest first, ended ones too until they are removed."
+    },
+    {
+      "name": "kernel.sessions.remove",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "Remove an ended session's record."
+    },
+    {
+      "name": "kernel.sessions.rename",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\n]*\\S[^\\n]*$",
+            "title": "Name",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionInfo"
+        }
+      },
+      "summary": "Give a session the person's name for it."
+    },
+    {
+      "name": "kernel.sessions.resume",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionInfo"
+        }
+      },
+      "summary": "Start an interrupted session's agent again, in its own conversation, or follow it again when it is found to run after all."
+    },
+    {
       "name": "kernel.settings.get",
       "paramStructure": "by-name",
       "params": [
@@ -1623,6 +2099,20 @@
           "$ref": "#/components/schemas/PluginInfo"
         },
         "summary": "A plugin was enabled, disabled or failed."
+      },
+      {
+        "name": "kernel.sessions.changed",
+        "payload": {
+          "$ref": "#/components/schemas/SessionInfo"
+        },
+        "summary": "A session was created, renamed, resumed or ended, or its state changed."
+      },
+      {
+        "name": "kernel.sessions.removed",
+        "payload": {
+          "$ref": "#/components/schemas/SessionRemoved"
+        },
+        "summary": "An ended session's record was removed."
       },
       {
         "name": "kernel.settings.changed",

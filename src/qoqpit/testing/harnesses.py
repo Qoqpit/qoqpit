@@ -412,6 +412,22 @@ class HarnessContract:
                 await session.send(ALSO)
 
     @pytest.mark.anyio
+    async def test_ending_the_agent_ends_it_once(
+        self, harness: Harness, place: Place, drive: Drive
+    ) -> None:
+        async with self.started(harness, place, drive) as (session, driver):
+            await driver.play(Takes(FIX), Says("Fixed.", usage("r1")), Finishes())
+            await until(session, "idle")
+
+            async with anyio.create_task_group() as tasks:
+                tasks.start_soon(session.end)
+                await driver.play(Ends())
+            await until(session, "ended")
+            await session.end()
+
+            assert (await session.state()).activity == "ended"
+
+    @pytest.mark.anyio
     async def test_each_state_says_when_it_began(
         self, harness: Harness, place: Place, drive: Drive
     ) -> None:
