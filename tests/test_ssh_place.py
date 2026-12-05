@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from qoqpit.kernel.api.table import INPUT_UNCERTAIN, RpcError
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.places import (
     PLACES,
@@ -25,7 +26,7 @@ from qoqpit.kernel.places import (
     TerminalSpec,
 )
 from qoqpit.testing.places import POLISH, read_until
-from tests.ssh_place import Computer, computer, connected, force_shell, script
+from tests.ssh_place import Computer, GatedEnter, computer, connected, force_shell, script
 
 pytestmark = pytest.mark.anyio
 STAND_IN = Path(__file__).with_name("claude_stand_in.py")
@@ -66,7 +67,12 @@ async def start_sessions(kernel: Kernel) -> list[str]:
 
 
 async def conversation(kernel: Kernel, id: str, *messages: str) -> list[str]:
-    await kernel.call("kernel.sessions.send", {"id": id, "text": messages[-1]})
+    sent = await kernel.call("kernel.sessions.send", {"id": id, "text": messages[-1]})
+    assert sent["delivery"] == "delivered"
+    return [event["id"] for event in (await observed_chat(kernel, id, *messages))["events"]]
+
+
+async def observed_chat(kernel: Kernel, id: str, *messages: str) -> dict[str, Any]:
     expected = [text for message in messages for text in (message, f"Echo: {message}")]
     async with asyncio.timeout(WAIT):
         while True:
@@ -74,7 +80,7 @@ async def conversation(kernel: Kernel, id: str, *messages: str) -> list[str]:
             events = result["events"]
             if len(events) >= len(expected):
                 assert [event["text"] for event in events] == expected
-                return [event["id"] for event in events]
+                return dict(result)
             await asyncio.sleep(0.03)
 
 
@@ -182,9 +188,10 @@ async def drop(
 
 
 async def test_three_terminals_two_conversations_share_one_connection_across_a_drop(
-    remote: Computer, tmp_path: Path
+    remote: Computer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stand_in(remote)
+    gate = GatedEnter(remote, "Też wróciła", monkeypatch)
     async with connected(tmp_path / "kernel", remote) as (kernel, place):
         sessions = await start_sessions(kernel)
         await place.start(TerminalSpec("mailbox", ["cat"]))
@@ -193,6 +200,41 @@ async def test_three_terminals_two_conversations_share_one_connection_across_a_d
             await view.send("terminal to zachował\r".encode())
             await read_until(view, "terminal to zachował")
         await exercise_reconnect(kernel, place, remote, sessions)
+    assert gate.released_by == "output"
+    assert remote.connections() == 0
+    assert client_pids(remote) == set()
+
+
+async def test_an_enter_without_tmux_confirmation_is_uncertain_and_is_not_replayed(
+    remote: Computer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stand_in(remote)
+    text = "Czy dotarła?"
+    gate = GatedEnter(remote, text, monkeypatch, drop=True)
+    async with connected(tmp_path / "kernel", remote) as (kernel, place):
+        id, _ = await start_sessions(kernel)
+        with pytest.raises(RpcError) as uncertain:
+            await kernel.call("kernel.sessions.send", {"id": id, "text": text})
+        assert uncertain.value.code == INPUT_UNCERTAIN
+        assert gate.enter_written
+        async with asyncio.timeout(WAIT):
+            while True:
+                if not await asyncio.to_thread(client_pids, remote):
+                    break
+                await asyncio.sleep(0.02)
+        await gate.release("connection lost")
+        await wait_for_place(place, reachable=True)
+        await get_session(kernel, id, "idle")
+        result = await kernel.call("kernel.sessions.chat", {"id": id})
+        assert [event["text"] for event in result["waiting"]] == [text]
+        assert result["events"] == []
+        assert text in remote.tmux("capture-pane", "-p", "-t", f"={id}:")
+
+        # A person can submit the saved draft. This is the one Enter the agent sees.
+        async with place.attach(id) as view:
+            await view.send(b"\r")
+        result = await observed_chat(kernel, id, text)
+        assert result["waiting"] == []
     assert remote.connections() == 0
     assert client_pids(remote) == set()
 

@@ -271,7 +271,8 @@ class HarnessSession(Protocol):
 
     async def send(self, text: str) -> Delivery:
         """Give the agent a message: `delivered` when it was not working, `queued` when
-        the harness holds it until the agent takes it. `SessionEndedError` after the end."""
+        the harness holds it until the agent takes it. `SessionEndedError` after the end.
+        For terminal input, propagate `InputUncertainError` if acceptance is unconfirmed."""
         ...
 
     async def holds(self, text: str) -> bool | None:

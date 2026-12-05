@@ -22,6 +22,8 @@ INTERNAL_ERROR = -32603
 NEEDS_WEBSOCKET = -32000
 REFUSED = -32004
 """Understood, but refused in the current state; the error's data says why, in `reason`."""
+INPUT_UNCERTAIN = -32005
+"""Terminal input was attempted and may have arrived in part or whole."""
 
 NAMESPACE = re.compile(r"[a-z][a-z0-9-]*")
 SHORT_NAME = re.compile(r"[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*")

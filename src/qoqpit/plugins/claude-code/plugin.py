@@ -431,8 +431,9 @@ class ClaudeSession:
         await self._type(PASTE[0] + text.encode() + PASTE[1] if pasted else text.encode(), b"\r")
 
     async def _type_held(self) -> None:
-        while await self._typable() and self.held:
-            await self._type_message(self.held.pop(0))
+        with suppress(api.InputUncertainError):
+            while await self._typable() and self.held:
+                await self._type_message(self.held.pop(0))
 
     async def _items[T](
         self, items: list[T], at: int, done: Callable[[], bool]
@@ -476,7 +477,6 @@ class ClaudeSession:
         return "queued" if working else "delivered"
 
     async def holds(self, text: str) -> bool | None:
-        """True while it holds it, or Claude Code has queued it since it started; never False."""
         now = [queued for queued, at in self.queue if self.started and at >= self.started]
         return True if person_text(text) in [*now, *map(person_text, self.held)] else None
 

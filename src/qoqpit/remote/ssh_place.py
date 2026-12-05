@@ -262,10 +262,21 @@ class Worker:
 
     async def detach(self, handle: str) -> None:
         if (client := self.clients.pop(handle, None)) is not None:
-            await stop(client)
+            if client.stdin is not None:
+                client.stdin.close()
+            try:
+                async with asyncio.timeout(2):
+                    await client.communicate()
+            except TimeoutError:
+                await stop(client)
+            except asyncio.CancelledError:
+                await stop(client)
+                raise
 
     async def close(self) -> None:
-        await asyncio.gather(*(self.detach(handle) for handle in list(self.clients)))
+        clients = list(self.clients.values())
+        self.clients.clear()
+        await asyncio.gather(*(stop(client) for client in clients))
 
     def prepare(self, launch: str, files: dict[str, tuple[str, int]]) -> str:
         folder = self.root / "launches" / launch

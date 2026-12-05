@@ -11,6 +11,7 @@ from playwright.sync_api import Browser, Page, expect
 
 from qoqpit.kernel.chat_records import Sender
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.places import InputUncertainError
 from qoqpit.testing.fake_harness import AsksPermission, FakeHarness, Says, Takes
 from tests import chat_script
 from tests.kernel import free_port
@@ -270,6 +271,34 @@ def test_a_message_to_a_working_agent_shows_once_waiting_until_the_agent_takes_i
     expect(message).to_have_class("msg person")
     expect(message).to_have_count(1)
     expect(message.locator(".msg-mark")).to_have_count(0)
+
+
+def test_unconfirmed_delivery_keeps_the_message_in_the_chat_and_out_of_the_draft(
+    opened: Opened, kernel: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = opened.page
+    id = create(kernel, "Waiting for confirmation")
+    attempts: list[str] = []
+
+    async def uncertain(text: str) -> str:
+        attempts.append(text)
+        raise InputUncertainError("tmux did not confirm the input")
+
+    monkeypatch.setattr(kernel.harness.session(id), "send", uncertain)
+    choose(page, "Waiting for confirmation")
+    page.fill(".chat-text", "Did this arrive?")
+    page.press(".chat-text", "Enter")
+    expect(page.locator(".chat-unsent")).to_have_text(
+        "Delivery unconfirmed. The message may have reached the terminal."
+    )
+    expect(page.locator(".chat-text")).to_have_value("")
+    message = page.locator(".msg", has_text="Did this arrive?")
+    expect(message).to_have_class("msg person waiting")
+
+    play(kernel, id, Takes("Did this arrive?"))
+    expect(message).to_have_count(1)
+    expect(message).to_have_class("msg person")
+    assert attempts == ["Did this arrive?"]
 
 
 def test_a_draft_belongs_to_its_session_through_switching_and_a_reload(

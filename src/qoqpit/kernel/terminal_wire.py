@@ -21,7 +21,6 @@ from qoqpit.kernel.places import (
 PLACE_UNREACHABLE = -32001
 TERMINAL_EXISTS = -32002
 TERMINAL_NOT_FOUND = -32003
-INPUT_UNCERTAIN = -32005
 
 
 def _decode(value: Any) -> Any:

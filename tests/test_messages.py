@@ -8,6 +8,7 @@ from qoqpit.kernel.api.schema import openrpc
 from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED
 from qoqpit.kernel.message_records import message_launch
 from qoqpit.kernel.messages import FOLDER_VARIABLE
+from qoqpit.kernel.places import InputUncertainError
 from qoqpit.testing.fake_harness import Ends, FakeHarness, Finishes, Takes
 from qoqpit.testing.places import FakePlace
 from tests.chats import chat, texts
@@ -79,6 +80,39 @@ async def test_a_message_to_a_working_agent_waits_for_it_and_is_delivered_once()
     assert delivered["state"] == "delivered"
     assert len(agent.received) == 1
     assert delivered["offers"] == 1
+
+
+@pytest.mark.parametrize("taken", [False, True])
+async def test_an_uncertain_offer_is_never_sent_twice_while_running(
+    monkeypatch: pytest.MonkeyPatch, *, taken: bool
+) -> None:
+    harness, local = answering(), place()
+    attempts: list[str] = []
+
+    async def uncertain(text: str) -> str:
+        attempts.append(text)
+        raise InputUncertainError("tmux did not confirm the input")
+
+    async with running(None, harness, local) as kernel:
+        planner = await create(kernel, place="local")
+        worker = await create(kernel, place="local")
+        id = worker["id"]
+        agent = harness.session(id)
+        monkeypatch.setattr(agent, "send", uncertain)
+        await message(kernel, "send", key=key(local, planner["id"]), to=id, text="Ping.")
+        pending = await chat(kernel, id)
+        (offer,) = pending["waiting"]
+        assert [text.split("\n")[-1] for text in attempts] == ["Ping."]
+        if taken:
+            agent.play(Takes(offer["text"]))
+        else:
+            await kernel.sessions.chats.withdraw(id, offer["id"])
+        kernel.messages.session_changed(kernel.sessions.info(id))
+        await anyio.wait_all_tasks_blocked()
+        (kept,) = await listed(kernel, id)
+        assert kept["state"] == ("delivered" if taken else "offered")
+        assert kept["offers"] == len(attempts) == 1
+        assert (await chat(kernel, id))["waiting"] == []
 
 
 async def test_a_message_to_an_agent_that_is_not_running_is_kept_until_it_runs_again() -> None:

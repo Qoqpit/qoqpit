@@ -1,6 +1,7 @@
 """Codex in a terminal, followed through its rollout and its screen. See docs/harnesses.md."""
 
 import json
+import math
 import re
 import runpy
 import subprocess
@@ -18,15 +19,12 @@ import qoqpit.plugin_api as api
 from qoqpit.plugin_api import Activity, AgentState, ConversationEvent, Place, Usage, WaitingFor
 
 PROGRAM, ALONE = "codex", "--no-daemon"
-"""`--no-daemon` gives each terminal its own agent process and session file."""
 FIND = (Path(__file__).parent / "find.py").read_text()
 LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 State = tuple[Activity, WaitingFor | None]
 TOOLS = {"function_call": "arguments", "custom_tool_call": "input", "local_shell_call": "action"}
 RESULTS = ("function_call_output", "custom_tool_call_output")
 ASKING = re.compile(r"\benter\b\W{0,3}(?:to )?(?:confirm|continue)\b", re.IGNORECASE)
-"""The footer of a question on Codex's screen: `Press enter to confirm or esc to cancel`,
-`enter confirm · esc skip`, `enter continue · esc back`, `Press enter to continue`."""
 PERMISSION = re.compile(r"\btrust|\bapprov|\ballow\b|would you like to run", re.IGNORECASE)
 BOX, RULE, FOOTER = "\u203a", "\u2500", 3
 CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
@@ -37,8 +35,6 @@ REFERENCE = "Your reference material is in {}; read files there when you need th
 
 @dataclass(frozen=True)
 class Timing:
-    """Waits in seconds. The poll interval and screen read timeout are independent."""
-
     check: float = 1.0
     read_timeout: float = 1.0
     quiet: float = 2.0
@@ -70,7 +66,6 @@ def read_models(program: str = PROGRAM) -> tuple[api.Model, ...]:
 
 
 def toml_string(text: str) -> str:
-    """`text` as a TOML string, which `-c key=value` takes as it is."""
     return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
@@ -93,7 +88,6 @@ def words(content: object) -> str:
 
 
 def asks(last: object) -> bool:
-    """Whether the agent's last words are a question to the person."""
     return isinstance(last, str) and last.rstrip().rstrip("*_`)\"'»").endswith("?")
 
 
@@ -104,14 +98,12 @@ def lines_of(screen: bytes) -> list[str]:
 
 
 def question_on(lines: list[str]) -> WaitingFor | None:
-    """What a question Codex shows on the screen waits for, if it shows one."""
     if not any(ASKING.search(line) for line in lines[-2:]):
         return None
     return "permission" if any(PERMISSION.search(line) for line in lines[-20:]) else "question"
 
 
 def box_on(lines: list[str]) -> bool:
-    """Recognize the framed composer near the foot of the current screen."""
     match [index for index, line in enumerate(lines) if set(line) == {RULE}][-2:]:
         case [above, below] if below >= len(lines) - FOOTER - 1 and question_on(lines) is None:
             return below > above + 1 and lines[above + 1].startswith(BOX + " ")
@@ -142,7 +134,6 @@ def output_of(output: object) -> str:
 class Codex:
     timing: Timing = field(default_factory=Timing)
     catalog: Sequence[api.Model] = ()
-    """The models Codex lists (`read_models`)."""
     id: str = "codex"
     name: str = "Codex"
 
@@ -192,6 +183,12 @@ class Codex:
                 tasks.cancel_scope.cancel()
 
 
+@dataclass
+class Held:
+    text: str
+    result: bool | api.InputUncertainError = False
+
+
 class CodexSession:
     def __init__(self, place: Place, running: api.Running, timing: Timing) -> None:
         command = list(running.launch.command)
@@ -207,9 +204,8 @@ class CodexSession:
         self.screen: WaitingFor | None = None
         self.started = self.ended = self.finished = False
         self.heard = self.searched = datetime.min.replace(tzinfo=UTC)
-        self.held: list[str] = []
-        """Messages to type, the first of them pasted already when `drafted`."""
-        self.drafted, self.given, self.typed = False, 0, 0
+        self.held: list[Held] = []
+        self.drafted = False
         self.pid: int | None = None
         self.typing, self.changed = anyio.Lock(), anyio.Event()
         self.following = anyio.CancelScope()
@@ -254,7 +250,6 @@ class CodexSession:
         return info is not None and info.alive
 
     async def _find(self, *, now: bool = False) -> None:
-        """Find the rollout after the first message and after `/new`."""
         at = datetime.now(UTC)
         recent = at - self.searched < timedelta(seconds=self.timing.find)
         if self.pid is None or (self.rollout is not None and recent and not now):
@@ -277,11 +272,12 @@ class CodexSession:
     async def _look(self, keys: bytes = b"") -> bool:
         """Check the current screen before typing. Keep the keys pending if it cannot be read."""
         lines, ready = list[str](), False
-        with suppress(api.PlaceError), anyio.move_on_after(self.timing.read_timeout):
+        with suppress(api.PlaceError), anyio.move_on_after(self.timing.read_timeout) as scope:
             async with self.place.attach(self.terminal) as attachment:
                 lines = lines_of(await attachment.read())
                 if box_on(lines):
                     if keys:
+                        scope.deadline, scope.shield = math.inf, True
                         await attachment.send(keys)
                     ready = True
         if lines:
@@ -403,23 +399,26 @@ class CodexSession:
         self._publish(datetime.now(UTC))
 
     async def _type_held(self) -> None:
-        """Type held messages in order, checking the composer before each paste and Enter."""
         async with self.typing:
             while self.held and not self.ended:
-                if not self.drafted:
-                    if not await self._look(pasted(self.held[0])):
-                        return
-                    self.drafted = True
-                    await anyio.sleep(self.timing.paste)
-                if not await self._look(b"\r"):
+                first = self.held[0]
+                try:
+                    if not self.drafted:
+                        if not await self._look(pasted(first.text)):
+                            return
+                        self.drafted = True
+                        await anyio.sleep(self.timing.paste)
+                    first.result = await self._look(b"\r")
+                except api.InputUncertainError as error:
+                    first.result = error
+                if not first.result:
                     return
                 self.held.pop(0)
-                self.drafted, self.typed = False, self.typed + 1
+                self.drafted = False
 
     async def _items[T](
         self, items: list[T], at: int, done: Callable[[], bool]
     ) -> AsyncIterator[T]:
-        """Items from `at` on, as they come, until `done` once all were given."""
         while True:
             while at < len(items):
                 yield items[at]
@@ -458,14 +457,15 @@ class CodexSession:
         if self.ended:
             raise api.SessionEndedError("Codex has ended")
         working, waited = self.history[-1].activity == "working", bool(self.held)
-        self.held.append(text)
-        number = self.given = self.given + 1
+        item = Held(text)
+        self.held.append(item)
         await self._type_held()
-        return "delivered" if self.typed >= number and not (working or waited) else "queued"
+        if isinstance(item.result, api.InputUncertainError):
+            raise item.result
+        return "delivered" if item.result and not (working or waited) else "queued"
 
     async def holds(self, text: str) -> bool | None:
-        """True while the plugin holds it to type; Codex's file shows no message it holds."""
-        return True if text.strip() in [held.strip() for held in self.held] else None
+        return True if any(held.text.strip() == text.strip() for held in self.held) else None
 
     async def stop(self) -> None:
         if self.history[-1].activity == "working":

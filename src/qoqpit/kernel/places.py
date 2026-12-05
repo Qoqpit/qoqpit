@@ -37,6 +37,10 @@ class TerminalNotFoundError(PlaceError):
     pass
 
 
+class InputUncertainError(OSError):
+    """Some input may have reached the terminal before confirmation was lost."""
+
+
 @dataclass(frozen=True)
 class PlaceState:
     reachable: bool
@@ -117,7 +121,8 @@ class Attachment(Protocol):
         ...
 
     async def send(self, data: bytes) -> None:
-        """Type `data` into the terminal, as bytes, unchanged."""
+        """Type `data` as bytes, unchanged, and wait for acceptance. Raise
+        `InputUncertainError` when input was attempted and acceptance cannot be confirmed."""
         ...
 
     async def resize(self, width: int, height: int) -> None: ...

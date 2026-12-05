@@ -40,7 +40,7 @@ from anyio.abc import TaskGroup
 from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
 
 from qoqpit.kernel import message_records
-from qoqpit.kernel.api.table import ApiModel, RpcError
+from qoqpit.kernel.api.table import INPUT_UNCERTAIN, ApiModel, RpcError
 from qoqpit.kernel.chat_records import ChatChanged, Sender
 from qoqpit.kernel.harnesses import HARNESSES, HarnessError
 from qoqpit.kernel.message_records import (
@@ -101,6 +101,8 @@ class Messages:
     address: str | None = None
     """The API's address for agents' message commands, once the kernel is served."""
     messages: dict[str, Message] = field(default_factory=dict)
+    _uncertain: set[str] = field(default_factory=set)
+    """Offers whose input was attempted without confirmation in this run of the kernel."""
     _secret: bytes | None = None
     _lock: anyio.Lock = field(default_factory=anyio.Lock)
     _work: MemoryObjectSendStream[Work] | None = None
@@ -210,6 +212,8 @@ class Messages:
         if offers & kept.taken.keys():
             await self._took(message.id)
             return
+        if message.id in self._uncertain:
+            return
         latest = chat_event(message.id, message.offers)
         last = next((waiting for waiting in kept.waiting if waiting.id == latest), None)
         if last is not None and not restarted:
@@ -268,6 +272,10 @@ class Messages:
             )
         except RpcError as error:
             reason = (error.data or {}).get("reason", error.message)
+            if error.code == INPUT_UNCERTAIN:
+                self._uncertain.add(message.id)
+                log.info("message %s may have reached its recipient: %s", message.id, reason)
+                return False
             log.info("message %s was not given to its recipient: %s", message.id, reason)
             await self._change(message.id, "queued")
             return False
@@ -287,7 +295,7 @@ class Messages:
             record = self.sessions.records.get(session)
             if record is None or record.ended is not None:
                 await self._refuse(id)
-            else:
+            elif id not in self._uncertain:
                 await self._change(id, "queued")
 
     async def _took(self, id: str) -> None:
@@ -312,6 +320,8 @@ class Messages:
             if changed == message:
                 return message
             await self._save({**self.messages, id: changed})
+            if changed.state != "offered":
+                self._uncertain.discard(id)
         self.publish(MESSAGES_CHANGED, changed)
         return changed
 

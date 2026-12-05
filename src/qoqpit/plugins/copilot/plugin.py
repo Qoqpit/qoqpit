@@ -317,7 +317,7 @@ class Session:
 
     async def watch(self) -> None:
         while not self.ended:
-            with suppress(api.PlaceError):
+            with suppress(api.PlaceError, api.InputUncertainError):
                 if not any(
                     t.name == self.terminal and t.alive for t in await self.place.terminals()
                 ):
