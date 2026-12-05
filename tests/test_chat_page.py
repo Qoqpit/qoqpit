@@ -359,6 +359,7 @@ def test_removing_one_waiting_message_shows_the_uncertain_input_warning_first(
     for text in ("Check the transcript", "Keep this one"):
         page.fill(".chat-text", text)
         page.press(".chat-text", "Enter")
+    expect(page.locator(".msg.person.waiting .msg-body", has_text="Keep this one")).to_be_visible()
     sent_from(kernel, other, id, "Other agent's message")
     row = page.locator(".msg.waiting", has_text="Check the transcript")
     expect(row.locator(".msg-body")).to_have_text("Check the transcript")
