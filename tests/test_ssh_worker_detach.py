@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from qoqpit.remote.ssh_place import Worker
+from qoqpit.remote.ssh_place import Worker, spawn_command
 
 pytestmark = pytest.mark.anyio
 
@@ -18,14 +18,11 @@ async def test_detach_reaps_a_client_that_does_not_read_stdin(
     tmp_path: Path, *, cancel: bool
 ) -> None:
     worker = Worker(tmp_path, None)
-    client = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-I",
-        "-c",
-        "import time; time.sleep(20)",
+    client = await spawn_command(
+        [sys.executable, "-I", "-c", "import time; time.sleep(20)"],
+        tmp_path,
         stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        start_new_session=True,
+        stderr=asyncio.subprocess.DEVNULL,
     )
     worker.clients["held"] = client
     detach = asyncio.create_task(worker.detach("held"))
