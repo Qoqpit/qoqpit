@@ -17,7 +17,7 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES, Harness, LaunchRequest, Running
 from qoqpit.kernel.places import PLACES, Attachment, Place, TerminalInfo
 from qoqpit.testing.harnesses import take, to_the_end, until
-from tests.codex import codex, stand_in
+from tests.codex import PLUGIN, codex, stand_in
 from tests.places import kernel_place, own_tmux
 
 pytestmark = [
@@ -25,6 +25,7 @@ pytestmark = [
     pytest.mark.skipif(sys.platform != "linux", reason="needs /proc"),
     pytest.mark.usefixtures("measure_plugin_launchers"),
 ]
+FIND_TIMEOUT = PLUGIN.Timing().find
 SAVED = 'model = "model-sol"\nmodel_reasoning_effort = "low"\n'
 
 
@@ -72,7 +73,7 @@ async def test_a_session_runs_answers_and_is_followed_again_leaving_the_defaults
     machine: Machine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     before = machine.digest()
-    harness = codex(start=10, check=0.1)
+    harness = codex(start=10, check=0.1, find=FIND_TIMEOUT)
     place: Place = await kernel_place(machine.data)
     running = await started(harness, place, LaunchRequest("s1", str(machine.work)))
 
@@ -105,7 +106,7 @@ async def test_a_session_runs_answers_and_is_followed_again_leaving_the_defaults
         await until(session, "idle")
         conversation = await session.conversation()
 
-    async with codex(check=0.1).open(running, place) as again:
+    async with codex(check=0.1, find=FIND_TIMEOUT).open(running, place) as again:
         assert await take(again.events(), 4) == events
         assert await again.conversation() == conversation
         assert [(u.fresh_input, u.cache_write, u.cache_read) for u in await again.usage()] == [
@@ -122,7 +123,7 @@ async def test_a_session_runs_answers_and_is_followed_again_leaving_the_defaults
 async def test_a_timed_out_read_holds_the_message_until_it_can_be_typed_once(
     machine: Machine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    harness = codex(start=10, check=0.1)
+    harness = codex(start=10, check=0.1, find=FIND_TIMEOUT)
     place: Place = await kernel_place(machine.data)
     running = await started(harness, place, LaunchRequest("s1", str(machine.work)))
     terminals = place.terminals
@@ -184,7 +185,7 @@ async def test_a_start_up_question_waits_for_the_person_and_nothing_answers_it(
 async def test_a_model_the_account_does_not_offer_waits_with_the_reason(
     machine: Machine,
 ) -> None:
-    harness, place = codex(check=0.1), await kernel_place(machine.data)
+    harness, place = codex(check=0.1, find=FIND_TIMEOUT), await kernel_place(machine.data)
     running = await started(harness, place, LaunchRequest("s3", str(machine.work), "model-luna"))
 
     async with harness.open(running, place) as session:
