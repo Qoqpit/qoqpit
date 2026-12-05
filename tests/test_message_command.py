@@ -5,6 +5,8 @@ import http.client
 import io
 import json
 import os
+import re
+import shlex
 import socket
 import stat
 import subprocess
@@ -65,12 +67,17 @@ def shell(**variables: str) -> dict[str, str]:
     return {**kept, **variables}
 
 
-def program(folder: Path | None, *arguments: str) -> subprocess.CompletedProcess[str]:
+def program(
+    folder: Path | None,
+    *arguments: str,
+    executable: Path = SOURCE,
+    variable: str = FOLDER_VARIABLE,
+) -> subprocess.CompletedProcess[str]:
     """The installed command, run as a program from an agent's shell."""
-    assert SOURCE.stat().st_mode & stat.S_IXUSR
-    variables = {} if folder is None else {FOLDER_VARIABLE: str(folder)}
+    assert executable.stat().st_mode & stat.S_IXUSR
+    variables = {} if folder is None else {variable: str(folder)}
     return subprocess.run(
-        [str(SOURCE), *arguments],
+        [str(executable), *arguments],
         env=shell(**variables),
         capture_output=True,
         text=True,
@@ -117,6 +124,41 @@ def wait_delivered(serving: Served, session: str, count: int) -> list[dict[str, 
             return found
         assert time.monotonic() < deadline, found
         time.sleep(0.02)
+
+
+def test_a_fake_agent_writes_first_from_its_launch_instructions(
+    kernel: tuple[Served, FakePlace, dict[str, str]], tmp_path: Path
+) -> None:
+    serving, local, ids = kernel
+    planner = ids["Planner"]
+    assert serving.harness.session(planner).received == []
+    environment = serving.harness.launches[planner].environment
+    examples = [
+        shlex.split(span) for span in re.findall(r"`([^`]+)`", environment["FAKE_INSTRUCTIONS"])
+    ]
+    (peers,) = [example for example in examples if example[1:] == ["peers"]]
+    (send,) = [example for example in examples if example[1:] == ["send", "<session>", "<text>"]]
+    assert peers[0] == send[0]
+    variable, name = send[0].removeprefix("$").split("/")
+    command_path = f"{environment[variable]}/{name}"
+    folder = installed(local, planner, tmp_path / "planner")
+    script = folder / name
+    script.write_bytes(local.files[command_path].data)
+    script.chmod(local.modes[command_path])
+
+    def follow(action: str, *arguments: str) -> Any:
+        done = program(folder, action, *arguments, executable=script, variable=variable)
+        assert done.returncode == 0, done.stderr
+        return json.loads(done.stdout)
+
+    worker = next(peer for peer in follow(peers[1]) if peer["name"] == "Worker")
+    text = "The synthetic build is ready."
+    follow(send[1], worker["id"], text)
+    (message,) = wait_delivered(serving, worker["id"], 1)
+    (event,) = serving.call("kernel.sessions.chat", {"id": worker["id"]})["events"]
+    assert message["sender"] == planner
+    assert event["sender"] == {"kind": "session", "session": planner}
+    assert event["text"].endswith(f"\n{text}")
 
 
 def test_the_command_sends_as_its_session_and_its_messages_arrive_from_it(

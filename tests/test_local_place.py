@@ -386,3 +386,68 @@ async def hold_attachment(
         client.send_signal(signal.SIGSTOP)
         attached.set()
         await anyio.sleep_forever()
+
+
+async def test_cancelling_a_graceful_attachment_close_reaps_the_client_and_preserves_the_screen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = tmp_path / "data"
+    with own_tmux(data):
+        place: Place = await kernel_place(data)
+        command = ["sh", "-c", 'printf "%s\\n" "$1"; exec cat', "show", POLISH]
+        terminal = await place.start(TerminalSpec("kept", command))
+        captured: list[asyncio.subprocess.Process] = []
+        graceful: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+        communicate = asyncio.subprocess.Process.communicate
+
+        async def capture(args: tuple[str, ...], process: asyncio.subprocess.Process) -> None:
+            if "attach-session" in args:
+                captured.append(process)
+
+        async def observe_close(
+            process: asyncio.subprocess.Process, message: bytes | None = None
+        ) -> tuple[bytes, bytes]:
+            if not graceful.done() and any(client.pid == process.pid for client in captured):
+                graceful.set_result(process)
+            return await communicate(process, message)
+
+        async def attach_then_close() -> None:
+            async with place.attach("kept") as attachment:
+                await read_until(attachment, POLISH)
+                (client,) = captured
+                client.send_signal(signal.SIGSTOP)
+
+        with monkeypatch.context() as patch:
+            observe_spawn(patch, capture)
+            patch.setattr(asyncio.subprocess.Process, "communicate", observe_close)
+            closing = asyncio.create_task(attach_then_close())
+            try:
+                async with asyncio.timeout(WAIT):
+                    client = await graceful
+                    assert client.returncode is None
+                    assert client.stdin is not None
+                    assert client.stdin.is_closing()
+                    assert closing.cancel("cancel graceful attachment close")
+                    with pytest.raises(
+                        asyncio.CancelledError, match="cancel graceful attachment close"
+                    ):
+                        await closing
+                assert client.returncode == -signal.SIGKILL
+                assert client.streams.reaped.is_set()
+                assert client.transport.is_closing()
+                assert client.streams.closed.is_set()
+                assert client.stdout is not None
+                assert client.stdout.at_eof()
+            finally:
+                if not closing.done():
+                    closing.cancel()
+                with suppress(asyncio.CancelledError):
+                    await closing
+                for client in captured:
+                    if client.returncode is None:
+                        client.kill()
+                        await client.communicate()
+
+        assert await place.terminals() == [terminal]
+        async with place.attach("kept") as attachment:
+            await read_until(attachment, POLISH)

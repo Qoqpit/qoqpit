@@ -186,7 +186,13 @@ class HarnessContract(HarnessLoginContract):
     async def test_a_launch_passes_kind_and_kernel_instructions_to_the_agent(
         self, harness: Harness, place: Place, drive: Drive, kind: str
     ) -> None:
-        text = f'{kind}Use `"$QOQPIT_MESSAGES/qoqpit-note"` to keep notes.'
+        text = (
+            f'{kind}Use `"$QOQPIT_MESSAGES/qoqpit-note"` to keep notes.\n\n'
+            "You can write first to another session. "
+            'Run `"$QOQPIT_MESSAGES/qoqpit-message" peers` to list sessions '
+            'and `"$QOQPIT_MESSAGES/qoqpit-message" send` to write. '
+            'Run `"$QOQPIT_MESSAGES/qoqpit-message" --help` for details.'
+        )
         folder = await place.prepare("kind", {"instructions.md": text.encode()}) if kind else None
         request = LaunchRequest("s1", "/work/s1", instructions=text, kind_folder=folder)
         async with self.started(harness, place, drive, request) as (_, driver):

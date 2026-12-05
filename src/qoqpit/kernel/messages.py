@@ -64,6 +64,12 @@ LOCAL_PLACE = "local"
 """The one place a session gets its message key in, for now."""
 FOLDER_VARIABLE = "QOQPIT_MESSAGES"
 COMMAND = "qoqpit-message"
+INSTRUCTIONS = (
+    "You can write first to the agent in another session. "
+    f'Run `"${FOLDER_VARIABLE}/{COMMAND}" peers` to see whom you can write to, '
+    f"`\"${FOLDER_VARIABLE}/{COMMAND}\" send <session> '<text>'` to write, "
+    f'and `"${FOLDER_VARIABLE}/{COMMAND}" --help` for details.'
+)
 IDENTITY = "identity.json"
 RUNS = frozenset({"idle", "working", "waiting"})
 ENDED = "the session ended before its agent took it"

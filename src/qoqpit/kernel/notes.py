@@ -20,7 +20,9 @@ import anyio.to_thread
 
 from qoqpit.kernel import note_records
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
+from qoqpit.kernel.messages import COMMAND as MESSAGE_COMMAND
 from qoqpit.kernel.messages import FOLDER_VARIABLE, Messages
+from qoqpit.kernel.messages import INSTRUCTIONS as MESSAGE_INSTRUCTIONS
 from qoqpit.kernel.note_content import problems
 from qoqpit.kernel.note_records import (
     KEPT_VERSIONS,
@@ -75,10 +77,16 @@ class Notes:
     async def prepare_commands(
         self, record: SessionRecord, place: Place
     ) -> tuple[dict[str, str], str | None]:
-        """Install the session's commands together and describe the note command if installed."""
+        """Install the session's commands together and describe the ones it gets."""
         environment = await self.messages.install(record, place)
-        instructions = INSTRUCTIONS if environment and COMMAND in self.messages.commands else None
-        return environment, instructions
+        if not environment:
+            return environment, None
+        instructions = [
+            text
+            for name, text in ((COMMAND, INSTRUCTIONS), (MESSAGE_COMMAND, MESSAGE_INSTRUCTIONS))
+            if name in self.messages.commands
+        ]
+        return environment, "\n\n".join(instructions) or None
 
     async def load(self) -> None:
         if self.data is not None:
