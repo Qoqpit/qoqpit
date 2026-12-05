@@ -1,7 +1,6 @@
 """The chat in a browser against a kernel with the fake harness and a scripted conversation:
 what is drawn, loading in parts, following, sending, drafts and the session's state."""
 
-import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Literal
@@ -132,6 +131,34 @@ def test_a_scripted_conversation_shows_words_markdown_and_folded_tool_calls(
 LONG_TURNS = 1200
 
 
+def watch_chat_opening(page: Page, id: str, last: str) -> None:
+    page.evaluate(
+        """({ id, last }) => {
+            const sessions = document.getElementById('sessions');
+            const chat = document.getElementById('chat');
+            function start(event) {
+                const row = event.target.closest('.row-main')?.closest('.row');
+                if (row?.dataset.id !== id) return;
+                sessions.removeEventListener('click', start, true);
+                const observer = new MutationObserver(() => {
+                    const messages = chat.querySelectorAll('.chat-items .msg.agent .msg-body');
+                    const newest = messages[messages.length - 1];
+                    if (newest?.textContent.trim() !== last || !newest.getClientRects().length) {
+                        return;
+                    }
+                    observer.disconnect();
+                    requestAnimationFrame(() => {
+                        window.chatOpening = { milliseconds: performance.now() - event.timeStamp };
+                    });
+                });
+                observer.observe(chat, { childList: true, subtree: true });
+            }
+            sessions.addEventListener('click', start, true);
+        }""",
+        {"id": id, "last": last},
+    )
+
+
 def test_a_long_conversation_opens_within_a_second_and_older_parts_keep_the_reading_place(
     browser: Browser,
 ) -> None:
@@ -155,11 +182,13 @@ def test_a_long_conversation_opens_within_a_second_and_older_parts_keep_the_read
         page = opened.page
         expect(page.locator(".row", has_text="Long")).to_be_visible()
 
-        started = time.monotonic()
-        choose(page, "Long")
         last = f"Answer {LONG_TURNS - 1}: the part is fine."
-        expect(page.locator(".msg.agent .msg-body").last).to_have_text(last, timeout=SECOND)
-        assert time.monotonic() - started < 1
+        watch_chat_opening(page, id, last)
+        choose(page, "Long")
+        # Give Playwright time to read the measurement made in the browser.
+        opening = page.wait_for_function("() => window.chatOpening", timeout=5 * SECOND)
+        elapsed: float = opening.json_value()["milliseconds"]
+        assert 0 <= elapsed < SECOND, f"The conversation opened in {elapsed:.1f} ms"
         expect(page.locator(".chat-earlier")).to_be_visible()
         assert at_end(page)
 
