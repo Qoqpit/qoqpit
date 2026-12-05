@@ -288,8 +288,8 @@ def test_a_note_shared_by_two_sessions_stays_shown_and_a_write_is_read_with_its_
         view.redraw();
         const stillMarked = frame().includes('class="q-ins"');
         change(4, info('shared', ['s1']), 'detached', 's2');
-        const hidden = document.querySelector('#notes').hidden;
-        const afterDetach = { tabs: tabs(), view: main.current.id, hidden };
+        const canAttach = !document.querySelector('#notes').hidden;
+        const afterDetach = { tabs: tabs(), view: main.current.id, canAttach };
         kernel.socket().event('kernel.notes.removed', 5, { id: 'shared' });
         return {
           chosenBefore, again, asked, both, marked, stillMarked, afterDetach,
@@ -305,7 +305,7 @@ def test_a_note_shared_by_two_sessions_stays_shown_and_a_write_is_read_with_its_
     assert result["both"] == 2
     assert result["marked"] is True
     assert result["stillMarked"] is True
-    assert result["afterDetach"] == {"tabs": [], "view": "chat", "hidden": True}
+    assert result["afterDetach"] == {"tabs": [], "view": "chat", "canAttach": True}
     assert result["seen"] == {}
     assert result["view"] == "chat"
 

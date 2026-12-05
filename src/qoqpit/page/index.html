@@ -32,7 +32,10 @@
 <main class="main" data-slot="main">
   <header class="bar" data-slot="main-bar">
     <h1 id="title">Choose a session</h1>
-    <nav class="note-tabs" id="notes" data-slot="notes" aria-label="Notes" hidden></nav>
+    <nav class="note-bar" id="notes" data-slot="notes" aria-label="Notes" hidden>
+      <div class="note-tabs" id="note-tabs"></div>
+      <button type="button" class="small ghost" id="attach-note" aria-haspopup="dialog">Attach a note</button>
+    </nav>
     <div class="segmented" id="views" role="radiogroup" aria-label="View" hidden></div>
   </header>
   <div class="workspace" id="workspace">
@@ -66,6 +69,29 @@
     <div class="actions">
       <button type="button" value="cancel" class="cancel">Cancel</button>
       <button type="submit" class="danger">End session</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="dialog note-dialog" id="attach-note-dialog" aria-labelledby="attach-note-title">
+  <form method="dialog">
+    <h2 id="attach-note-title">Attach a note</h2>
+    <label class="field">Note <select name="note" autofocus></select></label>
+    <p class="note-text" role="status" hidden>No notes are available to attach.</p>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" class="cancel">Cancel</button>
+      <button type="submit" class="primary">Attach</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="dialog" id="delete-note-dialog" aria-labelledby="delete-note-title" aria-describedby="delete-note-detail">
+  <form method="dialog">
+    <h2 id="delete-note-title"></h2>
+    <p class="note-text" id="delete-note-detail"></p>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" class="cancel" autofocus>Cancel</button>
+      <button type="submit" class="danger">Delete note</button>
     </div>
   </form>
 </dialog>

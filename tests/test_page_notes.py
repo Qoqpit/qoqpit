@@ -47,7 +47,7 @@ def local() -> FakePlace:
 @pytest.fixture
 def kernel(tmp_path: Path, local: FakePlace) -> Iterator[Served]:
     async def prepare(kernel: Kernel) -> None:
-        for name in ("Planner", "Reviewer"):
+        for name in ("Planner", "Reviewer", "Observer"):
             await create(kernel, place="local", name=name)
 
     with served(tmp_path / "data", free_port(), answering(), prepare, local) as serving:
@@ -102,6 +102,17 @@ def view(page: Page, name: str) -> None:
     page.locator("#views button", has_text=name).click()
 
 
+def open_plan(page: Page, kernel: Served) -> str:
+    planner = session(kernel, "Planner")
+    created = kernel.call(
+        "kernel.notes.create", {"title": "Login plan", "content": PLAN, "session": planner}
+    )
+    choose(page, "Planner")
+    page.get_by_role("navigation", name="Notes").get_by_role("button", name="Login plan").click()
+    expect(shown(page).locator("h1")).to_have_text("Plan")
+    return str(created["id"])
+
+
 def test_a_note_an_agent_creates_is_shown_beside_its_chat_within_a_second(
     opened: Opened, kernel: Served, local: FakePlace, tmp_path: Path
 ) -> None:
@@ -128,7 +139,8 @@ def test_a_note_an_agent_creates_is_shown_beside_its_chat_within_a_second(
     expect(page.locator(".note-new")).to_have_count(0)
 
     choose(page, "Reviewer")
-    expect(page.locator("#notes")).to_be_hidden()
+    expect(page.locator("#notes .note-tab")).to_have_count(0)
+    expect(page.get_by_role("button", name="Attach a note")).to_be_visible()
     expect(page.locator("#note")).to_be_hidden()
     expect(page.locator("#title")).to_have_text("Reviewer")
 
@@ -178,32 +190,69 @@ def test_a_rewrite_is_marked_until_the_person_has_had_the_note_open(
     expect(page.locator(".note-new")).to_have_count(0)
 
 
-def test_a_rename_updates_the_open_note_heading(
+def test_renaming_in_place_updates_the_tab_and_heading_in_two_pages(
     opened: Opened, kernel: Served, local: FakePlace, tmp_path: Path
 ) -> None:
     page = opened.page
     choose(page, "Planner")
     planner = agent(local, kernel, "Planner", tmp_path / "planner")
-    created = note(planner, "create", "Login plan", stdin=PLAN)
-    expect(page.locator(".note-title")).to_have_text("Login plan")
+    note(planner, "create", "Login plan", stdin=PLAN)
+    expect(page.get_by_role("heading", name="Login plan")).to_be_visible()
+    other = opened.context.new_page()
+    other.goto(kernel.address)
+    expect(other.get_by_role("heading", name="Login plan")).to_be_visible()
 
-    kernel.call("kernel.notes.rename", {"id": created["id"], "title": "Sign-in plan"})
+    rename = page.get_by_role("button", name="Rename", exact=True)
+    rename.press("Enter")
+    title = page.get_by_role("textbox", name="Note title")
+    expect(title).to_be_focused()
+    title.fill("Sign-in plan")
+    title.press("Enter")
 
-    expect(page.locator("#notes .note-tab")).to_have_text("Sign-in plan")
-    expect(page.locator(".note-title")).to_have_text("Sign-in plan")
+    for window in (page, other):
+        expect(window.locator("#notes .note-tab")).to_have_text("Sign-in plan")
+        expect(window.get_by_role("heading", name="Sign-in plan")).to_be_visible()
+    expect(rename).to_be_focused()
     expect(page.locator(".note-frame")).to_have_attribute("title", "Sign-in plan")
     expect(page.locator(".note-about")).to_contain_text("Version 1")
     expect(shown(page).locator("h1")).to_have_text("Plan")
+
+
+def test_refused_titles_keep_the_old_heading_and_explain_why(
+    opened: Opened, kernel: Served
+) -> None:
+    page = opened.page
+    open_plan(page, kernel)
+    rename = page.get_by_role("button", name="Rename", exact=True)
+    title = page.get_by_role("textbox", name="Note title")
+    for draft, reason in (("  ", "Enter a note title."), ("a" * 201, "at most 200 characters")):
+        rename.press("Enter")
+        title.fill(draft)
+        title.press("Enter")
+        expect(page.get_by_role("alert", name="").filter(has_text=reason)).to_be_visible()
+        expect(page.get_by_role("heading", name="Login plan")).to_be_visible()
+        expect(page.locator("#notes .note-tab")).to_have_text("Login plan")
+        expect(rename).to_be_focused()
+
+    rename.press("Enter")
+    title.fill("Unsubmitted title")
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("button", name="Save")).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("button", name="Cancel")).to_be_focused()
+    page.keyboard.press("Space")
+    expect(rename).to_be_focused()
+    expect(page.get_by_role("heading", name="Login plan")).to_be_visible()
 
 
 def test_a_note_attached_to_a_second_session_is_listed_for_both_until_detached(
     opened: Opened, kernel: Served, local: FakePlace, tmp_path: Path
 ) -> None:
     page = opened.page
-    planner, reviewer = session(kernel, "Planner"), session(kernel, "Reviewer")
+    reviewer = session(kernel, "Reviewer")
     created = note(agent(local, kernel, "Planner", tmp_path / "p"), "create", "Plan", stdin=PLAN)
     choose(page, "Reviewer")
-    expect(page.locator("#notes")).to_be_hidden()
+    expect(page.locator("#notes .note-tab")).to_have_count(0)
 
     kernel.call("kernel.notes.attach", {"id": created["id"], "session": reviewer})
     expect(page.locator("#notes .note-tab")).to_have_text("Plan")
@@ -213,16 +262,124 @@ def test_a_note_attached_to_a_second_session_is_listed_for_both_until_detached(
     choose(page, "Planner")
     expect(page.locator("#title")).to_have_text("Planner")
     expect(page.locator("#notes .note-tab")).to_have_text("Plan")
+    page.locator("#notes .note-tab").click()
     expect(shown(page).locator("h1")).to_have_text("Plan")
 
-    kernel.call("kernel.notes.detach", {"id": created["id"], "session": planner})
-    expect(page.locator("#notes")).to_be_hidden()
+    page.get_by_role("button", name="Rename").focus()
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("button", name="Detach")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#notes .note-tab")).to_have_count(0)
     expect(page.locator("#note")).to_be_hidden()
     expect(page.locator("#chat")).to_be_visible()
+    expect(page.get_by_role("button", name="Attach a note")).to_be_focused()
     choose(page, "Reviewer")
     expect(page.locator("#notes .note-tab")).to_have_text("Plan")
     holders = kernel.call("kernel.notes.list", {"session": reviewer})["notes"][0]["holders"]
     assert holders == [reviewer]
+
+
+def test_attach_from_an_empty_notes_bar_offers_holder_names_and_an_unheld_note(
+    opened: Opened, kernel: Served
+) -> None:
+    page = opened.page
+    shared = open_plan(page, kernel)
+    reviewer = session(kernel, "Reviewer")
+    kernel.call("kernel.notes.attach", {"id": shared, "session": reviewer})
+    draft = kernel.call(
+        "kernel.notes.create", {"title": "Detached draft", "content": "<p>Synthetic draft.</p>"}
+    )
+    choose(page, "Observer")
+    expect(page.locator("#notes .note-tab")).to_have_count(0)
+    attach = page.get_by_role("button", name="Attach a note")
+    attach.press("Enter")
+    dialog = page.get_by_role("dialog", name="Attach a note")
+    picker = dialog.get_by_role("combobox", name="Note")
+    expect(picker).to_be_focused()
+    expect(picker.get_by_role("option")).to_have_text(
+        ["Detached draft — No session holds this note", "Login plan — Planner, Reviewer"]
+    )
+    page.keyboard.press("Escape")
+    expect(attach).to_be_focused()
+    expect(page.locator("#notes .note-tab")).to_have_count(0)
+
+    attach.press("Enter")
+    expect(picker).to_have_value(draft["id"])
+    page.keyboard.press("Tab")
+    expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(dialog.get_by_role("button", name="Attach", exact=True)).to_be_focused()
+    page.keyboard.press("Space")
+    expect(page.locator("#notes .note-tab")).to_have_text("Detached draft")
+    expect(page.get_by_role("heading", name="Detached draft")).to_be_visible()
+    expect(page.locator("#chat")).to_be_visible()
+    expect(shown(page).get_by_text("Synthetic draft.")).to_be_visible()
+    assert kernel.call("kernel.notes.get", {"id": draft["id"]})["holders"] == [
+        session(kernel, "Observer"),
+    ]
+
+    attach.press("Enter")
+    expect(picker.get_by_role("option")).to_have_text(["Login plan — Planner, Reviewer"])
+
+
+def test_changing_session_closes_attach_dialog_and_leaves_the_note_unheld(
+    opened: Opened, kernel: Served
+) -> None:
+    page = opened.page
+    created = kernel.call("kernel.notes.create", {"title": "Draft", "content": "<p>Draft</p>"})
+    choose(page, "Planner")
+    page.get_by_role("button", name="Attach a note").press("Enter")
+    dialog = page.get_by_role("dialog", name="Attach a note")
+    expect(dialog).to_be_visible()
+    # A session selection from elsewhere on the page can arrive while a modal is open.
+    opened.row("Reviewer").locator(".row-main").evaluate("(row) => row.click()")
+    expect(dialog).to_be_hidden()
+    expect(page.locator("#title")).to_have_text("Reviewer")
+    expect(page.locator("#notes .note-tab")).to_have_count(0)
+    assert kernel.call("kernel.notes.get", {"id": created["id"]})["holders"] == []
+
+
+def test_shared_note_requires_named_confirmation_before_disappearing_from_every_bar(
+    opened: Opened, kernel: Served
+) -> None:
+    page = opened.page
+    note_id = open_plan(page, kernel)
+    reviewer = session(kernel, "Reviewer")
+    kernel.call("kernel.notes.attach", {"id": note_id, "session": reviewer})
+    other = opened.context.new_page()
+    other.goto(kernel.address)
+    choose(other, "Reviewer")
+    other.locator("#notes .note-tab").click()
+    expect(shown(other).locator("h1")).to_have_text("Plan")
+
+    page.get_by_role("button", name="Detach").focus()
+    page.keyboard.press("Tab")
+    delete = page.get_by_role("button", name="Delete", exact=True)
+    expect(delete).to_be_focused()
+    page.keyboard.press("Enter")
+    dialog = page.get_by_role("dialog", name="Delete “Login plan”?")
+    expect(dialog).to_be_visible()
+    expect(dialog).to_have_accessible_description(
+        "1 other session holds this note. Deleting removes it for every session, "
+        "including all kept versions. It cannot be undone."
+    )
+    expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(delete).to_be_focused()
+    for window in (page, other):
+        expect(window.locator("#notes .note-tab")).to_have_text("Login plan")
+    assert kernel.call("kernel.notes.get", {"id": note_id})["id"] == note_id
+
+    delete.press("Enter")
+    page.keyboard.press("Tab")
+    expect(dialog.get_by_role("button", name="Delete note")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(dialog).to_be_hidden()
+    for window in (page, other):
+        expect(window.locator("#notes .note-tab")).to_have_count(0)
+        expect(window.locator("#note")).to_be_hidden()
+    expect(page.get_by_role("button", name="Attach a note")).to_be_focused()
+    assert kernel.call("kernel.notes.list")["notes"] == []
 
 
 def slipped_through(kernel: Served, holder: str, content: str) -> None:

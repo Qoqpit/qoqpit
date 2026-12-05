@@ -61,6 +61,26 @@ export function heldBy(notes, session) {
   return held.sort((a, b) => a.created.localeCompare(b.created) || a.id.localeCompare(b.id));
 }
 
+// Labels for the notes the chosen session could attach, including notes held by nobody.
+export function attachChoices(notes, session, nameOf) {
+  return [...notes.values()]
+    .filter((note) => !note.holders.includes(session))
+    .sort((a, b) => a.title.localeCompare(b.title))
+    .map((note) => {
+      const holders = note.holders.map((id) => nameOf(id) ?? 'a removed session');
+      return {
+        id: note.id,
+        label: `${note.title} — ${holders.join(', ') || 'No session holds this note'}`,
+      };
+    });
+}
+
+export function deleteDetail(note, session) {
+  const others = note.holders.filter((holder) => holder !== session).length;
+  const sharing = others === 1 ? '1 other session holds this note.' : `${others} other sessions hold this note.`;
+  return `${sharing} Deleting removes it for every session, including all kept versions. It cannot be undone.`;
+}
+
 // The note to show of those `held`: the one open before, while it is held, else the newest
 // written.
 export function openNote(held, stored) {
