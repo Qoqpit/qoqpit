@@ -9,7 +9,6 @@ folder in its place, never into a record, a result, an event or a log.
 
 import hashlib
 import hmac
-import logging
 import os
 import re
 import secrets
@@ -17,12 +16,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, Field, StringConstraints, ValidationError
+from pydantic import AfterValidator, Field, StringConstraints
 
 from qoqpit.kernel.api.table import ApiModel
-from qoqpit.kernel.data import read_json, write_json
-
-log = logging.getLogger(__name__)
+from qoqpit.kernel.record_files import Record, Remainder, load_records, save_records
 
 MESSAGES_FILE = "messages.json"
 KEY_FILE = "message-key"
@@ -53,7 +50,7 @@ MessageId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9-]{8,64}$")]
 """An id a sender chooses, so that sending again after an uncertain answer sends once."""
 
 
-class Message(ApiModel):
+class Message(Record):
     """A message from one session's agent to another's.
 
     `queued`: kept, waiting until the recipient's agent runs. `offered`: given to its
@@ -61,7 +58,6 @@ class Message(ApiModel):
     it read, which sends nothing back. `refused`: it cannot be delivered, see `reason`.
     """
 
-    id: str
     sender: str
     """The session whose agent sent it, as the kernel established it."""
     recipient: str
@@ -209,25 +205,9 @@ def session_of(secret: bytes, given: str) -> str | None:
     return session if session and hmac.compare_digest(key(secret, session), given) else None
 
 
-def load(data: Path) -> dict[str, Message]:
-    """The messages kept in `data`; one that cannot be read is left out, and only its
-    position and the number of its problems are logged."""
-    messages = {}
-    for number, entry in enumerate(read_json(data / MESSAGES_FILE).get("messages", [])):
-        try:
-            message = Message.model_validate(entry)
-        except ValidationError as error:
-            log.warning(
-                "message number %d in %s is unreadable: %d problems",
-                number,
-                MESSAGES_FILE,
-                error.error_count(),
-            )
-            continue
-        messages[message.id] = message
-    return messages
+def load(data: Path) -> tuple[dict[str, Message], Remainder]:
+    return load_records(data / MESSAGES_FILE, "messages", Message)
 
 
-def save(data: Path, messages: dict[str, Message]) -> None:
-    content = {"messages": [message.model_dump(mode="json") for message in messages.values()]}
-    write_json(data / MESSAGES_FILE, content)
+def save(data: Path, records: dict[str, Message], remaining: Remainder) -> None:
+    save_records(data / MESSAGES_FILE, "messages", records, remaining)

@@ -90,6 +90,7 @@ class Chat:
     taken: list[str] = field(default_factory=list)
     """The messages the agent took, in order."""
     inputs: dict[str, WaitingInput] = field(default_factory=dict)
+    readonly: bool = False
     lock: anyio.Lock = field(default_factory=anyio.Lock)
 
     def add(self, event: ChatEvent) -> None:
@@ -149,16 +150,18 @@ class Chats:
         chat = self.chats.get(id)
         if chat is not None:
             return chat
-        kept, events = Kept(), list[ChatEvent]()
+        kept, events = None, list[ChatEvent]()
         if self.data is not None:
             kept, events = await anyio.to_thread.run_sync(chat_records.load, self.data, id)
-        read = Chat(kept)
+        read = Chat(kept or Kept(), readonly=self.data is not None and kept is None)
         for event in events:
             read.add(event)
         return self.chats.setdefault(id, read)
 
     async def _keep(self, id: str, chat: Chat, kept: Kept) -> None:
         """Keep `kept` as what is kept of the conversation, which it becomes once kept."""
+        if chat.readonly:
+            raise refused("the conversation's waiting messages could not be read", id=id)
         if self.data is not None:
             with anyio.CancelScope(shield=True):
                 async with self._lock:
@@ -386,7 +389,7 @@ class Chats:
         boundary = chat.kept.checking.get(event)
         if pending is not None and pending.state == "uncertain":
             boundary = pending.boundary
-        if (sender == PERSON) or (
+        if (sender is not None and sender.kind == PERSON.kind) or (
             pending is not None and pending.state == "accepted" and boundary is None
         ):
             return WaitingRemoved(

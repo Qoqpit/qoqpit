@@ -21,7 +21,7 @@ from anyio.abc import TaskGroup
 from pydantic import Field, ValidationError
 
 from qoqpit.kernel.api.table import ApiModel
-from qoqpit.kernel.data import read_json, write_json
+from qoqpit.kernel.data import keep_unreadable, read_json, stored_fields, write_json
 from qoqpit.kernel.harnesses import AgentState, HarnessSession, Usage
 from qoqpit.kernel.prices import KINDS, Prices, PriceSource, Rates
 from qoqpit.kernel.session_records import now
@@ -208,7 +208,11 @@ class UsageBook:
             known = kept.get(usage.reply)
             at = usage.at or (known.at if known is not None else now())
             counts = {kind: getattr(usage, kind) for kind in KINDS}
-            replies[usage.reply] = Reply(model=usage.model, at=at, **counts)
+            replies[usage.reply] = (
+                Reply(model=usage.model, at=at, **counts)
+                if known is None
+                else known.model_copy(update={"model": usage.model, "at": at, **counts})
+            )
         if replies == kept:
             return
         if self.data is not None:
@@ -289,21 +293,41 @@ class UsageBook:
 
 
 def load(folder: Path) -> dict[str, dict[str, Reply]]:
-    """The replies kept in `folder` by session; a file that cannot be read is left out."""
+    """The readable replies kept in `folder`, by session."""
     kept = {}
     for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
-        try:
-            entries = read_json(path).get("replies", {})
-            kept[path.stem] = {
-                reply: Reply.model_validate(entry) for reply, entry in entries.items()
-            }
-        except (ValidationError, AttributeError) as error:
-            log.warning(
-                "the usage in %s/%s is unreadable: %s", USAGE_DIR, path.name, type(error).__name__
-            )
+        entries = read_json(path).get("replies", {})
+        if not isinstance(entries, dict):
+            log.warning("the usage in %s/%s is unreadable", USAGE_DIR, path.name)
+            continue
+        replies = {}
+        for id, entry in entries.items():
+            if (reply := _read_reply(entry)) is None:
+                log.warning(
+                    "the usage in %s/%s is unreadable for reply %r", USAGE_DIR, path.name, id
+                )
+            else:
+                replies[id] = reply
+        if replies:
+            kept[path.stem] = replies
     return kept
 
 
+def _read_reply(entry: object) -> Reply | None:
+    try:
+        return Reply.model_validate(entry, extra="allow")
+    except ValidationError:
+        return None
+
+
 def save(folder: Path, id: str, replies: dict[str, Reply]) -> None:
-    content = {"replies": {reply: kept.model_dump(mode="json") for reply, kept in replies.items()}}
-    write_json(folder / f"{id}.json", content)
+    path = folder / f"{id}.json"
+    content = read_json(path)
+    entries = content.get("replies", {})
+    if not isinstance(entries, dict):
+        keep_unreadable(path, move=False)
+        entries = {}
+    elif any(_read_reply(entries[key]) is None for key in replies.keys() & entries.keys()):
+        keep_unreadable(path, move=False)
+    updated = {key: stored_fields(reply) for key, reply in replies.items()}
+    write_json(path, {**content, "replies": {**entries, **updated}})

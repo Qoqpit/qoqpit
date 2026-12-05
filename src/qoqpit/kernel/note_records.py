@@ -6,14 +6,15 @@ import logging
 import re
 import shutil
 import unicodedata
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints, ValidationError
+from pydantic import Field, StringConstraints
 
 from qoqpit.kernel.api.table import ApiModel
-from qoqpit.kernel.data import read_json, write_json
+from qoqpit.kernel.data import keep_unreadable, read_json, read_object, stored_fields, write_json
 
 log = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ DELETED = "deleted-notes.json"
 """The ids of deleted notes, which no note gets again, so that a write based on a version of
 a deleted note never lands in another."""
 KEPT_VERSIONS = 20
-"""Versions of a note kept, the current one among them; older ones are forgotten."""
+"""Versions of a note kept, the current one among them; unreadable files are preserved."""
 ID = r"^[a-z0-9][a-z0-9-]{0,59}$"
 NoteId = Annotated[str, StringConstraints(pattern=ID)]
 """A note's id: lowercase letters, digits and dashes, at most 60."""
@@ -167,20 +168,26 @@ def slug(title: str) -> str:
     return "-".join(words)[:50].strip("-") or "note"
 
 
-def load(data: Path) -> tuple[dict[str, Note], set[str]]:
-    """The notes kept in `data` and the ids of those deleted; a note that cannot be read is
-    left out and logged by name, and so is one deleted whose file a failure left."""
-    deleted = set(read_json(data / DELETED).get("ids", []))
+def load(data: Path) -> tuple[dict[str, Note], set[str], set[str]]:
+    """The readable notes, deleted ids, and ids reserved by unreadable files."""
+    ids = read_json(data / DELETED).get("ids", [])
+    deleted = {id for id in ids if isinstance(id, str)} if isinstance(ids, list) else set()
     notes = {}
-    for path in sorted((data / NOTES).glob("*.json")):
-        try:
-            note = Note.model_validate(read_json(path))
-        except ValidationError as error:
-            log.warning("note %s is unreadable: %d problems", path.name, error.error_count())
+    folder = data / NOTES
+    unreadable = {
+        path.name.removesuffix(".json.unreadable") for path in folder.glob("*.json.unreadable")
+    }
+    for path in sorted(folder.glob("*.json")):
+        note = None
+        with suppress(TypeError, ValueError, OSError):
+            note = Note.model_validate(read_object(path), extra="allow")
+        if note is None or note.id != path.stem:
+            unreadable.add(path.stem)
+            log.warning("note %s is unreadable", path.name)
             continue
         if note.id not in deleted:
             notes[note.id] = note
-    return notes, deleted
+    return notes, deleted, unreadable
 
 
 def save(data: Path, note: Note, *, version: bool) -> None:
@@ -189,32 +196,66 @@ def save(data: Path, note: Note, *, version: bool) -> None:
     only once the note is kept, so that a write that fails leaves every kept version."""
     folder = data / VERSIONS / note.id
     if version:
-        write_json(folder / f"{note.version}.json", version_of(note).model_dump(mode="json"))
-    write_json(data / NOTES / f"{note.id}.json", note.model_dump(mode="json"))
+        path = folder / f"{note.version}.json"
+        if path.exists(follow_symlinks=False):
+            _preserve_unreadable_version(path, note.version)
+        write_json(path, version_of(note).model_dump(mode="json"))
+    write_json(data / NOTES / f"{note.id}.json", stored_fields(note))
     if version:
         try:
-            for old in folder.glob("*.json"):
-                if old.stem.isdigit() and int(old.stem) <= note.version - KEPT_VERSIONS:
-                    old.unlink(missing_ok=True)
+            _forget_old_versions(folder, note.version - KEPT_VERSIONS)
         except OSError as error:
             log.warning("old versions of note %s are kept for now: %s", note.id, error)
+
+
+def _read_version(path: Path, number: int) -> NoteVersion:
+    kept = NoteVersion.model_validate(read_object(path), extra="allow")
+    if kept.version != number:
+        raise ValueError(f"{path.name} contains version {kept.version}, expected {number}")
+    return kept
+
+
+def _preserve_unreadable_version(path: Path, number: int) -> None:
+    try:
+        _read_version(path, number)
+    except (TypeError, ValueError, OSError):
+        keep_unreadable(path, move=False)
+
+
+def _forget_old_versions(folder: Path, cutoff: int) -> None:
+    for path in folder.glob("*.json"):
+        if path.stem.isdecimal() and (number := int(path.stem)) <= cutoff:
+            try:
+                _preserve_unreadable_version(path, number)
+                path.unlink(missing_ok=True)
+            except OSError as error:
+                log.warning("old version %s is kept for now: %s", path, error)
 
 
 def versions(data: Path, note: Note) -> list[NoteVersion]:
     """The note's kept versions, the oldest first; one that cannot be read is left out."""
     found = []
     for path in (data / VERSIONS / note.id).glob("*.json"):
-        if path.stem.isdigit() and note.version - KEPT_VERSIONS < int(path.stem) <= note.version:
+        if path.stem.isdecimal() and (
+            note.version - KEPT_VERSIONS < (number := int(path.stem)) <= note.version
+        ):
             try:
-                found.append(NoteVersion.model_validate(read_json(path)))
-            except ValidationError:
+                found.append(_read_version(path, number))
+            except (TypeError, ValueError, OSError):
                 log.warning("version %s of note %s is unreadable", path.stem, note.id)
     return sorted(found, key=lambda kept: kept.version)
 
 
 def remove(data: Path, id: str, deleted: set[str]) -> None:
     """Delete the note, its id kept among `deleted` first, so that it is never given again."""
-    write_json(data / DELETED, {"ids": sorted(deleted)})
+    path = data / DELETED
+    content = read_json(path)
+    ids = content.get("ids", [])
+    if not isinstance(ids, list):
+        keep_unreadable(path, move=False)
+        ids = []
+    remaining = [entry for entry in ids if not isinstance(entry, str)]
+    write_json(path, {**content, "ids": [*sorted(deleted), *remaining]})
     try:
         (data / NOTES / f"{id}.json").unlink(missing_ok=True)
     except OSError as error:

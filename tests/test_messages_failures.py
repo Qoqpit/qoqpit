@@ -9,6 +9,7 @@ import pytest
 
 from qoqpit.kernel import chat_records, message_records
 from qoqpit.kernel.api.table import INTERNAL_ERROR
+from qoqpit.kernel.record_files import Remainder
 from qoqpit.testing.fake_harness import Takes
 from tests.chats import chat
 from tests.messages import (
@@ -37,11 +38,11 @@ def failing_once(monkeypatch: pytest.MonkeyPatch, when: Callable[[list[Any]], bo
     does; the failures, as they came."""
     save, failed = message_records.save, list[str]()
 
-    def failing(data: Path, messages: dict[str, Any]) -> None:
+    def failing(data: Path, messages: dict[str, Any], remaining: Remainder) -> None:
         if not failed and when(list(messages.values())):
             failed.append("the disk is full")
             raise OSError(failed[-1])
-        save(data, messages)
+        save(data, messages, remaining)
 
     monkeypatch.setattr(message_records, "save", failing)
     return failed

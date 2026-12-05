@@ -29,7 +29,7 @@ async def test_wrong_params_are_invalid_params() -> None:
         await Kernel().call("kernel.ping", {"message": 7})
     assert error.value.code == INVALID_PARAMS
     with pytest.raises(RpcError) as error:
-        await Kernel().call("kernel.info", {"unexpected": True})
+        await Kernel().call("kernel.sessions.get")
     assert error.value.code == INVALID_PARAMS
 
 

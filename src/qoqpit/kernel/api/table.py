@@ -105,6 +105,7 @@ class MethodTable:
     methods: dict[str, Method] = field(default_factory=dict)
     topics: dict[str, Topic] = field(default_factory=dict)
     notifications: dict[str, Notification] = field(default_factory=dict)
+    reported_unknown_params: set[str] = field(default_factory=set)
 
     def namespace(self, owner: str) -> "Namespace":
         """The part of the table that belongs to `owner`: the kernel or one plugin."""

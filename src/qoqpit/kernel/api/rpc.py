@@ -12,7 +12,9 @@ from qoqpit.kernel.api.table import (
     INVALID_REQUEST,
     METHOD_NOT_FOUND,
     PARSE_ERROR,
+    ApiModel,
     Caller,
+    Method,
     MethodTable,
     RpcError,
 )
@@ -20,6 +22,23 @@ from qoqpit.kernel.api.table import (
 log = logging.getLogger(__name__)
 
 Response = dict[str, Any]
+
+
+def _arguments(table: MethodTable, method: Method, params: dict[str, Any]) -> ApiModel:
+    try:
+        return method.params.model_validate(params)
+    except ValidationError as invalid:
+        unknown = [
+            item["loc"]
+            for item in invalid.errors(include_input=False)
+            if item["type"] == "extra_forbidden"
+        ]
+        if not unknown:
+            raise
+        if method.name not in table.reported_unknown_params:
+            table.reported_unknown_params.add(method.name)
+            log.warning("%s ignored unknown parameters %r", method.name, unknown)
+    return method.params.model_validate(params, extra="ignore")
 
 
 def error_response(id: Any, error: RpcError) -> Response:
@@ -40,7 +59,7 @@ async def _run(table: MethodTable, name: str, params: Any, caller: Caller) -> An
     if not isinstance(params, dict):
         raise RpcError(INVALID_PARAMS, "Invalid params: pass them by name")
     try:
-        arguments = method.params.model_validate(params)
+        arguments = _arguments(table, method, params)
     except ValidationError as invalid:
         raise RpcError(
             INVALID_PARAMS,

@@ -128,15 +128,15 @@ async def test_a_message_from_another_session_is_shown_as_from_that_session() ->
         session, other = await create(kernel), await create(kernel)
 
         await send(kernel, session["id"], "Please review.", from_session=other["id"])
-        named = await refusal(
-            kernel,
+        await kernel.call(
             "kernel.sessions.send",
             {"id": session["id"], "text": "Hi.", "fromSession": other["id"]},
         )
-        (event,) = (await chat(kernel, session["id"]))["events"]
+        await anyio.wait_all_tasks_blocked()
+        relayed, person = (await chat(kernel, session["id"]))["events"]
 
-    assert event["sender"] == {"kind": "session", "session": other["id"]}
-    assert named.code == INVALID_PARAMS, "a caller cannot name the session a message is from"
+    assert relayed["sender"] == {"kind": "session", "session": other["id"]}
+    assert person["sender"] == {"kind": "person", "session": None}
 
 
 async def test_identical_messages_from_two_senders_keep_their_senders_in_order() -> None:

@@ -28,6 +28,7 @@ from qoqpit.kernel.harnesses import (
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.place_lifecycle import OFFLINE, machine_state
 from qoqpit.kernel.places import Place, PlaceError, TerminalNotFoundError
+from qoqpit.kernel.record_files import Remainder
 from qoqpit.kernel.session_end import discard, end_agent
 from qoqpit.kernel.session_kinds import KindSnapshot, SessionKinds
 from qoqpit.kernel.session_logins import start_with_login
@@ -78,6 +79,7 @@ class Sessions:
     counting: Callable[[str, HarnessSession], AbstractAsyncContextManager[None]]
     sources: SessionSources
     records: dict[str, SessionRecord] = field(default_factory=dict)
+    _remaining: Remainder = field(default_factory=Remainder)
     live: dict[str, Live] = field(default_factory=dict)
     starting: set[str] = field(default_factory=set)
     ending: set[str] = field(default_factory=set)
@@ -92,10 +94,10 @@ class Sessions:
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
-        """Read the records, open again every session whose agent still runs, and keep
-        them open until the context ends; the agents keep running after it."""
+        """Read the records and follow the agents that still run until the context ends."""
         if self.data is not None:
-            self.records = await anyio.to_thread.run_sync(session_records.load, self.data)
+            read = anyio.to_thread.run_sync(session_records.load, self.data)
+            self.records, self._remaining = await read
         async with anyio.create_task_group() as tasks:
             self._tasks = tasks
             for record in list(self.records.values()):
@@ -109,9 +111,7 @@ class Sessions:
 
     async def _save(self) -> None:
         if self.data is not None:
-            with anyio.CancelScope(shield=True):
-                records = dict(self.records)
-                await anyio.to_thread.run_sync(session_records.save, self.data, records)
+            await session_records.save(self.data, dict(self.records), self._remaining)
 
     async def _update(self, id: str, **fields: Any) -> SessionRecord:
         """Change fields of the newest record, under the lock, and keep it."""
@@ -231,7 +231,7 @@ class Sessions:
             terminal = (await start_with_login(place, spec, login)).name
         try:
             fields: dict[str, Any] = {
-                "launch": StoredLaunch.of(launch, secret),
+                "launch": StoredLaunch.of(launch, secret, record.launch),
                 "command_instructions": instructions,
                 "terminal": terminal,
                 "active": now(),

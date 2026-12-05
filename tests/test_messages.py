@@ -5,7 +5,7 @@ import anyio
 import pytest
 
 from qoqpit.kernel.api.schema import openrpc
-from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED
+from qoqpit.kernel.api.table import REFUSED
 from qoqpit.kernel.message_records import message_launch
 from qoqpit.kernel.messages import FOLDER_VARIABLE
 from qoqpit.kernel.places import InputUncertainError
@@ -217,8 +217,7 @@ async def test_the_sender_is_the_session_the_key_names_and_no_one_else() -> None
             )
             for given in (forged, borrowed, "no-dot", "")
         ]
-        named = await refusal(
-            kernel,
+        named = await kernel.call(
             "kernel.messages.send",
             {"key": other, "to": planner["id"], "text": "Hi.", "sender": planner["id"]},
         )
@@ -227,8 +226,9 @@ async def test_the_sender_is_the_session_the_key_names_and_no_one_else() -> None
     assert [error.data for error in refusals] == [
         {"reason": "the message key names no session"}
     ] * 4
-    assert named.code == INVALID_PARAMS
-    assert all(other not in str(error.data) for error in [*refusals, named])
+    assert all(other not in str(error.data) for error in refusals)
+    assert other not in str(named)
+    assert named["sender"] == worker["id"]
     assert sent["sender"] == worker["id"]
 
 

@@ -6,6 +6,7 @@ harness and its agent are still there. It also keeps what the harness cannot kno
 sent each message given through the API, and the messages still waiting for the agent.
 """
 
+import json
 import logging
 import os
 from datetime import datetime
@@ -15,7 +16,7 @@ from typing import Annotated, Literal
 from pydantic import Field, StringConstraints, ValidationError
 
 from qoqpit.kernel.api.table import ApiModel
-from qoqpit.kernel.data import read_json, write_json
+from qoqpit.kernel.data import read_object, stored_fields, write_json
 from qoqpit.kernel.harnesses import ConversationEvent, Delivery
 from qoqpit.kernel.input_confirmation import FileBoundary, InputPosition
 
@@ -176,16 +177,17 @@ def path(data: Path, session: str, suffix: str = ".json") -> Path:
     return data / CHATS_FOLDER / f"{session}{suffix}"
 
 
-def load(data: Path, session: str) -> tuple[Kept, list[ChatEvent]]:
-    """What is kept of the session's conversation, and its events in order; a part that
-    cannot be read is left out, and only the session's id is logged."""
+def load(data: Path, session: str) -> tuple[Kept | None, list[ChatEvent]]:
+    """The kept state, when readable, and the independently readable event log."""
+    return _read_kept(data, session), events(path(data, session, EVENTS))
+
+
+def _read_kept(data: Path, session: str) -> Kept | None:
     try:
-        kept = Kept.model_validate(read_json(path(data, session)))
-    except ValidationError as error:
-        problems = error.error_count()
-        log.warning("the conversation of session %s is unreadable: %d problems", session, problems)
-        kept = Kept()
-    return kept, events(path(data, session, EVENTS))
+        return Kept.model_validate(read_object(path(data, session)), extra="allow")
+    except (TypeError, ValueError, OSError):
+        log.warning("the conversation of session %s is unreadable", session)
+        return None
 
 
 def events(log_path: Path) -> list[ChatEvent]:
@@ -198,7 +200,7 @@ def events(log_path: Path) -> list[ChatEvent]:
         return []
     for number, line in enumerate(lines, 1):
         try:
-            event = ChatEvent.model_validate_json(line)
+            event = ChatEvent.model_validate_json(line, extra="allow")
         except ValidationError:
             log.warning("line %d of %s is unreadable", number, log_path.name)
             continue
@@ -207,7 +209,7 @@ def events(log_path: Path) -> list[ChatEvent]:
 
 
 def save(data: Path, session: str, kept: Kept) -> None:
-    write_json(path(data, session), kept.model_dump(mode="json"))
+    write_json(path(data, session), stored_fields(kept))
 
 
 def append(data: Path, session: str, events: list[ChatEvent]) -> None:
@@ -215,13 +217,14 @@ def append(data: Path, session: str, events: list[ChatEvent]) -> None:
     log_path = path(data, session, EVENTS)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open("ab") as file:
-        file.writelines(event.model_dump_json().encode() + b"\n" for event in events)
+        file.writelines(json.dumps(stored_fields(event)).encode() + b"\n" for event in events)
         file.flush()
         os.fsync(file.fileno())
 
 
 def discard(data: Path, session: str) -> None:
-    path(data, session).unlink(missing_ok=True)
+    if _read_kept(data, session) is not None:
+        path(data, session).unlink(missing_ok=True)
     path(data, session, EVENTS).unlink(missing_ok=True)
 
 

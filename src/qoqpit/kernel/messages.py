@@ -54,6 +54,7 @@ from qoqpit.kernel.message_records import (
     moved,
 )
 from qoqpit.kernel.places import PLACES, Place
+from qoqpit.kernel.record_files import Remainder
 from qoqpit.kernel.session_records import SessionInfo, SessionRecord, now, refused
 from qoqpit.kernel.sessions import Sessions
 
@@ -107,6 +108,7 @@ class Messages:
     address: str | None = None
     """The API's address for agents' message commands, once the kernel is served."""
     messages: dict[str, Message] = field(default_factory=dict)
+    _remaining: Remainder = field(default_factory=Remainder)
     _uncertain: set[str] = field(default_factory=set)
     """Offers whose input was attempted without confirmation in this run of the kernel."""
     _secret: bytes | None = None
@@ -123,7 +125,8 @@ class Messages:
 
     async def load(self) -> None:
         if self.data is not None:
-            self.messages = await anyio.to_thread.run_sync(message_records.load, self.data)
+            read = await anyio.to_thread.run_sync(message_records.load, self.data)
+            self.messages, self._remaining = read
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
@@ -335,7 +338,9 @@ class Messages:
         """Keep the messages `kept`, which become the messages only once kept."""
         if self.data is not None:
             with anyio.CancelScope(shield=True):
-                await anyio.to_thread.run_sync(message_records.save, self.data, kept)
+                await anyio.to_thread.run_sync(
+                    message_records.save, self.data, kept, self._remaining
+                )
         self.messages = kept
 
     async def install(self, record: SessionRecord, place: Place) -> dict[str, str]:
@@ -408,6 +413,8 @@ class Messages:
                 if same != (sender.id, recipient.id, text, reply_to):
                     raise refused("the id names another message", id=known.id)
                 return known
+            if id is not None and id in self._remaining.ids:
+                raise refused("the id names an unreadable message", id=id)
             message = Message(
                 id=id or str(uuid4()),
                 sender=sender.id,

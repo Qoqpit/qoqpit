@@ -10,7 +10,7 @@ import anyio.to_thread
 from pydantic import ConfigDict, JsonValue, StringConstraints, TypeAdapter, ValidationError
 
 from qoqpit.kernel.api.table import INVALID_PARAMS, NAMESPACE, SHORT_NAME, ApiModel, RpcError
-from qoqpit.kernel.data import read_json, write_json
+from qoqpit.kernel.data import keep_unreadable, read_json, write_json
 
 log = logging.getLogger(__name__)
 
@@ -310,16 +310,40 @@ def _declaration_problem(setting: Setting[Any]) -> str | None:
 def _load(data: Path) -> Stored:
     settings, secrets = read_json(data / SETTINGS_FILE), read_json(data / SECRETS_FILE)
     shared, devices = settings.get("shared", {}), settings.get("devices", {})
-    if not isinstance(shared, dict) or not isinstance(devices, dict):
-        shared, devices = {}, {}
-    devices = {name: values for name, values in devices.items() if isinstance(values, dict)}
+    shared = shared if isinstance(shared, dict) else {}
+    devices = (
+        {name: values for name, values in devices.items() if isinstance(values, dict)}
+        if isinstance(devices, dict)
+        else {}
+    )
     secrets = {key: value for key, value in secrets.items() if isinstance(value, str)}
     return Stored(shared, devices, secrets)
 
 
 def _save_settings(data: Path, stored: Stored) -> None:
-    write_json(data / SETTINGS_FILE, {"shared": stored.shared, "devices": stored.devices})
+    path = data / SETTINGS_FILE
+    content = read_json(path)
+    devices = content.get("devices", {})
+    unreadable = (
+        {name: value for name, value in devices.items() if not isinstance(value, dict)}
+        if isinstance(devices, dict)
+        else {}
+    )
+    if (
+        not isinstance(devices, dict)
+        or not isinstance(content.get("shared", {}), dict)
+        or not unreadable.keys().isdisjoint(stored.devices)
+    ):
+        keep_unreadable(path, move=False)
+    updated = {"shared": stored.shared, "devices": {**unreadable, **stored.devices}}
+    write_json(path, {**content, **updated})
 
 
 def _save_secrets(data: Path, stored: Stored) -> None:
-    write_json(data / SECRETS_FILE, stored.secrets)
+    path = data / SECRETS_FILE
+    unreadable = {
+        key: value for key, value in read_json(path).items() if not isinstance(value, str)
+    }
+    if not unreadable.keys().isdisjoint(stored.secrets):
+        keep_unreadable(path, move=False)
+    write_json(path, {**unreadable, **stored.secrets})

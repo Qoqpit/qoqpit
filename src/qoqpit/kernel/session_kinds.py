@@ -17,7 +17,7 @@ import anyio.to_thread
 from qoqpit.kernel.agent_kind_list import AgentKinds
 from qoqpit.kernel.agent_kinds import version
 from qoqpit.kernel.api.table import ApiModel
-from qoqpit.kernel.data import read_json, write_json
+from qoqpit.kernel.data import keep_new_json, read_json
 from qoqpit.kernel.harnesses import LaunchRequest
 from qoqpit.kernel.places import Place
 from qoqpit.kernel.session_records import SessionInstructions, SessionRecord
@@ -98,7 +98,7 @@ class SessionKinds:
         file = self._file(record.kind_version)
         if content is None and file is not None:
             kept = await anyio.to_thread.run_sync(read_json, file)
-            content = KindContent.model_validate(kept) if kept else None
+            content = KindContent.model_validate(kept, extra="allow") if kept else None
         if content is None:
             raise LookupError(f"the instructions of {record.kind} it started with are gone")
         self._kept[content.version] = content
@@ -132,7 +132,7 @@ class SessionKinds:
             file = self._file(snapshot.version)
             if file is not None:
                 content = snapshot.content.model_dump(mode="json")
-                await anyio.to_thread.run_sync(write_json, file, content)
+                await anyio.to_thread.run_sync(keep_new_json, file, content)
             instructions, files = snapshot.content.instructions, snapshot.content.handed()
         if command_instructions is not None:
             instructions = "\n\n".join(filter(None, (instructions, command_instructions)))

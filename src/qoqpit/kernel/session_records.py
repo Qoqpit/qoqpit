@@ -1,21 +1,20 @@
 """What is kept of a session, in `sessions.json` of the data directory, and how the
 API shows it."""
 
-import logging
 import re
 from collections.abc import Collection
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints, ValidationError
+import anyio
+import anyio.to_thread
+from pydantic import Field, StringConstraints
 
 from qoqpit.kernel.api.table import REFUSED, ApiModel, RpcError
-from qoqpit.kernel.data import read_json, write_json
 from qoqpit.kernel.harnesses import Launch, WaitingFor
 from qoqpit.kernel.model_sources import OWN_LOGIN
-
-log = logging.getLogger(__name__)
+from qoqpit.kernel.record_files import Record, Remainder, load_records, save_records
 
 SESSIONS_FILE = "sessions.json"
 
@@ -40,23 +39,27 @@ class StoredLaunch(ApiModel):
     conversation: str | None = None
 
     @classmethod
-    def of(cls, launch: Launch, secret: Collection[str] = ()) -> "StoredLaunch":
+    def of(
+        cls, launch: Launch, secret: Collection[str] = (), previous: "StoredLaunch | None" = None
+    ) -> "StoredLaunch":
         """What is kept of `launch`: all of it but the environment variables `secret`."""
-        return cls(
-            command=list(launch.command),
-            folder=launch.folder,
-            environment={k: v for k, v in launch.environment.items() if k not in secret},
-            conversation=launch.conversation,
-        )
+        newer = previous.model_extra if previous is not None else None
+        fields = {
+            **(newer or {}),
+            "command": list(launch.command),
+            "folder": launch.folder,
+            "environment": {k: v for k, v in launch.environment.items() if k not in secret},
+            "conversation": launch.conversation,
+        }
+        return cls.model_validate(fields, extra="allow")
 
     def launch(self) -> Launch:
         return Launch(self.command, self.folder, self.environment, self.conversation)
 
 
-class SessionRecord(ApiModel):
+class SessionRecord(Record):
     """What is kept of a session."""
 
-    id: str
     name: str
     harness: str
     place: str
@@ -156,27 +159,12 @@ class SessionInstructions(ApiModel):
     """The paths of the kind's reference material it started with."""
 
 
-def load(data: Path) -> dict[str, SessionRecord]:
-    """The records kept in `data`; one that cannot be read is left out, and only its id
-    and the number of its problems are logged, since a record may hold secrets."""
-    records = {}
-    for number, entry in enumerate(read_json(data / SESSIONS_FILE).get("sessions", [])):
-        try:
-            record = SessionRecord.model_validate(entry)
-        except ValidationError as error:
-            id = entry.get("id") if isinstance(entry, dict) else None
-            known = id if isinstance(id, str) and id.isalnum() else f"number {number}"
-            log.warning(
-                "session record %s in %s is unreadable: %d problems",
-                known,
-                SESSIONS_FILE,
-                error.error_count(),
-            )
-            continue
-        records[record.id] = record
-    return records
+def load(data: Path) -> tuple[dict[str, SessionRecord], Remainder]:
+    return load_records(data / SESSIONS_FILE, "sessions", SessionRecord)
 
 
-def save(data: Path, records: dict[str, SessionRecord]) -> None:
-    content = {"sessions": [record.model_dump(mode="json") for record in records.values()]}
-    write_json(data / SESSIONS_FILE, content)
+async def save(data: Path, records: dict[str, SessionRecord], remaining: Remainder) -> None:
+    with anyio.CancelScope(shield=True):
+        await anyio.to_thread.run_sync(
+            save_records, data / SESSIONS_FILE, "sessions", records, remaining
+        )

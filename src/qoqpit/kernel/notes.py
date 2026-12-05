@@ -70,6 +70,7 @@ class Notes:
     notes: dict[str, Note] = field(default_factory=dict)
     deleted: set[str] = field(default_factory=set)
     """The ids of deleted notes, never given again."""
+    unreadable: set[str] = field(default_factory=set)
     _versions: dict[str, list[NoteVersion]] = field(default_factory=dict)
     """Each note's kept versions, while nothing is kept on disk."""
     _lock: anyio.Lock = field(default_factory=anyio.Lock)
@@ -90,7 +91,8 @@ class Notes:
 
     async def load(self) -> None:
         if self.data is not None:
-            self.notes, self.deleted = await anyio.to_thread.run_sync(note_records.load, self.data)
+            read = await anyio.to_thread.run_sync(note_records.load, self.data)
+            self.notes, self.deleted, self.unreadable = read
 
     def listed(self, session: str | None) -> list[NoteInfo]:
         """Every note, or those the session holds, the oldest first."""
@@ -142,6 +144,8 @@ class Notes:
                 raise refused(
                     f"the id {id} was a deleted note's; choose another", id=id, taken="deleted"
                 )
+            if id is not None and id in self.unreadable:
+                raise refused("the id names an unreadable note", id=id, taken="unreadable")
             if id is not None and id in self.notes:
                 known = self.notes[id]
                 same = (known.title, known.content, known.writer, known.version)
@@ -164,7 +168,7 @@ class Notes:
         return note
 
     def _new_id(self, title: str) -> str:
-        base, taken = slug(title), self.notes.keys() | self.deleted
+        base, taken = slug(title), self.notes.keys() | self.deleted | self.unreadable
         ids = (f"{base}-{number}" for number in range(2, len(taken) + 3))
         return base if base not in taken else next(id for id in ids if id not in taken)
 
