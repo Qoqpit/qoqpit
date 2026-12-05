@@ -8,6 +8,7 @@ version, and is resumed with its kind as it is then.
 """
 
 import base64
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -66,6 +67,9 @@ class KindSnapshot:
 class SessionKinds:
     data: Path | None
     kinds: AgentKinds
+    prepare_commands: Callable[
+        [SessionRecord, Place], Awaitable[tuple[dict[str, str], str | None]]
+    ] = field(init=False)
     _kept: dict[str, KindContent] = field(default_factory=dict)
 
     def _file(self, version: str) -> Path | None:
@@ -117,23 +121,32 @@ class SessionKinds:
         place: Place,
         record: SessionRecord,
         snapshot: KindSnapshot | None,
-        resume: str | None = None,
-    ) -> LaunchRequest:
-        """The launch request of the session, its kind's files kept and handed to the place."""
-        if snapshot is None:
-            return LaunchRequest(record.id, record.folder, resume=resume)
-        file = self._file(snapshot.version)
-        if file is not None:
-            content = snapshot.content.model_dump(mode="json")
-            await anyio.to_thread.run_sync(write_json, file, content)
-        folder = await place.prepare(kind_launch(record.id), snapshot.content.handed())
-        return LaunchRequest(
+    ) -> tuple[LaunchRequest, dict[str, str], str | None]:
+        """The launch request, with the saved kind's material and the command guidance."""
+        environment, guidance = await self.prepare_commands(record, place)
+        command_instructions = (
+            guidance if record.conversation is None else record.command_instructions
+        )
+        instructions, files = None, {}
+        if snapshot is not None:
+            file = self._file(snapshot.version)
+            if file is not None:
+                content = snapshot.content.model_dump(mode="json")
+                await anyio.to_thread.run_sync(write_json, file, content)
+            instructions, files = snapshot.content.instructions, snapshot.content.handed()
+        if command_instructions is not None:
+            instructions = "\n\n".join(filter(None, (instructions, command_instructions)))
+            if files:
+                files[INSTRUCTIONS] = instructions.encode()
+        folder = await place.prepare(kind_launch(record.id), files) if files else None
+        request = LaunchRequest(
             record.id,
             record.folder,
-            instructions=snapshot.content.instructions,
-            resume=resume,
+            instructions=instructions,
+            resume=record.conversation,
             kind_folder=folder,
         )
+        return request, environment, command_instructions
 
     async def forget(self, version: str | None, records: dict[str, SessionRecord]) -> None:
         """Drop a kept version that no session's record names any more."""

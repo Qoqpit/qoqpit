@@ -35,11 +35,14 @@ ESCAPE = b"\x1b"
 
 
 class FakeDriver:
-    def __init__(self, session: FakeSession) -> None:
-        self.session = session
+    def __init__(self, session: FakeSession, running: Running) -> None:
+        self.session, self.running = session, running
 
     async def play(self, *steps: Step) -> None:
         self.session.play(*steps)
+
+    async def instructions(self) -> str:
+        return self.running.launch.environment.get("FAKE_INSTRUCTIONS", "")
 
     async def received(self) -> list[str]:
         return self.session.received
@@ -50,7 +53,7 @@ class FakeDriver:
 
 def fake_drive(harness: Harness) -> Drive:
     assert isinstance(harness, FakeHarness)
-    return lambda running: FakeDriver(harness.session(running.session))
+    return lambda running: FakeDriver(harness.session(running.session), running)
 
 
 class TestFakeHarness(HarnessContract):
@@ -115,6 +118,7 @@ class LogDriver:
     def __init__(self, place: FakePlace, running: Running) -> None:
         conversation = running.launch.conversation or running.session
         self.place = place
+        self.command = list(running.launch.command)
         self.log = f"{running.launch.folder}/.log-agent/{conversation}.jsonl"
         self.terminal = running.terminal or running.session
         self.working = False
@@ -136,6 +140,10 @@ class LogDriver:
 
     def screen(self) -> bytes:
         return bytes(self.place.terminals_by_name[self.terminal].screen)
+
+    async def instructions(self) -> str:
+        path = self.command[self.command.index("--instructions") + 1]
+        return (await self.place.read_file(path)).decode()
 
     async def received(self) -> list[str]:
         typed = self.screen().replace(ESCAPE, b"").decode()

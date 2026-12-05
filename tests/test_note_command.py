@@ -4,6 +4,7 @@ with the fake harness, as the kernel installs it for a session beside the messag
 import io
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -38,8 +39,8 @@ def kernel(tmp_path: Path) -> Iterator[tuple[Served, FakePlace, dict[str, str]]]
     local, ids = place(), {}
 
     async def prepare(kernel: Kernel) -> None:
-        for name in ("Planner", "Worker"):
-            ids[name] = (await create(kernel, place="local", name=name))["id"]
+        ids["Planner"] = (await create(kernel, place="local", name="Planner", kind="general"))["id"]
+        ids["Worker"] = (await create(kernel, place="local", name="Worker"))["id"]
 
     with served(tmp_path / "data", free_port(), answering(), prepare, local) as serving:
         yield serving, local, ids
@@ -54,14 +55,19 @@ def installed(local: FakePlace, id: str, folder: Path, **changes: Any) -> Path:
     identity = {**json.loads(local.files[f"{prefix}/{IDENTITY}"].data), **changes}
     folder.mkdir(parents=True, exist_ok=True)
     (folder / IDENTITY).write_text(json.dumps(identity))
+    script = folder / COMMAND
+    script.write_bytes(local.files[f"{prefix}/{COMMAND}"].data)
+    script.chmod(0o700)
     return folder
 
 
-def program(folder: Path, *arguments: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
+def program(
+    folder: Path, *arguments: str, stdin: str = "", name: str = COMMAND
+) -> subprocess.CompletedProcess[str]:
     """The installed command, run as a program from an agent's shell."""
     assert SOURCE.stat().st_mode & stat.S_IXUSR
     return subprocess.run(
-        [str(SOURCE), *arguments],
+        [str(folder / name), *arguments],
         input=stdin,
         env=shell(**{FOLDER_VARIABLE: str(folder)}),
         capture_output=True,
@@ -92,6 +98,34 @@ def answer(folder: Path, *arguments: str, stdin: str = "") -> Any:
     done = run(folder, *arguments, stdin=stdin)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
+
+
+def test_a_fake_agent_creates_a_note_from_its_launch_instructions(
+    kernel: tuple[Served, FakePlace, dict[str, str]], tmp_path: Path
+) -> None:
+    serving, local, ids = kernel
+    environment = serving.harness.launches[ids["Planner"]].environment
+    instructions = environment["FAKE_INSTRUCTIONS"]
+    help_command = re.search(r'`"\$([A-Z_]+)/([a-z-]+)" --help`', instructions)
+    assert help_command is not None
+    variable, name = help_command.groups()
+    assert f"{environment[variable]}/{name}" in local.files
+    assert all(f"`{action}`" in instructions for action in ("list", "show", "create", "write"))
+    assert all(rule in instructions for rule in ("safe HTML", "inline SVG", "`--base`"))
+    folder = installed(local, ids["Planner"], tmp_path / "planner")
+
+    help_text = program(folder, "--help", name=name)
+    assert help_text.returncode == 0
+    assert "create" in help_text.stdout
+    create_help = program(folder, "create", "--help", name=name)
+    assert create_help.returncode == 0
+    assert "title" in create_help.stdout
+    assert "standard input" in help_text.stdout
+    created = program(folder, "create", "Synthetic plan", stdin=PLAN, name=name)
+    assert created.returncode == 0, created.stderr
+
+    listed = serving.call("kernel.notes.list", {"session": ids["Planner"]})["notes"]
+    assert [(note["id"], note["writer"]) for note in listed] == [("synthetic-plan", ids["Planner"])]
 
 
 def test_the_command_lists_shows_creates_and_writes_its_sessions_notes(

@@ -20,7 +20,7 @@ import anyio.to_thread
 
 from qoqpit.kernel import note_records
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
-from qoqpit.kernel.messages import Messages
+from qoqpit.kernel.messages import FOLDER_VARIABLE, Messages
 from qoqpit.kernel.note_content import problems
 from qoqpit.kernel.note_records import (
     KEPT_VERSIONS,
@@ -34,12 +34,21 @@ from qoqpit.kernel.note_records import (
     slug,
     version_of,
 )
+from qoqpit.kernel.places import Place
 from qoqpit.kernel.session_records import SessionRecord, now, refused
 from qoqpit.kernel.sessions import Sessions
 
 NOTES_CHANGED = "kernel.notes.changed"
 NOTES_REMOVED = "kernel.notes.removed"
 COMMAND = "qoqpit-note"
+INSTRUCTIONS = (
+    "You can keep notes for the person beside the chat, such as a plan, list or report "
+    "with a diagram.\n"
+    f'Use `"${FOLDER_VARIABLE}/{COMMAND}"` with `list`, `show`, `create` or `write`. '
+    f'Run `"${FOLDER_VARIABLE}/{COMMAND}" --help` for details.\n'
+    "Notes use safe HTML with inline SVG. Show a note before writing it and pass the version "
+    "you read as `--base`. A write is refused if the note has changed."
+)
 
 
 def checked(content: str) -> str:
@@ -62,6 +71,14 @@ class Notes:
     _versions: dict[str, list[NoteVersion]] = field(default_factory=dict)
     """Each note's kept versions, while nothing is kept on disk."""
     _lock: anyio.Lock = field(default_factory=anyio.Lock)
+
+    async def prepare_commands(
+        self, record: SessionRecord, place: Place
+    ) -> tuple[dict[str, str], str | None]:
+        """Install the session's commands together and describe the note command if installed."""
+        environment = await self.messages.install(record, place)
+        instructions = INSTRUCTIONS if environment and COMMAND in self.messages.commands else None
+        return environment, instructions
 
     async def load(self) -> None:
         if self.data is not None:

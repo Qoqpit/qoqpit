@@ -14,7 +14,7 @@ without a terminal is opened as it is, since places have no other way to run a p
 """
 
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from dataclasses import astuple, dataclass, field, replace
 from datetime import datetime
@@ -35,13 +35,13 @@ from qoqpit.kernel.harnesses import (
     Harness,
     HarnessSession,
     Launch,
-    LaunchRequest,
     Running,
+    SourceLaunch,
 )
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.places import Place, PlaceError, TerminalNotFoundError
 from qoqpit.kernel.session_end import discard, end_agent
-from qoqpit.kernel.session_kinds import SessionKinds
+from qoqpit.kernel.session_kinds import KindSnapshot, SessionKinds
 from qoqpit.kernel.session_records import (
     Name,
     NewSession,
@@ -95,8 +95,6 @@ class Sessions:
     stopped: set[str] = field(default_factory=set)
     reasons: dict[str, tuple[str, datetime]] = field(default_factory=dict)
     chats: Chats = field(init=False)
-    prepare: Callable[[SessionRecord, Place, Launch], Awaitable[Launch]] | None = None
-    """What the kernel adds to every launch, prepared in its place."""
     _lock: anyio.Lock = field(default_factory=anyio.Lock)
     _tasks: TaskGroup | None = None
 
@@ -151,7 +149,8 @@ class Sessions:
             state, since, waiting_for = astuple(live.state)
         elif id in self.reasons:
             reason, since = self.reasons[id]
-        fields = record.model_dump(exclude={"launch", "ended"}) | {"warning": warning(record)}
+        fields = record.model_dump(include=set(SessionInfo.model_fields))
+        fields["warning"] = warning(record)
         return SessionInfo(
             **fields, state=state, since=since, waiting_for=waiting_for, reason=reason
         )
@@ -202,9 +201,7 @@ class Sessions:
         needs = None
         try:
             needs = await self.sources.needs(choice, harness.id, place, record.id)
-            request = await self.kinds.request(place, record, snapshot)
-            request = replace(request, model=choice.model, source=needs)
-            await self._launch(Opening(record, harness, place), request)
+            await self._launch(Opening(record, harness, place), snapshot, needs)
         except Exception as error:
             await discard(place, record.id)
             async with self._lock:
@@ -220,19 +217,25 @@ class Sessions:
         self._changed(record.id)
         return self.info(record.id)
 
-    async def _launch(self, opening: Opening, request: LaunchRequest) -> None:
+    async def _launch(
+        self, opening: Opening, snapshot: KindSnapshot | None, source: SourceLaunch | None
+    ) -> None:
         """Launch the agent in its place and open it; on a failure, end what started."""
         record, harness, place = opening.record, opening.harness, opening.place
-        launch = await harness.launch(request, place)
-        if self.prepare is not None:
-            launch = await self.prepare(record, place, launch)
+        request, environment, instructions = await self.kinds.request(place, record, snapshot)
+        if record.conversation is not None and record.terminal is not None:
+            with suppress(TerminalNotFoundError):
+                await place.end(record.terminal)
+        launch = await harness.launch(replace(request, model=record.model, source=source), place)
+        launch = replace(launch, environment={**launch.environment, **environment})
         terminal = None
-        secret = () if request.source is None else request.source.secrets.keys()
+        secret = () if source is None else source.secrets.keys()
         if harness.capabilities.terminal:
             terminal = (await place.start(launch.terminal(record.id, secret=secret))).name
         try:
             fields: dict[str, Any] = {
                 "launch": StoredLaunch.of(launch, secret),
+                "command_instructions": instructions,
                 "terminal": terminal,
                 "active": now(),
             }
@@ -413,12 +416,7 @@ class Sessions:
             snapshot = await self.kinds.started_with(record)
             choice = await self.sources.resumed(record)
             needs = await self.sources.needs(choice, record.harness, place, id)
-            request = await self.kinds.request(place, record, snapshot, record.conversation)
-            request = replace(request, model=record.model, source=needs)
-            if record.terminal is not None:
-                with suppress(TerminalNotFoundError):
-                    await place.end(record.terminal)
-            await self._launch(Opening(record, harness, place), request)
+            await self._launch(Opening(record, harness, place), snapshot, needs)
         except Exception as error:
             reason = scrub(f"the agent did not start: {error}", needs)
             self.reasons[id] = (reason, now())

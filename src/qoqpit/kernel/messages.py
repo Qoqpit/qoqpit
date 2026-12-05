@@ -27,7 +27,7 @@ import logging
 import math
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from functools import partial
 from importlib.resources import files
 from pathlib import Path
@@ -42,7 +42,7 @@ from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStre
 from qoqpit.kernel import message_records
 from qoqpit.kernel.api.table import ApiModel, RpcError
 from qoqpit.kernel.chat_records import ChatChanged, Sender
-from qoqpit.kernel.harnesses import HARNESSES, HarnessError, Launch
+from qoqpit.kernel.harnesses import HARNESSES, HarnessError
 from qoqpit.kernel.message_records import (
     CHAT_EVENT,
     Message,
@@ -321,12 +321,6 @@ class Messages:
             with anyio.CancelScope(shield=True):
                 await anyio.to_thread.run_sync(message_records.save, self.data, kept)
         self.messages = kept
-
-    async def prepare(self, record: SessionRecord, place: Place, launch: Launch) -> Launch:
-        """The launch, with the folder of the session's message command and identity,
-        prepared in its place, in its environment; as it is in a place but the local one."""
-        added = await self.install(record, place)
-        return replace(launch, environment={**launch.environment, **added})
 
     async def install(self, record: SessionRecord, place: Place) -> dict[str, str]:
         """Prepare the session's message command and identity in its place; the variables

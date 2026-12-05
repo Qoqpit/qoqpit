@@ -7,6 +7,7 @@ from typing import Any
 import anyio
 import pytest
 
+from qoqpit.kernel import notes
 from qoqpit.kernel.agent_kind_list import OWN_FOLDER
 from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED
 from qoqpit.kernel.core import Kernel
@@ -16,6 +17,7 @@ from qoqpit.kernel.session_kinds import VERSIONS, kind_launch
 from qoqpit.kernel.session_records import SESSIONS_FILE
 from qoqpit.testing.fake_harness import Ends, FakeHarness
 from qoqpit.testing.places import FakePlace
+from tests.messages import place as local_place
 from tests.sessions import IN_A_TERMINAL, create, refusal, running
 
 pytestmark = pytest.mark.anyio
@@ -69,6 +71,71 @@ async def test_a_session_in_a_kind_starts_with_its_instructions_and_files(tmp_pa
     }
     assert session["kind"] == "analyst"
     assert len(session["kindVersion"]) == 64
+    assert not any(path.endswith(f"/{notes.COMMAND}") for path in place.files)
+
+
+@pytest.mark.parametrize("kind", ["general", "analyst", None])
+async def test_a_session_with_the_note_command_gets_its_instructions(
+    tmp_path: Path, kind: str | None
+) -> None:
+    harness, place = Noting(), local_place()
+    write_analyst(tmp_path)
+    async with running(tmp_path, harness, place) as kernel:
+        params = {} if kind is None else {"kind": kind}
+        session = await create(kernel, place=place.id, **params)
+        kept = await kernel.call("kernel.sessions.instructions", {"id": session["id"]})
+        authored = (
+            None
+            if kind is None
+            else (await kernel.call("kernel.agentKinds.instructions", {"id": kind}))["text"]
+        )
+
+    request = harness.requests[0]
+    text = request.instructions
+    assert text == (
+        notes.INSTRUCTIONS if authored is None else f"{authored}\n\n{notes.INSTRUCTIONS}"
+    )
+    assert kept["text"] == authored
+    files = handed(place, session["id"])
+    if kind is None:
+        assert request.kind_folder is None
+        assert files == {}
+    else:
+        assert request.kind_folder == f"{place.LAUNCHES}/{kind_launch(session['id'])}"
+        assert files["instructions.md"].decode() == text
+    if kind == "analyst":
+        assert files["reference/checklist.md"] == b"1. Read the logs."
+    assert any(path.endswith(f"/{notes.COMMAND}") for path in place.files)
+
+
+@pytest.mark.parametrize("kind", ["analyst", None])
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_resume_keeps_the_original_note_guidance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str | None, *, legacy: bool
+) -> None:
+    harness, place = Noting(), local_place()
+    write_analyst(tmp_path)
+    if legacy:
+        monkeypatch.setattr(notes, "INSTRUCTIONS", None)
+    async with running(tmp_path, harness, place) as kernel:
+        params = {} if kind is None else {"kind": kind}
+        session = await create(kernel, place=place.id, **params)
+        await end_agent(harness, place, session)
+    if legacy:
+        file = tmp_path / SESSIONS_FILE
+        content = json.loads(file.read_text())
+        content["sessions"][0].pop("commandInstructions")
+        file.write_text(json.dumps(content))
+    monkeypatch.setattr(notes, "INSTRUCTIONS", "Updated guidance.")
+    write_analyst(tmp_path, "Something else entirely.")
+
+    async with running(tmp_path, harness, place) as kernel:
+        resumed = await kernel.call("kernel.sessions.resume", {"id": session["id"]})
+
+    assert resumed["state"] == "idle"
+    initial, later = harness.requests
+    assert later.instructions == initial.instructions
+    assert (notes.COMMAND in (later.instructions or "")) is not legacy
 
 
 async def test_a_resumed_session_keeps_the_instructions_it_started_with(tmp_path: Path) -> None:

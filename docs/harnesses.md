@@ -7,7 +7,7 @@ A harness is the program an agent runs in. A harness plugin tells the kernel how
 `Harness` and `HarnessSession` in `qoqpit.plugin_api` are the contract. A harness:
 
 - **declares its capabilities** once: whether its agent runs in a terminal a person can attach to, whether it can resume a conversation, whether it reports its own state, and which models it offers;
-- **launches** a session: `launch(request, place)` returns what to run in the place (a command, a folder, environment variables). Files the launch needs go into the place with `place.prepare(session, files)`, which returns the folder they are in. A session of a [kind of agent](agent-kinds.md) comes with the kind's instructions as text, `request.instructions`, and with `request.kind_folder`, a folder of the place the kernel prepared, holding the same instructions as `instructions.md` and the kind's reference material under `reference/`; the harness passes the instructions to its program and makes the reference material known to it in the program's own way. A resume brings the instructions the session started with. The launch also carries what the session's model source needs, in `request.source`: its `environment` and `secrets` go into the launch's environment and its `options` into the command. A harness never reads a source's settings. Without a source (`None`, the harness's own login), the model is one of the harness's own and any other is refused; with one, the model is one the source gives, taken as it is;
+- **launches** a session: `launch(request, place)` returns what to run in the place (a command, a folder, environment variables). Files the launch needs go into the place with `place.prepare(session, files)`, which returns the folder they are in. The harness passes on all of `request.instructions`, which can include a [kind's text](agent-kinds.md) and guidance added by the kernel. For a session of a kind, `request.kind_folder` holds the same text as `instructions.md` and any reference material under `reference/`, which the harness makes known to its program in its own way. A session without a kind can receive instructions as text. A resume brings the instructions the session started with. The launch also carries what the session's model source needs, in `request.source`: its `environment` and `secrets` go into the launch's environment and its `options` into the command. A harness never reads a source's settings. Without a source (`None`, the harness's own login), the model is one of the harness's own and any other is refused; with one, the model is one the source gives, taken as it is;
 - **opens** a launched session: `open(running, place)` is an async context manager giving a `HarnessSession` with the agent's state, its conversation, its token use, a way to give it a message and a way to stop its turn.
 
 Whatever the source, these rules hold, and the contract suite checks them:
@@ -226,9 +226,15 @@ class LogAgent:
         command = ["log-agent", *source.options, "--log", log_path(request.folder, conversation)]
         if request.model is not None:
             command += ["--model", request.model]
+        if request.instructions is not None:
+            folder = request.kind_folder or await place.prepare(
+                request.session, {"instructions.md": request.instructions.encode()}
+            )
+            command += ["--instructions", f"{folder}/instructions.md"]
         if request.kind_folder is not None:
-            command += ["--instructions", f"{request.kind_folder}/instructions.md"]
-            command += ["--reference", f"{request.kind_folder}/reference"]
+            reference = f"{request.kind_folder}/reference"
+            if not (await place.run(["test", "-d", reference], 10)).exit_code:
+                command += ["--reference", reference]
         environment = {**source.environment, **source.secrets}
         return Launch(command, request.folder, environment, conversation)
 
@@ -336,7 +342,7 @@ and [SDK and CLI compatibility](https://docs.github.com/en/copilot/how-tos/copil
 
 ## Testing a harness
 
-Every harness passes the same contract suite, `HarnessContract` in `qoqpit.testing.harnesses`. Name your harness, and a driver: the suite tells the driver what the agent does, in steps (`Takes`, `Says`, `Asks`, `Calls`, `AsksPermission`, `Returns`, `Finishes`, `Interrupted`, `Ends`, in `qoqpit.testing.fake_harness`), and the driver writes into the place what the real program would write. The driver also says what the agent was given, `received()`, and how many times it was told to stop, `stops()`. The place is a `FakePlace` unless you name another.
+Every harness passes the same contract suite, `HarnessContract` in `qoqpit.testing.harnesses`. Name your harness, and a driver: the suite tells the driver what the agent does, in steps (`Takes`, `Says`, `Asks`, `Calls`, `AsksPermission`, `Returns`, `Finishes`, `Interrupted`, `Ends`, in `qoqpit.testing.fake_harness`), and the driver writes into the place what the real program would write. Its `instructions()` reads what the program actually received through its launch. The driver also reports the messages given to the agent with `received()` and the number of stops with `stops()`. The place is a `FakePlace` unless you name another.
 
 ```python
 import pytest

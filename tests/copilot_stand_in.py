@@ -111,6 +111,8 @@ class Fixture:
         else:
             if text == "show instructions":
                 text = self.profile.split("---", 2)[-1].strip().splitlines()[0]
+            elif text == "show profile":
+                text = self.profile.partition("\n---\n")[2].strip()
             self.write("session.usage_record", {"usage": USAGE})
             self.write("assistant.message", {"content": f"Echo: {text}"})
             self.write("assistant.turn_end", {})

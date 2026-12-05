@@ -74,6 +74,8 @@ class Driver(Protocol):
 
     async def play(self, *steps: Step) -> None: ...
 
+    async def instructions(self) -> str: ...
+
     async def received(self) -> list[str]:
         """The messages the agent was given, in order."""
         ...
@@ -159,10 +161,12 @@ class HarnessContract:
     ) -> Running:
         request = request or LaunchRequest("contract", "/work/contract")
         launch = await harness.launch(request, place)
-        terminal = None
-        if harness.capabilities.terminal:
-            terminal = (await place.start(launch.terminal(request.session))).name
-        return Running(request.session, launch, terminal)
+        assert launch.command
+        assert launch.folder == request.folder
+        spec = launch.terminal(request.session)
+        assert isinstance(spec, TerminalSpec)
+        terminal = await place.start(spec) if harness.capabilities.terminal else None
+        return Running(request.session, launch, terminal.name if terminal else None)
 
     def test_follows_the_protocol(self, harness: Harness) -> None:
         assert isinstance(harness, Harness)
@@ -184,7 +188,6 @@ class HarnessContract:
         kernel.contributions.add(HARNESSES, "contract", harness)
 
         listed = await kernel.call("kernel.harnesses.list")
-
         capabilities = harness.capabilities
         assert {
             "id": harness.id,
@@ -199,14 +202,15 @@ class HarnessContract:
         } in listed["harnesses"]
 
     @pytest.mark.anyio
-    async def test_a_launch_runs_in_the_requested_folder(
-        self, harness: Harness, place: Place
+    @pytest.mark.parametrize("kind", ["Be brief.\n\n", ""])
+    async def test_a_launch_passes_kind_and_kernel_instructions_to_the_agent(
+        self, harness: Harness, place: Place, drive: Drive, kind: str
     ) -> None:
-        launch = await harness.launch(LaunchRequest("s1", "/work/s1"), place)
-
-        assert launch.command
-        assert launch.folder == "/work/s1"
-        assert isinstance(launch.terminal("s1"), TerminalSpec)
+        text = f'{kind}Use `"$QOQPIT_MESSAGES/qoqpit-note"` to keep notes.'
+        folder = await place.prepare("kind", {"instructions.md": text.encode()}) if kind else None
+        request = LaunchRequest("s1", "/work/s1", instructions=text, kind_folder=folder)
+        async with self.started(harness, place, drive, request) as (_, driver):
+            assert text in await driver.instructions()
 
     @pytest.mark.anyio
     async def test_a_launch_takes_each_model_it_offers(

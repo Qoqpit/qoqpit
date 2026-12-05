@@ -7,6 +7,7 @@ import pytest
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES, Capabilities, Launch, LaunchRequest
+from qoqpit.kernel.notes import INSTRUCTIONS as NOTE_INSTRUCTIONS
 from qoqpit.kernel.places import PLACES, Place
 from qoqpit.testing.fake_harness import FakeHarness
 from tests.places import own_tmux
@@ -22,6 +23,23 @@ class EnvironmentReader(FakeHarness):
             "Path('received').write_text(os.environ['GH_TOKEN'])"
         )
         return Launch([sys.executable, "-c", read], request.folder)
+
+
+async def test_copilot_session_without_a_kind_gets_the_note_guide(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = tmp_path / "data"
+    monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "copilot-home"))
+    kernel = Kernel(data)
+    with own_tmux(data):
+        async with kernel.running():
+            params = {"place": "local", "folder": str(tmp_path), "harness": "copilot"}
+            started = await kernel.call("kernel.sessions.create", params)
+            assert started["kind"] is None
+            id = started["id"]
+            await kernel.call("kernel.sessions.send", {"id": id, "text": "show profile"})
+            assert (await chat(kernel, id, 2))[-1] == ("agent", f"Echo: {NOTE_INSTRUCTIONS}")
+            await kernel.call("kernel.sessions.end", {"id": id})
 
 
 async def test_copilot_through_the_api_keeps_its_conversation_kind_and_usage(

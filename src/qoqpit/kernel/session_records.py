@@ -64,6 +64,8 @@ class SessionRecord(ApiModel):
     kind_version: str | None = None
     """The version of the kind's instructions the session started with; None in a
     record kept before versions were."""
+    command_instructions: str | None = None
+    """The guidance for installed commands that was appended at creation."""
     folder: str
     source: str = OWN_LOGIN
     """The model source the session was created with, and is resumed with."""

@@ -65,6 +65,8 @@ A file whose header cannot be read is listed with the state `failed` and the rea
 
 A session keeps the kind it started in and the version of its instructions. When the kind's file changes later, a resumed session still starts with the instructions and the reference material it started with; `kernel.sessions.instructions` shows them. A new session takes the kind as it is now.
 
+When a session's place supplies `qoqpit-note`, Qoqpit appends a short guide to the launch instructions. Authors can leave the command's usage to Qoqpit. The session keeps that guide across resumes. The session and kind instructions API methods show the kind's text.
+
 ## The API
 
 - `kernel.agentKinds.list`: every kind, with its header, the plugin that gives it (none for your own), its file, and its state with the reason when it failed.

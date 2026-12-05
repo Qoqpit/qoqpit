@@ -169,11 +169,11 @@ class Kernel:
             data, self.contributions, self.events.publish, kinds, self.usage.counting, self.sources
         )
         self.messages = Messages(data, self.sessions, self.events.publish)
-        self.sessions.prepare = self.messages.prepare
         self.events.listen(SESSIONS_CHANGED, self.messages.session_changed)
         self.events.listen(CHAT_CHANGED, self.messages.chat_changed)
         self.messages.commands[NOTE_COMMAND] = "note_command.py"
         self.notes = Notes(data, self.sessions, self.messages, self.events.publish)
+        kinds.prepare_commands = self.notes.prepare_commands
         folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])
         self.plugins = Plugins(self, folders)
         self.terminals = Terminals(

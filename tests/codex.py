@@ -5,6 +5,7 @@ import importlib.util
 import json
 import re
 import sys
+import tomllib
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -213,6 +214,12 @@ class CodexDriver:
 
     async def received(self) -> list[str]:
         return [text.decode() for text in PASTED.findall(bytes(self.terminal.screen))]
+
+    async def instructions(self) -> str:
+        for value in self.running.launch.command:
+            if value.startswith("developer_instructions="):
+                return str(tomllib.loads(value)["developer_instructions"])
+        return ""
 
     async def stops(self) -> int:
         return len(re.findall(rb"\x1b(?!\[)", bytes(self.terminal.screen)))

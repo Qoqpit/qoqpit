@@ -1,5 +1,5 @@
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -43,8 +43,18 @@ ESC = b"\x1b"
 
 
 class Driver:
-    def __init__(self, place: "CopilotPlace", name: str) -> None:
-        self.place, self.name = place, name
+    def __init__(self, place: "CopilotPlace", name: str, command: Sequence[str]) -> None:
+        self.place, self.name, self.command = place, name, command
+
+    async def instructions(self) -> str:
+        if "--agent" not in self.command:
+            return ""
+        folder = PurePosixPath(self.command[self.command.index("--add-dir") + 1])
+        agent = self.command[self.command.index("--agent") + 1]
+        profile = await self.place.read_file(
+            str(folder / ".github" / "agents" / f"{agent}.agent.md")
+        )
+        return profile.decode().split("\n---\n", 1)[1]
 
     async def received(self) -> list[str]:
         chunks = [chunk for chunk in self.place.typed[self.name] if chunk.startswith(PASTE)]
@@ -180,7 +190,7 @@ class CopilotPlace(FakePlace):
         self.write_file(str(PurePosixPath(wrapper).with_name("transcript")), log.encode())
         self.logs[spec.name] = log
         self.typed[spec.name] = []
-        driver = Driver(self, spec.name)
+        driver = Driver(self, spec.name, spec.command)
         self.drivers[spec.name] = driver
         driver.screen()
         return info

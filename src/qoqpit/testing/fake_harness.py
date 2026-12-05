@@ -354,6 +354,8 @@ class FakeHarness:
             command += ["--model", request.model]
         environment = {"FAKE_SESSION": request.session, "FAKE_COMMAND": " ".join(command)}
         environment |= {**source.environment, **source.secrets}
+        if request.instructions is not None:
+            environment["FAKE_INSTRUCTIONS"] = request.instructions
         program = None if self.program is None else [*self.program, *command[1:]]
         return Launch(program or command, request.folder, environment, conversation)
 

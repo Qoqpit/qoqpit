@@ -82,14 +82,13 @@ class LaunchRequest:
     model: str | None = None
     """One of the harness's models; None for its own default."""
     instructions: str | None = None
-    """The instructions of the session's kind of agent."""
+    """The instructions the agent starts with: its kind's text and any kernel guidance."""
     resume: str | None = None
     """The conversation to resume, for a harness that can."""
     kind_folder: str | None = None
-    """For a session of a kind of agent: the folder of the place holding the kind's
-    instructions, `instructions.md`, and its reference material, under `reference/`,
-    prepared by the kernel. The harness makes the reference material known to its agent
-    in its own way."""
+    """For a session of a kind, a folder in the place holding the same text as
+    `instructions.md` and any reference material under `reference/`. The harness
+    makes that material known to its agent in its own way."""
     source: SourceLaunch | None = field(default=None, kw_only=True)
     """What the session's model source adds: its environment and secrets go into the
     launch's environment, its options into the command, where the program takes

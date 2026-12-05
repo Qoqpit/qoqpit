@@ -165,6 +165,10 @@ class ClaudeDriver:
         typed = self.typed().replace(PASTE[0], b"").replace(PASTE[1], b"")
         return [line for line in typed.replace(b"\x1b", b"").decode().split("\r\n") if line]
 
+    async def instructions(self) -> str:
+        command = list(self.running.launch.command)
+        return command[command.index("--append-system-prompt") + 1]
+
     async def stops(self) -> int:
         return self.typed().replace(PASTE[0], b"").replace(PASTE[1], b"").count(b"\x1b")
 
