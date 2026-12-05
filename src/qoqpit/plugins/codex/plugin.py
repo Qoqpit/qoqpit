@@ -37,10 +37,10 @@ REFERENCE = "Your reference material is in {}; read files there when you need th
 
 @dataclass(frozen=True)
 class Timing:
-    """Seconds it waits: between looks; quiet while working before it reads the screen; between
-    searches for the session file; for the start; between a paste and its Enter; for the end."""
+    """Waits in seconds. The poll interval and screen read timeout are independent."""
 
     check: float = 1.0
+    read_timeout: float = 1.0
     quiet: float = 2.0
     find: float = 10.0
     start: float = 10.0
@@ -277,7 +277,7 @@ class CodexSession:
     async def _look(self, keys: bytes = b"") -> bool:
         """Check the current screen before typing. Keep the keys pending if it cannot be read."""
         lines, ready = list[str](), False
-        with suppress(api.PlaceError), anyio.move_on_after(self.timing.check):
+        with suppress(api.PlaceError), anyio.move_on_after(self.timing.read_timeout):
             async with self.place.attach(self.terminal) as attachment:
                 lines = lines_of(await attachment.read())
                 if box_on(lines):

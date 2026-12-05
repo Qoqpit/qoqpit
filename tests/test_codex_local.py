@@ -4,7 +4,8 @@
 import hashlib
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -14,8 +15,8 @@ import pytest
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES, Harness, LaunchRequest, Running
-from qoqpit.kernel.places import PLACES, Place
-from qoqpit.testing.harnesses import take, until
+from qoqpit.kernel.places import PLACES, Attachment, Place, TerminalInfo
+from qoqpit.testing.harnesses import take, to_the_end, until
 from tests.codex import codex, stand_in
 from tests.places import kernel_place, own_tmux
 
@@ -68,19 +69,39 @@ async def started(harness: Harness, place: Place, request: LaunchRequest) -> Run
 
 
 async def test_a_session_runs_answers_and_is_followed_again_leaving_the_defaults(
-    machine: Machine,
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     before = machine.digest()
-    harness, place = codex(start=10, check=0.1), await kernel_place(machine.data)
+    harness = codex(start=10, check=0.1)
+    place: Place = await kernel_place(machine.data)
     running = await started(harness, place, LaunchRequest("s1", str(machine.work)))
 
     async with harness.open(running, place) as session:
         assert await session.send("Hello") == "delivered"
         assert [e.text for e in await take(session.events(), 2)] == ["Hello", "Echo: Hello"]
         await until(session, "idle")
-        assert await session.send("one\ntwo") == "delivered"
+
+        text = "one\ntwo"
+        attach = place.attach
+        delayed = False
+
+        @asynccontextmanager
+        async def slow_attach(name: str) -> AsyncIterator[Attachment]:
+            nonlocal delayed
+            # Either send or the terminal watcher can start typing the held message.
+            if not delayed and await session.holds(text):
+                await anyio.sleep(0.150)
+                delayed = True
+            async with attach(name) as terminal:
+                yield terminal
+
+        with monkeypatch.context() as patch:
+            patch.setattr(place, "attach", slow_attach)
+            assert await session.send(text) == "delivered"
+        assert delayed
+
         events = await take(session.events(), 4)
-        assert [e.text for e in events][2:] == ["one\ntwo", "Echo: one\ntwo"]
+        assert [e.text for e in events][2:] == [text, f"Echo: {text}"]
         await until(session, "idle")
         conversation = await session.conversation()
 
@@ -95,6 +116,43 @@ async def test_a_session_runs_answers_and_is_followed_again_leaving_the_defaults
             await again.end()
         assert (await again.state()).activity == "ended"
     assert machine.digest() == before
+    await place.end("s1")
+
+
+async def test_a_timed_out_read_holds_the_message_until_it_can_be_typed_once(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = codex(start=10, check=0.1)
+    place: Place = await kernel_place(machine.data)
+    running = await started(harness, place, LaunchRequest("s1", str(machine.work)))
+    terminals = place.terminals
+    readable = anyio.Event()
+
+    async def slow_terminals() -> list[TerminalInfo]:
+        await readable.wait()
+        return await terminals()
+
+    async with harness.open(running, place) as session:
+        assert await session.send("Hello") == "delivered"
+        await take(session.events(), 2)
+        await until(session, "idle")
+
+        text = "one\ntwo"
+        monkeypatch.setattr(place, "terminals", slow_terminals)
+        assert await session.send(text) == "queued"
+        assert await session.holds(text) is True
+
+        readable.set()
+        await take(session.events(), 4)
+        await until(session, "idle")
+        await session.end()
+        assert await session.holds(text) is None
+        assert [event.text for event in await to_the_end(session.events())] == [
+            "Hello",
+            "Echo: Hello",
+            text,
+            f"Echo: {text}",
+        ]
     await place.end("s1")
 
 
@@ -184,7 +242,10 @@ async def test_a_session_is_created_messaged_stopped_resumed_and_ended_through_t
         id = session["id"]
 
         await call(kernel, "kernel.sessions.send", id=id, text="Hello")
-        assert await chat(kernel, id, 2) == [("person", "Hello"), ("agent", "Echo: Hello")]
+        assert await chat(kernel, id, 2, messages_only=True) == [
+            ("person", "Hello"),
+            ("agent", "Echo: Hello"),
+        ]
         await call(kernel, "kernel.sessions.send", id=id, text="work on the report")
         await state(kernel, id, "working")
         await call(kernel, "kernel.sessions.stop", id=id)
@@ -196,7 +257,7 @@ async def test_a_session_is_created_messaged_stopped_resumed_and_ended_through_t
 
         resumed = await call(kernel, "kernel.sessions.resume", id=id)
         await call(kernel, "kernel.sessions.send", id=id, text="Again")
-        told = await chat(kernel, id, 5)
+        told = await chat(kernel, id, 5, messages_only=True)
         with anyio.fail_after(10):
             while (await usage_of(kernel, id))["tokens"]["input"] < 120:  # noqa: ASYNC110 - the API is polled
                 await anyio.sleep(0.1)
@@ -206,11 +267,12 @@ async def test_a_session_is_created_messaged_stopped_resumed_and_ended_through_t
 
     assert idle["conversation"] == stopped["conversation"] == resumed["conversation"]
     assert ended["conversation"] == idle["conversation"]
-    assert told[-2:] == [("person", "Again"), ("agent", "Echo: Again")]
-    assert told[:3] == [
+    assert told == [
         ("person", "Hello"),
         ("agent", "Echo: Hello"),
         ("person", "work on the report"),
+        ("person", "Again"),
+        ("agent", "Echo: Again"),
     ]
     assert usage["tokens"]["input"] == 120
     assert machine.digest() == before

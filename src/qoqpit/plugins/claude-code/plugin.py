@@ -52,10 +52,10 @@ REFERENCE = "Your reference material is in {}; read files there when you need th
 
 @dataclass(frozen=True)
 class Timing:
-    """Seconds it waits: between looks; in a quiet working state before reading the status;
-    for the start; before reading the screen; between a paste and its Enter; for the end."""
+    """Waits in seconds. The poll interval and screen read timeout are independent."""
 
     check: float = 1.0
+    read_timeout: float = 1.0
     quiet: float = 5.0
     start: float = 5.0
     settle: float = 1.0
@@ -390,7 +390,7 @@ class ClaudeSession:
 
     async def _look(self) -> None:
         screen = b""
-        with anyio.move_on_after(self.timing.check):
+        with anyio.move_on_after(self.timing.read_timeout):
             async with self.place.attach(self.terminal) as attachment:
                 screen = await attachment.read()
         if (question := question_on(screen)) != self.screen:
