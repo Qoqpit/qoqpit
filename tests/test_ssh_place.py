@@ -11,7 +11,7 @@ import time
 from collections.abc import Iterator
 from contextlib import AsyncExitStack
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any
 
 import pytest
 
@@ -28,7 +28,16 @@ from qoqpit.kernel.places import (
 )
 from qoqpit.kernel.ssh_place import SshPlace, Transport
 from qoqpit.testing.places import POLISH, read_until
-from tests.ssh_place import Computer, GatedEnter, computer, connected, force_shell, script
+from tests.ssh_place import (
+    Computer,
+    GatedEnter,
+    append_state,
+    computer,
+    connected,
+    force_shell,
+    script,
+    wait_for_hook,
+)
 
 pytestmark = pytest.mark.anyio
 STAND_IN = Path(__file__).with_name("claude_stand_in.py")
@@ -87,10 +96,6 @@ async def observed_chat(kernel: Kernel, id: str, *messages: str) -> dict[str, An
             await asyncio.sleep(0.03)
 
 
-def client_pids(remote: Computer) -> set[int]:
-    return {int(pid) for pid in remote.tmux("list-clients", "-F", "#{client_pid}").splitlines()}
-
-
 async def worker_pid(place: Place) -> int:
     result = await place.run(["python3", "-c", "import os; print(os.getppid())"], 2)
     return int(result.stdout)
@@ -138,7 +143,7 @@ async def exercise_reconnect(
         assert remote.connections() == 1
         transport = place.transport
         local_pid, remote_pid = transport.process.pid, await worker_pid(place)
-        old_clients = client_pids(remote)
+        old_clients = remote.client_pids()
         assert len(old_clients) == 3
         status, dropped = await drop(kernel, place, remote, sessions[0])
         assert status["reason"]
@@ -157,8 +162,8 @@ async def exercise_reconnect(
         assert sent["delivery"] == "delivered"
         await observed_chat(kernel, sessions[1], "Druga rozmowa", "Też wróciła")
         assert remote.connections() == 1
-        assert len(client_pids(remote)) == 3
-        assert old_clients.isdisjoint(client_pids(remote))
+        assert len(remote.client_pids()) == 3
+        assert old_clients.isdisjoint(remote.client_pids())
         assert not await asyncio.to_thread(running, local_pid)
         assert not await asyncio.to_thread(running, remote_pid)
         assert not any([await asyncio.to_thread(running, pid) for pid in old_clients])
@@ -207,7 +212,7 @@ async def test_three_terminals_two_conversations_share_one_connection_across_a_d
         await exercise_reconnect(kernel, place, remote, sessions)
     assert gate.released_by == "output"
     assert remote.connections() == 0
-    assert client_pids(remote) == set()
+    assert remote.client_pids() == set()
 
 
 @pytest.mark.parametrize("clear", [False, True], ids=["submit", "recreate"])
@@ -239,7 +244,7 @@ async def test_an_enter_without_tmux_confirmation_is_uncertain_and_is_not_replay
         result = await observed_chat(kernel, id, *messages)
         assert result["waiting"] == []
     assert remote.connections() == 0
-    assert client_pids(remote) == set()
+    assert remote.client_pids() == set()
 
 
 async def test_a_deferred_enter_without_confirmation_reports_one_notice(
@@ -251,6 +256,7 @@ async def test_a_deferred_enter_without_confirmation_reports_one_notice(
         id = await start_session(kernel, "Deferred")
         await conversation(kernel, id, "Warmup")
         [state_file] = list(remote.home.glob(".local/share/qoqpit/ssh/*/launches/*/state.jsonl"))
+        await wait_for_hook(state_file, "Stop", WAIT)
         with state_file.open("a") as log:
             append_state(log, "PermissionRequest", ["waiting", "permission"])
             await get_session(kernel, id, "waiting")
@@ -283,11 +289,6 @@ async def test_a_deferred_enter_without_confirmation_reports_one_notice(
         assert recovered["waiting"] == []
 
 
-def append_state(log: TextIO, event: str, state: list[str | None]) -> None:
-    log.write(json.dumps({"at": time.time(), "event": event, "state": state}) + "\n")
-    log.flush()
-
-
 async def lose_enter(
     kernel: Kernel, id: str, text: str, monkeypatch: pytest.MonkeyPatch, remote: Computer
 ) -> None:
@@ -303,7 +304,7 @@ async def lose_enter(
 async def release_lost_client(gate: GatedEnter, remote: Computer) -> None:
     async with asyncio.timeout(WAIT):
         while True:
-            if not await asyncio.to_thread(client_pids, remote):
+            if not await asyncio.to_thread(remote.client_pids):
                 break
             await asyncio.sleep(0.02)
     await gate.release("connection lost")
@@ -386,7 +387,7 @@ async def test_typist_cancels_pending_output_before_detaching(
         assert frames.index((request, "cancel", ())) < frames.index((close, "detach", handle))
         assert remote.connections() == 1
         assert await place.terminals() == [terminal]
-        assert client_pids(remote) == set()
+        assert remote.client_pids() == set()
 
 
 @pytest.mark.parametrize("cancel", [False, True], ids=["drain-error", "cancelled"])

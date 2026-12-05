@@ -15,7 +15,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 import pytest
 from coverage import Coverage
@@ -27,6 +27,21 @@ from tests.kernel import free_listener
 
 ALIAS = "qoqpit-test"
 SETTING = "ssh-place.hosts"
+
+
+def append_state(log: TextIO, event: str, state: list[str | None]) -> None:
+    log.write(json.dumps({"at": time.time(), "event": event, "state": state}) + "\n")
+    log.flush()
+
+
+async def wait_for_hook(path: Path, event: str, time_limit: float) -> None:
+    async with asyncio.timeout(time_limit):
+        while True:
+            data = await asyncio.to_thread(path.read_bytes)
+            lines = data.splitlines(keepends=True)
+            if any(json.loads(line)["event"] == event for line in lines if line.endswith(b"\n")):
+                return
+            await asyncio.sleep(0.02)
 
 
 def key(path: Path) -> str:
@@ -70,6 +85,9 @@ class Computer:
                 line.split() for line in Path("/proc/net/tcp").read_text().splitlines()[1:]
             )
         )
+
+    def client_pids(self) -> set[int]:
+        return {int(pid) for pid in self.tmux("list-clients", "-F", "#{client_pid}").splitlines()}
 
     def tmux(self, *args: str, time_limit: float | None = None) -> str:
         tmux = shutil.which("tmux")
