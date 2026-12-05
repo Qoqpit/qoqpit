@@ -8,6 +8,9 @@ export const CHAT_TOPICS = ['kernel.sessions.chat.changed'];
 export const PAGE_SIZE = 100;
 const DRAFTS = 'qoqpit.drafts';
 const HINT_LENGTH = 80;
+const REMOVABLE_INPUT = 'The message may have reached the terminal. Later messages wait for it. ' +
+  'Check the conversation and the terminal draft. To continue without waiting for confirmation, ' +
+  'clear any leftover draft in the terminal, then use Remove on this message.';
 
 // A session's conversation as far as it was read: its latest events, older ones put in
 // front as they are read, and the messages the agent has yet to take. Events are kept
@@ -88,6 +91,37 @@ export class Conversation {
 
   index() {
     this.ids = new Map(this.events.map((event, at) => [event.id, at]));
+  }
+}
+
+// Recovery instructions belong to one waiting message, even when another session is shown.
+export class InputWarnings {
+  constructor() {
+    this.items = new Map();
+  }
+
+  note(session, event, text, conversation) {
+    if (typeof event !== 'string') return false;
+    if (!conversation?.loaded || conversation.waiting.some((item) => item.id === event)) {
+      this.items.set(event, { session, text });
+    }
+    return true;
+  }
+
+  changed({ event, replaces, gone }) {
+    this.items.delete(gone ? event.id : replaces);
+  }
+
+  reconcile(session, waiting) {
+    const active = new Set(waiting.map((event) => event.id));
+    for (const [event, warning] of this.items) {
+      if (warning.session === session && !active.has(event)) this.items.delete(event);
+    }
+  }
+
+  forWaiting(waiting) {
+    const event = waiting.find(({ id }) => this.items.has(id));
+    return event?.uncertain ? REMOVABLE_INPUT : this.items.get(event?.id)?.text;
   }
 }
 

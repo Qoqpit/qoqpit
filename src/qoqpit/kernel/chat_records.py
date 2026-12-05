@@ -16,7 +16,8 @@ from pydantic import Field, StringConstraints, ValidationError
 
 from qoqpit.kernel.api.table import ApiModel
 from qoqpit.kernel.data import read_json, write_json
-from qoqpit.kernel.harnesses import Delivery
+from qoqpit.kernel.harnesses import ConversationEvent, Delivery
+from qoqpit.kernel.input_confirmation import FileBoundary, InputPosition
 
 log = logging.getLogger(__name__)
 
@@ -67,9 +68,8 @@ class ChatEvent(ApiModel):
     waiting: bool = False
     """For a message given to the agent: whether the agent has yet to take it."""
     uncertain: bool = False
-    """For a message: whether its sender is unsure, since a message with the same text
-    was typed into the session's terminal next to it and the conversation does not
-    tell which is which."""
+    """For a waiting message: receipt is uncertain. For a turn: identical text nearby
+    leaves its sender uncertain."""
 
 
 class ChatPage(ApiModel):
@@ -89,7 +89,7 @@ class ChatChanged(ApiModel):
     replaces: str | None = None
     """For a message the agent took: the id it had while it was waiting."""
     gone: bool = False
-    """The waiting message `event` will not be taken: the agent refused it or ended."""
+    """Qoqpit has stopped waiting for this event, independent of any turn in the transcript."""
 
 
 class ChatRead(ApiModel):
@@ -117,6 +117,23 @@ class Sent(ApiModel):
     """The message, waiting until the agent takes it."""
 
 
+class RemoveWaiting(ApiModel):
+    id: str
+    event: str
+    """The id assigned to the message while it waited."""
+
+
+class WaitingRemoved(ApiModel):
+    outcome: Literal["removed", "alreadyTaken"]
+    reason: str | None = None
+
+
+class AbandonedInput(ApiModel):
+    text: str
+    boundary: FileBoundary
+    instruction: str | None = None
+
+
 class Kept(ApiModel):
     senders: dict[str, Sender] = Field(default_factory=dict)
     """By the harness's event id: who sent each message given through the API."""
@@ -130,11 +147,29 @@ class Kept(ApiModel):
     instructions: dict[str, str] = Field(default_factory=dict)
     """By a waiting message's id, and once the agent took it by the harness's event id:
     the instruction the agent was given after it."""
+    checking: dict[str, FileBoundary] = Field(default_factory=dict)
+    """By waiting id: a transcript boundary that still leaves its receipt uncertain."""
+    abandoned: list[AbandonedInput] = Field(default_factory=list)
+    """Messages removed while a turn from them could still arrive, one turn each."""
 
     def given(self, message: ChatEvent) -> str:
         """The text the agent was given for a message: as shown, then its instruction."""
         instruction = self.instructions.get(message.id)
         return message.text if instruction is None else f"{message.text}\n\n{instruction}"
+
+    def check_identity(self, text: str, position: InputPosition) -> bool:
+        if not (self.checking or self.abandoned):
+            return False
+        boundaries = [item.boundary for item in self.abandoned if item.text == text]
+        boundaries.extend(
+            self.checking[waiting.id]
+            for waiting in self.waiting
+            if waiting.id in self.checking and line_endings(self.given(waiting)).strip() == text
+        )
+        return any(
+            boundary.identity is not None and boundary.after_paste(position)
+            for boundary in boundaries
+        )
 
 
 def path(data: Path, session: str, suffix: str = ".json") -> Path:
@@ -188,3 +223,57 @@ def append(data: Path, session: str, events: list[ChatEvent]) -> None:
 def discard(data: Path, session: str) -> None:
     path(data, session).unlink(missing_ok=True)
     path(data, session, EVENTS).unlink(missing_ok=True)
+
+
+def taken(kept: Kept, waiting: ChatEvent, event: str) -> Kept:
+    """What is kept once the agent took a waiting or expected message as its event `event`."""
+    instructions = {k: v for k, v in kept.instructions.items() if k != waiting.id}
+    if waiting.id in kept.instructions:
+        instructions[event] = kept.instructions[waiting.id]
+    update = {
+        "waiting": [w for w in kept.waiting if w is not waiting],
+        "expected": [w for w in kept.expected if w is not waiting],
+        "senders": {**kept.senders, event: waiting.sender},
+        "taken": {**kept.taken, waiting.id: event},
+        "instructions": instructions,
+        "checking": {k: v for k, v in kept.checking.items() if k != waiting.id},
+    }
+    return kept.model_copy(update=update)
+
+
+def consume(kept: Kept, event: ConversationEvent, text: str) -> Kept | None:
+    """Set aside one turn a removed message could own. Remember it on transcript replay."""
+    for index, item in enumerate(kept.abandoned):
+        if item.text != text or not item.boundary.contains(event.position):
+            continue
+        instructions = dict(kept.instructions)
+        if item.instruction is not None:
+            instructions[event.id] = item.instruction
+        return kept.model_copy(
+            update={
+                "abandoned": [*kept.abandoned[:index], *kept.abandoned[index + 1 :]],
+                "instructions": instructions,
+                "senders": {**kept.senders, event.id: PERSON},
+            }
+        )
+    return None
+
+
+def line_endings(text: str) -> str:
+    return text.replace("\r\n", "\n")
+
+
+def without(text: str, instruction: str | None) -> str:
+    """A message's text as the person wrote it, without the instruction given after it."""
+    if instruction is None:
+        return text
+    trimmed = text.rstrip()
+    suffix = line_endings(instruction.rstrip())
+    if not line_endings(trimmed).endswith(suffix):
+        return text
+    # Find the start of the instruction in the original text to keep its line endings.
+    prefix = trimmed.rsplit("\n", suffix.count("\n"))[0]
+    first, separator, _ = suffix.partition("\n")
+    if separator:
+        prefix = prefix.removesuffix("\r")
+    return prefix.removesuffix(first).rstrip()

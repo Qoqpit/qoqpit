@@ -6,6 +6,7 @@ import { INPUT_UNCERTAIN } from './api.js';
 import {
   Conversation,
   Drafts,
+  InputWarnings,
   OUTCOMES,
   PAGE_SIZE,
   atEnd,
@@ -40,6 +41,8 @@ export class ChatView {
     this.following = true;
     this.position = 0;
     this.errors = new Map();
+    this.inputWarnings = new InputWarnings();
+    this.removing = new Set();
     this.nodes = new Map();
     this.open = new Set();
     this.texts = new WeakMap();
@@ -140,6 +143,7 @@ export class ChatView {
       if (ticket !== this.ticket) return;
       this.synced = true;
       this.conversation.load(page);
+      this.inputWarnings.reconcile(id, page.waiting);
       this.items.replaceChildren();
       this.draw();
       this.toNewest();
@@ -204,6 +208,7 @@ export class ChatView {
 
   changed(change) {
     this.voice?.changed(change);
+    this.inputWarnings.changed(change);
     if (change.session !== this.session?.id || !this.conversation.change(change)) return;
     this.redraw();
   }
@@ -226,6 +231,7 @@ export class ChatView {
       else this.items.insertBefore(node, next);
     }
     this.queue.replaceChildren(...conversation.waiting.map((event) => this.message(event, true)));
+    this.drawError();
   }
 
   // A block's element, drawn again only when one of its events changed.
@@ -260,12 +266,48 @@ export class ChatView {
     const time = element('time', 'msg-time', clock(event.at));
     time.dateTime = event.at;
     foot.append(time);
-    if (waiting) foot.append(element('span', 'msg-mark', 'Waiting for the agent'));
+    if (waiting) foot.append(element('span', 'msg-mark', event.uncertain ? 'Receipt uncertain' : 'Waiting for the agent'));
     if (kind === 'agent') this.voice?.decorate(foot, event);
-    if (event.uncertain) foot.append(element('span', 'msg-mark', 'May have been typed in the terminal'));
+    if (event.uncertain && !waiting) foot.append(element('span', 'msg-mark', 'May have been typed in the terminal'));
+    if (waiting && kind === 'person') foot.append(this.removeButton(event));
     node.append(foot);
+    if (waiting && event.uncertain) {
+      const warning = element('p', 'msg-check-draft', 'Check the terminal before removing this message. A draft left there can join the next message. This message may still appear in the conversation.');
+      warning.id = `check-draft-${event.id}`;
+      node.append(warning);
+    }
     node.classList.toggle('waiting', waiting);
     return node;
+  }
+
+  removeButton(event) {
+    const { id } = this.session;
+    const button = element('button', 'msg-remove', 'Remove');
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Remove waiting message');
+    if (event.uncertain) button.setAttribute('aria-describedby', `check-draft-${event.id}`);
+    button.disabled = this.removing.has(event.id);
+    button.addEventListener('click', () => this.removeWaiting(id, event.id, button));
+    return button;
+  }
+
+  async removeWaiting(id, event, button) {
+    if (this.removing.has(event)) return;
+    this.removing.add(event);
+    button.disabled = true;
+    this.errors.delete(id);
+    try {
+      const { outcome, reason } = await this.kernel.call('kernel.sessions.removeWaiting', { id, event });
+      if (outcome === 'alreadyTaken') this.errors.set(id, reason);
+    } catch (error) {
+      this.errors.set(id, errorText(error));
+    } finally {
+      this.removing.delete(event);
+      if (id === this.session?.id) {
+        this.draw();
+        this.drawState();
+      }
+    }
   }
 
   formatted(event) {
@@ -337,7 +379,11 @@ export class ChatView {
     this.send.disabled = !line.canSend;
     this.box.placeholder = line.canSend ? `Message ${this.session.name}` : 'This session has ended';
     this.voice?.stateChanged(this.session);
-    const error = this.errors.get(this.session.id) ?? null;
+    this.drawError();
+  }
+
+  drawError() {
+    const error = this.inputWarnings.forWaiting(this.conversation.waiting) ?? this.errors.get(this.session.id) ?? null;
     this.unsent.hidden = error === null;
     this.unsent.textContent = error ?? '';
   }
@@ -365,8 +411,9 @@ export class ChatView {
     } catch (error) {
       const shown = id === this.session?.id;
       if (error.code === INPUT_UNCERTAIN) {
-        this.errors.set(id, error.message);
-        if (shown) this.drawState();
+        const tracked = this.inputWarnings.note(id, error.data?.event, error.message, shown ? this.conversation : null);
+        if (!tracked) this.errors.set(id, error.message);
+        if (shown) this.drawError();
         return;
       }
       const draft = restoredDraft(text, shown ? this.box.value : this.drafts.get(id));

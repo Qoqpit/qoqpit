@@ -6,8 +6,7 @@ answered by the plugin. docs/harnesses.md tells what each part relies on."""
 
 import json
 import runpy
-import shlex
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -22,9 +21,11 @@ import qoqpit.plugin_api as api
 from qoqpit.plugin_api import Activity, AgentState, ConversationEvent, Place, Usage, WaitingFor
 
 NAMESPACE = UUID("0f8b4c52-9d7e-4a43-8a8e-5be1a4f0c1d7")
-HOOK, SETTINGS, STATE = "hook.py", "settings.json", "state.jsonl"
-HOOK_SOURCE = (Path(__file__).parent / HOOK).read_bytes()
-HOOKED = "SessionStart UserPromptSubmit PreToolUse PermissionRequest Stop StopFailure SessionEnd"
+FILES = runpy.run_path(str(Path(__file__).with_name("launch_files.py")))
+HOOK, SETTINGS, STATE = FILES["HOOK"], FILES["SETTINGS"], FILES["STATE"]
+HOOK_SOURCE: bytes = FILES["HOOK_SOURCE"]
+settings: Callable[[str, str | None], bytes] = FILES["settings"]
+read: Callable[[Place, str], Awaitable[bytes]] = FILES["read"]
 State = tuple[Activity, WaitingFor | None]
 KNOWN = (("idle", None), ("working", None), ("waiting", "question"), ("waiting", "permission"))
 TOKENS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
@@ -61,21 +62,6 @@ class Timing:
     settle: float = 1.0
     paste: float = 0.3
     end: float = 10.0
-
-
-def settings(folder: str, reference: str | None) -> bytes:
-    command = f"python3 -I {shlex.quote(f'{folder}/{HOOK}')}"
-    hook = [{"hooks": [{"type": "command", "command": command}]}]
-    written: dict[str, Any] = {"hooks": dict.fromkeys(HOOKED.split(), hook)}
-    if reference is not None:
-        written["permissions"] = {"allow": [f"Read(/{reference}/**)"]}
-    return json.dumps(written, indent=2).encode()
-
-
-async def read(place: Place, path: str) -> bytes:
-    with suppress(FileNotFoundError):
-        return await place.read_file(path)
-    return b""
 
 
 @dataclass
@@ -144,7 +130,7 @@ class ClaudeSession:
         self.asking = self.prompted = self.ended = self.finished = False
         self.reported = datetime.min.replace(tzinfo=UTC)
         """When the hooks last reported a state."""
-        self.held, self.queue = list[str](), list[tuple[str, datetime]]()
+        self.held, self.queue = list[api.WaitingInput](), list[tuple[str, datetime]]()
         self.input = api.InputConfirmation()
         self.sending = anyio.Lock()
         self.typing, self.changed = anyio.Lock(), anyio.Event()
@@ -311,7 +297,8 @@ class ClaudeSession:
 
     def _person(self, uuid: str, words: list[str], at: datetime) -> None:
         if words:
-            self._add(ConversationEvent(uuid, "person", at, text := person_text("\n".join(words))))
+            text = person_text("\n".join(words))
+            self._add(ConversationEvent(uuid, "person", at, text, position=self.input.record))
             self._queued("remove", text, at)
             if self.held and self.input.witness is not None:
                 self.tasks.start_soon(self._type_held)
@@ -378,37 +365,48 @@ class ClaudeSession:
             await self._look()
         return self.screen is None
 
-    async def _type(self, *keys: bytes) -> None:
+    async def _type(self, *keys: bytes, message: api.WaitingInput | None = None) -> bool:
         async with self.typing, self.place.attach(self.terminal) as attachment:
             for index, key in enumerate(keys):
                 await anyio.sleep(self.timing.paste if index else 0)
+                if index == 0 and message is not None and not await self.input.start_paste(message):
+                    return False
                 try:
                     await attachment.send(key)
                 except api.PlaceError as failure:
                     if index:
                         raise api.InputUncertainError("tmux did not confirm the Enter") from failure
                     raise
+            if message is not None:
+                message.state = "accepted"
+        return True
 
-    async def _type_message(self, text: str) -> bool:
-        written, keys = message_keys(text)
+    async def _type_message(self, message: api.WaitingInput) -> bool:
+        written, keys = message_keys(message.text)
         if self.transcript is None or not await self.input.begin(
             self.place, self.transcript, person_text(written), self.timing.read_timeout
         ):
             return False
         try:
             with anyio.CancelScope(shield=True):
-                await self._type(keys, b"\r")
+                typed = await self._type(keys, b"\r", message=message)
+        except api.InputUncertainError:
+            await message.unconfirmed()
+            raise
         except api.PlaceError:
             self.input.finish()
             return False
         self.input.finish()
-        return True
+        return typed
 
     async def _type_held(self) -> None:
         async with self.sending:
             if not await self.input.confirmed(self.place, self.timing.read_timeout):
                 return
             while self.held and await self._typable():
+                if self.held[0].state == "removed":
+                    self.held.pop(0)
+                    continue
                 try:
                     if not await self._type_message(self.held[0]):
                         return
@@ -450,6 +448,9 @@ class ClaudeSession:
         return self.conversation_id
 
     async def send(self, text: str) -> api.Delivery:
+        return await self.send_waiting(api.WaitingInput(text))
+
+    async def send_waiting(self, message: api.WaitingInput) -> api.Delivery:
         await self._until(lambda: self.started is not None or self.ended, self.timing.start)
         async with self.sending:
             if self.ended:
@@ -459,17 +460,18 @@ class ClaudeSession:
                 or not await self.input.confirmed(self.place, self.timing.read_timeout)
                 or not await self._typable()
             ):
-                self.held.append(text)
+                self.held.append(message)
                 return "queued"
             working = self.history[-1].activity == "working"
-            if await self._type_message(text):
+            if await self._type_message(message):
                 return "queued" if working else "delivered"
-            self.held.append(text)
+            self.held.append(message)
             return "queued"
 
     async def holds(self, text: str) -> bool | None:
         now = [queued for queued, at in self.queue if self.started and at >= self.started]
-        return True if person_text(text) in [*now, *map(person_text, self.held)] else None
+        held = [person_text(message.text) for message in self.held if message.state != "removed"]
+        return True if person_text(text) in [*now, *held] else None
 
     async def stop(self) -> None:
         if self.history[-1].activity == "working":
@@ -486,7 +488,7 @@ class ClaudeSession:
                 raise api.HarnessError(
                     "Claude Code asks a question in its terminal; end the terminal"
                 )
-            if not await self._type_message(EXIT):
+            if not await self._type_message(api.WaitingInput(EXIT)):
                 raise api.HarnessError("Claude Code's terminal input could not be prepared.")
         await self._until(lambda: self.ended, self.timing.end)
         if not self.ended:

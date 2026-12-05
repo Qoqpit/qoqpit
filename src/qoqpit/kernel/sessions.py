@@ -275,7 +275,7 @@ class Sessions:
                     await self.chats.open(record.id)
                     started = True
                     task_status.started()
-                    await self.chats.follow_beside(record.id, session, self._follow)
+                    await self.chats.follow_beside(record.id, session, opening.place, self._follow)
                     ended = True
         except Exception as error:
             if not started:

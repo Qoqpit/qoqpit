@@ -2056,6 +2056,25 @@
         "title": "Rates",
         "type": "object"
       },
+      "RemoveWaiting": {
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "event"
+        ],
+        "title": "RemoveWaiting",
+        "type": "object"
+      },
       "ScreenInfo": {
         "additionalProperties": false,
         "properties": {
@@ -3298,6 +3317,36 @@
           "sessions"
         ],
         "title": "UsageList",
+        "type": "object"
+      },
+      "WaitingRemoved": {
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "enum": [
+              "removed",
+              "alreadyTaken"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "WaitingRemoved",
         "type": "object"
       }
     }
@@ -4558,6 +4607,35 @@
         }
       },
       "summary": "Remove an ended session's record and its token use."
+    },
+    {
+      "name": "kernel.sessions.removeWaiting",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "event",
+          "required": true,
+          "schema": {
+            "title": "Event",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/WaitingRemoved"
+        }
+      },
+      "summary": "Remove one of the person's waiting messages or report that the agent took it."
     },
     {
       "name": "kernel.sessions.rename",

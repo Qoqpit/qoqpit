@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import Literal, Protocol, runtime_checkable
 from uuid import uuid4
 
+from qoqpit.kernel.input_confirmation import InputPosition, WaitingInput
 from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.places import Place, TerminalSpec
 
@@ -36,6 +37,13 @@ class HarnessError(Exception):
 
 class SessionEndedError(HarnessError):
     """The session's agent has ended; it takes no more messages."""
+
+
+@runtime_checkable
+class WaitingInputSession(Protocol):
+    """Optional entry point for harnesses whose local queue can remove a message."""
+
+    async def send_waiting(self, message: WaitingInput) -> Delivery: ...
 
 
 @dataclass(frozen=True)
@@ -244,6 +252,8 @@ class ConversationEvent:
     """For a tool call and its result: the call's id."""
     error: bool = False
     """For a tool result: whether the tool failed."""
+    position: InputPosition | None = None
+    """For a person's message: the start of its record in the followed transcript."""
 
 
 def uncertain_input_notice() -> ConversationEvent:

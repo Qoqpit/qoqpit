@@ -243,6 +243,8 @@ class UnframedStandIn(StandIn):
     def __init__(self, path: str) -> None:
         super().__init__()
         self.key_log = Path(path)
+        self.defer = os.environ.get("QOQPIT_FIXTURE_DEFERRED_TURN")
+        self.deferred: list[str] = []
 
     def composer(self, *_above: str, draft: str | None = None) -> None:
         prompt = "Ask Codex to do anything" if draft is None else draft
@@ -263,6 +265,13 @@ class UnframedStandIn(StandIn):
                 file.write(key.hex() + "\n")
             yield key
 
+    def submit(self, draft: str) -> None:
+        if draft == self.defer:
+            self.deferred.append(draft)
+            self.composer()
+        else:
+            self.take(draft)
+
     def run(self) -> None:
         self.composer()
         approval, draft = False, None
@@ -281,11 +290,18 @@ class UnframedStandIn(StandIn):
                     approval = False
                     self.event("task_complete", last_agent_message=None)
                     self.composer()
+            elif key == b"\x15":
+                draft = None
+                self.composer()
+            elif key == b"\x06" and self.deferred:
+                self.take(self.deferred.pop(0))
+            elif key == b"\x04" and draft is None:
+                return
             elif key.startswith(PASTE[0]) and key.endswith(PASTE[1]):
                 draft = key[len(PASTE[0]) : -len(PASTE[1])].decode()
                 self.composer(draft=draft)
             elif draft is not None and key in (b"\r", b"\n"):
-                self.take(draft)
+                self.submit(draft)
                 draft = None
 
 

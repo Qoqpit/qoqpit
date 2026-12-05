@@ -23,9 +23,16 @@ from qoqpit.kernel.harnesses import (
     SourceLaunch,
     Usage,
     WaitingFor,
+    WaitingInputSession,
     uncertain_input_notice,
 )
-from qoqpit.kernel.input_confirmation import FileBoundary, InputConfirmation
+from qoqpit.kernel.input_confirmation import (
+    FileBoundary,
+    InputConfirmation,
+    InputPosition,
+    WaitingInput,
+    file_boundary,
+)
 from qoqpit.kernel.model_sources import MODEL_SOURCES, ModelSource, SourceCheck
 from qoqpit.kernel.place_lifecycle import (
     LIFECYCLE_PROVIDERS,
@@ -87,6 +94,7 @@ __all__ = [
     "HarnessError",
     "HarnessSession",
     "InputConfirmation",
+    "InputPosition",
     "InputUncertainError",
     "Launch",
     "LaunchRequest",
@@ -127,6 +135,9 @@ __all__ = [
     "TmuxError",
     "Usage",
     "WaitingFor",
+    "WaitingInput",
+    "WaitingInputSession",
+    "file_boundary",
     "launch_files",
     "ssh_identity",
     "ssh_worker",

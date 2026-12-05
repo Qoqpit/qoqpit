@@ -22,6 +22,8 @@ Whatever the source, these rules hold, and the contract suite checks them:
 
 The kernel's sessions run each launch as a terminal of the place, named after the session, when the harness declares a terminal, and open the session with that terminal's name in `Running.terminal`; after a restart they open it again with the same launch. A harness reaches its place only through `Place`. Nothing outside harness plugins names a harness.
 
+A harness can optionally accept `send_waiting(WaitingInput)` to let the person take back a message held in the harness's local queue. Keep each `WaitingInput` with its queue entry. Before typing the first key, call `begin_paste` with the transcript boundary and proceed only if it returns true. Mark a confirmed Enter as `accepted`. When input was attempted and its result is unknown, call `unconfirmed` and keep later input waiting until the transcript confirms the attempt or the person removes it. Report `InputPosition` on the transcript's person events so that receipt can be checked against the boundary. The original `send(text)` and `holds(text)` contract still applies to messages between agents and to existing harnesses.
+
 ## Where a harness takes things from
 
 Each harness chooses its source for each thing; most combine two.

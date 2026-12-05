@@ -11,7 +11,8 @@ from playwright.sync_api import Browser, Page, expect
 
 from qoqpit.kernel.chat_records import Sender
 from qoqpit.kernel.core import Kernel
-from qoqpit.kernel.harnesses import INPUT_RECOVERY
+from qoqpit.kernel.harnesses import INPUT_RECOVERY, Delivery
+from qoqpit.kernel.input_confirmation import FileBoundary, WaitingInput
 from qoqpit.kernel.places import InputUncertainError
 from qoqpit.testing.fake_harness import AsksPermission, FakeHarness, Says, Takes
 from tests import chat_script
@@ -281,12 +282,18 @@ def test_unconfirmed_delivery_keeps_the_message_in_the_chat_and_out_of_the_draft
     id = create(kernel, "Waiting for confirmation")
     attempts: list[str] = []
 
-    async def uncertain(text: str) -> str:
+    async def uncertain(text: str) -> Delivery:
         attempts.append(text)
+        if text == "Earlier message":
+            return "queued"
         raise InputUncertainError("tmux did not confirm the input")
 
     monkeypatch.setattr(kernel.harness.session(id), "send", uncertain)
     choose(page, "Waiting for confirmation")
+    page.fill(".chat-text", "Earlier message")
+    page.press(".chat-text", "Enter")
+    earlier = page.locator(".msg", has_text="Earlier message")
+    expect(earlier).to_have_class("msg person waiting")
     page.fill(".chat-text", "Did this arrive?")
     page.press(".chat-text", "Enter")
     expect(page.locator(".chat-unsent")).to_have_text(
@@ -300,10 +307,16 @@ def test_unconfirmed_delivery_keeps_the_message_in_the_chat_and_out_of_the_draft
     message = page.locator(".msg", has_text="Did this arrive?")
     expect(message).to_have_class("msg person waiting")
 
+    play(kernel, id, Takes("Earlier message"))
+    expect(earlier).to_have_class("msg person")
+    expect(page.locator(".chat-unsent")).to_be_visible()
+    expect(message).to_have_class("msg person waiting")
+
     play(kernel, id, Takes("Did this arrive?"))
     expect(message).to_have_count(1)
     expect(message).to_have_class("msg person")
-    assert attempts == ["Did this arrive?"]
+    expect(page.locator(".chat-unsent")).to_be_hidden()
+    assert attempts == ["Earlier message", "Did this arrive?"]
 
 
 def test_a_deferred_notice_is_visible_beside_waiting_messages(
@@ -326,6 +339,46 @@ def test_a_deferred_notice_is_visible_beside_waiting_messages(
     expect(page.locator(".chat-notice")).to_have_text(INPUT_RECOVERY)
     expect(waiting).to_have_text("Still waiting")
     expect(page.locator(".chat-text")).to_have_value("")
+
+
+def test_removing_one_waiting_message_shows_the_uncertain_input_warning_first(
+    opened: Opened, kernel: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = opened.page
+    id, other = create(kernel, "Receiver"), create(kernel, "Sender")
+
+    async def hold(message: WaitingInput) -> Delivery:
+        if message.text == "Check the transcript":
+            assert await message.begin_paste(FileBoundary("/fake/log", size=15))
+            await message.unconfirmed()
+            raise InputUncertainError("tmux did not confirm the Enter")
+        return "queued"
+
+    monkeypatch.setattr(kernel.harness.session(id), "send_waiting", hold, raising=False)
+    choose(page, "Receiver")
+    for text in ("Check the transcript", "Keep this one"):
+        page.fill(".chat-text", text)
+        page.press(".chat-text", "Enter")
+    sent_from(kernel, other, id, "Other agent's message")
+    row = page.locator(".msg.waiting", has_text="Check the transcript")
+    expect(row.locator(".msg-body")).to_have_text("Check the transcript")
+    alert = page.locator(".chat-unsent")
+    expect(alert).to_contain_text(
+        "clear any leftover draft in the terminal, then use Remove on this message."
+    )
+    button = row.get_by_role("button", name="Remove waiting message")
+    expect(button).to_have_accessible_description(
+        "Check the terminal before removing this message. A draft left there can join "
+        "the next message. This message may still appear in the conversation."
+    )
+    button.click()
+    expect(row).to_have_count(0)
+    expect(alert).to_be_hidden()
+    remaining = page.locator(".msg.waiting")
+    expect(remaining.locator(".msg-body")).to_have_text(["Keep this one", "Other agent's message"])
+    expect(remaining.get_by_role("button", name="Remove waiting message")).to_have_count(1)
+    waiting = kernel.call("kernel.sessions.chat", {"id": id})["waiting"]
+    assert [event["text"] for event in waiting] == ["Keep this one", "Other agent's message"]
 
 
 def test_a_draft_belongs_to_its_session_through_switching_and_a_reload(

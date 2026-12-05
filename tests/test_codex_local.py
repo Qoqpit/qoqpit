@@ -321,6 +321,66 @@ async def test_a_recorded_codex_turn_clears_its_waiting_message_after_one_enter(
     ]
 
 
+async def test_the_person_can_remove_one_of_two_identical_queued_messages(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key_log = machine.work / "keys.hex"
+    monkeypatch.setenv("QOQPIT_FIXTURE_UNFRAMED_KEYS", str(key_log))
+    kernel = Kernel(machine.data)
+    async with kernel.running():
+        harness: Any = kernel.contributions.of(HARNESSES)["codex"].implementation
+        harness.timing = type(harness.timing)(check=0.1, find=FIND_TIMEOUT)
+        session = await call(
+            kernel,
+            "kernel.sessions.create",
+            harness="codex",
+            place="local",
+            folder=str(machine.work),
+        )
+        id = session["id"]
+        await call(kernel, "kernel.sessions.send", id=id, text="Warm up")
+        await chat(kernel, id, 2, messages_only=True)
+        place = kernel.contributions.of(PLACES)["local"].implementation
+        async with place.attach(session["terminal"]) as terminal:
+            await terminal.send(b"\x10")
+        assert (await state(kernel, id, "waiting"))["waitingFor"] == "permission"
+        keys = key_log.read_text()
+        connection = subscribed(kernel)
+        first = await call(kernel, "kernel.sessions.send", id=id, text="Same words")
+        second = await call(kernel, "kernel.sessions.send", id=id, text="Same words")
+        removed = await call(
+            kernel, "kernel.sessions.removeWaiting", id=id, event=first["event"]["id"]
+        )
+        assert removed["outcome"] == "removed"
+        pending = await call(kernel, "kernel.sessions.chat", id=id)
+        assert pending["waiting"] == [second["event"]]
+        assert key_log.read_text() == keys
+
+        async with place.attach(session["terminal"]) as terminal:
+            await terminal.send(b"y")
+        assert await chat(kernel, id, 4, messages_only=True) == [
+            ("person", "Warm up"),
+            ("agent", "Echo: Warm up"),
+            ("person", "Same words"),
+            ("agent", "Echo: Same words"),
+        ]
+        page = await call(kernel, "kernel.sessions.chat", id=id)
+        attempted = await call(
+            kernel, "kernel.sessions.removeWaiting", id=id, event=second["event"]["id"]
+        )
+        assert attempted["outcome"] == "alreadyTaken"
+        assert attempted["reason"]
+        assert await call(kernel, "kernel.sessions.chat", id=id) == page
+        assert [change["event"]["id"] for change in changes(connection) if change["gone"]] == [
+            first["event"]["id"]
+        ]
+        assert key_log.read_text()[len(keys) :].splitlines() == [
+            "79",
+            b"\x1b[200~Same words\x1b[201~".hex(),
+            "0a",
+        ]
+
+
 async def test_an_unframed_codex_takes_queued_chat_messages_in_order_after_approval(
     machine: Machine, monkeypatch: pytest.MonkeyPatch
 ) -> None:

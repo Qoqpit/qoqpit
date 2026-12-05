@@ -160,6 +160,9 @@ class Fixture:
             elif chunk == b"\x04":
                 self.write("session.shutdown", {})
                 return
+            elif chunk == b"\x15" and self.mode == IDLE:
+                pending = b""
+                draw()
             else:
                 pending += chunk
                 if b"\x1b[201~" in pending:

@@ -20,7 +20,8 @@ Every new event and every change is published on `kernel.sessions.chat.changed`.
 """
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 from uuid import uuid4
@@ -34,6 +35,7 @@ from qoqpit.kernel.chat_records import (
     AGENT,
     KERNEL,
     PERSON,
+    AbandonedInput,
     ChatChanged,
     ChatEvent,
     ChatKind,
@@ -41,9 +43,25 @@ from qoqpit.kernel.chat_records import (
     Kept,
     Sender,
     Sent,
+    WaitingRemoved,
+    line_endings,
+    taken,
+    without,
 )
-from qoqpit.kernel.harnesses import INPUT_RECOVERY, ConversationEvent, HarnessError, HarnessSession
-from qoqpit.kernel.places import InputUncertainError
+from qoqpit.kernel.harnesses import (
+    INPUT_RECOVERY,
+    ConversationEvent,
+    HarnessError,
+    HarnessSession,
+    WaitingInputSession,
+)
+from qoqpit.kernel.input_confirmation import (
+    FileBoundary,
+    InputPosition,
+    WaitingInput,
+    file_boundary,
+)
+from qoqpit.kernel.places import InputUncertainError, Place
 from qoqpit.kernel.session_records import now, refused
 
 CHAT_CHANGED = "kernel.sessions.chat.changed"
@@ -71,6 +89,8 @@ class Chat:
     """By a tool call's id: the event that shows it."""
     taken: list[str] = field(default_factory=list)
     """The messages the agent took, in order."""
+    inputs: dict[str, WaitingInput] = field(default_factory=dict)
+    lock: anyio.Lock = field(default_factory=anyio.Lock)
 
     def add(self, event: ChatEvent) -> None:
         self.index[event.id] = len(self.events)
@@ -96,10 +116,22 @@ class Chat:
         run: list[ChatEvent] = []
         for id in reversed(self.taken):
             event = self.events[self.index[id]]
-            if _line_endings(self.kept.given(event)).strip() != text:
+            if line_endings(self.kept.given(event)).strip() != text:
                 break
             run.append(event)
         return run[::-1]
+
+    def match(self, text: str, position: InputPosition | None) -> ChatEvent | None:
+        for waiting in (*self.kept.waiting, *self.kept.expected):
+            pending = self.inputs.get(waiting.id)
+            if pending is not None and pending.state == "waiting":
+                continue
+            boundary = self.kept.checking.get(waiting.id)
+            if boundary is not None and not boundary.contains(position):
+                continue
+            if line_endings(self.kept.given(waiting)).strip() == text:
+                return waiting
+        return None
 
 
 @dataclass
@@ -149,6 +181,7 @@ class Chats:
         self,
         id: str,
         session: HarnessSession,
+        place: Place,
         other: Callable[[str, HarnessSession], Awaitable[None]],
     ) -> None:
         """Follow the session's conversation beside `other`, until both end; the first
@@ -157,7 +190,7 @@ class Chats:
 
         async def follow_chat() -> None:
             try:
-                await self.follow(id, session)
+                await self.follow(id, session, place)
             finally:
                 followed.set()
 
@@ -166,22 +199,22 @@ class Chats:
             await other(id, session)
             await followed.wait()
 
-    async def follow(self, id: str, session: HarnessSession) -> None:
+    async def follow(self, id: str, session: HarnessSession, place: Place) -> None:
         """Follow the session's conversation until its agent ends; then the messages it
         did not take are gone."""
         chat = await self.open(id)
         async for event in session.events():
-            await self._take(id, chat, event)
+            await self._take(id, chat, event, place)
         await self._gone(id, chat)
 
-    async def _take(self, id: str, chat: Chat, event: ConversationEvent) -> None:
+    async def _take(self, id: str, chat: Chat, event: ConversationEvent, place: Place) -> None:
         changes: list[Change] = []
         if event.kind == "tool-result":
             changes = self._result(chat, event)
         elif event.id in chat.index:
             changes = []
         elif event.kind == "person":
-            changes = await self._message(id, chat, event)
+            changes = await self._message(id, chat, event, place)
         else:
             changes = [(self._shown(chat, event), None)]
         await self._record(id, changes)
@@ -220,17 +253,30 @@ class Chats:
         chat.update(result)
         return [(result, None)]
 
-    async def _message(self, id: str, chat: Chat, event: ConversationEvent) -> list[Change]:
-        kept, text = chat.kept, _line_endings(event.text).strip()
+    async def _message(
+        self, id: str, chat: Chat, event: ConversationEvent, place: Place
+    ) -> list[Change]:
+        async with chat.lock:
+            if (position := event.position) is not None and chat.kept.check_identity(
+                line_endings(event.text).strip(), position
+            ):
+                current = await file_boundary(place, position.path, 1)
+                if current is not None and current.size > position.offset:
+                    event = replace(event, position=replace(position, identity=current.identity))
+            return await self._receive_message(id, chat, event)
+
+    async def _receive_message(self, id: str, chat: Chat, event: ConversationEvent) -> list[Change]:
+        kept, text = chat.kept, line_endings(event.text).strip()
         sender, replaces = kept.senders.get(event.id), None
-        given = kept.given
-        waiting = next((w for w in kept.waiting if _line_endings(given(w)).strip() == text), None)
-        waiting = waiting or next(
-            (w for w in kept.expected if _line_endings(given(w)).strip() == text), None
-        )
+        waiting = chat.match(text, event.position)
+        if sender is None and (possible := chat_records.consume(kept, event, text)) is not None:
+            await self._keep(id, chat, possible)
+            sender = PERSON
         if sender is None and waiting is not None:
             sender, replaces = waiting.sender, waiting.id
-            await self._keep(id, chat, _taken(kept, waiting, event.id))
+            await self._keep(id, chat, taken(kept, waiting, event.id))
+            if (pending := chat.inputs.pop(waiting.id, None)) is not None:
+                pending.recorded = True
         twins = [] if sender is not None else chat.twins(text)
         uncertain = any(twin.id in kept.senders for twin in twins)
         changes: list[Change] = []
@@ -245,7 +291,7 @@ class Chats:
             kind="message",
             at=event.at,
             sender=sender or PERSON,
-            text=_without(event.text, chat.kept.instructions.get(event.id)),
+            text=without(event.text, chat.kept.instructions.get(event.id)),
             uncertain=uncertain,
         )
         chat.add(shown)
@@ -280,21 +326,108 @@ class Chats:
             text=text,
             waiting=True,
         )
-        instructions = dict(chat.kept.instructions)
-        if instruction is not None:
-            instructions[waiting.id] = instruction
-        update = {"waiting": [*chat.kept.waiting, waiting], "instructions": instructions}
-        await self._keep(id, chat, chat.kept.model_copy(update=update))
-        self.publish(CHAT_CHANGED, ChatChanged(session=id, event=waiting))
+        async with chat.lock:
+            instructions = dict(chat.kept.instructions)
+            if instruction is not None:
+                instructions[waiting.id] = instruction
+            update = {"waiting": [*chat.kept.waiting, waiting], "instructions": instructions}
+            await self._keep(id, chat, chat.kept.model_copy(update=update))
+            given = chat.kept.given(waiting)
+            pending = None
+            if sender.kind == "person" and isinstance(session, WaitingInputSession):
+                changed = partial(self._input_changed, id, chat, waiting.id)
+                pending = chat.inputs[waiting.id] = WaitingInput(given, changed)
+            self.publish(CHAT_CHANGED, ChatChanged(session=id, event=waiting))
         try:
-            delivery = await session.send(chat.kept.given(waiting))
+            if pending is not None and isinstance(session, WaitingInputSession):
+                delivery = await session.send_waiting(pending)
+            else:
+                delivery = await session.send(given)
         except InputUncertainError as error:
-            data = {"id": id, "reason": str(error)}
+            data = {"id": id, "event": waiting.id, "reason": str(error)}
             raise RpcError(INPUT_UNCERTAIN, INPUT_RECOVERY, data) from error
         except HarnessError as error:
             await self._gone(id, chat, {waiting.id})
             raise refused(f"the agent took no message: {error}", id=id) from error
-        return Sent(delivery=delivery, event=waiting)
+        visible = waiting.model_copy(update={"uncertain": waiting.id in chat.kept.checking})
+        return Sent(delivery=delivery, event=visible)
+
+    async def _input_changed(self, id: str, chat: Chat, event: str, pending: WaitingInput) -> None:
+        async with chat.lock:
+            kept = chat.kept
+            if event not in chat.inputs or event in kept.checking or pending.boundary is None:
+                return
+            text = line_endings(pending.text).strip()
+            pending.ambiguous = any(a.text == text for a in kept.abandoned)
+            if pending.state != "uncertain" and not pending.ambiguous:
+                return
+            updated = [
+                w.model_copy(update={"uncertain": True}) if w.id == event else w
+                for w in kept.waiting
+            ]
+            checking = {**kept.checking, event: pending.boundary}
+            await self._keep(
+                id, chat, kept.model_copy(update={"waiting": updated, "checking": checking})
+            )
+            shown = next(w for w in updated if w.id == event)
+            self.publish(CHAT_CHANGED, ChatChanged(session=id, event=shown))
+
+    async def remove_waiting(self, id: str, event: str) -> WaitingRemoved:
+        chat = await self.open(id)
+        with anyio.CancelScope(shield=True):
+            async with chat.lock:
+                result = await self._remove_waiting(id, chat, event)
+        return result
+
+    async def _remove_waiting(self, id: str, chat: Chat, event: str) -> WaitingRemoved:
+        receipt = chat.kept.taken.get(event)
+        sender = chat.kept.senders.get(receipt) if receipt is not None else None
+        pending = chat.inputs.get(event)
+        boundary = chat.kept.checking.get(event)
+        if pending is not None and pending.state == "uncertain":
+            boundary = pending.boundary
+        if (sender == PERSON) or (
+            pending is not None and pending.state == "accepted" and boundary is None
+        ):
+            return WaitingRemoved(
+                outcome="alreadyTaken", reason="The agent already has the message."
+            )
+        if (pending is None and boundary is None) or (
+            pending is not None and pending.state not in ("waiting", "uncertain", "accepted")
+        ):
+            raise refused("This message cannot be taken back from the terminal.", id=id)
+        await self._withdraw(id, chat, event, pending, boundary)
+        return WaitingRemoved(outcome="removed")
+
+    async def _withdraw(
+        self,
+        id: str,
+        chat: Chat,
+        event: str,
+        pending: WaitingInput | None,
+        boundary: FileBoundary | None,
+    ) -> None:
+        abandoned = list(chat.kept.abandoned)
+        if boundary is not None:
+            waiting = next(w for w in chat.kept.waiting if w.id == event)
+            abandoned.append(
+                AbandonedInput(
+                    text=line_endings(chat.kept.given(waiting)).strip(),
+                    boundary=boundary,
+                    instruction=chat.kept.instructions.get(event),
+                )
+            )
+        status = pending.state if pending is not None else "waiting"
+        if pending is not None:
+            pending.state = "removing"
+        try:
+            await self._drop(id, chat, {event}, abandoned=abandoned)
+        except BaseException:
+            if pending is not None:
+                pending.state = status if event in chat.inputs else "removed"
+            raise
+        if pending is not None:
+            pending.state = "removed"
 
     async def ended(self, id: str) -> None:
         """The session's agent was ended: the messages it did not take are gone."""
@@ -308,15 +441,22 @@ class Chats:
         """The waiting messages `copies`, of a message the agent took in another copy:
         gone from what is shown, and still from their sender when the agent takes one."""
         chat = await self.open(id)
-        moved = [w for w in chat.kept.waiting if w.id in copies]
-        await self._gone(id, chat, copies, [*chat.kept.expected, *moved])
+        async with chat.lock:
+            moved = [w for w in chat.kept.waiting if w.id in copies]
+            await self._drop(id, chat, copies, expected=[*chat.kept.expected, *moved])
 
-    async def _gone(
+    async def _gone(self, id: str, chat: Chat, only: set[str] | None = None) -> None:
+        async with chat.lock:
+            await self._drop(id, chat, only)
+
+    async def _drop(
         self,
         id: str,
         chat: Chat,
         only: set[str] | None = None,
+        *,
         expected: list[ChatEvent] | None = None,
+        abandoned: list[AbandonedInput] | None = None,
     ) -> None:
         """The waiting messages `only`, or all with none expected any more: gone."""
         gone = [w for w in chat.kept.waiting if only is None or w.id in only]
@@ -328,8 +468,18 @@ class Chats:
         held = {w.id for w in [*left, *expected]}
         dropped = {w.id for w in [*chat.kept.waiting, *chat.kept.expected]} - held
         instructions = {k: v for k, v in chat.kept.instructions.items() if k not in dropped}
-        update = {"waiting": left, "expected": expected, "instructions": instructions}
+        checking = {k: v for k, v in chat.kept.checking.items() if k not in dropped}
+        update = {
+            "waiting": left,
+            "expected": expected,
+            "instructions": instructions,
+            "checking": checking,
+        }
+        if abandoned is not None:
+            update["abandoned"] = abandoned
         await self._keep(id, chat, chat.kept.model_copy(update=update))
+        for event_id in dropped:
+            chat.inputs.pop(event_id, None)
         for event in gone:
             self.publish(CHAT_CHANGED, ChatChanged(session=id, event=event, gone=True))
 
@@ -344,38 +494,3 @@ class Chats:
         if self.data is not None:
             async with self._lock:
                 await anyio.to_thread.run_sync(chat_records.discard, self.data, id)
-
-
-def _taken(kept: Kept, waiting: ChatEvent, event: str) -> Kept:
-    """What is kept once the agent took a waiting or expected message as its event `event`."""
-    instructions = {k: v for k, v in kept.instructions.items() if k != waiting.id}
-    if waiting.id in kept.instructions:
-        instructions[event] = kept.instructions[waiting.id]
-    update = {
-        "waiting": [w for w in kept.waiting if w is not waiting],
-        "expected": [w for w in kept.expected if w is not waiting],
-        "senders": {**kept.senders, event: waiting.sender},
-        "taken": {**kept.taken, waiting.id: event},
-        "instructions": instructions,
-    }
-    return kept.model_copy(update=update)
-
-
-def _line_endings(text: str) -> str:
-    return text.replace("\r\n", "\n")
-
-
-def _without(text: str, instruction: str | None) -> str:
-    """A message's text as the person wrote it, without the instruction given after it."""
-    if instruction is None:
-        return text
-    trimmed = text.rstrip()
-    suffix = _line_endings(instruction.rstrip())
-    if not _line_endings(trimmed).endswith(suffix):
-        return text
-    # Find the start of the instruction in the original text to keep its line endings.
-    prefix = trimmed.rsplit("\n", suffix.count("\n"))[0]
-    first, separator, _ = suffix.partition("\n")
-    if separator:
-        prefix = prefix.removesuffix("\r")
-    return prefix.removesuffix(first).rstrip()

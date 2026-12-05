@@ -6,7 +6,9 @@ from qoqpit.kernel.chat_records import (
     ChatPage,
     ChatRead,
     NewMessage,
+    RemoveWaiting,
     Sent,
+    WaitingRemoved,
 )
 from qoqpit.kernel.chats import Outgoing
 from qoqpit.kernel.session_methods import SessionId
@@ -41,6 +43,16 @@ def declare(kernel: Namespace, sessions: Sessions) -> None:
         it.
         """
         return await sessions.send(params.id, Outgoing(params.text, params.instruction))
+
+    @kernel.method("sessions.removeWaiting")
+    async def remove_waiting(params: RemoveWaiting) -> WaitingRemoved:
+        """Remove one of the person's waiting messages or report that the agent took it.
+
+        When receipt is uncertain, this stops waiting for it. Check the terminal draft
+        before removing it. An Enter that reached the agent may still produce a turn.
+        """
+        sessions.record(params.id)
+        return await sessions.chats.remove_waiting(params.id, params.event)
 
     @kernel.method("sessions.stop")
     async def stop(params: SessionId) -> SessionInfo:

@@ -3,7 +3,6 @@
 import json
 import math
 import runpy
-import subprocess
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
@@ -21,6 +20,9 @@ from qoqpit.plugin_api import Activity, AgentState, ConversationEvent, Place, Us
 PROGRAM, ALONE = "codex", "--no-daemon"
 """`--no-daemon` gives each terminal its own agent process and session file."""
 FIND = (Path(__file__).parent / "find.py").read_text()
+CATALOG = runpy.run_path(str(Path(__file__).with_name("catalog.py")))
+listed = CATALOG["listed"]
+read_models = CATALOG["read_models"]
 LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 TERMINAL = runpy.run_path(str(Path(__file__).with_name("terminal.py")))
 lines_of: Callable[[bytes], list[str]] = TERMINAL["lines_of"]
@@ -54,27 +56,6 @@ class Timing:
     start: float = 10.0
     paste: float = 0.3
     end: float = 10.0
-
-
-def listed(catalog: bytes) -> tuple[api.Model, ...]:
-    """The models of `codex debug models` that Codex lists for people, once each."""
-    models: dict[str, api.Model] = {}
-    with suppress(ValueError, TypeError, AttributeError, KeyError):
-        for model in json.loads(catalog)["models"]:
-            slug, name = model["slug"], " ".join(str(model.get("display_name") or "").split())
-            if model.get("visibility") == "list" and isinstance(slug, str) and slug.strip():
-                models.setdefault(slug, api.Model(slug, name or slug))
-    return tuple(models.values())
-
-
-def read_models(program: str = PROGRAM) -> tuple[api.Model, ...]:
-    try:
-        done = subprocess.run(  # noqa: S603 - the program and its arguments, no shell
-            [program, "debug", "models"], capture_output=True, timeout=30, check=False
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return ()
-    return listed(done.stdout) if done.returncode == 0 else ()
 
 
 @dataclass
@@ -133,7 +114,7 @@ class Codex:
 
 @dataclass
 class Held:
-    text: str
+    message: api.WaitingInput
     result: bool | api.InputUncertainError = False
     queued: bool = False
 
@@ -306,7 +287,7 @@ class CodexSession:
             self.failed.add(item.get("id"))
         if item.get("type") == "UserMessage" and (text := words(item.get("content")).strip()):
             self._flush(None)
-            self._add(ConversationEvent(id, "person", at, text))
+            self._add(ConversationEvent(id, "person", at, text, position=self.input.record))
             self._publish(at, ("working", None))
         elif item.get("type") == "AgentMessage" and (text := words(item.get("content"))):
             self.pending.append(ConversationEvent(id, "assistant", at, text))
@@ -381,16 +362,23 @@ class CodexSession:
                 )
         return False
 
+    async def _prepare_paste(self, message: api.WaitingInput) -> bool:
+        return await self._before_paste(message.text) and await self.input.start_paste(message)
+
     async def _type_held(self) -> None:
         async with self.typing:
             while self.held and not self.ended:
                 first = self.held[0]
+                message = first.message
+                if message.state == "removed":
+                    self.held.pop(0)
+                    continue
                 try:
                     if not self.drafted:
                         if not await self.input.confirmed(self.place, self.timing.read_timeout):
                             return
                         if not await self._look(
-                            pasted(first.text), partial(self._before_paste, first.text)
+                            pasted(message.text), partial(self._prepare_paste, message)
                         ):
                             self.input.finish()
                             return
@@ -399,12 +387,14 @@ class CodexSession:
                     first.result = await self._look(b"\r")
                 except api.InputUncertainError as error:
                     first.result = error
+                    await message.unconfirmed()
                     if first.queued:
                         self._add(api.uncertain_input_notice())
                         self._wake()
                 if not first.result:
                     return
                 if first.result is True:
+                    message.state = "accepted"
                     self.input.finish()
                 self.held.pop(0)
                 self.drafted = False
@@ -447,11 +437,14 @@ class CodexSession:
         return self.started or self.screen is not None or self.ended
 
     async def send(self, text: str) -> api.Delivery:
+        return await self.send_waiting(api.WaitingInput(text))
+
+    async def send_waiting(self, message: api.WaitingInput) -> api.Delivery:
         await self._until(self._begun, self.timing.start)
         if self.ended:
             raise api.SessionEndedError("Codex has ended")
         working, waited = self.history[-1].activity == "working", bool(self.held)
-        item = Held(text)
+        item = Held(message)
         self.held.append(item)
         await self._type_held()
         if isinstance(item.result, api.InputUncertainError):
@@ -461,7 +454,12 @@ class CodexSession:
 
     async def holds(self, text: str) -> bool | None:
         """True while the plugin holds it to type; Codex's file shows no message it holds."""
-        return True if any(held.text.strip() == text.strip() for held in self.held) else None
+        if any(
+            held.message.text.strip() == text.strip() and held.message.state != "removed"
+            for held in self.held
+        ):
+            return True
+        return None
 
     async def stop(self) -> None:
         if self.history[-1].activity == "working":

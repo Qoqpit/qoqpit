@@ -1,7 +1,9 @@
 """Use the agent's transcript to resolve terminal input whose reply was lost."""
 
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
+from typing import Literal
 
 from qoqpit.kernel.places import Place, PlaceError
 
@@ -20,6 +22,55 @@ class FileBoundary:
     path: str | None
     identity: tuple[int, int] | None = None
     size: int = 0
+
+    def contains(self, position: "InputPosition | None") -> bool:
+        return (
+            position is not None
+            and self.after_paste(position)
+            and (self.identity is None or self.identity == position.identity)
+        )
+
+    def after_paste(self, position: "InputPosition | None") -> bool:
+        return (
+            position is not None
+            and self.path in (None, position.path)
+            and position.offset >= self.size
+        )
+
+
+@dataclass(frozen=True)
+class InputPosition:
+    path: str
+    offset: int
+    identity: tuple[int, int] | None = None
+
+
+WaitingState = Literal["waiting", "starting", "accepted", "uncertain", "removing", "removed"]
+
+
+@dataclass
+class WaitingInput:
+    """The harness's copy of one message Qoqpit sent to its terminal."""
+
+    text: str
+    changed: Callable[["WaitingInput"], Awaitable[None]] | None = None
+    state: WaitingState = "waiting"
+    boundary: FileBoundary | None = None
+    ambiguous: bool = False
+    recorded: bool = False
+
+    async def begin_paste(self, boundary: FileBoundary | None) -> bool:
+        if self.state in ("removing", "removed"):
+            return False
+        self.state, self.boundary = "starting", boundary
+        if self.changed is not None:
+            await self.changed(self)
+        return True
+
+    async def unconfirmed(self) -> None:
+        self.state = "uncertain"
+        if self.changed is not None:
+            await self.changed(self)
 
 
 async def file_boundary(place: Place, path: str | None, limit: float) -> FileBoundary | None:
@@ -42,14 +93,15 @@ class InputConfirmation:
 
     def __init__(self) -> None:
         self.offsets: dict[str, int] = {}
-        self.record: tuple[str, int] | None = None
-        self.witness: tuple[str, int] | None = None
+        self.record: InputPosition | None = None
+        self.witness: InputPosition | None = None
         self.boundary: FileBoundary | None = None
+        self.attempt: WaitingInput | None = None
         self.text = ""
 
     def read(self, path: str, line: bytes) -> None:
         start = self.offsets.get(path, 0)
-        self.record = path, start
+        self.record = InputPosition(path, start)
         self.offsets[path] = start + len(line.removesuffix(b"\n")) + 1
 
     async def begin(self, place: Place, path: str | None, text: str, limit: float) -> bool:
@@ -65,25 +117,40 @@ class InputConfirmation:
 
     def finish(self) -> None:
         self.boundary = self.witness = None
+        self.attempt = None
+
+    async def start_paste(self, message: WaitingInput) -> bool:
+        if not await message.begin_paste(self.boundary):
+            return False
+        self.attempt = message
+        return True
 
     def observe(self, text: str) -> None:
-        if self.boundary is None or self.record is None or text != self.text:
-            return
-        path, start = self.record
-        if self.boundary.path in (None, path) and start >= self.boundary.size:
+        if (
+            self.boundary is not None
+            and text == self.text
+            and self.boundary.after_paste(self.record)
+        ):
             self.witness = self.record
 
     async def confirmed(self, place: Place, limit: float) -> bool:
+        if self.attempt is not None and self.attempt.state == "removed":
+            self.finish()
         if self.boundary is None:
             return True
+        if self.attempt is not None and self.attempt.ambiguous and not self.attempt.recorded:
+            return False
         if self.witness is None:
             return False
-        path, start = self.witness
+        path, start = self.witness.path, self.witness.offset
         now = await file_boundary(place, path, limit)
         identity = self.boundary.identity
-        if now is None or now.identity is None or now.size <= start:
-            return False
-        if identity is not None and identity != now.identity:
+        if (
+            now is None
+            or now.identity is None
+            or now.size <= start
+            or (identity is not None and identity != now.identity)
+        ):
             return False
         self.finish()
         return True

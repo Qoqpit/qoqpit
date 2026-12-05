@@ -37,6 +37,7 @@ from qoqpit.kernel.harnesses import (
     Usage,
     WaitingFor,
 )
+from qoqpit.kernel.input_confirmation import InputPosition
 from qoqpit.kernel.places import Place
 
 
@@ -45,6 +46,7 @@ class Takes:
     """The agent takes a message of the person's and starts working on it."""
 
     text: str
+    position: InputPosition | None = None
 
 
 @dataclass(frozen=True)
@@ -191,10 +193,12 @@ class FakeSession:
 
     def _play(self, step: Step) -> None:
         match step:
-            case Takes(text):
+            case Takes(text, position):
                 if text in self.queue:
                     self.queue.remove(text)
-                self._events.add(ConversationEvent(self._next_id(), "person", now(), text))
+                self._events.add(
+                    ConversationEvent(self._next_id(), "person", now(), text, position=position)
+                )
                 self._become("working")
             case Says(text, usage) | Asks(text, usage):
                 reply = self._count(usage)
