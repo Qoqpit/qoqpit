@@ -221,7 +221,7 @@ async def test_a_refused_key_does_not_affect_other_places(remote: Computer, tmp_
         assert not state.reachable
         assert "Permission denied (publickey)" in (state.reason or "")
         assert (await place.state()) == PlaceState(reachable=True)
-        assert remote.connections() == 1
+        assert remote.log.read_text().count("Accepted publickey") == 1
 
 
 async def test_missing_program_and_secrets_are_refused(remote: Computer, tmp_path: Path) -> None:
