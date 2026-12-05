@@ -162,6 +162,9 @@ class Transport:
                 future.cancel()
                 if not self.stdin.is_closing():
                     self._send(id, "cancel", ())
+            elif not future.cancelled():
+                # The reader can finish the reply while drain fails or is cancelled.
+                future.exception()
 
     async def close(self) -> None:
         await stop(self.process)

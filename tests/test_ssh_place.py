@@ -1,6 +1,7 @@
 """Connections, terminals and an isolated harness on the disposable SSH computer."""
 
 import asyncio
+import gc
 import json
 import os
 import shlex
@@ -194,6 +195,55 @@ async def test_three_terminals_two_conversations_share_one_connection_across_a_d
         await exercise_reconnect(kernel, place, remote, sessions)
     assert remote.connections() == 0
     assert client_pids(remote) == set()
+
+
+async def drop_during_drain(
+    place: Any, remote: Computer, monkeypatch: pytest.MonkeyPatch, *, cancel: bool
+) -> None:
+    transport = place.transport
+    drain = transport.stdin.drain
+    reader_ended = asyncio.Event()
+
+    async def held_drain() -> None:
+        await asyncio.shield(transport.reader)
+        reader_ended.set()
+        if cancel:
+            await asyncio.Event().wait()
+        await drain()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(transport.stdin, "drain", held_drain)
+        command = ["sh", "-c", "echo $$ > command.pid; exec sleep 30"]
+        request = asyncio.create_task(place.run(command, 30))
+        try:
+            await command_pid(remote.home / "command.pid")
+            transport.process.kill()
+            async with asyncio.timeout(WAIT):
+                await reader_ended.wait()
+                if cancel:
+                    assert request.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await request
+                else:
+                    with pytest.raises(PlaceUnreachableError, match=r"^the SSH connection closed$"):
+                        await request
+        finally:
+            if not request.done():
+                request.cancel()
+                await asyncio.gather(request, return_exceptions=True)
+
+
+@pytest.mark.parametrize("cancel", [False, True], ids=["drain-error", "cancelled"])
+async def test_a_dropped_connection_reports_only_to_the_caller(
+    remote: Computer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, cancel: bool
+) -> None:
+    async with connected(tmp_path / "kernel", remote) as (_, place):
+        kept = await place.start(TerminalSpec("kept", ["cat"]))
+        await drop_during_drain(place, remote, monkeypatch, cancel=cancel)
+        await wait_for_place(place, reachable=True)
+        assert await place.terminals() == [kept]
+    # Let AnyIO see unhandled exceptions from discarded futures before the test ends.
+    gc.collect()
 
 
 async def test_remote_worker_stops_recovers_and_keeps_its_terminal(
