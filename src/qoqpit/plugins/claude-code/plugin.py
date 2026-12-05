@@ -6,6 +6,7 @@ answered by the plugin. docs/harnesses.md tells what each part relies on."""
 
 import json
 import re
+import runpy
 import shlex
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
@@ -22,8 +23,6 @@ import qoqpit.plugin_api as api
 from qoqpit.plugin_api import Activity, AgentState, ConversationEvent, Place, Usage, WaitingFor
 
 NAMESPACE = UUID("0f8b4c52-9d7e-4a43-8a8e-5be1a4f0c1d7")
-"""A new session's conversation is the UUID of the session's id in this namespace, so a
-launch made again for the session names the same conversation."""
 MOVES = ("SessionStart", "Kept")
 HOOK, SETTINGS, STATE = "hook.py", "settings.json", "state.jsonl"
 HOOK_SOURCE = (Path(__file__).parent / HOOK).read_bytes()
@@ -46,7 +45,8 @@ FOOTERS = ("Enter to confirm", "Esc to cancel", "Esc to exit", "Esc to close")
 CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 PASTE, STOP, EXIT = (b"\x1b[200~", b"\x1b[201~"), b"\x1b", "/exit"
-CAPABILITIES = api.Capabilities(terminal=True, resume=True, reports_state=True)
+LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
+CAPABILITIES = api.Capabilities(terminal=True, resume=True, reports_state=True, login=LOGIN)
 REFERENCE = "Your reference material is in {}; read files there when you need them."
 
 

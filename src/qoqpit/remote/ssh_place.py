@@ -275,8 +275,8 @@ class Worker:
             path = folder / name
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             with path.open("xb") as file:
+                os.fchmod(file.fileno(), mode)
                 file.write(base64.b64decode(content))
-            path.chmod(mode)
         return str(folder)
 
     def discard(self, launch: str) -> None:

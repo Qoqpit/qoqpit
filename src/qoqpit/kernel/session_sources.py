@@ -12,6 +12,7 @@ from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.model_sources import MODEL_SOURCES, OWN_LOGIN, ModelSource, SourceCheck
 from qoqpit.kernel.places import PLACES, Place, PlaceState, SecretPlace
 from qoqpit.kernel.prices import PriceSource, Table
+from qoqpit.kernel.session_logins import CarryLogin, select_login
 from qoqpit.kernel.session_records import SessionRecord, refused
 from qoqpit.kernel.settings import Setting, Settings
 
@@ -38,8 +39,8 @@ CARRY_CREDENTIALS = Setting(
     value_type=bool,
     default=True,
     label="Carry credentials to other computers",
-    description="Allow a session to use credentials from this computer in a remote place "
-    "that can pass them privately to its harness.",
+    description="Allow remote sessions to use this computer's model keys or supported "
+    "harness logins over a private connection.",
     order=22,
 )
 
@@ -76,6 +77,15 @@ class SessionSources:
         self.default_source = self.settings.declare("kernel", SOURCE)
         self.default_model = self.settings.declare("kernel", MODEL)
         self.carry_credentials = self.settings.declare("kernel", CARRY_CREDENTIALS)
+
+    async def login_for(
+        self, record: SessionRecord, harness: Harness, place: Place
+    ) -> CarryLogin | None:
+        if record.source != OWN_LOGIN or not harness.capabilities.terminal:
+            return None
+        return await select_login(
+            harness, place, record.folder, enabled=self.settings.value(self.carry_credentials)
+        )
 
     def place(self, id: str) -> Place:
         contribution = self.contributions.of(PLACES).get(id)

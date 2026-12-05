@@ -8,7 +8,7 @@ A terminal is a capability a harness declares, never one the kernel assumes. A
 harness reaches the place its agent runs in only through `Place`.
 """
 
-from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -40,6 +40,27 @@ class Model:
 
 
 @dataclass(frozen=True)
+class Login:
+    """How this harness checks and can carry its own login.
+
+    The noninteractive probe runs in the launch folder with the place's own
+    environment. Its command contains no credentials. It exits 0 for an existing
+    login, 1 for a definite absence, 3 if login is required but cannot be
+    carried, or 4 to use an explicitly configured native authentication path.
+    Another status means the probe cannot decide.
+    It must neither sign in nor refresh an account.
+
+    When defined, `transfer` returns the private login material to carry from the
+    kernel's computer, or raises HarnessError with a reason safe to show to the person.
+    It carries credentials suited to use on another computer or a native bootstrap
+    whose documented refresh behavior the person has accepted.
+    """
+
+    probe: Sequence[str]
+    transfer: Callable[[], "LoginTransfer"] | None = None
+
+
+@dataclass(frozen=True)
 class Capabilities:
     """What a harness can do, declared once."""
 
@@ -51,10 +72,32 @@ class Capabilities:
     """Whether the harness itself reports its agent's state, rather than it being read
     off the agent's screen or files."""
     models: Sequence[Model] = ()
+    login: Login | None = field(default=None, kw_only=True)
 
 
 FILES = "{files}"
 """In a source's environment and options: the folder its files were written to."""
+
+
+@dataclass(frozen=True)
+class LoginTransfer:
+    """Private launch environment, private files, or both.
+
+    Files start in a new private launch folder, away from any existing login.
+    Values in the environment can reference their directory with `{files}`.
+    No credential content belongs in a key, path or command.
+
+    An optional installer can install those files as the program's native login.
+    It must check the existing login again and leave it alone, create files atomically
+    for the owner alone, and exit 0 when the program's own check reports a login
+    or 4 when it should start with an explicitly configured authentication path.
+    The installer sees the staged folder as `{files}` in its arguments. The kernel
+    removes the staged files after the installer finishes.
+    """
+
+    environment: Mapping[str, str] = field(default_factory=dict, repr=False)
+    files: Mapping[str, bytes] = field(default_factory=dict, repr=False)
+    installer: Sequence[str] = ()
 
 
 @dataclass(frozen=True)

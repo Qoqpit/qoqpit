@@ -134,6 +134,14 @@ class SecretPlace(Protocol):
 
 
 @runtime_checkable
+class LoginPlace(Protocol):
+    """A separate host that knows whether it can receive a harness's own login."""
+
+    @property
+    def receives_login(self) -> bool: ...
+
+
+@runtime_checkable
 class Place(Protocol):
     """A place of work.
 

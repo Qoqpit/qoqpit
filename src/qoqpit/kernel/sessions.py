@@ -42,6 +42,7 @@ from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.places import Place, PlaceError, TerminalNotFoundError
 from qoqpit.kernel.session_end import discard, end_agent
 from qoqpit.kernel.session_kinds import KindSnapshot, SessionKinds
+from qoqpit.kernel.session_logins import start_with_login
 from qoqpit.kernel.session_records import (
     Name,
     NewSession,
@@ -220,8 +221,8 @@ class Sessions:
     async def _launch(
         self, opening: Opening, snapshot: KindSnapshot | None, source: SourceLaunch | None
     ) -> None:
-        """Launch the agent in its place and open it; on a failure, end what started."""
         record, harness, place = opening.record, opening.harness, opening.place
+        login = await self.sources.login_for(record, harness, place)
         request, environment, instructions = await self.kinds.request(place, record, snapshot)
         if record.conversation is not None and record.terminal is not None:
             with suppress(TerminalNotFoundError):
@@ -229,11 +230,11 @@ class Sessions:
         launch = await harness.launch(replace(request, model=record.model, source=source), place)
         launch = replace(launch, environment={**launch.environment, **environment})
         terminal = None
-        secret = () if source is None else source.secrets.keys()
-        if secret:
+        if secret := () if source is None else source.secrets.keys():
             self.sources.allow_secrets(place)
         if harness.capabilities.terminal:
-            terminal = (await place.start(launch.terminal(record.id, secret=secret))).name
+            spec = launch.terminal(record.id, secret=secret)
+            terminal = (await start_with_login(place, spec, login)).name
         try:
             fields: dict[str, Any] = {
                 "launch": StoredLaunch.of(launch, secret),

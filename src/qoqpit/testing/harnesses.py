@@ -30,9 +30,7 @@ import anyio
 import pytest
 
 from qoqpit.kernel.agent_kinds import ID
-from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import (
-    HARNESSES,
     Activity,
     AgentState,
     ConversationEvent,
@@ -58,6 +56,7 @@ from qoqpit.testing.fake_harness import (
     Step,
     Takes,
 )
+from qoqpit.testing.harness_login import HarnessLoginContract
 from qoqpit.testing.places import FakePlace
 
 TIMEOUT = 5
@@ -130,7 +129,7 @@ def told(events: list[ConversationEvent]) -> list[tuple[str, str]]:
     return [(event.kind, event.text) for event in events]
 
 
-class HarnessContract:
+class HarnessContract(HarnessLoginContract):
     @pytest.fixture
     def harness(self) -> Harness:
         raise NotImplementedError("a subclass names the implementation in this fixture")
@@ -181,25 +180,6 @@ class HarnessContract:
 
         assert len({model.id for model in models}) == len(models)
         assert all(model.name.strip() and "\n" not in model.name for model in models)
-
-    @pytest.mark.anyio
-    async def test_the_public_api_lists_it_once_contributed(self, harness: Harness) -> None:
-        kernel = Kernel()
-        kernel.contributions.add(HARNESSES, "contract", harness)
-
-        listed = await kernel.call("kernel.harnesses.list")
-        capabilities = harness.capabilities
-        assert {
-            "id": harness.id,
-            "name": harness.name,
-            "plugin": "contract",
-            "capabilities": {
-                "terminal": capabilities.terminal,
-                "resume": capabilities.resume,
-                "reportsState": capabilities.reports_state,
-                "models": [{"id": model.id, "name": model.name} for model in capabilities.models],
-            },
-        } in listed["harnesses"]
 
     @pytest.mark.anyio
     @pytest.mark.parametrize("kind", ["Be brief.\n\n", ""])

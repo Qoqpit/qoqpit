@@ -50,7 +50,7 @@ def remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Remote]:
     ):
         scratch = Path(short)
         force_shell(
-            tmp_path / "forced", machine.home, f"{machine.bin}:{os.defpath}", scratch=scratch
+            tmp_path / "forced", machine.home, f"{machine.bin}:{os.defpath}", f"TMPDIR={scratch}"
         )
         stand_in(machine)
         yield Remote(machine, scratch, tmp_path / "kernel")

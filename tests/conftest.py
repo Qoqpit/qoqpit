@@ -86,7 +86,21 @@ def no_harnesses_of_the_person(
     unavailable.write_text("#!/bin/sh\nexit 1\n")
     unavailable.chmod(0o700)
     monkeypatch.setenv("PATH", f"{programs}{os.pathsep}{os.environ['PATH']}")
-    for name in ("CODEX_HOME", "COPILOT_HOME", "COPILOT_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"):
+    for name in (
+        "CLAUDE_CONFIG_DIR",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CHATGPT_BASE_URL",
+        "CODEX_ACCESS_TOKEN",
+        "CODEX_API_KEY",
+        "CODEX_HOME",
+        "COPILOT_HOME",
+        "COPILOT_GITHUB_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_TOKEN",
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "OPENAI_IDENTITY_TOKEN_FILE",
+    ):
         monkeypatch.delenv(name, raising=False)
 
 

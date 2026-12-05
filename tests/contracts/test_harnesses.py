@@ -11,7 +11,15 @@ import anyio
 import pytest
 
 from qoqpit.kernel.core import Kernel
-from qoqpit.kernel.harnesses import HARNESSES, Capabilities, Harness, Running, Usage
+from qoqpit.kernel.harnesses import (
+    HARNESSES,
+    Capabilities,
+    Harness,
+    Login,
+    LoginTransfer,
+    Running,
+    Usage,
+)
 from qoqpit.kernel.places import Place
 from qoqpit.testing.fake_harness import (
     Asks,
@@ -74,7 +82,19 @@ class TestFakeHarnessInATerminal(HarnessContract):
     @pytest.fixture
     def harness(self) -> Harness:
         capabilities = Capabilities(terminal=True, resume=False, reports_state=False)
-        return FakeHarness("fake-terminal", "Fake in a terminal", capabilities)
+        login = Login(("true",), self.login_data)
+        return FakeHarness("fake-terminal", "Fake in a terminal", capabilities, login=login)
+
+    @pytest.fixture
+    def login_signal(self) -> LoginTransfer:
+        return self.login_data()
+
+    @staticmethod
+    def login_data() -> LoginTransfer:
+        return LoginTransfer(
+            {"FAKE_LOGIN": "invented-contract-login", "FAKE_FILE": "{files}/credential"},
+            {"credential": b"invented-file-login"},
+        )
 
     @pytest.fixture
     def drive(self, harness: Harness, place: Place) -> Drive:  # noqa: ARG002 - the fake plays on itself

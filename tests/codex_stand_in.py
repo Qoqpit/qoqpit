@@ -57,6 +57,36 @@ def trusted(folder: Path) -> bool:
     return level == "trusted"
 
 
+def login_status() -> None:
+    if os.environ.get("CODEX_HOME") and not HOME.is_dir():
+        sys.stderr.write("Error loading configuration: CODEX_HOME does not exist\n")
+        sys.exit(1)
+    if os.environ.get("QOQPIT_FIXTURE_LOGIN_WARNING"):
+        sys.stderr.write("Warning: could not add CLI aliases to PATH\n")
+    try:
+        if (HOME / "keyring.fixture").exists() or isinstance(
+            json.loads((HOME / "auth.json").read_bytes()), dict
+        ):
+            sys.stderr.write("Logged in using ChatGPT\n")
+            return
+    except FileNotFoundError:
+        sys.stderr.write("Not logged in\n")
+        sys.exit(1)
+    except ValueError:
+        sys.stderr.write("Could not read the native login\n")
+        sys.exit(1)
+    sys.exit(1)
+
+
+def custom_provider() -> bool:
+    config = HOME / "config.toml"
+    if not config.exists():
+        return False
+    settings = tomllib.loads(config.read_text())
+    provider = settings.get("model_providers", {}).get(settings.get("model_provider"), {})
+    return bool(os.environ.get(provider.get("env_key", "")))
+
+
 class StandIn:
     def __init__(self) -> None:
         self.folder = Path.cwd()
@@ -178,7 +208,11 @@ class StandIn:
                     pending = pending[pending.find(b"\x1b") :] if b"\x1b" in pending else b""
 
     def run(self) -> None:
-        if not (HOME / "auth.json").exists():
+        if not (
+            (HOME / "auth.json").exists()
+            or (HOME / "keyring.fixture").exists()
+            or custom_provider()
+        ):
             show("  Welcome to Codex", "> 1. Sign in with ChatGPT", "  Press enter to continue")
             os.read(0, 1)
             return
@@ -206,6 +240,9 @@ class StandIn:
 def main() -> None:
     if sys.argv[1:3] == ["debug", "models"]:
         sys.stdout.write(MODELS.read_text())
+        return
+    if sys.argv[1:3] == ["login", "status"]:
+        login_status()
         return
     ctypes.CDLL(None).prctl(15, b"codex", 0, 0, 0)
     attributes = termios.tcgetattr(0) if os.isatty(0) else None

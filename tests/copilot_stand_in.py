@@ -7,6 +7,10 @@ from pathlib import Path
 from uuid import uuid4
 
 MODEL = "fixture-native"
+LOGIN_VARIABLE = "COPILOT_GITHUB_TOKEN"
+LOGIN_SIGNAL = "github_pat_invented_copilot_login"
+LOGIN_FILE = ".copilot/config.json"
+SAVED_LOGIN = b'{"test":"remote-copilot-login"}\n'
 RULE = "─" * 60
 PROMPT = "\u276f"
 IDLE = "Interactive · Manual Approval · / commands · ? help"
@@ -31,22 +35,36 @@ def stand_in(folder: Path) -> Path:
     return program
 
 
-def models() -> None:
+def login() -> str:
+    if not (Path.home() / ".require-copilot-login").exists():
+        return "fixture"
+    if os.environ.get(LOGIN_VARIABLE) == LOGIN_SIGNAL:
+        return "carried"
+    path = Path.home() / LOGIN_FILE
+    return "saved" if path.is_file() and path.read_bytes() == SAVED_LOGIN else ""
+
+
+def server() -> None:
     stream = sys.stdin.buffer
     header = stream.readline()
     stream.readline()
     call = json.loads(stream.read(int(header.split()[-1])))
-    assert call["method"] == "models.list"
+    result: dict[str, object]
+    if call["method"] == "auth.getStatus":
+        result = {"isAuthenticated": bool(login())}
+    else:
+        assert call["method"] == "models.list"
+        result = {
+            "models": [
+                {"id": MODEL, "name": "Fixture native"},
+                {"id": "blocked", "policy": {"state": "disabled"}},
+            ]
+        }
     response = json.dumps(
         {
             "jsonrpc": "2.0",
             "id": call["id"],
-            "result": {
-                "models": [
-                    {"id": MODEL, "name": "Fixture native"},
-                    {"id": "blocked", "policy": {"state": "disabled"}},
-                ]
-            },
+            "result": result,
         }
     ).encode()
     sys.stdout.buffer.write(f"Content-Length: {len(response)}\r\n\r\n".encode() + response)
@@ -161,6 +179,11 @@ class Fixture:
 if __name__ == "__main__":
     assert "GH_TOKEN" not in os.environ
     if "--server" in sys.argv:
-        models()
+        server()
     else:
+        identity = login()
+        if not identity:
+            sys.exit("Sign in to the GitHub Copilot fixture.")
+        if identity != "fixture":
+            (Path.home() / ".copilot-test-identity").write_text(identity)
         Fixture().interact()

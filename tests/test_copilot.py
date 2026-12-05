@@ -14,6 +14,7 @@ from qoqpit.kernel.harnesses import (
     Harness,
     HarnessError,
     LaunchRequest,
+    LoginTransfer,
     Model,
     Running,
     Usage,
@@ -34,6 +35,7 @@ from qoqpit.testing.fake_harness import (
 )
 from qoqpit.testing.harnesses import Drive, HarnessContract, take, until
 from qoqpit.testing.places import FakeAttachment, FakePlace
+from tests import copilot_stand_in as copilot_fixture
 from tests.copilot_stand_in import IDLE, PERMISSION, PROMPT, RULE, WORKING, event
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("copilot_cli")]
@@ -225,6 +227,11 @@ class TestCopilot(HarnessContract):
     @pytest.fixture
     def harness(self, copilot_harness: Harness) -> Harness:
         return copilot_harness
+
+    @pytest.fixture
+    def login_signal(self, monkeypatch: pytest.MonkeyPatch) -> LoginTransfer:
+        monkeypatch.setenv(copilot_fixture.LOGIN_VARIABLE, copilot_fixture.LOGIN_SIGNAL)
+        return LoginTransfer({copilot_fixture.LOGIN_VARIABLE: copilot_fixture.LOGIN_SIGNAL})
 
     @pytest.fixture
     def place(self) -> Place:

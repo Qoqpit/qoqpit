@@ -128,6 +128,7 @@ class CapabilitiesInfo(ApiModel):
     resume: bool
     reports_state: bool
     models: list[ModelInfo]
+    login_transfer: bool = False
 
 
 class HarnessInfo(ApiModel):
@@ -393,6 +394,8 @@ class Kernel:
                             resume=capabilities.resume,
                             reports_state=capabilities.reports_state,
                             models=models,
+                            login_transfer=capabilities.login is not None
+                            and capabilities.login.transfer is not None,
                         ),
                     )
                 )

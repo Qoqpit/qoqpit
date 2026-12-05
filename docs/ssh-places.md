@@ -23,11 +23,9 @@ password, private key or separately saved host key.
 
 The far computer needs a Linux user account with shell access, Python 3.11
 or later, tmux in its PATH and the `C.UTF-8` locale. Install the harness there
-and sign in to it there before starting a session. The place reports missing
-prerequisites and the start reports a missing harness executable. Sign-in
-prompts and errors from the harness appear in its terminal. Qoqpit sends the launch's instructions and
-hooks, with separate storage and a tmux socket under
-`~/.local/share/qoqpit/ssh/`. Agent messaging is local.
+before starting a session. The place reports missing prerequisites. Qoqpit
+sends the launch's instructions and hooks, with separate storage and a tmux
+socket under `~/.local/share/qoqpit/ssh/`. Agent messaging is local.
 
 An endpoint model source can use the remote harness's connection to a vendor
 or gateway. Qoqpit checks the source configuration and the place's ability to
@@ -37,9 +35,35 @@ connection, then through an owner-only Unix socket to the new harness process.
 The key is never written to disk on the SSH computer.
 
 **Carry credentials to other computers** (`kernel.carryCredentials`) is
-enabled by default in General settings. Turn it off to require remote sessions
-to use a model source that can run without receiving credentials from this
-computer.
+enabled by default in General settings and controls both endpoint keys and
+harness logins. Add only computers you trust with the credentials configured
+for the kernel process. When a session uses the harness's own login, Qoqpit
+checks the remote harness first and uses its existing login when it has one.
+If the harness is signed out, Qoqpit can carry the following logins.
+
+- Claude Code uses `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`. Anthropic
+  documents this one-year subscription token for environments without a
+  browser. [Claude Code authentication](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token)
+- GitHub Copilot uses `COPILOT_GITHUB_TOKEN` containing a personal fine-grained
+  access token with the **Copilot Requests** account permission.
+  [Copilot CLI authentication](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli)
+- Codex uses a file-based ChatGPT login from the kernel computer. Qoqpit
+  creates the SSH account's native `~/.codex/auth.json` with mode 0600 and
+  checks it with `codex login status`. The file stays there as the place's
+  own login, and Codex handles refresh. Codex starts through its native
+  authentication path when it uses a separate `CODEX_HOME` or custom provider
+  on the SSH computer. If native login is required and the configuration
+  prevents the bootstrap, Qoqpit reports the reason.
+  [Codex authentication](https://learn.chatgpt.com/docs/auth?surface=cli)
+
+Set the Claude Code and Copilot tokens in the kernel process's environment.
+Qoqpit sends each login over the place's connection in owner-only staging
+and clears the staging file before the harness starts. Claude Code and
+Copilot receive the token in the launched program's environment.
+The place's existing login files and keyring entries keep their contents. If
+the check cannot establish whether a place is signed in, the start reports
+that condition. With carrying off, these harnesses need a login already
+available on the SSH computer.
 
 Each place opens one SSH connection on demand. Terminals, file reads and
 commands share it. A disconnected session shows the reason while its tmux

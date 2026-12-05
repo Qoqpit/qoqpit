@@ -242,6 +242,7 @@ class SshAttachment:
 
 class SshPlace:
     credential_scope = "remote"
+    receives_login = True
 
     def __init__(
         self, host: Host, identity: str, worker: bytes, report: Callable[[str, PlaceState], None]

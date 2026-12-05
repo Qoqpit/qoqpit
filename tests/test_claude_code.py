@@ -17,6 +17,7 @@ from qoqpit.kernel.harnesses import (
     Harness,
     HarnessError,
     LaunchRequest,
+    LoginTransfer,
     Running,
     SourceLaunch,
     Usage,
@@ -25,6 +26,7 @@ from qoqpit.kernel.places import CommandResult, Place
 from qoqpit.testing.fake_harness import AsksPermission, Calls, Ends, Finishes, Returns, Says, Takes
 from qoqpit.testing.harnesses import Drive, HarnessContract, take, to_the_end, until
 from qoqpit.testing.places import FakePlace
+from tests import claude_stand_in as claude_fixture
 from tests.claude_code import (
     CONFIGURATION,
     FOLDER,
@@ -55,6 +57,11 @@ class TestClaudeCode(HarnessContract):
     @pytest.fixture
     def harness(self) -> Harness:
         return claude_code()
+
+    @pytest.fixture
+    def login_signal(self, monkeypatch: pytest.MonkeyPatch) -> LoginTransfer:
+        monkeypatch.setenv(claude_fixture.LOGIN_VARIABLE, claude_fixture.LOGIN_SIGNAL)
+        return LoginTransfer({claude_fixture.LOGIN_VARIABLE: claude_fixture.LOGIN_SIGNAL})
 
     @pytest.fixture
     def drive(self, harness: Harness, place: Place) -> Drive:  # noqa: ARG002 - the driver knows the place only

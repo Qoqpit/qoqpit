@@ -1,5 +1,4 @@
-"""The codex plugin: the harness contract, played as Codex writes its session file and draws
-its screen, and what only Codex does."""
+"""Exercise Codex's launch, session files, and screen."""
 
 import json
 import re
@@ -22,9 +21,9 @@ from qoqpit.kernel.harnesses import (
     SourceLaunch,
     Usage,
 )
-from qoqpit.kernel.places import CommandResult, Place
+from qoqpit.kernel.places import CommandResult
 from qoqpit.testing.fake_harness import AsksPermission, Finishes, Says, Takes
-from qoqpit.testing.harnesses import Drive, HarnessContract, take, to_the_end, until
+from qoqpit.testing.harnesses import take, to_the_end, until
 from qoqpit.testing.places import FakeAttachment
 from tests.codex import (
     BOX,
@@ -45,21 +44,6 @@ COUNTS = ("fresh_input", "cache_write", "cache_read", "output")
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
-
-
-class TestCodex(HarnessContract):
-    @pytest.fixture
-    def harness(self) -> Harness:
-        return codex()
-
-    @pytest.fixture
-    def place(self) -> Place:
-        return CodexPlace()
-
-    @pytest.fixture
-    def drive(self, harness: Harness, place: Place) -> Drive:  # noqa: ARG002 - the driver knows the place only
-        assert isinstance(place, CodexPlace)
-        return lambda running: CodexDriver(place, running)
 
 
 async def launched(

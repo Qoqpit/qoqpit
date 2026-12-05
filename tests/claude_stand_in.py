@@ -21,6 +21,31 @@ from uuid import uuid4
 
 PASTE = ("\x1b[200~", "\x1b[201~")
 CONFIGURATION = Path.home() / ".claude"
+LOGIN_VARIABLE = "CLAUDE_CODE_OAUTH_TOKEN"
+LOGIN_SIGNAL = "invented-claude-setup-login"
+LOGIN_FILE = ".claude/.credentials.json"
+SAVED_LOGIN = b'{"test":"remote-claude-login"}\n'
+
+
+def login() -> str:
+    if not (Path.home() / ".require-claude-login").exists():
+        return "fixture"
+    if os.environ.get(LOGIN_VARIABLE) == LOGIN_SIGNAL:
+        return "carried"
+    path = Path.home() / LOGIN_FILE
+    return "saved" if path.is_file() and path.read_bytes() == SAVED_LOGIN else ""
+
+
+def main() -> None:
+    identity = login()
+    if sys.argv[1:] == ["auth", "status"]:
+        show(json.dumps({"loggedIn": bool(identity)}))
+        sys.exit(0 if identity else 1)
+    if not identity:
+        sys.exit("Sign in to the Claude Code fixture.")
+    if identity != "fixture":
+        (Path.home() / ".claude-test-identity").write_text(identity)
+    StandIn().run()
 
 
 def show(*lines: str) -> None:
@@ -130,4 +155,4 @@ class StandIn:
 
 
 if __name__ == "__main__":
-    StandIn().run()
+    main()

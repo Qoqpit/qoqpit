@@ -30,6 +30,32 @@ Each harness chooses its source for each thing; most combine two.
 - **The program's own reports (hooks).** The program calls a hook on each change of state; the hook writes a line into a file of the launch's folder, which the harness follows. It is the quickest and most reliable source of state, but it does not carry the conversation, so it goes with the files above. Declare `reports_state=True`.
 - **An agent control protocol**, such as the Agent Client Protocol: the program speaks structured messages and has no terminal. Declare `terminal=False`; nothing in the kernel requires a terminal. Places do not yet offer a process with pipes, which such a harness needs to run its program.
 
+## Carrying a harness login
+
+A terminal harness can declare `Capabilities.login` with a `Login` probe and
+an optional transfer. The noninteractive probe returns 0 for an existing
+login, 1 for a definite absence, or 3 for a configuration that cannot
+receive a login it needs. Status 4 keeps the harness's configured native
+authentication path. Other statuses indicate an inconclusive check.
+It runs in the launch folder under the place's own account and returns no
+credential contents. Use a status check that neither signs in nor refreshes
+an account. When there is no portable login, the transfer raises
+`HarnessError` with a reason safe to show in a session error.
+
+`LoginTransfer` carries a private environment, files or both. Its relative
+files are staged in a private launch directory. An optional installer runs
+before the terminal starts. It rechecks the native login, installs without
+replacing an existing file, and checks that the harness can use its login.
+If the native configuration takes over during preparation, the installer
+can return 4 to keep it.
+The kernel removes the staging directory after the installer runs.
+Without an installer, the kernel adds the environment only after checking
+the place's login again just before launch, and removes the handover file
+before the harness runs. In installer arguments and environment values,
+`{files}` points to the transfer's staged files. A remote place declares
+`LoginPlace.receives_login` when its own private connection can carry login
+material. Ordinary local starts use the harness directly.
+
 ## An example: an agent that keeps a log
 
 The agent in this example is a program, `log-agent`, that runs in a terminal and writes each event as one JSON line to the log named by `--log`: `person`, `assistant`, `tool-call` and `tool-result` lines for the conversation, `permission`, `idle` and `ended` lines for its state, and a `queued` line when it notes a message typed while it works. The harness follows the log and types into the terminal.

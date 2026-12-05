@@ -6,7 +6,7 @@ import os
 import re
 import runpy
 import threading
-from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,12 +19,8 @@ import anyio
 import qoqpit.plugin_api as api
 from qoqpit.plugin_api import AgentState, ConversationEvent, Usage, WaitingFor
 
-PROGRAM = "copilot"
 WRAPPER = Path(__file__).with_name("launch.py").read_bytes()
-read_models = cast(
-    "Callable[[str, Mapping[str, str]], Coroutine[Any, Any, tuple[api.Model, ...]]]",
-    runpy.run_path(str(Path(__file__).with_name("catalog.py")))["read_models"],
-)
+NATIVE = runpy.run_path(str(Path(__file__).with_name("native.py")))
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 COMPACT_PASTE = re.compile(r"\[Paste #\d+ - \d+ lines\]")
 FORM_TOOLS = {"ask_user", "exit_plan_mode"}
@@ -186,7 +182,7 @@ class Copilot:
 
     @property
     def capabilities(self) -> api.Capabilities:
-        return api.Capabilities(terminal=True, resume=True, reports_state=False, models=self.models)
+        return cast("api.Capabilities", NATIVE["capabilities"](self.models))
 
     async def launch(self, request: api.LaunchRequest, place: api.Place) -> api.Launch:
         if request.source is None and request.model not in {
@@ -494,7 +490,7 @@ def setup(plugin: api.Plugin) -> None:
     environment = {name: value for name, value in os.environ.items() if name != "GH_TOKEN"}
 
     def read_catalog() -> None:
-        harness.models = asyncio.run(read_models(PROGRAM, environment))
+        harness.models = asyncio.run(NATIVE["read_models"](environment))
 
     threading.Thread(target=read_catalog, name="copilot-models", daemon=True).start()
     plugin.contribute(api.HARNESSES, harness)

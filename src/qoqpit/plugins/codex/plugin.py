@@ -2,6 +2,7 @@
 
 import json
 import re
+import runpy
 import subprocess
 import threading
 from collections.abc import AsyncIterator, Callable, Sequence
@@ -17,12 +18,11 @@ import qoqpit.plugin_api as api
 from qoqpit.plugin_api import Activity, AgentState, ConversationEvent, Place, Usage, WaitingFor
 
 PROGRAM, ALONE = "codex", "--no-daemon"
-"""`--no-daemon` keeps the agent in the terminal's own process rather than in a server that
-sessions share, so the agent ends with its terminal and holds its own session file."""
+"""`--no-daemon` gives each terminal its own agent process and session file."""
 FIND = (Path(__file__).parent / "find.py").read_text()
+LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 State = tuple[Activity, WaitingFor | None]
 TOOLS = {"function_call": "arguments", "custom_tool_call": "input", "local_shell_call": "action"}
-"""The model's tool calls in a session file, and the field that holds each one's input."""
 RESULTS = ("function_call_output", "custom_tool_call_output")
 ASKING = re.compile(r"\benter\b\W{0,3}(?:to )?(?:confirm|continue)\b", re.IGNORECASE)
 """The footer of a question on Codex's screen: `Press enter to confirm or esc to cancel`,
@@ -149,7 +149,7 @@ class Codex:
     @property
     def capabilities(self) -> api.Capabilities:
         return api.Capabilities(
-            terminal=True, resume=True, reports_state=False, models=tuple(self.catalog)
+            terminal=True, resume=True, reports_state=False, models=tuple(self.catalog), login=LOGIN
         )
 
     async def launch(self, request: api.LaunchRequest, place: Place) -> api.Launch:

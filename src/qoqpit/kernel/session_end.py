@@ -9,6 +9,7 @@ from qoqpit.kernel.harnesses import Harness, HarnessSession, Running
 from qoqpit.kernel.message_records import message_launch
 from qoqpit.kernel.places import Place, PlaceError, TerminalNotFoundError
 from qoqpit.kernel.session_kinds import kind_launch
+from qoqpit.kernel.session_logins import login_folder
 from qoqpit.kernel.session_records import SessionRecord, refused
 from qoqpit.kernel.session_sources import launch_folder
 
@@ -42,7 +43,7 @@ async def end_agent(
 async def discard(place: Place, id: str) -> None:
     """Remove the session's launch folders: the harness's, the kind's, the source's and
     the messages'."""
-    for launch in (id, kind_launch(id), launch_folder(id), message_launch(id)):
+    for launch in (id, kind_launch(id), launch_folder(id), message_launch(id), login_folder(id)):
         try:
             await place.discard(launch)
         except PlaceError as error:

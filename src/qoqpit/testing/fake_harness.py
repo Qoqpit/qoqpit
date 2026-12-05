@@ -16,7 +16,7 @@ terminal and no real agent, and it never touches the place it is opened in.
 
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 import anyio
@@ -29,6 +29,7 @@ from qoqpit.kernel.harnesses import (
     Delivery,
     Launch,
     LaunchRequest,
+    Login,
     Model,
     Running,
     SessionEndedError,
@@ -320,8 +321,11 @@ class FakeHarness:
         name: str = "Fake",
         capabilities: Capabilities = CAPABILITIES,
         answer: Answer | None = None,
+        *,
+        login: Login | None = None,
     ) -> None:
-        self._id, self._name, self._capabilities = id, name, capabilities
+        self._id, self._name = id, name
+        self._capabilities = capabilities if login is None else replace(capabilities, login=login)
         self._answer = answer
         self.sessions: dict[str, FakeSession] = {}
         self.launches: dict[str, Launch] = {}
