@@ -80,3 +80,20 @@ In a new checkout, run `git config core.hooksPath .githooks` once: the pre-push 
 - the tests, with branch coverage of at least 96% (`fail_under`), including the built-in plugins; raise the floor when coverage grows, never lower it.
 
 Fix the code rather than suppress a rule; suppress only where the rule is wrong for that line. Look up the current documentation of every tool and package before using it.
+
+### Prior art
+
+Before settling a plan for a mechanism, and again if its design is questioned in review, check how the Ona cockpit and comparable tools handle it. Message delivery, agent state, surviving a restart, places, connections, logins, persistence, plugins, voice and notes all qualify. Changes to tests, wording or one obvious line can skip the comparison.
+
+- Read the Ona cockpit code, especially `dashboard/server.py` and the scripts beside it, the “Where the data comes from” section of its `AGENTS.md`, and the history of fixes in commits and issues. Compare [herdr-core](https://github.com/herdrdev/herdr-core), [herdr](https://github.com/herdrdev/herdr), [Paseo](https://github.com/getpaseo/paseo) and [T3 Code](https://github.com/pingdotgg/t3code). Use the [Qoqpit prior art reports](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki/Prior-art-review-2026-12-05#reports) as a starting point.
+- Put a short **Prior art** section on the task page or in the pull request plan. For each source, record how it handles the mechanism, what went wrong with links to code, commits or issues, and what Qoqpit will adopt or avoid. Record when a source has no equivalent. The analyst starts the section, the author verifies and completes it, and the reviewer checks that the plan accounts for the findings.
+- Reuse ideas. Ask the person before taking code from any source and name its licence when asking.
+
+### Exploratory check
+
+Before every pull request goes to review, have a tester other than the author try the feature in a running Qoqpit. The tester starts in a separate session without the author's conversation and gets only the task page, the branch and how to start Qoqpit. A subagent or another agent can do this.
+
+- Start the branch on a free loopback port with a temporary `QOQPIT_HOME`, separate from the person's running trial and its data. Stop the instance and remove its temporary data afterwards. Use the fake harness and place by default. For tasks about a real harness or place, follow the existing access rules. Never copy logins by hand or read the person's login. Get the person's separate consent for a series against a paid service.
+- Use the feature as the person would. For anything visible in the page, use Chromium through Playwright and take screenshots. Otherwise use the running kernel's API, a terminal or an agent's command. For a test or documentation change, exercise the feature it covers. The tester chooses the steps while exploring, starting with the main path and then trying relevant alternatives.
+- Add an **Exploratory check** section to the pull request naming the tester, what they tried, what they saw and what they found. Include screenshots for page changes. The tester reports findings. The author fixes defects within the task and the tester checks the fix again. Send other findings to the first mate as separate tasks.
+- Before merging, independent verification repeats a short exploratory pass on the candidate and checks that the pull request records its exploratory check.
