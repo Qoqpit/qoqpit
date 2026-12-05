@@ -3,13 +3,14 @@ and the model are chosen when the session is created, with defaults from setting
 used again when it is resumed; `kernel.modelSources.*` offers the sources of a harness
 for a new session."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, Namespace, RpcError
 from qoqpit.kernel.harnesses import FILES, HARNESSES, Harness, SourceLaunch
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.model_sources import MODEL_SOURCES, OWN_LOGIN, ModelSource
-from qoqpit.kernel.places import PLACES, Place
+from qoqpit.kernel.places import PLACES, Place, PlaceState
 from qoqpit.kernel.prices import PriceSource, Table
 from qoqpit.kernel.session_records import SessionRecord, refused
 from qoqpit.kernel.settings import Setting, Settings
@@ -60,6 +61,7 @@ class SessionSources:
 
     contributions: Contributions
     settings: Settings
+    place_states: dict[str, tuple[PlaceState, datetime]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.default_source = self.settings.declare("kernel", SOURCE)

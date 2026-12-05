@@ -41,6 +41,7 @@ from qoqpit.kernel.plugins import Plugin
 from qoqpit.kernel.prices import Rates
 from qoqpit.kernel.screens import SCREENS, Screen
 from qoqpit.kernel.settings import Setting
+from qoqpit.kernel.tmux import TmuxAttachment, TmuxError
 
 __all__ = [
     "AGENT_KINDS",
@@ -84,6 +85,8 @@ __all__ = [
     "TerminalInfo",
     "TerminalNotFoundError",
     "TerminalSpec",
+    "TmuxAttachment",
+    "TmuxError",
     "Usage",
     "WaitingFor",
     "launch_files",

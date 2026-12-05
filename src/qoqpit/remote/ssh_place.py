@@ -1,0 +1,313 @@
+"""The SSH place's worker. It runs from stdin with the far computer's Python."""
+
+import asyncio
+import base64
+import json
+import locale
+import os
+import shlex
+import shutil
+import signal
+import sys
+from collections.abc import Sequence
+from contextlib import suppress
+from functools import partial
+from pathlib import Path
+from typing import Any
+
+CHUNK = 1 << 16
+FRAME = 1 << 27
+TMUX = ("tmux", "-u", "-f", "/dev/null", "-S", "tmux.sock")
+LIST = "#{session_name}\t#{pane_dead}\t#{window_width}\t#{window_height}\t#{pane_pid}"
+EXEC = (
+    "import base64, json, os, sys\n"
+    "command, environment = json.loads(base64.b64decode(sys.argv[1]))\n"
+    "os.environ.update(environment)\n"
+    "os.execvp(command[0], command)\n"
+)
+
+
+def b64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+def environment() -> dict[str, str]:
+    excluded = {"TMUX", "TMUX_PANE", "LC_ALL", "LC_CTYPE"}
+    return {key: value for key, value in os.environ.items() if key not in excluded} | {
+        "LANG": "C.UTF-8",
+    }
+
+
+async def stop(process: asyncio.subprocess.Process) -> None:
+    with suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+    if process.returncode is None:
+        await process.communicate()
+
+
+async def run(argv: Sequence[str], folder: Path, limit: float) -> tuple[int | None, str, str, bool]:
+    process = await asyncio.create_subprocess_exec(
+        *argv,
+        cwd=folder,
+        env=environment(),
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        async with asyncio.timeout(limit):
+            output, error = await process.communicate()
+    except TimeoutError:
+        await stop(process)
+        return None, "", "", True
+    except asyncio.CancelledError:
+        await stop(process)
+        raise
+    return process.returncode, b64(output), b64(error), False
+
+
+class WorkerError(Exception):
+    def __init__(self, kind: str, reason: str) -> None:
+        self.kind, self.reason = kind, reason
+
+
+class Worker:
+    def __init__(self, root: Path, folder: str | None) -> None:
+        self.root = root
+        self.folder = Path(folder or "~").expanduser().resolve()
+        self.clients: dict[str, asyncio.subprocess.Process] = {}
+
+    def check(self) -> None:
+        if shutil.which("tmux") is None:
+            raise WorkerError("unreachable", "tmux is not installed on the SSH computer")
+        try:
+            locale.setlocale(locale.LC_CTYPE, "C.UTF-8")
+        except locale.Error as error:
+            raise WorkerError("unreachable", "the C.UTF-8 locale is not installed") from error
+        if not self.folder.is_dir():
+            raise WorkerError("unreachable", f"starting folder does not exist: {self.folder}")
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+    def workdir(self, folder: str | None) -> Path:
+        return self.folder / Path(folder or ".").expanduser()
+
+    async def tmux(self, *args: str) -> str:
+        code, stdout, stderr, _ = await run([*TMUX, *args], self.root, 3)
+        if code != 0:
+            raise WorkerError("tmux", base64.b64decode(stderr).decode(errors="replace").strip())
+        return base64.b64decode(stdout).decode()
+
+    async def start(self, spec: dict[str, Any]) -> int:
+        name, command, env = spec["name"], spec["command"], spec["environment"]
+        folder = self.workdir(spec["folder"])
+        if not folder.is_dir():
+            raise FileNotFoundError(str(folder))
+        executable = command[0]
+        if "/" in executable:
+            executable = str(folder / executable)
+        if shutil.which(executable, path=env.get("PATH")) is None:
+            raise WorkerError("place", f"{command[0]} is not installed on the SSH computer")
+        payload = b64(json.dumps([command, env]).encode())
+        launch = shlex.join([sys.executable, "-I", "-c", EXEC, payload])
+        target = ("set-option", "-w", "-t", f"={name}:")
+        try:
+            pid = await self.tmux(
+                *("new-session", "-d", "-P", "-F", "#{pane_pid}", "-s", name),
+                *("-x", str(spec["width"]), "-y", str(spec["height"]), "-c", str(folder)),
+                launch,
+                ";",
+                *target,
+                *("remain-on-exit", "on", ";"),
+                *target,
+                *("remain-on-exit-format", "", ";"),
+                *target,
+                *("window-size", "manual"),
+            )
+        except WorkerError as error:
+            if "duplicate session" in error.reason:
+                raise WorkerError("exists", name) from None
+            raise
+        return int(pid)
+
+    async def terminals(self) -> list[list[str]]:
+        try:
+            listing = await self.tmux("list-panes", "-a", "-F", LIST)
+        except WorkerError as error:
+            if "no server running" in error.reason or "error connecting" in error.reason:
+                return []
+            raise
+        return [line.split("\t") for line in listing.splitlines()]
+
+    async def end(self, name: str) -> None:
+        try:
+            await self.tmux("kill-session", "-t", f"={name}")
+        except WorkerError as error:
+            if "session" in error.reason or "server" in error.reason:
+                raise WorkerError("terminal", name) from None
+            raise
+
+    async def attach(self, handle: str, name: str) -> None:
+        if name not in {terminal[0] for terminal in await self.terminals()}:
+            raise WorkerError("terminal", name)
+        self.clients[handle] = await asyncio.create_subprocess_exec(
+            *TMUX,
+            "-C",
+            "attach-session",
+            "-t",
+            f"={name}",
+            cwd=self.root,
+            env=environment(),
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+            start_new_session=True,
+        )
+
+    async def input(self, handle: str, data: str) -> None:
+        client = self.client(handle)
+        if client.stdin is not None:
+            try:
+                client.stdin.write(base64.b64decode(data))
+                await client.stdin.drain()
+            except (BrokenPipeError, ConnectionResetError):
+                raise WorkerError("terminal", "the terminal attachment ended") from None
+
+    async def output(self, handle: str) -> str:
+        stream = self.client(handle).stdout
+        return "" if stream is None else b64(await stream.read(CHUNK))
+
+    def client(self, handle: str) -> asyncio.subprocess.Process:
+        if (client := self.clients.get(handle)) is None:
+            raise WorkerError("terminal", "the terminal attachment ended")
+        return client
+
+    async def detach(self, handle: str) -> None:
+        if (client := self.clients.pop(handle, None)) is not None:
+            await stop(client)
+
+    async def close(self) -> None:
+        await asyncio.gather(*(self.detach(handle) for handle in list(self.clients)))
+
+    def prepare(self, launch: str, files: dict[str, tuple[str, int]]) -> str:
+        folder = self.root / "launches" / launch
+        self.discard(launch)
+        folder.mkdir(mode=0o700, parents=True)
+        for name, (content, mode) in files.items():
+            path = folder / name
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with path.open("xb") as file:
+                file.write(base64.b64decode(content))
+            path.chmod(mode)
+        return str(folder)
+
+    def discard(self, launch: str) -> None:
+        folder = self.root / "launches" / launch
+        with suppress(FileNotFoundError):
+            shutil.rmtree(folder)
+
+    @staticmethod
+    def follow(path: str, cursor: tuple[list[int] | None, int, str], *, tail: bool) -> Any:
+        try:
+            with Path(path).open("rb") as file:
+                stat = os.fstat(file.fileno())
+                identity = [stat.st_dev, stat.st_ino]
+                earlier, offset, anchor = cursor
+                reset = earlier != identity or offset > stat.st_size
+                if not reset and anchor:
+                    old = base64.b64decode(anchor)
+                    file.seek(offset - len(old))
+                    reset = file.read(len(old)) != old
+                start = stat.st_size if tail else (0 if reset else offset)
+                file.seek(max(0, start - 64))
+                prefix = file.read(min(start, 64))
+                data = file.read(CHUNK)
+                return identity, file.tell(), b64((prefix + data)[-64:]), reset, b64(data)
+        except FileNotFoundError:
+            return None
+
+    async def action(self, operation: str, args: list[Any]) -> Any:
+        if operation == "run":
+            return await run(args[0], self.workdir(args[1]), args[2])
+        if operation == "read":
+            return b64(await asyncio.to_thread(Path(args[0]).read_bytes))
+        if operation == "follow":
+            return await asyncio.to_thread(self.follow, args[0], args[1], tail=args[2])
+        if operation in {"prepare", "discard"}:
+            return await asyncio.to_thread(getattr(self, operation), *args)
+        return await getattr(self, operation)(*args)
+
+
+class Channel:
+    def __init__(self, worker: Worker, writer: asyncio.StreamWriter) -> None:
+        self.worker, self.writer = worker, writer
+        self.tasks: dict[int, asyncio.Task[None]] = {}
+
+    async def send(self, id: int, kind: str, data: object) -> None:
+        self.writer.write(json.dumps([id, kind, data], separators=(",", ":")).encode() + b"\n")
+        await self.writer.drain()
+
+    async def answer(self, id: int, operation: str, args: list[Any]) -> None:
+        try:
+            result = await self.worker.action(operation, args)
+        except WorkerError as error:
+            await self.send(id, error.kind, error.reason)
+        except FileNotFoundError as error:
+            await self.send(id, "file", error.filename or str(error))
+        except (OSError, ValueError) as error:
+            await self.send(id, "place", str(error))
+        else:
+            await self.send(id, "ok", result)
+
+    async def serve(self, stdin: asyncio.StreamReader) -> None:
+        try:
+            self.worker.check()
+        except (WorkerError, OSError) as error:
+            message = error.reason if isinstance(error, WorkerError) else str(error)
+            await self.send(0, "unreachable", message)
+            return
+        await self.send(0, "ok", None)
+        try:
+            async with asyncio.TaskGroup() as group:
+                try:
+                    await self.receive(stdin, group)
+                finally:
+                    for task in self.tasks.values():
+                        task.cancel()
+        finally:
+            await self.worker.close()
+
+    async def receive(self, stdin: asyncio.StreamReader, group: asyncio.TaskGroup) -> None:
+        while frame := await stdin.readline():
+            id, operation, args = json.loads(frame)
+            if operation == "cancel":
+                if (task := self.tasks.get(id)) is not None:
+                    task.cancel()
+            else:
+                task = group.create_task(self.answer(id, operation, args))
+                self.tasks[id] = task
+                task.add_done_callback(partial(self.finished, id))
+
+    def finished(self, id: int, _task: asyncio.Task[None]) -> None:
+        self.tasks.pop(id, None)
+
+
+async def main() -> None:
+    os.umask(0o077)
+    loop = asyncio.get_running_loop()
+    stdin = asyncio.StreamReader(limit=FRAME)
+    await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(stdin), sys.stdin.buffer)
+    transport, protocol = await loop.connect_write_pipe(
+        asyncio.streams.FlowControlMixin, sys.stdout.buffer
+    )
+    writer = asyncio.StreamWriter(transport, protocol, None, loop)
+    worker = Worker(Path.home() / ".local/share/qoqpit/ssh" / sys.argv[1], sys.argv[2] or None)
+    task = asyncio.create_task(Channel(worker, writer).serve(stdin))
+    for signum in (signal.SIGHUP, signal.SIGTERM):
+        loop.add_signal_handler(signum, task.cancel)
+    with suppress(asyncio.CancelledError, BrokenPipeError, ConnectionResetError):
+        await task
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

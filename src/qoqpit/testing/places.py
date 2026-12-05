@@ -273,7 +273,8 @@ class PlaceContract:
     def anyio_backend(self) -> str:
         return "asyncio"
 
-    def test_follows_the_protocol(self, place: Place) -> None:
+    @pytest.mark.anyio
+    async def test_follows_the_protocol(self, place: Place) -> None:
         assert isinstance(place, Place)
         assert ID.fullmatch(place.id)
         assert place.name.strip()

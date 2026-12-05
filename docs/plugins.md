@@ -110,12 +110,14 @@ def setup(plugin: Plugin) -> None:
 A place of work is where terminals run, short commands run and files are read: this computer, or another machine. The kernel never knows where a place is; it asks the place, and every place answers in the same way. A place is any object that follows `Place` in `qoqpit.plugin_api`, contributed to `PLACES`:
 
 - `id` (lowercase letters, digits and dashes) and `name`, one line for people; `state()` says whether it can be reached now, and why not;
-- terminals: `start(TerminalSpec)`, `terminals()`, `attach(name)`, an async context that gives an `Attachment` to `read`, `send` and `resize`, its first read being the current screen, and `end(name)`; a terminal outlives the kernel and keeps its screen after its command ends, until `end`. A `TerminalSpec`'s `secrets` are environment variables for its command's process only: once the command runs, the place keeps them in no terminal's environment, no command line and no file;
+- terminals: `start(TerminalSpec)`, `terminals()`, `attach(name)`, an async context that gives an `Attachment` to `read`, `send` and `resize`, its first read being the current screen, and `end(name)`; a terminal outlives the kernel and keeps its screen after its command ends, until `end`. A place may refuse a launch with `TerminalSpec.secrets`. If it accepts them, they reach only the command's process: once the command runs, the place keeps them in no terminal's environment, no command line and no file;
 - `run(command, time_limit, folder)` for a short command, stopped after its time limit;
 - `prepare(launch, files, executable)` writes the files one launch needs, such as an agent's settings, into a private folder of the place and returns its path; `discard(launch)` removes it, and nothing outside that folder is written. `launch_files` checks what `prepare` is given;
 - `read_file(path)` and `follow(path, from_start=...)`, which yields lines appended to a file as they come.
 
 Every method but `state` raises `PlaceUnreachableError` when the place cannot be reached, and none of them starts a stopped machine. A command is a program and its arguments, never a shell line. Text is UTF-8 both ways.
+
+A place plugin can report reachability changes with `plugin.place_changed(id, state)`, so sessions show the reason while their place is unavailable. A plugin that holds resources registers async cleanup with `plugin.on_close(callback)`. The kernel runs those callbacks in reverse registration order on disable or shutdown and logs the exception type if one fails.
 
 The built-in `local-place` plugin is the place `local`, "This computer": a tmux session per terminal, on a socket of the plugin's own in its data folder, `plugin-data/local-place/`, so a person can attach to a terminal from their own terminal:
 

@@ -1,0 +1,8 @@
+id = "ssh-place"
+name = "SSH places"
+version = "0.1.0"
+api = "v1"
+description = "Computers reached through aliases in the person's SSH configuration."
+module = "plugin.py"
+
+[contributes.places]

@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -353,3 +354,45 @@ async def test_a_plugin_cannot_declare_the_kernels_enabled_setting(tmp_path: Pat
     greedy = plugins_of(await kernel.call("kernel.plugins.list"))["greedy"]
     assert greedy["state"] == "failed"
     assert "greedy.enabled is kept by the kernel" in greedy["reason"]
+
+
+async def test_plugin_cleanup_continues_after_a_callback_fails(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    kernel = Kernel(tmp_path)
+    closed: list[str] = []
+
+    async def closes_first() -> None:
+        closed.append("first")
+
+    async def fails() -> None:
+        raise ValueError("test-only-callback-secret")
+
+    async def closes_second() -> None:
+        closed.append("second")
+
+    async with kernel.running():
+        first = kernel.plugins.record("basic-agents").plugin
+        second = kernel.plugins.record("local-place").plugin
+        assert first is not None
+        assert second is not None
+        first.on_close(closes_first)
+        first.on_close(fails)
+        second.on_close(closes_second)
+
+    assert closed == ["first", "second"]
+    assert "plugin basic-agents cleanup failed (ValueError)" in caplog.text
+    assert "test-only-callback-secret" not in caplog.text
+
+
+async def test_plugin_cleanup_propagates_cancellation(tmp_path: Path) -> None:
+    kernel = await started(tmp_path)
+    plugin = kernel.plugins.record("basic-agents").plugin
+    assert plugin is not None
+
+    async def cancelled() -> None:
+        raise asyncio.CancelledError
+
+    plugin.on_close(cancelled)
+    with pytest.raises(asyncio.CancelledError):
+        await plugin.close()

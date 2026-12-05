@@ -1,6 +1,6 @@
 """Every place of work runs the same contract suite."""
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import pytest
@@ -8,6 +8,7 @@ import pytest
 from qoqpit.kernel.places import Place
 from qoqpit.testing.places import FakeFiles, FakePlace, PlaceContract, PlaceFiles
 from tests.places import LocalFiles, local_place, own_tmux
+from tests.ssh_place import Computer, computer, connected
 
 
 class TestFakePlace(PlaceContract):
@@ -34,3 +35,20 @@ class TestLocalPlace(PlaceContract):
     def files(self, tmp_path: Path) -> PlaceFiles:
         (tmp_path / "files").mkdir()
         return LocalFiles(tmp_path / "files")
+
+
+class TestSshPlace(PlaceContract):
+    @pytest.fixture
+    def remote(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Computer]:
+        with computer(tmp_path, monkeypatch) as machine:
+            yield machine
+
+    @pytest.fixture
+    async def place(self, tmp_path: Path, remote: Computer) -> AsyncIterator[Place]:
+        async with connected(tmp_path / "kernel", remote) as (_, place):
+            assert (await place.state()).reachable, remote.log.read_text()
+            yield place
+
+    @pytest.fixture
+    def files(self, remote: Computer) -> PlaceFiles:
+        return LocalFiles(remote.home)

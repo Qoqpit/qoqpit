@@ -1,8 +1,11 @@
 """What the local place does beyond the contract: tmux on its own socket only."""
 
 import asyncio
+import os
+import signal
 import stat
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -137,3 +140,50 @@ async def test_without_a_data_directory_the_place_is_unreachable() -> None:
         await place.start(TerminalSpec("none", ["cat"]))
     with pytest.raises(PlaceUnreachableError):
         await place.terminals()
+
+
+@pytest.mark.parametrize("stage", ["starting", "running"])
+async def test_a_cancelled_command_reaps_the_process_and_closes_its_pipes(
+    monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    place = await kernel_place(None)
+    started, release = asyncio.Event(), asyncio.Event()
+    captured: list[asyncio.subprocess.Process] = []
+    spawn = asyncio.create_subprocess_exec
+
+    async def capture(*args: str, **options: Any) -> asyncio.subprocess.Process:
+        process = await spawn(*args, **options)
+        captured.append(process)
+        if stage == "starting":
+            started.set()
+            await release.wait()
+        else:
+            communicate = process.communicate
+
+            async def seen(data: bytes | None = None) -> tuple[bytes, bytes]:
+                started.set()
+                return await communicate(data)
+
+            monkeypatch.setattr(process, "communicate", seen)
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", capture)
+    async with asyncio.timeout(WAIT):
+        calling = asyncio.create_task(place.run(["sleep", "30"], time_limit=WAIT))
+        try:
+            await started.wait()
+            calling.cancel()
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await calling
+            (process,) = captured
+            assert process.returncode == -signal.SIGKILL
+            assert process.stdout is not None
+            assert process.stderr is not None
+            assert process.stdout.at_eof()
+            assert process.stderr.at_eof()
+        finally:
+            for process in captured:
+                if process.returncode is None:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    await process.communicate()

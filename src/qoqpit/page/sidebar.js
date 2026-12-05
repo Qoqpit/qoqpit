@@ -168,10 +168,7 @@ export class Sidebar {
         this.harnesses = harnesses;
         this.changed(() => { this.names.harnesses = new Map(harnesses.map((h) => [h.id, h.name])); });
       }),
-      this.kernel.call('kernel.terminals.list').then(({ places }) => {
-        this.places = places;
-        this.changed(() => { this.names.places = new Map(places.map((p) => [p.id, p.name])); });
-      }),
+      this.loadPlaces(),
     ];
     try {
       await Promise.all(reading);
@@ -179,6 +176,12 @@ export class Sidebar {
     } catch {
       // The connection dropped; the next one reads again.
     }
+  }
+
+  async loadPlaces() {
+    const { places } = await this.kernel.call('kernel.terminals.list');
+    this.places = places;
+    this.changed(() => { this.names.places = new Map(places.map((place) => [place.id, place.name])); });
   }
 
   changed(update) {
@@ -274,12 +277,25 @@ export class Sidebar {
     });
   }
 
-  openCreating(dialog, form) {
+  async openCreating(dialog, form) {
+    const select = form.elements.place;
+    const opening = (this.opening ?? 0) + 1;
+    this.opening = opening;
     fill(form.elements.harness, (this.harnesses ?? []).map((h) => ({ value: h.id, label: h.name })));
-    fill(form.elements.place, placeChoices(this.places ?? []));
+    fill(select, placeChoices(this.places ?? []));
     showError(form, null);
     dialog.showModal();
     this.loadModels(form);
+    select.setAttribute('aria-busy', 'true');
+    const refreshed = await this.loadPlaces().then(() => true, () => false);
+    if (this.opening !== opening) return;
+    select.removeAttribute('aria-busy');
+    if (!refreshed || !dialog.open) return;
+    const current = select.value;
+    const choices = placeChoices(this.places);
+    fill(select, choices);
+    if (choices.some((choice) => choice.value === current && !choice.disabled)) select.value = current;
+    if (select.value !== current) this.loadModels(form);
   }
 
   // Read the model sources of the chosen harness in the chosen place. A reading that

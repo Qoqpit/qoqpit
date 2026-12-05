@@ -1,6 +1,6 @@
 # qoqpit
 
-Qoqpit is a minimal kernel for building agent-based applications. It is meant to start agent harnesses in different places, let the agents message each other, define specialised agents by their instructions, and provide the page skeleton, settings and voice, with everything else a plugin. All of that is planned on the [task board](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki); so far the kernel starts, serves its public API and its page, loads plugins, runs terminals on this computer in tmux, which clients watch and type into through the API, keeps sessions of agents, and lets the person talk to a session by voice with the browser's built-in speech.
+Qoqpit is a minimal kernel for building agent-based applications. It is meant to start agent harnesses in different places, let the agents message each other, define specialised agents by their instructions, and provide the page skeleton, settings and voice, with everything else a plugin. All of that is planned on the [task board](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki); so far the kernel starts, serves its public API and its page, loads plugins, runs terminals in tmux here and over SSH, keeps sessions of agents, and lets the person talk to a session by voice with the browser's built-in speech.
 
 ## Run it
 
@@ -14,6 +14,8 @@ qoqpit serve
 The kernel listens on `127.0.0.1` only, on port 7800, or the one given by `--port` or `QOQPIT_PORT`. Ctrl+C or SIGTERM stops it. Its data lives in `~/.qoqpit`, or in the directory named by `QOQPIT_HOME`.
 
 Open `http://127.0.0.1:7800/` for the page: the sessions on the left, where a session is created and ended, and the chosen session on the right. It follows the system's light or dark theme, or the one chosen at the bottom of the sidebar, and connects again by itself when the kernel restarts.
+
+To run sessions on another Linux computer, [configure an SSH place](docs/ssh-places.md).
 
 ## The API
 

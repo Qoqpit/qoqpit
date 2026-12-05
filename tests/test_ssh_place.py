@@ -1,0 +1,291 @@
+"""Connections, terminals and an isolated harness on the disposable SSH computer."""
+
+import asyncio
+import json
+import os
+import shlex
+import signal
+import sys
+import time
+from collections.abc import Iterator
+from contextlib import AsyncExitStack
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.places import (
+    PLACES,
+    Place,
+    PlaceError,
+    PlaceState,
+    PlaceUnreachableError,
+    TerminalSpec,
+)
+from qoqpit.testing.places import POLISH, read_until
+from tests.ssh_place import Computer, computer, connected, force_shell, script
+
+pytestmark = pytest.mark.anyio
+STAND_IN = Path(__file__).with_name("claude_stand_in.py")
+WAIT = 8
+
+
+@pytest.fixture
+def remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Computer]:
+    with computer(tmp_path, monkeypatch) as machine:
+        yield machine
+
+
+def stand_in(remote: Computer) -> None:
+    trusted = {"projects": {str(remote.home): {"hasTrustDialogAccepted": True}}}
+    (remote.home / ".claude.json").write_text(json.dumps(trusted))
+    launch = shlex.join([sys.executable, "-I", str(STAND_IN)])
+    script(remote.bin / "claude", f'exec {launch} "$@"')
+
+
+async def get_session(kernel: Kernel, id: str, state: str) -> dict[str, Any]:
+    async with asyncio.timeout(WAIT):
+        while True:
+            if (session := kernel.sessions.info(id)).state == state:
+                return session.model_dump()
+            await asyncio.sleep(0.03)
+
+
+async def start_sessions(kernel: Kernel) -> list[str]:
+    sessions = []
+    for name in ("One", "Two"):
+        session = await kernel.call(
+            "kernel.sessions.create",
+            {"place": "ssh-test", "harness": "claude-code", "folder": ".", "name": name},
+        )
+        sessions.append(session["id"])
+        await get_session(kernel, session["id"], "idle")
+    return sessions
+
+
+async def conversation(kernel: Kernel, id: str, *messages: str) -> list[str]:
+    await kernel.call("kernel.sessions.send", {"id": id, "text": messages[-1]})
+    expected = [text for message in messages for text in (message, f"Echo: {message}")]
+    async with asyncio.timeout(WAIT):
+        while True:
+            result = await kernel.call("kernel.sessions.chat", {"id": id})
+            events = result["events"]
+            if len(events) >= len(expected):
+                assert [event["text"] for event in events] == expected
+                return [event["id"] for event in events]
+            await asyncio.sleep(0.03)
+
+
+def client_pids(remote: Computer) -> set[int]:
+    return {int(pid) for pid in remote.tmux("list-clients", "-F", "#{client_pid}").splitlines()}
+
+
+async def worker_pid(place: Place) -> int:
+    result = await place.run(["python3", "-c", "import os; print(os.getppid())"], 2)
+    return int(result.stdout)
+
+
+async def command_pid(path: Path) -> int:
+    async with asyncio.timeout(WAIT):
+        while True:
+            if (await asyncio.to_thread(path.exists)) and (
+                text := await asyncio.to_thread(path.read_text)
+            ):
+                return int(text)
+            await asyncio.sleep(0.02)
+
+
+def running(pid: int) -> bool:
+    try:
+        return bool(Path(f"/proc/{pid}/cmdline").read_bytes())
+    except FileNotFoundError:
+        return False
+
+
+async def wait_for_place(place: Place, *, reachable: bool) -> PlaceState:
+    async with asyncio.timeout(WAIT):
+        while True:
+            if (state := await place.state()).reachable == reachable:
+                return state
+            await asyncio.sleep(0.02)
+
+
+async def exercise_reconnect(
+    kernel: Kernel, place: Any, remote: Computer, sessions: list[str]
+) -> None:
+    async with AsyncExitStack() as stack:
+        began = time.monotonic()
+        names = [*sessions, "mailbox"]
+        attachments = [await stack.enter_async_context(place.attach(name)) for name in names]
+        await asyncio.gather(*(attachment.read() for attachment in attachments))
+        attached = (time.monotonic() - began) / len(names)
+        first_ids = await conversation(kernel, sessions[0], POLISH)
+        await conversation(kernel, sessions[1], "Druga rozmowa")
+        began = time.monotonic()
+        assert (await place.run(["printf", "%s", POLISH], 2)).stdout == POLISH.encode()
+        command = time.monotonic() - began
+        assert remote.connections() == 1
+        transport = place.transport
+        local_pid, remote_pid = transport.process.pid, await worker_pid(place)
+        old_clients = client_pids(remote)
+        assert len(old_clients) == 3
+        status, dropped = await drop(kernel, place, remote, sessions[0])
+        assert status["reason"]
+        await asyncio.gather(
+            *(
+                read_until(view, seen)
+                for view, seen in zip(
+                    attachments,
+                    [">", ">", "terminal to zachował"],
+                    strict=True,
+                )
+            )
+        )
+        assert (await conversation(kernel, sessions[0], POLISH, "Po powrocie"))[:2] == first_ids
+        await conversation(kernel, sessions[1], "Druga rozmowa", "Też wróciła")
+        assert remote.connections() == 1
+        assert len(client_pids(remote)) == 3
+        assert old_clients.isdisjoint(client_pids(remote))
+        assert not await asyncio.to_thread(running, local_pid)
+        assert not await asyncio.to_thread(running, remote_pid)
+        assert not any([await asyncio.to_thread(running, pid) for pid in old_clients])
+        assert await worker_pid(place) != remote_pid
+        assert remote.log.read_text().count("Accepted publickey") == 2
+        sys.stdout.write(f"attach {attached:.3f}s, command {command:.3f}s, drop {dropped:.3f}s\n")
+
+
+async def drop(
+    kernel: Kernel, place: Any, remote: Computer, session: str
+) -> tuple[dict[str, Any], float]:
+    path = remote.home / "command.pid"
+    code = "import os, time; open('command.pid', 'w').write(str(os.getpid())); time.sleep(30)"
+    task = asyncio.create_task(place.run(["python3", "-c", code], 30))
+    try:
+        pid = await command_pid(path)
+        began = time.monotonic()
+        place.transport.process.kill()
+        status = await get_session(kernel, session, "unknown")
+        elapsed = time.monotonic() - began
+        with pytest.raises(PlaceUnreachableError):
+            await task
+        async with asyncio.timeout(WAIT):
+            while True:
+                if not await asyncio.to_thread(running, pid):
+                    return status, elapsed
+                await asyncio.sleep(0.02)
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_three_terminals_two_conversations_share_one_connection_across_a_drop(
+    remote: Computer, tmp_path: Path
+) -> None:
+    stand_in(remote)
+    async with connected(tmp_path / "kernel", remote) as (kernel, place):
+        sessions = await start_sessions(kernel)
+        await place.start(TerminalSpec("mailbox", ["cat"]))
+        async with place.attach("mailbox") as view:
+            await view.read()
+            await view.send("terminal to zachował\r".encode())
+            await read_until(view, "terminal to zachował")
+        await exercise_reconnect(kernel, place, remote, sessions)
+    assert remote.connections() == 0
+    assert client_pids(remote) == set()
+
+
+async def test_remote_worker_stops_recovers_and_keeps_its_terminal(
+    remote: Computer, tmp_path: Path
+) -> None:
+    async with connected(tmp_path / "kernel", remote) as (_, place):
+        original = await place.start(TerminalSpec("kept", ["cat"]))
+        pid = await worker_pid(place)
+        began = time.monotonic()
+        os.kill(pid, signal.SIGTERM)
+        state = await wait_for_place(place, reachable=False)
+        assert state.reason
+        failed = time.monotonic() - began
+        assert failed < 2
+        await wait_for_place(place, reachable=True)
+        assert [original] == await place.terminals()
+        assert remote.connections() == 1
+        sys.stdout.write(f"remote stop reported in {failed:.3f}s\n")
+
+
+async def test_a_refused_key_does_not_affect_other_places(remote: Computer, tmp_path: Path) -> None:
+    async with connected(tmp_path / "kernel", remote, refused=True) as (kernel, place):
+        refused = kernel.contributions.of(PLACES)["ssh-refused"].implementation
+        state = await refused.state()
+        assert not state.reachable
+        assert "Permission denied (publickey)" in (state.reason or "")
+        assert (await place.state()) == PlaceState(reachable=True)
+        assert remote.connections() == 1
+
+
+async def test_missing_program_and_secrets_are_refused(remote: Computer, tmp_path: Path) -> None:
+    async with connected(tmp_path / "kernel", remote) as (_, place):
+        with pytest.raises(PlaceError, match="missing-harness is not installed"):
+            await place.start(TerminalSpec("missing", ["missing-harness"]))
+        with pytest.raises(PlaceError, match="model secrets"):
+            await place.start(TerminalSpec("secret", ["cat"], secrets={"MODEL_KEY": "test-key"}))
+        assert not await place.terminals()
+
+
+@pytest.mark.parametrize("missing", ["tmux", "python3"])
+async def test_a_missing_remote_prerequisite_is_named(
+    remote: Computer, tmp_path: Path, missing: str
+) -> None:
+    (remote.bin / "sh").symlink_to("/bin/sh")
+    python = remote.bin / "python3"
+    if missing == "tmux":
+        if not python.exists():
+            python.symlink_to(sys.executable)
+    else:
+        python.unlink(missing_ok=True)
+    force_shell(tmp_path / "forced", remote.home, str(remote.bin))
+    async with connected(tmp_path / "kernel", remote) as (_, place):
+        state = await place.state()
+        assert not state.reachable
+        assert missing + " is not installed" in (state.reason or "")
+
+
+async def test_kernel_restart_recovers_the_same_remote_sessions(
+    remote: Computer, tmp_path: Path
+) -> None:
+    stand_in(remote)
+    folder = tmp_path / "kernel"
+    async with connected(folder, remote) as (kernel, place):
+        sessions = await start_sessions(kernel)
+        sent = await conversation(kernel, sessions[0], "Przed restartem")
+        terminals = await place.terminals()
+    assert remote.connections() == 0
+
+    restarted = Kernel(folder)
+    async with restarted.running():
+        again = restarted.contributions.of(PLACES)["ssh-test"].implementation
+        assert await again.terminals() == terminals
+        await get_session(restarted, sessions[0], "idle")
+        events = await conversation(restarted, sessions[0], "Przed restartem", "Po restarcie")
+        assert events[:2] == sent
+        assert remote.connections() == 1
+
+
+async def test_a_failed_monitor_does_not_leave_its_ssh_connection(
+    remote: Computer, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def fail() -> None:
+        raise RuntimeError("test-only-monitor-secret")
+
+    async with connected(tmp_path / "kernel", remote) as (_, place):
+        assert (await place.state()).reachable
+        ssh: Any = place
+        ssh.monitor.cancel()
+        await asyncio.wait((ssh.monitor,))
+        ssh.monitor = asyncio.create_task(fail())
+        await asyncio.wait((ssh.monitor,))
+
+    assert remote.connections() == 0
+    assert "plugin ssh-place cleanup failed (RuntimeError)" in caplog.text
+    assert "test-only-monitor-secret" not in caplog.text

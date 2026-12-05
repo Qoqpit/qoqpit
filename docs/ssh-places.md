@@ -1,0 +1,48 @@
+# SSH places
+
+Set **SSH places** in Settings (`ssh-place.hosts` in the API) to a JSON list:
+
+```json
+[{"id": "work", "name": "Work computer", "host": "work-linux", "folder": "~/projects"}]
+```
+
+`host` is an alias in your OpenSSH configuration. `id` is a stable identifier
+starting with a lowercase letter, followed by lowercase letters, digits or
+hyphens. The example is available as `ssh-work` in the API. Use a new ID when
+replacing a computer, so existing sessions still identify the old place. If
+`folder` is omitted, the starting folder is your home directory on that
+computer. For a new session, enter `.` for that folder or enter another path
+on the SSH computer. Relative paths start at the configured folder.
+
+Restart Qoqpit after changing the list. The plugin reads the list when it
+is enabled, and a running session keeps its place until the kernel restarts.
+Qoqpit uses your OpenSSH configuration, keys and agent to authenticate locally.
+Verify and enroll the SSH server's host key with OpenSSH first. Qoqpit uses
+strict host key checking and noninteractive authentication. It keeps no SSH
+password, private key or separately saved host key.
+
+The far computer needs a Linux user account with shell access, Python 3.11
+or later, tmux in its PATH and the `C.UTF-8` locale. Install the harness there
+and sign in to it there before starting a session. The place reports missing
+prerequisites and the start reports a missing harness executable. Sign-in
+prompts and errors from the harness appear in its terminal. Use the harness's
+own login as the model source. Qoqpit sends the launch's instructions and
+hooks, with separate storage and a tmux socket under
+`~/.local/share/qoqpit/ssh/`. Model keys and agent messaging are local.
+
+Each place opens one SSH connection on demand. Terminals, file reads and
+commands share it. A disconnected session shows the reason while its tmux
+session remains on the SSH computer. A watching client redraws from the current
+screen when the place returns. File followers resume at their previous
+positions. If a command or keystroke was in flight at disconnect, it can have
+reached the remote computer and Qoqpit will not replay it.
+
+The client uses a four-second connection deadline, retries an unavailable
+place with backoff, and asks OpenSSH to detect a silent connection after
+three unanswered five-second keepalives.
+
+The SSH integration checks use Linux's `/proc`, an OpenSSH server executable,
+`ssh-keygen`, and the usual OpenSSH privilege separation directory
+(`/run/sshd` on Ubuntu). They start a disposable daemon on loopback with their
+own host and client keys. `QOQPIT_TEST_SSHD` can name a different server
+executable for the checks.

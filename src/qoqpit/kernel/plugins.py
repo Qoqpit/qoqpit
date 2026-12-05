@@ -10,7 +10,7 @@ import inspect
 import logging
 import sys
 import tomllib
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import CodeType, ModuleType
@@ -24,7 +24,8 @@ from qoqpit.kernel.api.table import API_VERSION, NAMESPACE, ApiModel, H, Topic
 from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.model_sources import MODEL_SOURCES
-from qoqpit.kernel.places import PLACES
+from qoqpit.kernel.places import PLACES, PlaceState
+from qoqpit.kernel.plugin_cleanup import close_callbacks
 from qoqpit.kernel.screens import SCREENS, SITE
 from qoqpit.kernel.settings import Setting
 
@@ -225,6 +226,7 @@ class Plugin:
         self.methods: list[str] = []
         self.topics: list[str] = []
         self.contributions: list[tuple[Kind[Any], str]] = []
+        self.closers: list[Callable[[], Awaitable[None]]] = []
 
     def method(self, name: str) -> Callable[[H], H]:
         """Declare the method `<plugin id>.<name>`, like `MethodTable.namespace().method`."""
@@ -274,7 +276,8 @@ class Plugin:
         until the result is called or the plugin is disabled."""
         return self._kernel.settings.watch(setting, watcher)
 
-    def withdraw(self) -> None:
+    async def withdraw(self) -> None:
+        await self.close()
         for name in self.methods:
             self._kernel.table.methods.pop(name, None)
         for name in self.topics:
@@ -283,6 +286,15 @@ class Plugin:
             self._kernel.contributions.remove(kind, id)
         self._kernel.settings.forget(self.id)
         self.methods, self.topics, self.contributions = [], [], []
+
+    def on_close(self, callback: Callable[[], Awaitable[None]]) -> None:
+        self.closers.append(callback)
+
+    def place_changed(self, id: str, state: PlaceState) -> None:
+        self._kernel.place_changed(id, state)
+
+    async def close(self) -> None:
+        await close_callbacks(self.id, self.closers)
 
 
 @dataclass
@@ -386,7 +398,7 @@ class Plugins:
         async with self._lock:
             record = self.record(id)
             if record.state == "enabled":
-                self._withdraw(record)
+                await self._withdraw(record)
                 record.state, record.reason = "disabled", None
                 self._changed(record)
             if record.manifest is not None:
@@ -447,7 +459,7 @@ class Plugins:
             if prepared.code is not None:
                 await self._run_module(record, prepared.code)
         except Exception as error:  # noqa: BLE001 - a plugin that fails is listed as failed
-            self._withdraw(record)
+            await self._withdraw(record)
             record.state, record.reason = "failed", f"{record.folder}: {_reason(error)}"
             log.warning("plugin %s failed: %s", record.id, record.reason)
         else:
@@ -474,9 +486,9 @@ class Plugins:
         if inspect.isawaitable(outcome):
             await outcome
 
-    def _withdraw(self, record: Record) -> None:
+    async def _withdraw(self, record: Record) -> None:
         if record.plugin is not None:
-            record.plugin.withdraw()
+            await record.plugin.withdraw()
             record.plugin = None
         if record.module is not None:
             sys.modules.pop(record.module.__name__, None)

@@ -9,7 +9,9 @@ import pytest
 from playwright.sync_api import Browser, expect
 
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.places import PLACES, PlaceState
 from qoqpit.testing.fake_harness import FakeHarness, Takes
+from qoqpit.testing.places import FakePlace
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 
@@ -124,6 +126,7 @@ def test_a_refused_creation_says_why_in_the_dialog(opened: Opened) -> None:
     page = opened.page
     page.click("#new-session")
     place = page.locator("#create-dialog select[name=place]")
+    expect(place).not_to_have_attribute("aria-busy", "true")
     place.evaluate("(select) => select.add(new Option('Gone', 'gone'))")
     place.select_option("gone")
     page.fill("#create-dialog input[name=folder]", "/work")
@@ -132,6 +135,31 @@ def test_a_refused_creation_says_why_in_the_dialog(opened: Opened) -> None:
     expect(page.locator("#create-dialog .error")).to_have_text("Unknown place")
     page.click("#create-dialog .cancel")
     expect(page.locator("#create-dialog")).not_to_be_visible()
+
+
+def test_opening_the_session_dialog_checks_the_places_again(opened: Opened, kernel: Served) -> None:
+    page = opened.page
+    places = page.locator("#create-dialog select[name=place]")
+
+    async def set_state(state: PlaceState) -> None:
+        assert kernel.kernel is not None
+        fake = kernel.kernel.contributions.of(PLACES)["fake"].implementation
+        assert isinstance(fake, FakePlace)
+        fake.reachable = state
+
+    page.click("#new-session")
+    expect(places.locator("option[value=fake]")).to_be_enabled()
+    page.click("#create-dialog .cancel")
+    kernel.run(lambda: set_state(PlaceState(reachable=False, reason="connection lost")))
+    page.click("#new-session")
+    option = places.locator("option[value=fake]")
+    expect(option).to_be_disabled()
+    expect(option).to_have_text("Fake place (connection lost)")
+    page.click("#create-dialog .cancel")
+    kernel.run(lambda: set_state(PlaceState(reachable=True)))
+    page.click("#new-session")
+    expect(option).to_be_enabled()
+    expect(option).to_have_text("Fake place")
 
 
 def test_a_session_of_another_client_appears_within_a_second_and_its_state_follows(

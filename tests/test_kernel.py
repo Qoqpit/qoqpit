@@ -142,6 +142,7 @@ def test_the_kernel_starts_with_a_broken_plugin_and_lists_it_as_failed(
         "codex": "enabled",
         "endpoint-source": "enabled",
         "local-place": "enabled",
+        "ssh-place": "enabled",
         "broken": "failed",
     }
 
@@ -175,6 +176,8 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         ("endpoint-source.keyVariable", ""),
         ("endpoint-source.models", ""),
         ("local-place.enabled", True),
+        ("ssh-place.enabled", True),
+        ("ssh-place.hosts", "[]"),
     ]
     assert kernel.call("kernel.settings.get", {"key": "kernel.nothing"})["error"]["data"] == {
         "key": "kernel.nothing"

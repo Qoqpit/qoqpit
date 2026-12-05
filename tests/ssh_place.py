@@ -1,0 +1,193 @@
+"""A disposable SSH computer on loopback with only synthetic keys and files."""
+
+import getpass
+import json
+import os
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager, suppress
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+from coverage import Coverage
+
+from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.places import PLACES, Place
+from tests.kernel import free_listener
+
+ALIAS = "qoqpit-test"
+SETTING = "ssh-place.hosts"
+
+
+def key(path: Path) -> str:
+    ssh_keygen = shutil.which("ssh-keygen")
+    assert ssh_keygen is not None
+    subprocess.run([ssh_keygen, "-q", "-t", "ed25519", "-N", "", "-f", path], check=True)
+    return path.with_suffix(".pub").read_text()
+
+
+def script(path: Path, text: str) -> None:
+    path.write_text(f"#!/bin/sh\n{text}\n")
+    path.chmod(0o700)
+
+
+def track_worker(folder: Path) -> None:
+    if Coverage.current() is not None:
+        entry = Path(__file__).with_name("ssh_python.py").resolve()
+        script(folder / "python3", f'exec {shlex.join([sys.executable, "-I", str(entry)])} "$@"')
+
+
+def force_shell(path: Path, home: Path, search: str) -> None:
+    clean = shlex.join(["env", "-i", f"HOME={home}", f"PATH={search}"])
+    script(
+        path,
+        f"""{clean} /bin/sh -c 'cd "$HOME" && exec /bin/sh -c "$1"' run "$SSH_ORIGINAL_COMMAND" """,
+    )
+
+
+@dataclass(frozen=True)
+class Computer:
+    home: Path
+    bin: Path
+    port: int
+    log: Path
+
+    def connections(self) -> int:
+        suffix = f":{self.port:04X}"
+        return sum(
+            local.endswith(suffix) and status == "01"
+            for _, local, _, status, *_ in (
+                line.split() for line in Path("/proc/net/tcp").read_text().splitlines()[1:]
+            )
+        )
+
+    def tmux(self, *args: str) -> str:
+        tmux = shutil.which("tmux")
+        assert tmux is not None
+        roots = self.home.glob(".local/share/qoqpit/ssh/*")
+        for root in roots:
+            if (root / "tmux.sock").exists():
+                result = subprocess.run(
+                    [tmux, "-u", "-S", "tmux.sock", *args],
+                    cwd=root,
+                    env={"HOME": str(self.home), "PATH": os.defpath, "LANG": "C.UTF-8"},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                return result.stdout.strip()
+        return ""
+
+
+def config(folder: Path, port: int, forced: Path) -> Path:
+    path = folder / "sshd_config"
+    path.write_text(
+        f"Port {port}\n"
+        "ListenAddress 127.0.0.1\n"
+        f"HostKey {folder / 'host'}\n"
+        f"AuthorizedKeysFile {folder / 'accepted'}\n"
+        f"PidFile {folder / 'pid'}\n"
+        "StrictModes no\n"
+        "UsePAM no\n"
+        "PasswordAuthentication no\n"
+        "KbdInteractiveAuthentication no\n"
+        "PermitUserRC no\n"
+        "PermitRootLogin prohibit-password\n"
+        "DisableForwarding yes\n"
+        f"ForceCommand {shlex.quote(str(forced))}\n"
+    )
+    return path
+
+
+def client(folder: Path, port: int, ssh: str) -> Path:
+    path = folder / "ssh_config"
+    path.write_text(
+        f"Host {ALIAS} qoqpit-refused\n"
+        "    HostName 127.0.0.1\n"
+        f"    Port {port}\n"
+        f"    User {getpass.getuser()}\n"
+        f"    UserKnownHostsFile {folder / 'known'}\n"
+        "    GlobalKnownHostsFile /dev/null\n"
+        "    IdentityAgent none\n"
+        "    IdentitiesOnly yes\n"
+        f"Host {ALIAS}\n"
+        f"    IdentityFile {folder / 'wanted'}\n"
+        "Host qoqpit-refused\n"
+        f"    IdentityFile {folder / 'refused'}\n"
+    )
+    wrapper = folder / "client"
+    wrapper.mkdir()
+    script(wrapper / "ssh", f'exec {shlex.join([ssh, "-F", str(path)])} "$@"')
+    return wrapper
+
+
+def ready(daemon: subprocess.Popen[bytes], log: Path) -> None:
+    until = time.monotonic() + 3
+    while daemon.poll() is None and time.monotonic() < until:
+        if "Server listening" in log.read_text():
+            return
+        time.sleep(0.02)
+    pytest.fail(log.read_text())
+
+
+@contextmanager
+def computer(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Computer]:
+    sshd = os.environ.get("QOQPIT_TEST_SSHD") or shutil.which("sshd")
+    ssh = shutil.which("ssh")
+    if sshd is None or ssh is None:
+        pytest.skip("OpenSSH client and server are required for the SSH tests")
+    home, remote_bin = folder / "home", folder / "remote-bin"
+    home.mkdir()
+    remote_bin.mkdir()
+    track_worker(remote_bin)
+    with free_listener() as (_, port):
+        pass
+    with (folder / "known").open("w") as known:
+        known.write(f"[127.0.0.1]:{port} {key(folder / 'host')}")
+    (folder / "accepted").write_text(key(folder / "wanted"))
+    key(folder / "refused")
+    forced = folder / "forced"
+    force_shell(forced, home, f"{remote_bin}:{os.defpath}")
+    settings = config(folder, port, forced)
+    wrapper = client(folder, port, ssh)
+    monkeypatch.setenv("PATH", f"{wrapper}{os.pathsep}{os.environ['PATH']}")
+    log = folder / "sshd.log"
+    machine = Computer(home, remote_bin, port, log)
+    with (
+        log.open("wb") as errors,
+        subprocess.Popen(
+            [sshd, "-D", "-e", "-f", settings],
+            stderr=errors,
+            stdin=subprocess.DEVNULL,
+        ) as daemon,
+    ):
+        try:
+            ready(daemon, log)
+            yield machine
+        finally:
+            if pid := machine.tmux("display-message", "-p", "#{pid}"):
+                with suppress(ProcessLookupError):
+                    os.kill(int(pid), signal.SIGTERM)
+            daemon.terminate()
+
+
+@asynccontextmanager
+async def connected(
+    folder: Path, machine: Computer, *, refused: bool = False
+) -> AsyncIterator[tuple[Kernel, Place]]:
+    kernel = Kernel(folder)
+    await kernel.start()
+    hosts = [{"id": "test", "name": "SSH test", "host": ALIAS, "folder": str(machine.home)}]
+    if refused:
+        hosts.append({"id": "refused", "name": "Wrong key", "host": "qoqpit-refused"})
+    await kernel.settings.write(SETTING, value=json.dumps(hosts))
+    await kernel.plugins.disable("ssh-place")
+    await kernel.plugins.enable("ssh-place")
+    async with kernel.running():
+        yield kernel, kernel.contributions.of(PLACES)["ssh-test"].implementation

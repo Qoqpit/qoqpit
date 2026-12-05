@@ -35,11 +35,14 @@ from qoqpit.kernel.model_sources import MODEL_SOURCES, OwnLogin
 from qoqpit.kernel.note_methods import declare as declare_notes
 from qoqpit.kernel.notes import COMMAND as NOTE_COMMAND
 from qoqpit.kernel.notes import Notes
+from qoqpit.kernel.places import PlaceState
+from qoqpit.kernel.plugin_cleanup import close_callbacks
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
 from qoqpit.kernel.prices import PriceSource
 from qoqpit.kernel.screens import declare as declare_screens
 from qoqpit.kernel.session_kinds import SessionKinds
 from qoqpit.kernel.session_methods import declare as declare_sessions
+from qoqpit.kernel.session_records import now
 from qoqpit.kernel.session_sources import SessionSources
 from qoqpit.kernel.session_sources import declare as declare_sources
 from qoqpit.kernel.sessions import CHANGED as SESSIONS_CHANGED
@@ -203,6 +206,7 @@ class Kernel:
         await self.messages.load()
         await self.notes.load()
         async with (
+            self._plugin_lifetime(),
             self.sessions.running(),
             self.messages.running(),
             self.usage.running(self.sessions),
@@ -213,6 +217,21 @@ class Kernel:
                 yield
             finally:
                 tasks.cancel_scope.cancel()
+
+    @asynccontextmanager
+    async def _plugin_lifetime(self) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            for record in list(self.plugins.records.values()):
+                if record.plugin is not None:
+                    await close_callbacks(record.id, [record.plugin.close])
+
+    def place_changed(self, id: str, state: PlaceState) -> None:
+        self.sessions.sources.place_states[id] = state, now()
+        for record in self.sessions.records.values():
+            if record.place == id and record.ended is None:
+                self.events.publish(SESSIONS_CHANGED, self.sessions.info(record.id))
 
     async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
         """Call a method in-process, as a client would; raise `RpcError` on an error."""

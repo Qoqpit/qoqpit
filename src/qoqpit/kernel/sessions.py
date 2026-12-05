@@ -82,8 +82,6 @@ class Opening:
 
 @dataclass
 class Sessions:
-    """Every session, kept in the data directory, or only in memory without one."""
-
     data: Path | None
     contributions: Contributions
     publish: Callable[[str, ApiModel], object]
@@ -95,9 +93,7 @@ class Sessions:
     starting: set[str] = field(default_factory=set)
     ending: set[str] = field(default_factory=set)
     stopped: set[str] = field(default_factory=set)
-    """The sessions not ended whose agent is known to have stopped."""
     reasons: dict[str, tuple[str, datetime]] = field(default_factory=dict)
-    """Why each session the kernel does not follow is interrupted, and since when."""
     chats: Chats = field(init=False)
     prepare: Callable[[SessionRecord, Place, Launch], Awaitable[Launch]] | None = None
     """What the kernel adds to every launch, prepared in its place."""
@@ -142,12 +138,15 @@ class Sessions:
         state: SessionState = "interrupted" if id in self.stopped else "unknown"
         since, reason, waiting_for = record.active, None, None
         live = self.live.get(id)
+        place = self.sources.place_states.get(record.place)
         if record.ended is not None:
             state, since = "ended", record.ended
         elif id in self.starting:
             state = "starting"
         elif live is not None and live.state.activity == "ended":
             state, since, reason = "interrupted", live.state.since, "the agent ended"
+        elif place is not None and not place[0].reachable and id not in self.stopped:
+            reason, since = place[0].reason, place[1]
         elif live is not None:
             state, since, waiting_for = astuple(live.state)
         elif id in self.reasons:

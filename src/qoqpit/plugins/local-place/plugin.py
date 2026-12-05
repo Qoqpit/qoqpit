@@ -46,15 +46,14 @@ from qoqpit.plugin_api import (
     TerminalInfo,
     TerminalNotFoundError,
     TerminalSpec,
+    TmuxAttachment,
+    TmuxError,
     launch_files,
 )
 
 TMUX = ("tmux", "-u", "-S", "tmux.sock")
 POLL = 0.1
 READ = 1 << 20
-SEND = 256
-"""Bytes typed by one tmux command."""
-BACKSLASH = ord("\\")
 HAND_OVER = (
     "import json, os, sys\n"
     "try:\n"
@@ -78,88 +77,30 @@ def environment() -> dict[str, str]:
     return env
 
 
-def unescape(data: bytes) -> bytes:
-    """Undo control mode's escaping, a backslash and three octal digits."""
-    out, i = bytearray(), 0
-    while i < len(data):
-        if data[i] == BACKSLASH and data[i + 1 : i + 4].isdigit():
-            out.append(int(data[i + 1 : i + 4], 8))
-            i += 4
-        else:
-            out.append(data[i])
-            i += 1
-    return bytes(out)
+async def stop_command(process: asyncio.subprocess.Process) -> None:
+    with anyio.CancelScope(shield=True):
+        with suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        await process.communicate()
 
 
-class TmuxError(Exception):
-    pass
-
-
-class TmuxAttachment:
-    """A tmux control-mode client of one session: its output, and commands to it."""
-
-    def __init__(self, process: asyncio.subprocess.Process, target: str) -> None:
-        if process.stdin is None or process.stdout is None:
-            raise ValueError("a control client needs its stdin and stdout piped")
-        self.process = process
-        self.stdin, self.stdout = process.stdin, process.stdout
-        self.target = target
-        self.screen: bytes | None = None
-        self.ended = False
-
-    async def _line(self) -> bytes:
-        line = await self.stdout.readline()
-        if not line or line.startswith(b"%exit"):
-            self.ended = True
-        return line.rstrip(b"\n")
-
-    async def _block(self) -> list[bytes]:
-        """Skip to the answer of this client's next command and return its lines."""
-        while not self.ended:
-            line = await self._line()
-            if line.startswith(b"%begin") and line.endswith(b" 1"):
-                lines = []
-                while not self.ended and not line.startswith((b"%end", b"%error")):
-                    line = await self._line()
-                    lines.append(line)
-                if line.startswith(b"%error"):
-                    raise TmuxError(b"\n".join(lines[:-1]).decode(errors="replace"))
-                return lines[:-1]
-        raise TerminalNotFoundError(self.target)
-
-    async def _command(self, command: str) -> None:
-        self.stdin.write(command.encode() + b"\n")
-        await self.stdin.drain()
-
-    async def begin(self) -> None:
-        await self._command(f"capture-pane -p -e -t {self.target}")
-        await self._command(f"display-message -p -t {self.target} '#{{cursor_x}} #{{cursor_y}}'")
-        content = await self._block()
-        x, y = (int(number) for number in (await self._block())[0].split())
-        self.screen = b"\x1b[H\x1b[2J" + b"\r\n".join(content) + f"\x1b[{y + 1};{x + 1}H".encode()
-
-    async def read(self) -> bytes:
-        if self.screen is not None:
-            screen, self.screen = self.screen, None
-            return screen
-        while not self.ended:
-            line = await self._line()
-            if line.startswith(b"%output "):
-                data = unescape(line.split(b" ", 2)[2])
-                if data:
-                    return data
-            elif line.startswith(b"%begin"):
-                while not self.ended and not line.startswith((b"%end", b"%error")):
-                    line = await self._line()
-        return b""
-
-    async def send(self, data: bytes) -> None:
-        for start in range(0, len(data), SEND):
-            keys = " ".join(f"{byte:02x}" for byte in data[start : start + SEND])
-            await self._command(f"send-keys -t {self.target} -H {keys}")
-
-    async def resize(self, width: int, height: int) -> None:
-        await self._command(f"resize-window -t {self.target} -x {width} -y {height}")
+async def start_command(command: Sequence[str], folder: str | None) -> asyncio.subprocess.Process:
+    starting = asyncio.create_task(
+        asyncio.create_subprocess_exec(
+            *command,
+            cwd=folder,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
+        )
+    )
+    try:
+        return await asyncio.shield(starting)
+    except asyncio.CancelledError:
+        with anyio.CancelScope(shield=True), suppress(OSError):
+            await stop_command(await starting)
+        raise
 
 
 class LocalPlace:
@@ -269,7 +210,15 @@ class LocalPlace:
                 env=environment(),
                 limit=1 << 24,
             )
-            attachment = TmuxAttachment(process, f"={name}:")
+            stdin, stdout = process.stdin, process.stdout
+            if stdin is None or stdout is None:
+                raise ValueError("a control client needs its stdin and stdout piped")
+
+            async def write(data: bytes) -> None:
+                stdin.write(data)
+                await stdin.drain()
+
+            attachment = TmuxAttachment(stdout.readline, write, f"={name}:")
             try:
                 await attachment.begin()
                 yield attachment
@@ -296,22 +245,16 @@ class LocalPlace:
     async def run(
         self, command: Sequence[str], time_limit: float, folder: str | None = None
     ) -> CommandResult:
-        process = await asyncio.create_subprocess_exec(
-            *command,
-            cwd=folder,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            start_new_session=True,
-        )
+        process = await start_command(command, folder)
         try:
             async with asyncio.timeout(time_limit):
                 stdout, stderr = await process.communicate()
         except TimeoutError:
-            with suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
-            await process.wait()
+            await stop_command(process)
             return CommandResult(None, b"", b"", timed_out=True)
+        except asyncio.CancelledError:
+            await stop_command(process)
+            raise
         return CommandResult(process.returncode, stdout, stderr, timed_out=False)
 
     async def prepare(
