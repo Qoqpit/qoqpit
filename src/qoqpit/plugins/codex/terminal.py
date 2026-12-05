@@ -11,8 +11,10 @@ ASKING = re.compile(r"\benter\b\W{0,3}(?:to )?(?:confirm|continue)\b", re.IGNORE
 PERMISSION = re.compile(r"\btrust|\bapprov|\ballow\b|would you like to run", re.IGNORECASE)
 BOX, RULE, FOOTER = "\u203a", "\u2500", 3
 CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
-
-
+POSITION = re.compile(rb"(\d+);(\d+)H")
+WARNING = r"⚠ \d+ warnings? · f2 to view"
+IDLE_HINTS = re.compile(rf"(?:← for agents · )?\? for shortcuts(?: {WARNING})?")
+TEXT_INDENT = "  "
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 PASTE = b"\x1b[200~", b"\x1b[201~"
 
@@ -30,12 +32,61 @@ def question_on(lines: list[str]) -> WaitingFor | None:
     return "permission" if any(PERMISSION.search(line) for line in lines[-20:]) else "question"
 
 
-def box_on(lines: list[str]) -> bool:
+def box_on(lines: list[str], *, entering: bool) -> bool:
     """Recognize the framed composer near the foot of the current screen."""
     match [index for index, line in enumerate(lines) if set(line) == {RULE}][-2:]:
-        case [above, below] if below >= len(lines) - FOOTER - 1 and question_on(lines) is None:
-            return below > above + 1 and lines[above + 1].startswith(BOX + " ")
+        case [above, below] if below >= len(lines) - FOOTER - 1:
+            match lines[above + 1 : below]:
+                case [prompt, *continued]:
+                    return prompt.startswith(BOX + " ") or (
+                        entering and prompt == BOX and bool(continued)
+                    )
     return False
+
+
+def draft_start(rows: list[str]) -> int:
+    """Continuation rows are indented under the prompt marker."""
+    index = len(rows) - 1
+    while index >= 0 and (not rows[index] or rows[index].startswith(TEXT_INDENT)):
+        index -= 1
+    return index
+
+
+def unframed_box_on(screen: bytes, *, entering: bool) -> bool:
+    """Match the composer at the cursor with its status and hints below it."""
+    content, _, position = screen.rpartition(b"\x1b[")
+    if (cursor := POSITION.fullmatch(position)) is None:
+        return False
+    row, column = (int(cell) - 1 for cell in cursor.groups())
+    rows = CODES.sub(b"", content).decode(errors="replace").split("\n")
+    match [line.rstrip() for line in rows]:
+        case [*body, "", status, footer] if status.startswith(TEXT_INDENT) and " · " in status:
+            return unframed_prompt(body, row, column, " ".join(footer.split()), entering=entering)
+    return False
+
+
+def unframed_prompt(body: list[str], row: int, column: int, footer: str, *, entering: bool) -> bool:
+    if entering:
+        # Codex hides the shortcuts while it has a draft, leaving at most the warning.
+        start = draft_start(body)
+        hints_match = not footer or re.fullmatch(WARNING, footer) is not None
+    else:
+        start = len(body) - 1
+        hints_match = IDLE_HINTS.fullmatch(footer) is not None
+    if not (hints_match and 0 <= start <= row < len(body) and column >= len(TEXT_INDENT)):
+        return False
+    return body[start].startswith(BOX + " ") or (
+        entering and body[start] == BOX and any(body[start + 1 :])
+    )
+
+
+def read_composer(screen: bytes, keys: bytes) -> tuple[list[str], bool]:
+    lines = lines_of(screen)
+    entering = keys == b"\r"
+    has_composer = question_on(lines) is None and (
+        box_on(lines, entering=entering) or unframed_box_on(screen, entering=entering)
+    )
+    return lines, has_composer
 
 
 def typed_text(text: str) -> str:

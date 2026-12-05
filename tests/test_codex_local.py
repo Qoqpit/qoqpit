@@ -277,3 +277,66 @@ async def test_a_session_is_created_messaged_stopped_resumed_and_ended_through_t
     ]
     assert usage["tokens"]["input"] == 120
     assert machine.digest() == before
+
+
+async def test_an_unframed_codex_takes_queued_chat_messages_in_order_after_approval(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key_log = machine.work / "keys.hex"
+    monkeypatch.setenv("QOQPIT_FIXTURE_UNFRAMED_KEYS", str(key_log))
+    kernel = Kernel(machine.data)
+    async with kernel.running():
+        harness: Any = kernel.contributions.of(HARNESSES)["codex"].implementation
+        harness.timing = type(harness.timing)(check=0.1, quiet=0.2, find=FIND_TIMEOUT)
+        session = await call(
+            kernel,
+            "kernel.sessions.create",
+            harness="codex",
+            place="local",
+            folder=str(machine.work),
+        )
+        id = session["id"]
+        await call(kernel, "kernel.sessions.send", id=id, text="First note")
+        assert await chat(kernel, id, 2, messages_only=True) == [
+            ("person", "First note"),
+            ("agent", "Echo: First note"),
+        ]
+        assert (await call(kernel, "kernel.sessions.chat", id=id))["waiting"] == []
+        await state(kernel, id, "idle")
+
+        place = kernel.contributions.of(PLACES)["local"].implementation
+        async with place.attach(session["terminal"]) as terminal:
+            await terminal.send(b"\x10")
+        waiting = await state(kernel, id, "waiting")
+        assert waiting["waitingFor"] == "permission"
+        before = key_log.read_text()
+        assert before.splitlines()[-1] == "10"
+
+        second = "\nSecond note\ncontinued\n"
+        for text in (second, "Third note"):
+            await call(kernel, "kernel.sessions.send", id=id, text=text)
+        held = await call(kernel, "kernel.sessions.chat", id=id)
+        assert [event["text"] for event in held["waiting"]] == [second, "Third note"]
+        assert key_log.read_text() == before
+
+        async with place.attach(session["terminal"]) as terminal:
+            await terminal.send(b"y")
+        assert await chat(kernel, id, 6, messages_only=True) == [
+            ("person", "First note"),
+            ("agent", "Echo: First note"),
+            ("person", "Second note\ncontinued"),
+            ("agent", "Echo: \nSecond note\ncontinued\n"),
+            ("person", "Third note"),
+            ("agent", "Echo: Third note"),
+        ]
+        assert (await call(kernel, "kernel.sessions.chat", id=id))["waiting"] == []
+        assert [bytes.fromhex(line) for line in key_log.read_text().splitlines()] == [
+            b"\x1b[200~First note\x1b[201~",
+            b"\n",
+            b"\x10",
+            b"y",
+            b"\x1b[200~\nSecond note\ncontinued\n\x1b[201~",
+            b"\n",
+            b"\x1b[200~Third note\x1b[201~",
+            b"\n",
+        ]

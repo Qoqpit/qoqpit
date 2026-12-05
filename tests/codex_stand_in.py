@@ -17,6 +17,7 @@ import sys
 import termios
 import tomllib
 import tty
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any
@@ -32,10 +33,6 @@ HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
 def show(*lines: str) -> None:
     sys.stdout.write("\r\n".join(lines) + "\r\n")
     sys.stdout.flush()
-
-
-def composer(*above: str) -> None:
-    show(*above, RULE, "\u203a Ask Codex to do anything", RULE, "  ? for shortcuts")
 
 
 def option(name: str) -> str | None:
@@ -96,6 +93,9 @@ class StandIn:
         self.file: IO[str] | None = None
         self.working = False
         self.replies = 0
+
+    def composer(self, *above: str) -> None:
+        show(*above, RULE, "\u203a Ask Codex to do anything", RULE, "  ? for shortcuts")
 
     def write(self, kind: str, payload: dict[str, Any]) -> None:
         if self.file is None:
@@ -180,13 +180,13 @@ class StandIn:
             self.event("token_count", info={"last_token_usage": usage})
         self.event("task_complete", last_agent_message=words)
         self.working = False
-        composer(f"• {words}")
+        self.composer(f"• {words}")
 
     def interrupt(self) -> None:
         if self.working:
             self.event("turn_aborted", reason="interrupted")
             self.working = False
-            composer("■ Conversation interrupted")
+            self.composer("■ Conversation interrupted")
 
     def keys(self) -> Any:
         """Each message pasted and entered, and `None` for each Esc on its own."""
@@ -226,7 +226,7 @@ class StandIn:
             show("  enter continue · esc back · ^c quit")
             os.read(0, 1)
             return
-        composer(f"  >_ Codex stand-in ({self.model})")
+        self.composer(f"  >_ Codex stand-in ({self.model})")
         for text in self.keys():
             if text is None:
                 self.interrupt()
@@ -235,6 +235,58 @@ class StandIn:
             elif text:
                 self.take(text)
         show("To continue this session, run:", f"  codex resume {self.thread}")
+
+
+class UnframedStandIn(StandIn):
+    """Redraw the actual draft and take a turn only after Enter."""
+
+    def __init__(self, path: str) -> None:
+        super().__init__()
+        self.key_log = Path(path)
+
+    def composer(self, *_above: str, draft: str | None = None) -> None:
+        prompt = "Ask Codex to do anything" if draft is None else draft
+        prompt_rows = prompt.split("\n")
+        footer = "  ← for agents · ? for shortcuts" if draft is None else ""
+        column = 3 if draft is None else 3 + len(prompt_rows[-1])
+        rows = [f"\u203a {prompt_rows[0]}", *(f"  {row}" for row in prompt_rows[1:])]
+        rows += ["", "  fixture-model low · /fixture/work · Standard", footer]
+        sys.stdout.write("\x1b[2J\x1b[999;1H" + "\r\n".join(rows) + f"\x1b[3A\x1b[{column}G")
+        sys.stdout.flush()
+
+    def presses(self) -> Iterator[bytes]:
+        while key := os.read(0, 1):
+            if key == PASTE[0][:1]:
+                while not key.endswith(PASTE[1]) and (byte := os.read(0, 1)):
+                    key += byte
+            with self.key_log.open("a", encoding="utf-8") as file:
+                file.write(key.hex() + "\n")
+            yield key
+
+    def run(self) -> None:
+        self.composer()
+        approval, draft = False, None
+        for key in self.presses():
+            if key == b"\x10":
+                approval = True
+                self.event("task_started", turn_id=str(uuid4()))
+                show(
+                    "\x1b[2J\x1b[H  Would you like to run the following command?",
+                    "  $ fixture-tool",
+                    "\u203a 1. Yes, proceed (y)",
+                    "  Press enter to confirm or esc to cancel",
+                )
+            elif approval:
+                if key == b"y":
+                    approval = False
+                    self.event("task_complete", last_agent_message=None)
+                    self.composer()
+            elif key.startswith(PASTE[0]) and key.endswith(PASTE[1]):
+                draft = key[len(PASTE[0]) : -len(PASTE[1])].decode()
+                self.composer(draft=draft)
+            elif draft is not None and key in (b"\r", b"\n"):
+                self.take(draft)
+                draft = None
 
 
 def main() -> None:
@@ -249,7 +301,9 @@ def main() -> None:
     if attributes is not None:
         tty.setcbreak(0)
     try:
-        StandIn().run()
+        key_log = os.environ.get("QOQPIT_FIXTURE_UNFRAMED_KEYS")
+        stand_in = UnframedStandIn(key_log) if key_log is not None else StandIn()
+        stand_in.run()
     finally:
         if attributes is not None:
             termios.tcsetattr(0, termios.TCSADRAIN, attributes)

@@ -25,7 +25,7 @@ LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 TERMINAL = runpy.run_path(str(Path(__file__).with_name("terminal.py")))
 lines_of: Callable[[bytes], list[str]] = TERMINAL["lines_of"]
 question_on: Callable[[list[str]], WaitingFor | None] = TERMINAL["question_on"]
-box_on: Callable[[list[str]], bool] = TERMINAL["box_on"]
+read_composer: Callable[[bytes, bytes], tuple[list[str], bool]] = TERMINAL["read_composer"]
 pasted: Callable[[str], bytes] = TERMINAL["pasted"]
 toml_string: Callable[[str], str] = TERMINAL["toml_string"]
 typed_text: Callable[[str], str] = TERMINAL["typed_text"]
@@ -231,8 +231,8 @@ class CodexSession:
         lines, ready = list[str](), False
         with suppress(api.PlaceError), anyio.move_on_after(self.timing.read_timeout) as scope:
             async with self.place.attach(self.terminal) as attachment:
-                lines = lines_of(await attachment.read())
-                if box_on(lines):
+                lines, has_composer = read_composer(await attachment.read(), keys)
+                if has_composer:
                     scope.deadline, scope.shield = math.inf, True
                     if before is None or await before():
                         if keys:
