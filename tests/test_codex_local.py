@@ -17,6 +17,7 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES, Harness, LaunchRequest, Running
 from qoqpit.kernel.places import PLACES, Attachment, Place, TerminalInfo
 from qoqpit.testing.harnesses import take, to_the_end, until
+from tests.chats import changes, subscribed
 from tests.codex import PLUGIN, codex, stand_in
 from tests.places import kernel_place, own_tmux
 
@@ -277,6 +278,47 @@ async def test_a_session_is_created_messaged_stopped_resumed_and_ended_through_t
     ]
     assert usage["tokens"]["input"] == 120
     assert machine.digest() == before
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r\n"], ids=["lf", "crlf"])
+async def test_a_recorded_codex_turn_clears_its_waiting_message_after_one_enter(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, line_break: str
+) -> None:
+    key_log = machine.work / "keys.hex"
+    monkeypatch.setenv("QOQPIT_FIXTURE_UNFRAMED_KEYS", str(key_log))
+    expected = "First line\n  Indented second line"
+    text = expected.replace("\n", line_break)
+    kernel = Kernel(machine.data)
+    async with kernel.running():
+        harness: Any = kernel.contributions.of(HARNESSES)["codex"].implementation
+        harness.timing = type(harness.timing)(check=0.1, find=FIND_TIMEOUT)
+        session = await call(
+            kernel,
+            "kernel.sessions.create",
+            harness="codex",
+            place="local",
+            folder=str(machine.work),
+        )
+        id = session["id"]
+        connection = subscribed(kernel)
+        sent = await call(kernel, "kernel.sessions.send", id=id, text=text)
+        assert await chat(kernel, id, 2, messages_only=True) == [
+            ("person", expected),
+            ("agent", f"Echo: {expected}"),
+        ]
+        page = await call(kernel, "kernel.sessions.chat", id=id)
+        notices = changes(connection)
+
+    waiting = sent["event"]
+    assert (sent["delivery"], waiting["waiting"], waiting["text"]) == ("delivered", True, text)
+    assert [bytes.fromhex(line) for line in key_log.read_text().splitlines()] == [
+        b"\x1b[200~" + expected.encode() + b"\x1b[201~",
+        b"\n",
+    ]
+    assert page["waiting"] == []
+    assert [notice["replaces"] for notice in notices if notice["replaces"] is not None] == [
+        waiting["id"]
+    ]
 
 
 async def test_an_unframed_codex_takes_queued_chat_messages_in_order_after_approval(

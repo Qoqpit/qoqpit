@@ -162,6 +162,54 @@ async def test_identical_messages_from_two_senders_keep_their_senders_in_order()
     ]
 
 
+async def test_line_endings_preserve_sender_order_and_spaces_still_distinguish_messages() -> None:
+    harness = FakeHarness()
+    async with running(None, harness, FakePlace()) as kernel:
+        session, other = await create(kernel), await create(kernel)
+        agent = harness.session(session["id"])
+        agent.play(Takes("Start."))
+        await anyio.wait_all_tasks_blocked()
+
+        lf, crlf = "Check scope\nSave  result.", "Check scope\r\nSave  result."
+        first = await send(kernel, session["id"], crlf, from_session=other["id"])
+        second = await send(kernel, session["id"], lf)
+        distinct = await send(
+            kernel, session["id"], "Check scope\r\nSave result.", from_session=other["id"]
+        )
+        assert (await chat(kernel, session["id"]))["waiting"] == [
+            first["event"],
+            second["event"],
+            distinct["event"],
+        ]
+        connection = subscribed(kernel)
+
+        agent.play(Finishes(), Takes(lf))
+        await anyio.wait_all_tasks_blocked()
+        confirmed = await chat(kernel, session["id"])
+        agent.play(Takes(crlf), Takes(lf))
+        await anyio.wait_all_tasks_blocked()
+        page = await chat(kernel, session["id"])
+
+    sender = {"kind": "session", "session": other["id"]}
+    assert confirmed["events"][-1]["sender"] == sender
+    assert confirmed["events"][-1]["uncertain"] is False
+    assert confirmed["waiting"] == [second["event"], distinct["event"]]
+    assert page["waiting"] == [distinct["event"]]
+    assert [
+        (event["text"], event["sender"], event["uncertain"]) for event in page["events"][1:]
+    ] == [
+        (lf, sender, True),
+        (crlf, {"kind": "person", "session": None}, True),
+        (lf, {"kind": "person", "session": None}, True),
+    ]
+    received = changes(connection)
+    assert [change["replaces"] for change in received if change["replaces"] is not None] == [
+        first["event"]["id"],
+        second["event"]["id"],
+    ]
+    assert received[-1]["replaces"] is None
+
+
 async def test_a_message_typed_into_the_terminal_next_to_its_twin_is_marked_uncertain() -> None:
     harness = FakeHarness()
     async with running(None, harness, FakePlace()) as kernel:

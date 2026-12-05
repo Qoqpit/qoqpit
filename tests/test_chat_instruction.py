@@ -15,7 +15,7 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.voice import BRIEF as VOICE_BRIEF
 from qoqpit.testing.fake_harness import Ends, FakeHarness, Finishes, Says, Takes
 from qoqpit.testing.places import FakePlace
-from tests.chats import chat, send, texts, usage
+from tests.chats import changes, chat, send, subscribed, texts, usage
 from tests.messages import key, message, place
 from tests.sessions import create, refusal, running
 
@@ -42,6 +42,28 @@ async def test_the_agent_gets_the_instruction_and_the_chat_shows_only_the_words(
     assert page["events"][0]["sender"]["kind"] == "person"
     assert page["waiting"] == []
     assert plain["event"]["text"] == "And now?"
+
+
+async def test_a_normalized_turn_keeps_the_message_and_hides_its_multiline_instruction() -> None:
+    harness = FakeHarness()
+    text = "First line\r\n  Second line"
+    instruction = "[Read this.\r\nThen answer.]"
+    async with running(None, harness, FakePlace()) as kernel:
+        session = await create(kernel)
+        connection = subscribed(kernel)
+        sent = await send(kernel, session["id"], text, instruction=instruction)
+        harness.session(session["id"]).play(
+            Takes("First line\r\n  Second line\n\n[Read this.\nThen answer.]")
+        )
+        await anyio.wait_all_tasks_blocked()
+        page = await chat(kernel, session["id"])
+
+    assert harness.session(session["id"]).received == [f"{text}\n\n{instruction}"]
+    assert page["waiting"] == []
+    (event,) = page["events"]
+    assert (event["text"], event["sender"]["kind"]) == (text, "person")
+    _, confirmed = changes(connection)
+    assert confirmed["replaces"] == sent["event"]["id"]
 
 
 async def test_a_waiting_message_keeps_its_words_and_binding_after_a_restart(

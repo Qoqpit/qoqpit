@@ -96,7 +96,7 @@ class Chat:
         run: list[ChatEvent] = []
         for id in reversed(self.taken):
             event = self.events[self.index[id]]
-            if self.kept.given(event).strip() != text:
+            if _line_endings(self.kept.given(event)).strip() != text:
                 break
             run.append(event)
         return run[::-1]
@@ -221,11 +221,13 @@ class Chats:
         return [(result, None)]
 
     async def _message(self, id: str, chat: Chat, event: ConversationEvent) -> list[Change]:
-        kept, text = chat.kept, event.text.strip()
+        kept, text = chat.kept, _line_endings(event.text).strip()
         sender, replaces = kept.senders.get(event.id), None
         given = kept.given
-        waiting = next((w for w in kept.waiting if given(w).strip() == text), None)
-        waiting = waiting or next((w for w in kept.expected if given(w).strip() == text), None)
+        waiting = next((w for w in kept.waiting if _line_endings(given(w)).strip() == text), None)
+        waiting = waiting or next(
+            (w for w in kept.expected if _line_endings(given(w)).strip() == text), None
+        )
         if sender is None and waiting is not None:
             sender, replaces = waiting.sender, waiting.id
             await self._keep(id, chat, _taken(kept, waiting, event.id))
@@ -359,8 +361,21 @@ def _taken(kept: Kept, waiting: ChatEvent, event: str) -> Kept:
     return kept.model_copy(update=update)
 
 
+def _line_endings(text: str) -> str:
+    return text.replace("\r\n", "\n")
+
+
 def _without(text: str, instruction: str | None) -> str:
     """A message's text as the person wrote it, without the instruction given after it."""
-    if instruction is None or not text.rstrip().endswith(instruction):
+    if instruction is None:
         return text
-    return text.rstrip().removesuffix(instruction).rstrip()
+    trimmed = text.rstrip()
+    suffix = _line_endings(instruction.rstrip())
+    if not _line_endings(trimmed).endswith(suffix):
+        return text
+    # Find the start of the instruction in the original text to keep its line endings.
+    prefix = trimmed.rsplit("\n", suffix.count("\n"))[0]
+    first, separator, _ = suffix.partition("\n")
+    if separator:
+        prefix = prefix.removesuffix("\r")
+    return prefix.removesuffix(first).rstrip()
