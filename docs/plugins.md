@@ -439,3 +439,17 @@ class TestMyPlace(PlaceContract):
 ```
 
 `FakePlace` from `qoqpit.testing.places` is a place in memory for testing code that uses a place: its terminals echo what is typed, `run` knows `echo`, `sleep`, `true` and `false` and keeps each command in `runs`, and a test gives it files with `write_file`, `append_file` and `replace_file`. A test of a real place starts its tmux, or anything else, only in the test's temporary folder.
+
+### Optional place lifecycle
+
+A cloud place supplies the `ManagedPlace` protocol in addition to `Place`. Its
+`machine` snapshot gives the phase, when it changed, and whether the kernel's
+location protects it from stop and delete. The lifecycle `change` method is
+separate from `Place.start`, which starts a terminal. Place reads and connections
+must leave the machine powered off when it is stopped.
+
+Register the factory under `[contributes.lifecycle-providers]` and contribute it
+as `LIFECYCLE_PROVIDERS`. The provider's `create` names a new place and registers
+it under `PLACES` as soon as the provider gives it an ID. Call
+`plugin.phase_changed(place)` when the place appears or changes phase. Use
+`LifecycleContract` from `qoqpit.testing.place_lifecycle` alongside `PlaceContract`.

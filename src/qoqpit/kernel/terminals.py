@@ -23,6 +23,7 @@ from qoqpit.kernel.api.table import (
     RpcError,
 )
 from qoqpit.kernel.kinds import Contributions
+from qoqpit.kernel.place_lifecycle import ManagedPlace
 from qoqpit.kernel.places import (
     PLACES,
     Attachment,
@@ -254,7 +255,13 @@ class Terminals:
 
     async def _read_place(self, place: Place) -> tuple[PlaceEntry, list[TerminalEntry]]:
         def unreachable(reason: str | None) -> tuple[PlaceEntry, list[TerminalEntry]]:
-            entry = PlaceEntry(id=place.id, name=place.name, reachable=False, reason=reason)
+            entry = PlaceEntry(
+                id=place.id,
+                name=place.name,
+                reachable=False,
+                reason=reason,
+                machine=place.machine if isinstance(place, ManagedPlace) else None,
+            )
             return entry, []
 
         try:
@@ -270,7 +277,12 @@ class Terminals:
         except Exception as failure:  # noqa: BLE001 - one broken place must not hide the others
             log.warning("place %s failed to list its terminals: %r", place.id, failure)
             return unreachable(f"failed: {failure}")
-        entry = PlaceEntry(id=place.id, name=place.name, reachable=True)
+        entry = PlaceEntry(
+            id=place.id,
+            name=place.name,
+            reachable=True,
+            machine=place.machine if isinstance(place, ManagedPlace) else None,
+        )
         terminals = [
             TerminalEntry(
                 place=place.id, name=t.name, alive=t.alive, width=t.width, height=t.height

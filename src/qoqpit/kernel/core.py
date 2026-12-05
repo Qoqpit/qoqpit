@@ -35,6 +35,9 @@ from qoqpit.kernel.model_sources import MODEL_SOURCES, OwnLogin
 from qoqpit.kernel.note_methods import declare as declare_notes
 from qoqpit.kernel.notes import COMMAND as NOTE_COMMAND
 from qoqpit.kernel.notes import Notes
+from qoqpit.kernel.place_lifecycle import ManagedPlace
+from qoqpit.kernel.place_methods import PHASE_CHANGED, phase_changed, phase_of
+from qoqpit.kernel.place_methods import declare as declare_places
 from qoqpit.kernel.places import PlaceState
 from qoqpit.kernel.plugin_cleanup import close_callbacks
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
@@ -234,6 +237,10 @@ class Kernel:
             if record.place == id and record.ended is None:
                 self.events.publish(SESSIONS_CHANGED, self.sessions.info(record.id))
 
+    def phase_changed(self, place: ManagedPlace) -> None:
+        self.events.publish(PHASE_CHANGED, phase_of(place))
+        phase_changed(self.sessions, place)
+
     async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
         """Call a method in-process, as a client would; raise `RpcError` on an error."""
         request = {"jsonrpc": "2.0", "id": 0, "method": method, "params": params or {}}
@@ -249,6 +256,7 @@ class Kernel:
         self._declare_settings()
         declare_agent_kinds(self.table.namespace("kernel"), self.agent_kinds)
         self._declare_harnesses()
+        declare_places(self.table.namespace("kernel"), self.contributions, self.sessions)
         self.terminals.declare(self.table.namespace("kernel"))
         declare_sessions(self.table.namespace("kernel"), self.sessions, self.usage)
         declare_usage(

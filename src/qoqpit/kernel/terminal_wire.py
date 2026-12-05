@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BeforeValidator, Field, PlainSerializer, WithJsonSchema
 
 from qoqpit.kernel.api.table import ApiModel, RpcError
+from qoqpit.kernel.place_lifecycle import MachineState
 from qoqpit.kernel.places import (
     MAX_SIZE,
     TERMINAL_NAME,
@@ -62,6 +63,7 @@ class PlaceEntry(ApiModel):
     name: str
     reachable: bool
     reason: str | None = None
+    machine: MachineState | None = None
 
 
 class TerminalList(ApiModel):

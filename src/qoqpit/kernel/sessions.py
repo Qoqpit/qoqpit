@@ -1,17 +1,4 @@
-"""Sessions: one agent, in one harness, in one place, remembered across kernel restarts.
-
-A session's record lives in `sessions.json` of the data directory, written whole and
-atomically on every change. While the kernel runs, each session whose agent runs is
-open in its harness, which gives its state. The kernel adds `starting`, while it
-launches the agent, `interrupted`, when its agent is known to have stopped, and
-`unknown`, when it cannot tell, for a place or a harness that does not answer. A session
-is resumed into its own conversation, never into one another agent runs or may run; an
-unknown agent is looked for again, never launched twice nor ended for a resume. A
-session is recorded as ended only once its agent's end is confirmed.
-
-Every launch runs in a terminal of its place when the harness declares one; a harness
-without a terminal is opened as it is, since places have no other way to run a program.
-"""
+"""Sessions and their durable records, supervised while the kernel runs."""
 
 import logging
 from collections.abc import AsyncIterator, Callable
@@ -39,6 +26,7 @@ from qoqpit.kernel.harnesses import (
     SourceLaunch,
 )
 from qoqpit.kernel.kinds import Contributions
+from qoqpit.kernel.place_lifecycle import OFFLINE, machine_state
 from qoqpit.kernel.places import Place, PlaceError, TerminalNotFoundError
 from qoqpit.kernel.session_end import discard, end_agent
 from qoqpit.kernel.session_kinds import KindSnapshot, SessionKinds
@@ -138,8 +126,12 @@ class Sessions:
         since, reason, waiting_for = record.active, None, None
         live = self.live.get(id)
         place = self.sources.place_states.get(record.place)
+        machine = machine_state(self.contributions, record.place)
         if record.ended is not None:
             state, since = "ended", record.ended
+        elif machine is not None and machine.phase != "running":
+            state = "interrupted" if machine.phase in OFFLINE else "unknown"
+            since, reason = machine.since, f"the machine is {machine.phase}"
         elif id in self.starting:
             state = "starting"
         elif live is not None and live.state.activity == "ended":
@@ -179,8 +171,10 @@ class Sessions:
         if harness_id is None:
             raise RpcError(INVALID_PARAMS, "No harness: name one, or a kind that names one")
         harness, place = self.sources.harness(harness_id), self.sources.place(params.place)
+        self.sources.require_place_running(place.id)
         choice = await self.sources.choose(harness, place.id, params.source, params.model)
         async with self._lock:
+            self.sources.require_place_running(place.id)
             moment = now()
             record = SessionRecord(
                 id=uuid4().hex,
@@ -336,6 +330,9 @@ class Sessions:
             self.reasons[record.id] = (available, now())
             return
         harness, place = available
+        if self.sources.offline(place):
+            self.stopped.add(record.id)
+            return
         if record.launch is None:
             self.reasons[record.id] = ("the agent never started", now())
             self.stopped.add(record.id)
@@ -356,7 +353,7 @@ class Sessions:
         return any(t.name == record.terminal and t.alive for t in await place.terminals())
 
     def _running(self, id: str) -> Live:
-        self.record(id)
+        self.sources.require_place_running(self.record(id).place)
         if (live := self.live.get(id)) is None:
             raise refused("the session's agent is not running", id=id)
         return live
@@ -407,10 +404,12 @@ class Sessions:
     async def resume(self, id: str) -> SessionInfo:
         """Launch the session's agent again into its conversation, or follow it again
         when it still runs."""
+        self.sources.require_place_running(self.record(id).place)
         if await self._look_again(self.record(id)):
             return self.info(id)
         async with self._lock:
             record = self.record(id)
+            self.sources.require_place_running(record.place)
             harness, place = self._resumable(record)
             self.starting.add(id)
         self._changed(id)

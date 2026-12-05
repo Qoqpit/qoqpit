@@ -24,6 +24,7 @@ from qoqpit.kernel.api.table import API_VERSION, NAMESPACE, ApiModel, H, Topic
 from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.model_sources import MODEL_SOURCES
+from qoqpit.kernel.place_lifecycle import LIFECYCLE_PROVIDERS, ManagedPlace
 from qoqpit.kernel.places import PLACES, PlaceState
 from qoqpit.kernel.plugin_cleanup import close_callbacks
 from qoqpit.kernel.screens import SCREENS, SITE
@@ -38,9 +39,9 @@ MANIFEST = "plugin.toml"
 BUILT_IN = Path(__file__).parents[1] / "plugins"
 RESERVED = {"kernel", "rpc"}
 ENABLED = "enabled"
-"""The setting `<plugin id>.enabled`, kept by the kernel: whether the plugin starts enabled."""
 KINDS: dict[str, Kind[Any]] = {
-    kind.name: kind for kind in (AGENT_KINDS, PLACES, HARNESSES, MODEL_SOURCES, SCREENS)
+    kind.name: kind
+    for kind in (AGENT_KINDS, PLACES, LIFECYCLE_PROVIDERS, HARNESSES, MODEL_SOURCES, SCREENS)
 }
 
 State = Literal["enabled", "disabled", "failed"]
@@ -229,8 +230,6 @@ class Plugin:
         self.closers: list[Callable[[], Awaitable[None]]] = []
 
     def method(self, name: str) -> Callable[[H], H]:
-        """Declare the method `<plugin id>.<name>`, like `MethodTable.namespace().method`."""
-
         def declare(handler: H) -> H:
             self._namespace.method(name)(handler)
             self.methods.append(f"{self.id}.{name}")
@@ -254,7 +253,6 @@ class Plugin:
         self.contributions.append((kind, id))
 
     async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
-        """Call a method of the public API, the kernel's or another plugin's."""
         return await self._kernel.call(method, params)
 
     def setting[T: (bool, int, float, str)](self, setting: Setting[T]) -> Setting[T]:
@@ -292,6 +290,9 @@ class Plugin:
 
     def place_changed(self, id: str, state: PlaceState) -> None:
         self._kernel.place_changed(id, state)
+
+    def phase_changed(self, place: ManagedPlace) -> None:
+        self._kernel.phase_changed(place)
 
     async def close(self) -> None:
         await close_callbacks(self.id, self.closers)

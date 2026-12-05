@@ -29,6 +29,7 @@ from qoqpit.kernel.places import (
     CommandResult,
     Place,
     PlaceState,
+    PlaceUnreachableError,
     TerminalExistsError,
     TerminalInfo,
     TerminalNotFoundError,
@@ -103,7 +104,12 @@ class FakePlace:
     async def state(self) -> PlaceState:
         return self.reachable
 
+    def _require_reachable(self) -> None:
+        if not self.reachable.reachable:
+            raise PlaceUnreachableError(self.reachable.reason or "the place is unreachable")
+
     async def start(self, spec: TerminalSpec) -> TerminalInfo:
+        self._require_reachable()
         if spec.name in self.terminals_by_name:
             raise TerminalExistsError(spec.name)
         info = TerminalInfo(
@@ -113,11 +119,13 @@ class FakePlace:
         return info
 
     async def terminals(self) -> list[TerminalInfo]:
+        self._require_reachable()
         return [self.terminals_by_name[name].info for name in sorted(self.terminals_by_name)]
 
     def attach(self, name: str) -> AbstractAsyncContextManager[Attachment]:
         @asynccontextmanager
         async def attached() -> AsyncIterator[Attachment]:
+            self._require_reachable()
             terminal = self.terminals_by_name.get(name)
             if terminal is None:
                 raise TerminalNotFoundError(name)
@@ -131,6 +139,7 @@ class FakePlace:
         return attached()
 
     async def end(self, name: str) -> None:
+        self._require_reachable()
         terminal = self.terminals_by_name.pop(name, None)
         if terminal is None:
             raise TerminalNotFoundError(name)
@@ -140,6 +149,7 @@ class FakePlace:
     async def run(
         self, command: Sequence[str], time_limit: float, folder: str | None = None
     ) -> CommandResult:
+        self._require_reachable()
         self.runs.append((tuple(command), folder))
         program, *arguments = command
         if program == "echo":
@@ -176,6 +186,7 @@ class FakePlace:
         return folder
 
     async def discard(self, launch: str) -> None:
+        self._require_reachable()
         launch_files(launch, {}, ())
         prefix = f"{self.LAUNCHES}/{launch}/"
         for path in [path for path in self.files if path.startswith(prefix)]:
@@ -183,6 +194,7 @@ class FakePlace:
             self.modes.pop(path, None)
 
     async def read_file(self, path: str) -> bytes:
+        self._require_reachable()
         file = self.files.get(path)
         if file is None:
             raise FileNotFoundError(path)
@@ -193,6 +205,7 @@ class FakePlace:
         offset = len(current.data) if current is not None and not from_start else 0
         pending = b""
         while True:
+            self._require_reachable()
             file = self.files.get(path)
             if file is not current or (file is not None and len(file.data) < offset):
                 current, offset, pending = file, 0, b""

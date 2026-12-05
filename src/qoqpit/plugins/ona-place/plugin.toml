@@ -1,0 +1,9 @@
+id = "ona-place"
+name = "Ona places"
+version = "0.1.0"
+api = "v1"
+description = "Linux environments managed through a dedicated Ona CLI configuration."
+module = "plugin.py"
+
+[contributes.places]
+[contributes.lifecycle-providers]

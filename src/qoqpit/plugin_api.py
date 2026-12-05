@@ -25,6 +25,17 @@ from qoqpit.kernel.harnesses import (
     WaitingFor,
 )
 from qoqpit.kernel.model_sources import MODEL_SOURCES, ModelSource, SourceCheck
+from qoqpit.kernel.place_lifecycle import (
+    LIFECYCLE_PROVIDERS,
+    Action,
+    LifecycleError,
+    LifecycleProvider,
+    MachineDescription,
+    MachineState,
+    ManagedPlace,
+    Phase,
+    ProviderInfo,
+)
 from qoqpit.kernel.places import (
     PLACES,
     Attachment,
@@ -45,14 +56,18 @@ from qoqpit.kernel.plugins import Plugin
 from qoqpit.kernel.prices import Rates
 from qoqpit.kernel.screens import SCREENS, Screen
 from qoqpit.kernel.settings import Setting
+from qoqpit.kernel.ssh_place import SSH_OPTIONS, SshEndpoint, SshPlace, ssh_identity, ssh_worker
 from qoqpit.kernel.tmux import TmuxAttachment, TmuxError
 
 __all__ = [
     "AGENT_KINDS",
     "HARNESSES",
+    "LIFECYCLE_PROVIDERS",
     "MODEL_SOURCES",
     "PLACES",
     "SCREENS",
+    "SSH_OPTIONS",
+    "Action",
     "Activity",
     "AgentKind",
     "AgentState",
@@ -69,17 +84,24 @@ __all__ = [
     "HarnessSession",
     "Launch",
     "LaunchRequest",
+    "LifecycleError",
+    "LifecycleProvider",
     "Login",
     "LoginPlace",
     "LoginTransfer",
+    "MachineDescription",
+    "MachineState",
+    "ManagedPlace",
     "Model",
     "ModelSource",
     "NoParams",
+    "Phase",
     "Place",
     "PlaceError",
     "PlaceState",
     "PlaceUnreachableError",
     "Plugin",
+    "ProviderInfo",
     "Rates",
     "RpcError",
     "Running",
@@ -89,6 +111,8 @@ __all__ = [
     "Setting",
     "SourceCheck",
     "SourceLaunch",
+    "SshEndpoint",
+    "SshPlace",
     "TerminalExistsError",
     "TerminalInfo",
     "TerminalNotFoundError",
@@ -98,4 +122,6 @@ __all__ = [
     "Usage",
     "WaitingFor",
     "launch_files",
+    "ssh_identity",
+    "ssh_worker",
 ]

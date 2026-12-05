@@ -474,6 +474,54 @@
         "title": "ChatRead",
         "type": "object"
       },
+      "CreatePlace": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Options",
+            "type": "object"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "provider"
+        ],
+        "title": "CreatePlace",
+        "type": "object"
+      },
+      "DeletePlace": {
+        "additionalProperties": false,
+        "properties": {
+          "endSessions": {
+            "default": false,
+            "title": "Endsessions",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "DeletePlace",
+        "type": "object"
+      },
       "HarnessInfo": {
         "additionalProperties": false,
         "properties": {
@@ -556,6 +604,39 @@
           "apiVersion"
         ],
         "title": "KernelInfo",
+        "type": "object"
+      },
+      "MachineState": {
+        "additionalProperties": false,
+        "properties": {
+          "phase": {
+            "enum": [
+              "starting",
+              "running",
+              "stopping",
+              "stopped",
+              "deleting",
+              "gone"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "protected": {
+            "title": "Protected",
+            "type": "boolean"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phase",
+          "since",
+          "protected"
+        ],
+        "title": "MachineState",
         "type": "object"
       },
       "Message": {
@@ -1663,6 +1744,17 @@
             "title": "Id",
             "type": "string"
           },
+          "machine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MachineState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -1690,6 +1782,43 @@
           "reachable"
         ],
         "title": "PlaceEntry",
+        "type": "object"
+      },
+      "PlaceID": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "PlaceID",
+        "type": "object"
+      },
+      "PlacePhase": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "machine": {
+            "$ref": "#/components/schemas/MachineState"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "machine"
+        ],
+        "title": "PlacePhase",
         "type": "object"
       },
       "PluginId": {
@@ -1831,6 +1960,66 @@
           "source"
         ],
         "title": "PriceInfo",
+        "type": "object"
+      },
+      "ProviderInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "account"
+        ],
+        "title": "ProviderInfo",
+        "type": "object"
+      },
+      "Providers": {
+        "additionalProperties": false,
+        "properties": {
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderInfo"
+            },
+            "title": "Providers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "providers"
+        ],
+        "title": "Providers",
         "type": "object"
       },
       "Rates": {
@@ -3832,6 +4021,154 @@
       "summary": "Publish a kernel.ping event."
     },
     {
+      "name": "kernel.places.create",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        {
+          "name": "options",
+          "required": false,
+          "schema": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Options",
+            "type": "object"
+          }
+        },
+        {
+          "name": "provider",
+          "required": true,
+          "schema": {
+            "title": "Provider",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PlacePhase"
+        }
+      },
+      "summary": "Create a machine using a lifecycle provider."
+    },
+    {
+      "name": "kernel.places.delete",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "endSessions",
+          "required": false,
+          "schema": {
+            "default": false,
+            "title": "Endsessions",
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PlacePhase"
+        }
+      },
+      "summary": "Request deletion of a machine, ending active sessions only if requested."
+    },
+    {
+      "name": "kernel.places.phase",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PlacePhase"
+        }
+      },
+      "summary": "Read a machine's lifecycle phase without connecting to it."
+    },
+    {
+      "name": "kernel.places.providers",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Providers"
+        }
+      },
+      "summary": "The configured lifecycle providers and the accounts they act as."
+    },
+    {
+      "name": "kernel.places.start",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PlacePhase"
+        }
+      },
+      "summary": "Request that a machine start. The SSH connection may take longer."
+    },
+    {
+      "name": "kernel.places.stop",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PlacePhase"
+        }
+      },
+      "summary": "Request that a machine stop, keeping its sessions for explicit resumption."
+    },
+    {
       "name": "kernel.plugins.disable",
       "paramStructure": "by-name",
       "params": [
@@ -4969,6 +5306,13 @@
           "$ref": "#/components/schemas/Ping"
         },
         "summary": "Published by kernel.ping; for testing clients."
+      },
+      {
+        "name": "kernel.places.phase.changed",
+        "payload": {
+          "$ref": "#/components/schemas/PlacePhase"
+        },
+        "summary": "A machine appeared or changed phase."
       },
       {
         "name": "kernel.plugins.changed",

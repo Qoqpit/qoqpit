@@ -10,6 +10,7 @@ from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, Namespace, RpcErro
 from qoqpit.kernel.harnesses import FILES, HARNESSES, Harness, SourceLaunch
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.model_sources import MODEL_SOURCES, OWN_LOGIN, ModelSource, SourceCheck
+from qoqpit.kernel.place_lifecycle import OFFLINE, ManagedPlace, machine_state
 from qoqpit.kernel.places import PLACES, Place, PlaceState, SecretPlace
 from qoqpit.kernel.prices import PriceSource, Table
 from qoqpit.kernel.session_logins import CarryLogin, select_login
@@ -73,6 +74,8 @@ class SessionSources:
     settings: Settings
     place_states: dict[str, tuple[PlaceState, datetime]] = field(default_factory=dict)
 
+    changing: set[str] = field(default_factory=set)
+
     def __post_init__(self) -> None:
         self.default_source = self.settings.declare("kernel", SOURCE)
         self.default_model = self.settings.declare("kernel", MODEL)
@@ -92,6 +95,16 @@ class SessionSources:
         if contribution is None:
             raise RpcError(INVALID_PARAMS, "Unknown place", {"place": id})
         return contribution.implementation
+
+    def require_place_running(self, id: str) -> None:
+        if id in self.changing:
+            raise refused("a lifecycle operation is in progress", place=id)
+        machine = machine_state(self.contributions, id)
+        if machine is not None and machine.phase != "running":
+            raise refused(f"the machine is {machine.phase}", place=id)
+
+    def offline(self, place: Place) -> bool:
+        return isinstance(place, ManagedPlace) and place.machine.phase in OFFLINE
 
     def available(self, record: SessionRecord) -> tuple[Harness, Place] | str:
         """The session's harness and place, or why one of them is not available."""
