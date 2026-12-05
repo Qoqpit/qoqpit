@@ -4,9 +4,13 @@ import asyncio
 import gc
 import os
 import signal
+import socket
 import stat
+import sys
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import anyio
@@ -145,29 +149,44 @@ async def test_without_a_data_directory_the_place_is_unreachable() -> None:
         await place.terminals()
 
 
+def observe_spawn(
+    monkeypatch: pytest.MonkeyPatch,
+    observe: Callable[[tuple[str, ...], asyncio.subprocess.Process], Awaitable[None]],
+) -> None:
+    loop = asyncio.get_running_loop()
+    spawn = loop.subprocess_exec
+
+    async def capture(
+        factory: Callable[[], asyncio.SubprocessProtocol], *args: str, **options: Any
+    ) -> tuple[asyncio.SubprocessTransport, asyncio.SubprocessProtocol]:
+        transport, protocol = await spawn(factory, *args, **options)
+        await observe(args, asyncio.subprocess.Process(transport, protocol, loop))
+        return transport, protocol
+
+    monkeypatch.setattr(loop, "subprocess_exec", capture)
+
+
 def observe_command(
     monkeypatch: pytest.MonkeyPatch, stage: str, started: asyncio.Event, release: asyncio.Event
 ) -> list[asyncio.subprocess.Process]:
     captured: list[asyncio.subprocess.Process] = []
-    spawn = asyncio.create_subprocess_exec
+    communicate = asyncio.subprocess.Process.communicate
 
-    async def capture(*args: str, **options: Any) -> asyncio.subprocess.Process:
-        process = await spawn(*args, **options)
+    async def capture(_: tuple[str, ...], process: asyncio.subprocess.Process) -> None:
         captured.append(process)
         if stage == "starting":
             started.set()
             await release.wait()
-        else:
-            communicate = process.communicate
 
-            async def seen(data: bytes | None = None) -> tuple[bytes, bytes]:
-                started.set()
-                return await communicate(data)
+    async def seen(
+        process: asyncio.subprocess.Process, data: bytes | None = None
+    ) -> tuple[bytes, bytes]:
+        if stage == "running" and any(found.pid == process.pid for found in captured):
+            started.set()
+        return await communicate(process, data)
 
-            monkeypatch.setattr(process, "communicate", seen)
-        return process
-
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", capture)
+    observe_spawn(monkeypatch, capture)
+    monkeypatch.setattr(asyncio.subprocess.Process, "communicate", seen)
     return captured
 
 
@@ -197,6 +216,58 @@ async def test_a_cancelled_command_reaps_the_process_and_closes_its_pipes(
                 if process.returncode is None:
                     os.killpg(process.pid, signal.SIGKILL)
                     await process.communicate()
+
+
+@pytest.mark.parametrize("stop", ["cancel", "cancel twice", "timeout"])
+async def test_stopping_a_command_returns_while_another_process_holds_its_output(stop: str) -> None:
+    place: Place = await kernel_place(None)
+    hand_off = (
+        "import os, socket, sys, time\n"
+        "with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:\n"
+        "    sender.connect(sys.argv[1])\n"
+        "    socket.send_fds(sender, [str(os.getpid()).encode()], [1])\n"
+        "time.sleep(30)\n"
+    )
+    with (
+        TemporaryDirectory(dir="/tmp", prefix="qoqpit-output-") as folder,
+        socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as receiver,
+    ):
+        address = str(Path(folder) / "output.sock")
+        receiver.bind(address)
+        receiver.settimeout(WAIT)
+        command = [sys.executable, "-c", hand_off, address]
+        calling = asyncio.create_task(place.run(command, time_limit=1 if stop == "timeout" else 30))
+        received: list[int] = []
+        try:
+            data, received, _, _ = await anyio.to_thread.run_sync(socket.recv_fds, receiver, 32, 1)
+            (writer,) = received
+            pid = int(data)
+            if stop != "timeout":
+                assert calling.cancel("cancel command with shared output")
+            if stop == "cancel twice":
+                await asyncio.sleep(0)
+                assert calling.cancel("a later cancellation")
+            done, _ = await asyncio.wait((calling,), timeout=2)
+            with pytest.raises(ProcessLookupError):
+                os.kill(pid, 0)
+            os.fstat(writer)
+            assert done == {calling}, "shutdown waited on stdout after the client was reaped"
+            with pytest.raises(BrokenPipeError):
+                os.write(writer, b"still open for writing")
+            if stop == "timeout":
+                assert (await calling).timed_out
+            else:
+                with pytest.raises(
+                    asyncio.CancelledError, match="cancel command with shared output"
+                ):
+                    await calling
+        finally:
+            for descriptor in received:
+                os.close(descriptor)
+            if not calling.done() and not calling.cancelling():
+                calling.cancel()
+            with suppress(asyncio.CancelledError):
+                await calling
 
 
 async def tmux_server_pid(socket: Path) -> int:
@@ -279,16 +350,13 @@ async def test_a_cancelled_attachment_reaps_its_tmux_client_and_keeps_the_termin
     with own_tmux(data):
         place: Place = await kernel_place(data)
         terminal = await place.start(TerminalSpec("kept", ["cat"]))
-        spawn = asyncio.create_subprocess_exec
         captured: list[asyncio.subprocess.Process] = []
 
-        async def capture(*args: str, **options: Any) -> asyncio.subprocess.Process:
-            process = await spawn(*args, **options)
+        async def capture(args: tuple[str, ...], process: asyncio.subprocess.Process) -> None:
             if "attach-session" in args:
                 captured.append(process)
-            return process
 
-        monkeypatch.setattr(asyncio, "create_subprocess_exec", capture)
+        observe_spawn(monkeypatch, capture)
         attached = anyio.Event()
         with anyio.fail_after(WAIT):
             try:

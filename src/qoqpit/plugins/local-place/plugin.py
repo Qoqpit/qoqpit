@@ -31,6 +31,7 @@ from collections.abc import AsyncIterator, Collection, Coroutine, Mapping, Seque
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from functools import partial
 from pathlib import Path, PurePosixPath
+from typing import Any
 from uuid import uuid4
 
 import anyio
@@ -54,6 +55,7 @@ from qoqpit.plugin_api import (
 TMUX = ("tmux", "-u", "-S", "tmux.sock")
 POLL = 0.1
 READ = 1 << 20
+DRAIN = 0.1
 HAND_OVER = (
     "import json, os, sys\n"
     "try:\n"
@@ -77,29 +79,91 @@ def environment() -> dict[str, str]:
     return env
 
 
-async def stop_command(process: asyncio.subprocess.Process, *, group: bool = False) -> None:
+class CommandStreams(asyncio.subprocess.SubprocessStreamProtocol):
+    """Track reaping separately from the stream protocol's pipe cleanup."""
+
+    def __init__(self, limit: int, loop: asyncio.AbstractEventLoop) -> None:
+        super().__init__(limit=limit, loop=loop)
+        self.reaped = asyncio.Event()
+        self.closed = asyncio.Event()
+
+    def process_exited(self) -> None:
+        super().process_exited()
+        self.reaped.set()
+
+    def connection_lost(self, exc: Exception | None) -> None:
+        super().connection_lost(exc)
+        self.closed.set()
+
+
+class Command(asyncio.subprocess.Process):
+    def __init__(
+        self,
+        transport: asyncio.SubprocessTransport,
+        streams: CommandStreams,
+        loop: asyncio.AbstractEventLoop,
+    ) -> None:
+        super().__init__(transport, streams, loop)
+        self.transport, self.streams = transport, streams
+
+
+async def spawn_command(*command: str, limit: int = 1 << 16, **options: Any) -> Command:
+    loop = asyncio.get_running_loop()
+    streams = CommandStreams(limit, loop)
+    inherited = {"stdin": None, "stdout": None, "stderr": None} | options
+    transport, _ = await loop.subprocess_exec(lambda: streams, *command, **inherited)
+    return Command(transport, streams, loop)
+
+
+async def stop_command(process: Command, *, group: bool = False) -> None:
+    with suppress(ProcessLookupError):
+        if group:
+            os.killpg(process.pid, signal.SIGKILL)
+        else:
+            process.kill()
+    try:
+        await process.streams.reaped.wait()
+        with anyio.move_on_after(DRAIN):
+            await process.communicate()
+    finally:
+        process.transport.close()
+    await process.streams.closed.wait()
+
+
+async def finish_command(
+    cleanup: Coroutine[object, object, None], *, cancelling: bool = False
+) -> None:
+    """Keep cleanup running even if the caller's task is cancelled again."""
+    stopped = asyncio.create_task(cleanup)
+    cancellation = None
     with anyio.CancelScope(shield=True):
-        with suppress(ProcessLookupError):
-            if group:
-                os.killpg(process.pid, signal.SIGKILL)
-            else:
-                process.kill()
-        await process.communicate()
+        while not stopped.done():
+            try:
+                await asyncio.shield(stopped)
+            except asyncio.CancelledError as error:
+                cancellation = cancellation or error
+        stopped.result()
+    if cancellation is not None and not cancelling:
+        raise cancellation
 
 
 async def start_command(
-    spawn: Coroutine[object, object, asyncio.subprocess.Process], *, group: bool = False
-) -> asyncio.subprocess.Process:
+    spawn: Coroutine[object, object, Command], *, group: bool = False
+) -> Command:
     starting = asyncio.create_task(spawn)
     try:
         return await asyncio.shield(starting)
     except asyncio.CancelledError:
-        with anyio.CancelScope(shield=True), suppress(OSError):
-            await stop_command(await starting, group=group)
+
+        async def stop_starting() -> None:
+            with suppress(OSError):
+                await stop_command(await starting, group=group)
+
+        await finish_command(stop_starting(), cancelling=True)
         raise
 
 
-async def close_attachment(process: asyncio.subprocess.Process) -> None:
+async def close_attachment(process: Command) -> None:
     if process.stdin is not None:
         process.stdin.close()
     try:
@@ -107,9 +171,9 @@ async def close_attachment(process: asyncio.subprocess.Process) -> None:
             async with asyncio.timeout(2):
                 await process.communicate()
     except TimeoutError:
-        await stop_command(process)
+        await finish_command(stop_command(process))
     except asyncio.CancelledError:
-        await stop_command(process)
+        await finish_command(stop_command(process), cancelling=True)
         raise
 
 
@@ -149,7 +213,7 @@ class LocalPlace:
 
     async def _tmux(self, *arguments: str) -> str:
         process = await start_command(
-            asyncio.create_subprocess_exec(
+            spawn_command(
                 *TMUX,
                 *arguments,
                 cwd=await self._folder(),
@@ -161,7 +225,7 @@ class LocalPlace:
         try:
             stdout, stderr = await process.communicate()
         except asyncio.CancelledError:
-            await stop_command(process)
+            await finish_command(stop_command(process), cancelling=True)
             raise
         if process.returncode != 0:
             raise TmuxError(stderr.decode(errors="replace").strip())
@@ -219,7 +283,7 @@ class LocalPlace:
             if name not in [terminal.name for terminal in await self.terminals()]:
                 raise TerminalNotFoundError(name)
             process = await start_command(
-                asyncio.create_subprocess_exec(
+                spawn_command(
                     *TMUX,
                     *("-C", "attach-session", "-t", f"={name}"),
                     cwd=await self._folder(),
@@ -259,7 +323,7 @@ class LocalPlace:
         self, command: Sequence[str], time_limit: float, folder: str | None = None
     ) -> CommandResult:
         process = await start_command(
-            asyncio.create_subprocess_exec(
+            spawn_command(
                 *command,
                 cwd=folder,
                 stdin=asyncio.subprocess.DEVNULL,
@@ -273,10 +337,10 @@ class LocalPlace:
             async with asyncio.timeout(time_limit):
                 stdout, stderr = await process.communicate()
         except TimeoutError:
-            await stop_command(process, group=True)
+            await finish_command(stop_command(process, group=True))
             return CommandResult(None, b"", b"", timed_out=True)
         except asyncio.CancelledError:
-            await stop_command(process, group=True)
+            await finish_command(stop_command(process, group=True), cancelling=True)
             raise
         return CommandResult(process.returncode, stdout, stderr, timed_out=False)
 
