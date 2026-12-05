@@ -84,14 +84,6 @@ def receive(websocket: WebSocketTestSession) -> Any:
     return json.loads(message["text"])
 
 
-def answer(websocket: WebSocketTestSession, id: int) -> Any:
-    """The response to request `id`, skipping notifications before it."""
-    while (message := receive(websocket)).get("id") != id:
-        pass
-    assert "error" not in message, message
-    return message["result"]
-
-
 class Watch:
     def __init__(self, websocket: WebSocketTestSession, case: Case) -> None:
         self.websocket = websocket
@@ -119,6 +111,13 @@ class Watch:
         while wanted not in self.output.decode("utf-8", "replace"):
             self._keep(receive(self.websocket))
         return self.output.decode("utf-8", "replace")
+
+    def answer(self, id: int) -> Any:
+        """The response to request `id`, keeping notifications that arrive first."""
+        while (message := receive(self.websocket)).get("id") != id:
+            self._keep(message)
+        assert "error" not in message, message
+        return message["result"]
 
 
 def test_a_client_starts_a_terminal_types_a_command_and_reads_its_output(
@@ -151,7 +150,7 @@ def test_a_client_that_watches_late_gets_the_screen_then_new_output(
         watch = Watch(late, case)
         assert case.shown in watch.screen.decode()
         late.send_json(request("kernel.terminals.send", typing(case, "echo later\r"), id=8))
-        answer(late, 8)
+        watch.answer(8)
 
         assert "later" in watch.until("later")
 
