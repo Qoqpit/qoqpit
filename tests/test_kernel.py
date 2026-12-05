@@ -5,12 +5,13 @@ import urllib.request
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import pytest
 from websockets.sync.client import connect
 
 from qoqpit.kernel.voice import BRIEF
-from tests.kernel import StartKernel
+from tests.kernel import StartKernel, free_port
 
 
 def outward_address() -> str | None:
@@ -50,6 +51,15 @@ def test_port_can_come_from_the_environment(start_kernel: StartKernel) -> None:
     kernel = start_kernel(port_variable=True)
 
     assert kernel.call("kernel.info")["result"]["name"] == "qoqpit"
+
+
+def test_free_port_retries_ports_the_browser_blocks() -> None:
+    with mock.patch.object(socket, "create_server") as create_server:
+        listener = create_server.return_value.__enter__.return_value
+        listener.getsockname.side_effect = [("127.0.0.1", port) for port in (4045, 10080, 4046)]
+        port = free_port()
+
+    assert port == 4046
 
 
 def test_listens_on_loopback_only(start_kernel: StartKernel) -> None:

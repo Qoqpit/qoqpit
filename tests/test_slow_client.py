@@ -13,6 +13,7 @@ import weakref
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
+from unittest import mock
 
 import anyio
 import pytest
@@ -23,6 +24,7 @@ from qoqpit.kernel.api import web
 from qoqpit.kernel.api.events import QUEUE, Connection, Outgoing
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.server import HOST, kernel_server
+from tests.kernel import free_listener
 
 pytestmark = pytest.mark.anyio
 
@@ -109,15 +111,38 @@ class SilentWebSocket:
 @asynccontextmanager
 async def serving(kernel: Kernel) -> AsyncIterator[int]:
     """The kernel's server on a free loopback port, for as long as the block runs."""
-    listening = socket.create_server((HOST, 0))
-    port: int = listening.getsockname()[1]
-    server = kernel_server(kernel, port)
-    async with anyio.create_task_group() as tasks:
-        tasks.start_soon(server.serve, [listening])
-        try:
-            yield port
-        finally:
-            server.should_exit = True
+    with free_listener() as (listening, port):
+        server = kernel_server(kernel, port)
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(server.serve, [listening])
+            try:
+                yield port
+            finally:
+                server.should_exit = True
+
+
+async def test_serving_passes_the_original_open_listener_to_the_server() -> None:
+    with (
+        mock.patch.object(socket, "create_server") as create_server,
+        mock.patch("tests.test_slow_client.kernel_server") as make_server,
+    ):
+        listener = create_server.return_value
+        listener.__enter__.return_value = listener
+        listener.getsockname.return_value = (HOST, 4046)
+
+        def check_listener(sockets: list[socket.socket]) -> None:
+            assert sockets == [listener]
+            listener.close.assert_not_called()
+            listener.__exit__.assert_not_called()
+
+        serve = mock.AsyncMock(side_effect=check_listener)
+        make_server.return_value.serve = serve
+        async with serving(Kernel()) as port:
+            pass
+
+    create_server.assert_called_once_with((HOST, 0))
+    serve.assert_awaited_once()
+    assert port == 4046
 
 
 class CountedQueue(asyncio.Queue[Outgoing]):
