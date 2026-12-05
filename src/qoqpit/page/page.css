@@ -144,6 +144,15 @@ button.icon.danger:hover:not(:disabled) { color: var(--danger); }
 .bar { display: flex; align-items: center; gap: var(--space-4); min-height: 49px; padding: var(--space-5) var(--space-7); border-bottom: 1px solid var(--line); }
 .bar h1 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-lg); text-overflow: ellipsis; white-space: nowrap; }
 .bar .segmented { align-self: center; }
+/* The chosen session's notes in the bar; one opens in the view "note". */
+.note-tabs { display: flex; flex: 0 1 auto; gap: var(--space-2); min-width: 0; overflow-x: auto; }
+.main:has(> .screen:not([hidden])) .note-tabs { display: none; }
+.note-tab { display: inline-flex; align-items: center; gap: var(--space-3); max-width: var(--note-tab-width); min-height: 26px; padding: 0 var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-pill); background: transparent; color: var(--text-muted); font-size: var(--text-sm); }
+.note-tab:hover { background: var(--hover); color: var(--text); }
+.note-tab[aria-current="true"] { border-color: transparent; background: var(--selected); color: var(--text); }
+.note-tab:focus-visible { outline: 2px solid var(--accent); }
+.note-tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-new { flex: none; width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--accent); }
 .workspace { flex: 1; min-height: 0; display: flex; }
 .chat { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 
@@ -171,7 +180,12 @@ button.icon.danger:hover:not(:disabled) { color: var(--danger); }
   font-size: var(--text-sm);
 }
 .terminal-notice button { min-height: 26px; padding: 0 var(--space-5); font-size: var(--text-sm); }
-.note { flex: 0 1 40%; min-width: 0; border-left: 1px solid var(--line); }
+/* The view "note": the open note beside the chat, in a frame of its own under its title. */
+.note { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); }
+.note-head { padding: var(--space-5) var(--space-9) var(--space-4); border-bottom: 1px solid var(--line); }
+.note-title { margin: 0; overflow: hidden; font-size: var(--text-lg); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.note-about { margin: var(--space-1) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+.note-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--surface); }
 .placeholder { max-width: 32em; margin: auto; padding: var(--space-9); color: var(--text-muted); text-align: center; }
 /* The view switch of the chosen session: its chat, its terminal, both, and the plugins'
    screens offered beside them. */

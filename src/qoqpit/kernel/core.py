@@ -32,6 +32,9 @@ from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.message_methods import declare as declare_messages
 from qoqpit.kernel.messages import Messages
 from qoqpit.kernel.model_sources import MODEL_SOURCES, OwnLogin
+from qoqpit.kernel.note_methods import declare as declare_notes
+from qoqpit.kernel.notes import COMMAND as NOTE_COMMAND
+from qoqpit.kernel.notes import Notes
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
 from qoqpit.kernel.prices import PriceSource
 from qoqpit.kernel.screens import declare as declare_screens
@@ -166,6 +169,8 @@ class Kernel:
         self.sessions.prepare = self.messages.prepare
         self.events.listen(SESSIONS_CHANGED, self.messages.session_changed)
         self.events.listen(CHAT_CHANGED, self.messages.chat_changed)
+        self.messages.commands[NOTE_COMMAND] = "note_command.py"
+        self.notes = Notes(data, self.sessions, self.messages, self.events.publish)
         folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])
         self.plugins = Plugins(self, folders)
         self.terminals = Terminals(
@@ -196,6 +201,7 @@ class Kernel:
         await self.start()
         await self.usage.load()
         await self.messages.load()
+        await self.notes.load()
         async with (
             self.sessions.running(),
             self.messages.running(),
@@ -230,6 +236,7 @@ class Kernel:
         )
         declare_chats(self.table.namespace("kernel"), self.sessions)
         declare_messages(self.table.namespace("kernel"), self.messages)
+        declare_notes(self.table.namespace("kernel"), self.notes)
         declare_sources(self.table.namespace("kernel"), self.sources)
         declare_screens(self.table.namespace("kernel"), self.contributions)
 

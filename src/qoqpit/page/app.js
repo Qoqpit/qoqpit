@@ -1,11 +1,13 @@
-// The page: the API client, the sidebar, the main area with its chat and terminal views,
-// the voice, the plugins' screens and the settings, put together.
+// The page: the API client, the sidebar, the main area with its chat, terminal and note
+// views, the voice, the plugins' screens and the settings, put together.
 
 import { KernelClient, apiAddress, deviceId, pageStorage } from './api.js';
 import { followAppearance } from './appearance.js';
 import { ChatView } from './chat.js';
 import { CHAT_TOPICS } from './chat-model.js';
 import { MainArea } from './main-area.js';
+import { NOTE_TOPICS } from './note-model.js';
+import { NotesView } from './notes.js';
 import { PluginList } from './plugin-list.js';
 import { LIMITS, ScreenHost, refusalError } from './screen-host.js';
 import { SCREEN_TOPICS, Screens } from './screens.js';
@@ -23,7 +25,7 @@ const storage = pageStorage();
 const device = deviceId(storage);
 const kernel = new KernelClient({
   url: apiAddress(location),
-  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS],
+  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS],
   device,
 });
 const store = new SettingStore({ kernel, device });
@@ -44,6 +46,13 @@ const chat = new ChatView({
 });
 const terminal = new TerminalView({ kernel, root: document.getElementById('terminal') });
 const main = new MainArea({ root: document.body, storage, chat, terminal });
+const notes = new NotesView({
+  kernel,
+  main,
+  root: document.body,
+  storage,
+  nameOf: (id) => sidebar.list.get(id)?.name ?? null,
+});
 const toast = document.getElementById('toast');
 let hideToast = null;
 
@@ -55,6 +64,14 @@ const host = new ScreenHost({
     selectSession: ({ id }) => {
       if (sidebar.list.get(id) === null) throw refusalError('No such session');
       sidebar.choose(id);
+    },
+    openNote: ({ id }) => {
+      const note = notes.notes.get(id);
+      if (note === undefined) throw refusalError('No such note');
+      const holder = note.holders.includes(sidebar.choice) ? sidebar.choice : note.holders.find((each) => sidebar.list.get(each) !== null);
+      if (holder === undefined) throw refusalError('No session holds the note');
+      sidebar.choose(holder);
+      notes.open(id);
     },
     showMessage: ({ text }, screen) => {
       toast.textContent = `${screen.title}: ${text}`;
@@ -71,6 +88,7 @@ const sidebar = new Sidebar({
   storage,
   onChoose: (session) => {
     main.show(session, sidebar.harnesses ?? []);
+    notes.show(session);
     host.setSession(session);
   },
   onPick: () => screens.open(null),

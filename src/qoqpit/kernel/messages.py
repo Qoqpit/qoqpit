@@ -109,6 +109,9 @@ class Messages:
     _waits: dict[Work, float] = field(default_factory=dict)
     """The wait before each failed work is done again, doubled at each failure."""
     _retrying: set[Work] = field(default_factory=set)
+    commands: dict[str, str] = field(default_factory=lambda: {COMMAND: "message_command.py"})
+    """The commands installed for each session beside its identity, by name, with the
+    module of `qoqpit.remote` each is."""
 
     async def load(self) -> None:
         if self.data is not None:
@@ -335,9 +338,12 @@ class Messages:
             "key": message_records.key(await self._key_secret(make=True), record.id),
             "api": self.address,
         }
-        command = files("qoqpit.remote").joinpath("message_command.py").read_bytes()
-        content = {COMMAND: command, IDENTITY: json.dumps(identity).encode()}
-        folder = await place.prepare(message_launch(record.id), content, [COMMAND])
+        remote = files("qoqpit.remote")
+        content = {
+            name: remote.joinpath(module).read_bytes() for name, module in self.commands.items()
+        }
+        content[IDENTITY] = json.dumps(identity).encode()
+        folder = await place.prepare(message_launch(record.id), content, list(self.commands))
         return {FOLDER_VARIABLE: folder}
 
     async def _install_again(self, record: SessionRecord) -> None:

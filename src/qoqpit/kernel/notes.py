@@ -1,0 +1,271 @@
+"""Notes that agents write and the person reads beside the chat.
+
+A note is one page of HTML that its writer rewrites as a whole. Every write names the
+version it is based on, the one its writer read, and is refused when the note has moved on
+since, so that no writer destroys a change it has not seen; the check and the write that
+keeps the new version are one step under one lock, whoever writes. An agent writes as the
+session its message key names (Task 12), and a session writes only the notes it holds,
+unless none of the sessions that hold one is still kept. Each note is kept in a file of
+its own, read once when the kernel starts, so that a list reads no file, and its last
+versions with it.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from functools import partial
+from pathlib import Path
+
+import anyio
+import anyio.to_thread
+
+from qoqpit.kernel import note_records
+from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
+from qoqpit.kernel.messages import Messages
+from qoqpit.kernel.note_content import problems
+from qoqpit.kernel.note_records import (
+    KEPT_VERSIONS,
+    Change,
+    Note,
+    NoteChanged,
+    NoteInfo,
+    NoteRemoved,
+    NoteVersion,
+    info,
+    slug,
+    version_of,
+)
+from qoqpit.kernel.session_records import SessionRecord, now, refused
+from qoqpit.kernel.sessions import Sessions
+
+NOTES_CHANGED = "kernel.notes.changed"
+NOTES_REMOVED = "kernel.notes.removed"
+COMMAND = "qoqpit-note"
+
+
+def checked(content: str) -> str:
+    """The content, when a note may hold it; refused with what it may not hold."""
+    found = problems(content)
+    if found:
+        raise refused("a note may not hold " + "; ".join(found), problems="\n".join(found))
+    return content
+
+
+@dataclass
+class Notes:
+    data: Path | None
+    sessions: Sessions
+    messages: Messages
+    publish: Callable[[str, ApiModel], object]
+    notes: dict[str, Note] = field(default_factory=dict)
+    deleted: set[str] = field(default_factory=set)
+    """The ids of deleted notes, never given again."""
+    _versions: dict[str, list[NoteVersion]] = field(default_factory=dict)
+    """Each note's kept versions, while nothing is kept on disk."""
+    _lock: anyio.Lock = field(default_factory=anyio.Lock)
+
+    async def load(self) -> None:
+        if self.data is not None:
+            self.notes, self.deleted = await anyio.to_thread.run_sync(note_records.load, self.data)
+
+    def listed(self, session: str | None) -> list[NoteInfo]:
+        """Every note, or those the session holds, the oldest first."""
+        if session is not None:
+            self.sessions.record(session)
+        found = [n for n in self.notes.values() if session is None or session in n.holders]
+        return [info(note) for note in sorted(found, key=lambda note: (note.created, note.id))]
+
+    def note(self, id: str) -> Note:
+        note = self.notes.get(id)
+        if note is None:
+            raise RpcError(INVALID_PARAMS, "Unknown note", {"id": id})
+        return note
+
+    async def read(self, id: str, version: int | None) -> Note:
+        """The note, or an earlier version of it while that is kept."""
+        note = self.note(id)
+        if version is None or version == note.version:
+            return note
+        kept = next((each for each in await self.versions(id) if each.version == version), None)
+        if kept is None:
+            reason = f"version {version} of the note is not kept"
+            raise refused(f"{reason}; it is at version {note.version}", id=id)
+        update = {"version": kept.version, "title": kept.title, "writer": kept.writer}
+        return note.model_copy(update={**update, "updated": kept.written, "content": kept.content})
+
+    async def versions(self, id: str) -> list[NoteVersion]:
+        note = self.note(id)
+        if self.data is None:
+            return list(self._versions.get(id, []))
+        return await anyio.to_thread.run_sync(note_records.versions, self.data, note)
+
+    async def _writer(self, key: str | None) -> SessionRecord | None:
+        return None if key is None else await self.messages.sender(key)
+
+    def _holder(self, id: str) -> str:
+        self.sessions.record(id)
+        return id
+
+    async def create(
+        self, title: str, content: str, key: str | None, session: str | None, id: str | None
+    ) -> Note:
+        writer = await self._writer(key)
+        author = None if writer is None else writer.id
+        named = [] if author is None else [author]
+        holders = list(dict.fromkeys([*named, *([self._holder(session)] if session else [])]))
+        async with self._lock:
+            if id is not None and id in self.deleted:
+                raise refused(
+                    f"the id {id} was a deleted note's; choose another", id=id, taken="deleted"
+                )
+            if id is not None and id in self.notes:
+                known = self.notes[id]
+                same = (known.title, known.content, known.writer, known.version)
+                if same != (title, content, author, 1):
+                    raise refused(f"there is a note {id} already", id=id, taken="note")
+                return known
+            created = now()
+            note = Note(
+                id=id or self._new_id(title),
+                title=title,
+                content=checked(content),
+                holders=holders,
+                writer=author,
+                version=1,
+                created=created,
+                updated=created,
+            )
+            await self._keep(note, version=True)
+        self._changed(note, "created")
+        return note
+
+    def _new_id(self, title: str) -> str:
+        base, taken = slug(title), self.notes.keys() | self.deleted
+        ids = (f"{base}-{number}" for number in range(2, len(taken) + 3))
+        return base if base not in taken else next(id for id in ids if id not in taken)
+
+    async def write(
+        self, id: str, content: str, base: int, title: str | None, key: str | None
+    ) -> Note:
+        """Write a new version of the note, based on version `base`; refused, and the note
+        left as it is, when it has moved on since."""
+        self.note(id)
+        checked(content)
+        writer = await self._writer(key)
+        async with self._lock:
+            note = self.note(id)
+            if writer is not None:
+                self._may_write(note, writer)
+            if base != note.version:
+                raise self._stale(note, base)
+            holders = note.holders
+            if writer is not None and writer.id not in holders:
+                holders = [*holders, writer.id]
+            written = note.model_copy(
+                update={
+                    "content": content,
+                    "title": title or note.title,
+                    "writer": None if writer is None else writer.id,
+                    "version": note.version + 1,
+                    "updated": now(),
+                    "holders": holders,
+                }
+            )
+            await self._keep(written, version=True)
+        self._changed(written, "written")
+        return written
+
+    def _may_write(self, note: Note, writer: SessionRecord) -> None:
+        """A session writes the notes it holds, and a note none of whose holders is kept."""
+        kept = [self.sessions.records.get(holder) for holder in note.holders]
+        names = [record.name for record in kept if record is not None and record.ended is None]
+        if writer.id not in note.holders and names:
+            held = ", ".join(f'"{name}"' for name in names)
+            raise refused(
+                f"the note {note.id} is held by {held}, not by this session; ask the person "
+                "to attach it to this session, or create a note of its own",
+                id=note.id,
+            )
+
+    def _stale(self, note: Note, base: int) -> RpcError:
+        record = None if note.writer is None else self.sessions.records.get(note.writer)
+        who = (
+            "another client"
+            if note.writer is None
+            else f'session "{record.name}"'
+            if record
+            else note.writer
+        )
+        when = note.updated.isoformat(timespec="seconds")
+        return refused(
+            f"the note {note.id} was written again after version {base}: it is at version "
+            f"{note.version}, written by {who} at {when}. Show it again and make the change "
+            "in what it says now",
+            id=note.id,
+            version=str(note.version),
+        )
+
+    async def rename(self, id: str, title: str) -> Note:
+        return await self._change(id, "renamed", lambda _note: {"title": title})
+
+    async def attach(self, id: str, session: str) -> Note:
+        self._holder(session)
+        return await self._change(
+            id,
+            "attached",
+            lambda note: {"holders": list(dict.fromkeys([*note.holders, session]))},
+            session,
+        )
+
+    async def detach(self, id: str, session: str) -> Note:
+        def without(note: Note) -> dict[str, object]:
+            if session not in note.holders:
+                raise refused(f"the session {session} does not hold the note", id=id)
+            return {"holders": [holder for holder in note.holders if holder != session]}
+
+        return await self._change(id, "detached", without, session)
+
+    async def _change(
+        self,
+        id: str,
+        change: Change,
+        update: Callable[[Note], dict[str, object]],
+        session: str | None = None,
+    ) -> Note:
+        """Change what the note is without writing a new version of its content."""
+        async with self._lock:
+            note = self.note(id)
+            changed = note.model_copy(update=update(note))
+            if changed == note:
+                return note
+            changed = changed.model_copy(update={"updated": now()})
+            await self._keep(changed, version=False)
+        self._changed(changed, change, session)
+        return changed
+
+    async def delete(self, id: str) -> None:
+        async with self._lock:
+            self.note(id)
+            deleted = self.deleted | {id}
+            if self.data is not None:
+                remove = partial(note_records.remove, self.data, id, deleted)
+                with anyio.CancelScope(shield=True):
+                    await anyio.to_thread.run_sync(remove)
+            self.deleted = deleted
+            del self.notes[id]
+            self._versions.pop(id, None)
+        self.publish(NOTES_REMOVED, NoteRemoved(id=id))
+
+    async def _keep(self, note: Note, *, version: bool) -> None:
+        """Keep the note, with its current version when it is a new one; it counts only
+        once kept."""
+        if self.data is not None:
+            save = partial(note_records.save, self.data, note, version=version)
+            with anyio.CancelScope(shield=True):
+                await anyio.to_thread.run_sync(save)
+        elif version:
+            kept = [*self._versions.get(note.id, []), version_of(note)]
+            self._versions[note.id] = kept[-KEPT_VERSIONS:]
+        self.notes[note.id] = note
+
+    def _changed(self, note: Note, change: Change, session: str | None = None) -> None:
+        self.publish(NOTES_CHANGED, NoteChanged(note=info(note), change=change, session=session))

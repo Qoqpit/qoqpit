@@ -30,6 +30,12 @@
   --terminal-text: #e6e6e6;
   --terminal-selection: rgb(255 255 255 / 30%);
 
+  --note-added: rgb(46 160 67 / 22%);
+  --note-changed: rgb(250 204 21 / 14%);
+  --note-changed-edge: #d4a106;
+  --note-removed: #b42318;
+  --note-removed-surface: rgb(220 38 38 / 10%);
+
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --text-scale: 1;
@@ -78,6 +84,7 @@
   --settings-control-width: 260px;
   --screen-icon: 16px;
   --toast-width: 420px;
+  --note-tab-width: 200px;
 }
 
 :root[data-theme="dark"] {
@@ -103,4 +110,10 @@
   --state-quiet: #6e7781;
 
   --terminal-surface: #0b0d10;
+
+  --note-added: rgb(74 194 107 / 24%);
+  --note-changed: rgb(250 204 21 / 12%);
+  --note-changed-edge: #e3b341;
+  --note-removed: #ff8a80;
+  --note-removed-surface: rgb(248 81 73 / 16%);
 }
