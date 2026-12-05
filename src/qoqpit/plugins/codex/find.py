@@ -77,13 +77,73 @@ def created(path: Path) -> datetime | None:
 def find(process: Path) -> Path | None:
     with suppress(FileNotFoundError, ProcessLookupError):
         if BINARY.fullmatch((process / "comm").read_text().strip()):
-            rollouts = sorted(
-                ((at, path) for path in set(written(process)) if (at := created(path)) is not None),
-                reverse=True,
-            )
-            if rollouts and (len(rollouts) == 1 or rollouts[0][0] > rollouts[1][0]):
-                return rollouts[0][1]
+            return newest(set(written(process)))
     return None
+
+
+def newest(paths: set[Path]) -> Path | None:
+    rollouts = sorted(
+        ((at, path) for path in paths if (at := created(path)) is not None), reverse=True
+    )
+    if rollouts and (len(rollouts) == 1 or rollouts[0][0] > rollouts[1][0]):
+        return rollouts[0][1]
+    return None
+
+
+def resume_file(process: Path, thread: str) -> Path:
+    if str(UUID(thread)) != thread:
+        sys.exit("Invalid Codex conversation id")
+    root = codex_home(process)
+    if not root.is_absolute():
+        sys.exit("The Codex home could not be determined")
+    paths = list((root / "sessions").glob(f"*/*/*/rollout-*-{thread}.jsonl"))
+    if len(paths) != 1:
+        sys.exit("The resumed Codex rollout could not be identified")
+    return paths[0]
+
+
+def codex_home(process: Path) -> Path:
+    home, pending = b"", b""
+    with (process / "environ").open("rb") as environment:
+        while chunk := environment.read(4096):
+            *entries, pending = (pending + chunk).split(b"\0")
+            for entry in entries:
+                name, _, value = entry.partition(b"=")
+                if name == b"CODEX_HOME" and value:
+                    return Path(os.fsdecode(value))
+                if name == b"HOME":
+                    home = value
+    return Path(os.fsdecode(home)) / ".codex"
+
+
+def input_source(process: Path, resume: str | None) -> None:
+    owner = process.stat()
+    if owner.st_uid != os.geteuid() or not BINARY.fullmatch((process / "comm").read_text().strip()):
+        sys.exit("The terminal's Codex process was not found")
+    list((process / "fd").iterdir())
+    paths = set(written(process))
+    if not os.path.samestat(owner, process.stat()):
+        sys.exit("The terminal's Codex process changed during discovery")
+    if not paths:
+        if resume is None:
+            sys.stdout.write("null\n")
+        else:
+            report_position(process, resume_file(process, resume), opened=False)
+    elif (path := newest(paths)) is None:
+        sys.exit("The current Codex rollout could not be determined")
+    else:
+        report_position(process, path, opened=True)
+
+
+def report_position(process: Path, path: Path, *, opened: bool) -> None:
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode) or created(path) is None:
+        sys.exit("The Codex rollout could not be verified")
+    info = path.lstat()
+    if not os.path.samestat(before, info) or (opened and path not in set(written(process))):
+        sys.exit("The Codex rollout changed during discovery")
+    report = [str(path), info.st_dev, info.st_ino, info.st_size, opened]
+    sys.stdout.write(json.dumps(report) + "\n")
 
 
 if __name__ == "__main__":
@@ -91,5 +151,8 @@ if __name__ == "__main__":
         check_proc()
     else:
         with suppress(BrokenPipeError):
-            if (path := find(PROC / str(int(sys.argv[1])))) is not None:
+            process = PROC / str(int(sys.argv[1]))
+            if sys.argv[2:3] == ["--input-source"]:
+                input_source(process, next(iter(sys.argv[3:]), None))
+            elif (path := find(process)) is not None:
                 sys.stdout.write(f"{path}\n")

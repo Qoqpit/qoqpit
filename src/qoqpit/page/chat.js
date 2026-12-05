@@ -2,6 +2,7 @@
 // `kernel.sessions.chat` and followed through `kernel.sessions.chat.changed`, the line
 // naming its state, and the box that sends it messages. The logic is in chat-model.js.
 
+import { INPUT_UNCERTAIN } from './api.js';
 import {
   Conversation,
   Drafts,
@@ -350,8 +351,7 @@ export class ChatView {
     else this.toNewest();
   }
 
-  // Send what the box holds to the session shown when it was sent. A message that fails
-  // goes back to that session's draft with the reason, whichever session is shown by then.
+  // Send what the box holds. Restore a refused message to its session's draft.
   async sendMessage() {
     const { id } = this.session ?? {};
     const text = this.box.value;
@@ -364,6 +364,11 @@ export class ChatView {
       await this.say(id, text);
     } catch (error) {
       const shown = id === this.session?.id;
+      if (error.code === INPUT_UNCERTAIN) {
+        this.errors.set(id, error.message);
+        if (shown) this.drawState();
+        return;
+      }
       const draft = restoredDraft(text, shown ? this.box.value : this.drafts.get(id));
       this.drafts.set(id, draft);
       this.errors.set(id, `Not sent: ${errorText(error)}`);

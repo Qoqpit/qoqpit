@@ -5,7 +5,6 @@ into the terminal. A question Claude Code asks there is reported as waiting and 
 answered by the plugin. docs/harnesses.md tells what each part relies on."""
 
 import json
-import re
 import runpy
 import shlex
 from collections.abc import AsyncIterator, Callable
@@ -23,7 +22,6 @@ import qoqpit.plugin_api as api
 from qoqpit.plugin_api import Activity, AgentState, ConversationEvent, Place, Usage, WaitingFor
 
 NAMESPACE = UUID("0f8b4c52-9d7e-4a43-8a8e-5be1a4f0c1d7")
-MOVES = ("SessionStart", "Kept")
 HOOK, SETTINGS, STATE = "hook.py", "settings.json", "state.jsonl"
 HOOK_SOURCE = (Path(__file__).parent / HOOK).read_bytes()
 HOOKED = "SessionStart UserPromptSubmit PreToolUse PermissionRequest Stop StopFailure SessionEnd"
@@ -36,16 +34,18 @@ COMMANDS = ("<command-", "<local-command-", "<bash-")
 """How the transcript records a command typed in the terminal, and its output."""
 SYNTHETIC = "<synthetic>"
 """The model of the replies Claude Code writes itself, with no tokens used."""
-PASTED = re.compile(
-    r'\n*<pasted_content id="([^"]*)">\n(.*?)\n</pasted_content id="\1">\n?', re.DOTALL
-)
-ESCAPED = re.compile(r"<\\(/?)pasted_content(?![\w-])")
-FOOTERS = ("Enter to confirm", "Esc to cancel", "Esc to exit", "Esc to close")
-"""What the last lines of the screen show while Claude Code asks a question."""
-CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
-CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
-PASTE, STOP, EXIT = (b"\x1b[200~", b"\x1b[201~"), b"\x1b", "/exit"
+STOP, EXIT = b"\x1b", "/exit"
 LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
+TEXT = runpy.run_path(str(Path(__file__).with_name("text.py")))
+person_text: Callable[[str], str] = TEXT["person_text"]
+question_on: Callable[[bytes], WaitingFor | None] = TEXT["question_on"]
+message_keys: Callable[[str], tuple[str, bytes]] = TEXT["message_keys"]
+MOVES: tuple[str, ...] = TEXT["MOVES"]
+followed: Callable[[bytes], bytes] = TEXT["followed"]
+parse: Callable[[bytes], dict[str, Any]] = TEXT["parse"]
+moment: Callable[[object], datetime] = TEXT["moment"]
+blocks: Callable[[object], list[dict[str, Any]]] = TEXT["blocks"]
+texts: Callable[[object], list[str]] = TEXT["texts"]
 CAPABILITIES = api.Capabilities(terminal=True, resume=True, reports_state=True, login=LOGIN)
 REFERENCE = "Your reference material is in {}; read files there when you need them."
 
@@ -72,60 +72,10 @@ def settings(folder: str, reference: str | None) -> bytes:
     return json.dumps(written, indent=2).encode()
 
 
-def followed(record: bytes) -> bytes:
-    """What a launch made again keeps of the earlier launch's record: the transcript it
-    followed and when it last heard, and none of the state of a program that has ended."""
-    kept: dict[str, Any] = {}
-    for line in map(parse, record.split(b"\n")[:-1]):
-        if isinstance(line.get("transcript"), str) and (line.get("event") in MOVES or not kept):
-            kept = {key: line.get(key) for key in ("transcript", "conversation")}
-        kept = kept and kept | {"event": "Kept", "at": line.get("at")}
-    return json.dumps(kept).encode() + b"\n" if kept else b""
-
-
-def parse(line: bytes) -> dict[str, Any]:
-    with suppress(ValueError):
-        return value if isinstance(value := json.loads(line), dict) else {}
-    return {}
-
-
 async def read(place: Place, path: str) -> bytes:
     with suppress(FileNotFoundError):
         return await place.read_file(path)
     return b""
-
-
-def moment(value: object) -> datetime:
-    if isinstance(value, int | float):
-        return datetime.fromtimestamp(value, UTC)
-    with suppress(ValueError, TypeError):
-        return datetime.fromisoformat(str(value))
-    return datetime.now(UTC)
-
-
-def person_text(text: str) -> str:
-    """What the person wrote, from the transcript, which wraps a long paste in tags and
-    escapes the person's own text that looks like them."""
-    text = PASTED.sub(lambda match: match[2], text)
-    return ESCAPED.sub(r"<\1pasted_content", text).strip()
-
-
-def blocks(content: object) -> list[dict[str, Any]]:
-    return [item for item in content if isinstance(item, dict)] if isinstance(content, list) else []
-
-
-def texts(content: object) -> list[str]:
-    return [item["text"] for item in blocks(content) if isinstance(item.get("text"), str)]
-
-
-def question_on(screen: bytes) -> WaitingFor | None:
-    """What a question Claude Code shows on the screen waits for, if it shows one."""
-    raw = screen.replace(b"\r", b"").split(b"\n")
-    lines = [" ".join(CODES.sub(b" ", line).decode(errors="replace").split()) for line in raw]
-    lines = [line for line in lines if line]
-    if not any(footer in line for line in lines[-3:] for footer in FOOTERS):
-        return None
-    return "permission" if any("trust" in line.lower() for line in lines[-15:]) else "question"
 
 
 @dataclass
@@ -195,6 +145,8 @@ class ClaudeSession:
         self.reported = datetime.min.replace(tzinfo=UTC)
         """When the hooks last reported a state."""
         self.held, self.queue = list[str](), list[tuple[str, datetime]]()
+        self.input = api.InputConfirmation()
+        self.sending = anyio.Lock()
         self.typing, self.changed = anyio.Lock(), anyio.Event()
         self.following = anyio.CancelScope()
 
@@ -283,6 +235,7 @@ class ClaudeSession:
     def _take(self, path: str, lines: list[bytes]) -> None:
         for line in lines:
             self.taken[path] = self.taken.get(path, 0) + 1
+            self.input.read(path, line)
             self._entry(parse(line))
         self._wake()
 
@@ -315,6 +268,8 @@ class ClaudeSession:
         if event.id not in self.ids:
             self.ids[event.id] = len(self.events_)
             self.events_.append(event)
+            if event.kind == "person":
+                self.input.observe(event.text)
 
     def _reply(self, uuid: str, message: dict[str, Any], at: datetime) -> None:
         reply, model, usage = message.get("id"), message.get("model"), message.get("usage")
@@ -358,6 +313,8 @@ class ClaudeSession:
         if words:
             self._add(ConversationEvent(uuid, "person", at, text := person_text("\n".join(words))))
             self._queued("remove", text, at)
+            if self.held and self.input.witness is not None:
+                self.tasks.start_soon(self._type_held)
             self._later("working", at)
 
     def _end(self, at: datetime) -> None:
@@ -386,6 +343,8 @@ class ClaudeSession:
                 if not self.prompted:
                     await self._look()
                 await self._quiet(info.pid)
+                if self.held:
+                    await self._type_held()
             await anyio.sleep(self.timing.check)
 
     async def _look(self) -> None:
@@ -423,16 +382,42 @@ class ClaudeSession:
         async with self.typing, self.place.attach(self.terminal) as attachment:
             for index, key in enumerate(keys):
                 await anyio.sleep(self.timing.paste if index else 0)
-                await attachment.send(key)
+                try:
+                    await attachment.send(key)
+                except api.PlaceError as failure:
+                    if index:
+                        raise api.InputUncertainError("tmux did not confirm the Enter") from failure
+                    raise
 
-    async def _type_message(self, text: str) -> None:
-        text = CONTROL.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
-        pasted = "\n" in text or "\t" in text
-        await self._type(PASTE[0] + text.encode() + PASTE[1] if pasted else text.encode(), b"\r")
+    async def _type_message(self, text: str) -> bool:
+        written, keys = message_keys(text)
+        if self.transcript is None or not await self.input.begin(
+            self.place, self.transcript, person_text(written), self.timing.read_timeout
+        ):
+            return False
+        try:
+            with anyio.CancelScope(shield=True):
+                await self._type(keys, b"\r")
+        except api.PlaceError:
+            self.input.finish()
+            return False
+        self.input.finish()
+        return True
 
     async def _type_held(self) -> None:
-        while await self._typable() and self.held:
-            await self._type_message(self.held.pop(0))
+        async with self.sending:
+            if not await self.input.confirmed(self.place, self.timing.read_timeout):
+                return
+            while self.held and await self._typable():
+                try:
+                    if not await self._type_message(self.held[0]):
+                        return
+                except api.InputUncertainError:
+                    self.held.pop(0)
+                    self._add(api.uncertain_input_notice())
+                    self._wake()
+                    return
+                self.held.pop(0)
 
     async def _items[T](
         self, items: list[T], at: int, done: Callable[[], bool]
@@ -466,17 +451,23 @@ class ClaudeSession:
 
     async def send(self, text: str) -> api.Delivery:
         await self._until(lambda: self.started is not None or self.ended, self.timing.start)
-        if self.ended:
-            raise api.SessionEndedError("Claude Code has ended")
-        if self.held or not await self._typable():
+        async with self.sending:
+            if self.ended:
+                raise api.SessionEndedError("Claude Code has ended")
+            if (
+                self.held
+                or not await self.input.confirmed(self.place, self.timing.read_timeout)
+                or not await self._typable()
+            ):
+                self.held.append(text)
+                return "queued"
+            working = self.history[-1].activity == "working"
+            if await self._type_message(text):
+                return "queued" if working else "delivered"
             self.held.append(text)
             return "queued"
-        working = self.history[-1].activity == "working"
-        await self._type_message(text)
-        return "queued" if working else "delivered"
 
     async def holds(self, text: str) -> bool | None:
-        """True while it holds it, or Claude Code has queued it since it started; never False."""
         now = [queued for queued, at in self.queue if self.started and at >= self.started]
         return True if person_text(text) in [*now, *map(person_text, self.held)] else None
 
@@ -488,9 +479,15 @@ class ClaudeSession:
         if self.ended:
             return
         await self.stop()
-        if not await self._typable():
-            raise api.HarnessError("Claude Code asks a question in its terminal; end the terminal")
-        await self._type_message(EXIT)
+        async with self.sending:
+            if not await self.input.confirmed(self.place, self.timing.read_timeout):
+                raise api.HarnessError("Confirm the pending input in the Claude Code terminal.")
+            if not await self._typable():
+                raise api.HarnessError(
+                    "Claude Code asks a question in its terminal; end the terminal"
+                )
+            if not await self._type_message(EXIT):
+                raise api.HarnessError("Claude Code's terminal input could not be prepared.")
         await self._until(lambda: self.ended, self.timing.end)
         if not self.ended:
             raise api.HarnessError(f"Claude Code did not end within {self.timing.end} seconds")

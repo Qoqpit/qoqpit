@@ -11,15 +11,10 @@ import pytest
 
 from qoqpit.kernel import terminals as terminals_module
 from qoqpit.kernel.api.events import Connection, Outgoing
-from qoqpit.kernel.api.table import INVALID_PARAMS, RpcError
+from qoqpit.kernel.api.table import INPUT_UNCERTAIN, INVALID_PARAMS, RpcError
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.places import PLACES, Attachment, PlaceState, TerminalInfo
-from qoqpit.kernel.terminal_wire import (
-    INPUT_UNCERTAIN,
-    TERMINAL_EXISTS,
-    TERMINAL_NOT_FOUND,
-    TerminalRef,
-)
+from qoqpit.kernel.terminal_wire import TERMINAL_EXISTS, TERMINAL_NOT_FOUND, TerminalRef
 from qoqpit.kernel.terminals import CHUNK, OUTPUT, OUTPUT_LIMIT, SCREEN_LIMIT
 from qoqpit.testing.places import CLEAR, FakePlace, FakeTerminal
 

@@ -23,7 +23,9 @@ from qoqpit.kernel.harnesses import (
     SourceLaunch,
     Usage,
     WaitingFor,
+    uncertain_input_notice,
 )
+from qoqpit.kernel.input_confirmation import FileBoundary, InputConfirmation
 from qoqpit.kernel.model_sources import MODEL_SOURCES, ModelSource, SourceCheck
 from qoqpit.kernel.place_lifecycle import (
     LIFECYCLE_PROVIDERS,
@@ -40,6 +42,7 @@ from qoqpit.kernel.places import (
     PLACES,
     Attachment,
     CommandResult,
+    InputUncertainError,
     LoginPlace,
     Place,
     PlaceError,
@@ -79,9 +82,12 @@ __all__ = [
     "ConversationEvent",
     "Delivery",
     "EventKind",
+    "FileBoundary",
     "Harness",
     "HarnessError",
     "HarnessSession",
+    "InputConfirmation",
+    "InputUncertainError",
     "Launch",
     "LaunchRequest",
     "LifecycleError",
@@ -124,4 +130,5 @@ __all__ = [
     "launch_files",
     "ssh_identity",
     "ssh_worker",
+    "uncertain_input_notice",
 ]

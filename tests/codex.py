@@ -95,6 +95,15 @@ class CodexPlace(FakePlace):
     ) -> CommandResult:
         if list(command[:3]) == ["python3", "-I", "-c"] and command[3] == PLUGIN.FIND:
             paths = self.rollouts.get(int(command[4]), []) if len(command) > 4 else []
+            if list(command[5:6]) == ["--input-source"]:
+                source = None
+                if len(paths) > 1:
+                    return CommandResult(1, b"", b"several paths", timed_out=False)
+                if paths:
+                    path = paths[0]
+                    file = self.files[path]
+                    source = [path, 0, id(file), len(file.data), True]
+                return CommandResult(0, json.dumps(source).encode(), b"", timed_out=False)
             printed = "".join(f"{path}\n" for path in paths)
             return CommandResult(0, printed.encode(), b"", timed_out=False)
         return await super().run(command, time_limit, folder)

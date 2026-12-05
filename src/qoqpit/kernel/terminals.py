@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable
 
 from qoqpit.kernel.api.events import Connection
 from qoqpit.kernel.api.table import (
+    INPUT_UNCERTAIN,
     INVALID_PARAMS,
     NEEDS_WEBSOCKET,
     Caller,
@@ -27,13 +28,13 @@ from qoqpit.kernel.place_lifecycle import ManagedPlace
 from qoqpit.kernel.places import (
     PLACES,
     Attachment,
+    InputUncertainError,
     Place,
     PlaceUnreachableError,
     TerminalNotFoundError,
     TerminalSpec,
 )
 from qoqpit.kernel.terminal_wire import (
-    INPUT_UNCERTAIN,
     Key,
     PlaceEntry,
     StartTerminal,
@@ -183,10 +184,6 @@ class Watcher:
 def notification(output: TerminalOutput) -> str:
     params = output.model_dump(mode="json")
     return json.dumps({"jsonrpc": "2.0", "method": OUTPUT, "params": params})
-
-
-class InputUncertainError(Exception):
-    """Input may have reached the terminal in part, or whole, before sending failed."""
 
 
 class Typist:

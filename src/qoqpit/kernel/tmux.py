@@ -1,10 +1,14 @@
 """Screen, bytes and commands of a tmux control-mode attachment."""
 
+import asyncio
+from collections import deque
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 
-from qoqpit.kernel.places import TerminalNotFoundError
+from qoqpit.kernel.places import InputUncertainError, PlaceError, TerminalNotFoundError
 
 SEND = 256
+COMMAND_WAIT = 3
 BACKSLASH = ord("\\")
 
 
@@ -25,6 +29,12 @@ class TmuxError(Exception):
     pass
 
 
+@dataclass
+class ControlBlock:
+    header: bytes
+    lines: list[bytes] = field(default_factory=list)
+
+
 class TmuxAttachment:
     """A tmux control-mode client of one session: its output, and commands to it."""
 
@@ -38,56 +48,87 @@ class TmuxAttachment:
         self.target = target
         self.screen: bytes | None = None
         self.ended = False
+        self.reading, self.sending = asyncio.Lock(), asyncio.Lock()
+        self.block: ControlBlock | None = None
+        self.response: tuple[bytes, list[bytes]] | None = None
+        self.output: deque[bytes] = deque()
 
-    async def _line(self) -> bytes:
-        line = await self.readline()
-        if not line or line.startswith(b"%exit"):
+    def _block_line(self, block: ControlBlock, line: bytes) -> None:
+        marker, _, header = line.partition(b" ")
+        if marker in (b"%end", b"%error") and header == block.header:
+            if header.endswith(b" 1"):
+                self.response = marker, block.lines
+            self.block = None
+        else:
+            block.lines.append(line)
+
+    async def _receive(self) -> None:
+        """One reader handles command responses and preserves output for the screen."""
+        raw = await self.readline()
+        line = raw.rstrip(b"\n")
+        if not raw:
             self.ended = True
-        return line.rstrip(b"\n")
+        elif self.block is not None:
+            self._block_line(self.block, line)
+        elif line.startswith(b"%exit"):
+            self.ended = True
+        elif line.startswith(b"%begin "):
+            self.block = ControlBlock(line.removeprefix(b"%begin "))
+        elif line.startswith(b"%output ") and (data := unescape(line.split(b" ", 2)[2])):
+            self.output.append(data)
 
-    async def _block(self) -> list[bytes]:
-        """Skip to the answer of this client's next command and return its lines."""
-        while not self.ended:
-            line = await self._line()
-            if line.startswith(b"%begin") and line.endswith(b" 1"):
-                lines = []
-                while not self.ended and not line.startswith((b"%end", b"%error")):
-                    line = await self._line()
-                    lines.append(line)
-                if line.startswith(b"%error"):
-                    raise TmuxError(b"\n".join(lines[:-1]).decode(errors="replace"))
-                return lines[:-1]
-        raise TerminalNotFoundError(self.target)
-
-    async def _command(self, command: str) -> None:
-        await self.write(command.encode() + b"\n")
+    async def _command(self, command: str) -> list[bytes]:
+        if self.ended:
+            raise TerminalNotFoundError(self.target)
+        self.response = None
+        try:
+            async with asyncio.timeout(COMMAND_WAIT):
+                await self.write(command.encode() + b"\n")
+                while self.response is None and not self.ended:
+                    async with self.reading:
+                        if self.response is None and not self.ended:
+                            await self._receive()
+        except BaseException:
+            # A later reply cannot be assigned to another command after this one was interrupted.
+            self.ended = True
+            raise
+        if self.response is None:
+            raise TerminalNotFoundError(self.target)
+        marker, lines = self.response
+        if marker == b"%error":
+            raise TmuxError(b"\n".join(lines).decode(errors="replace"))
+        return lines
 
     async def begin(self) -> None:
-        await self._command(f"capture-pane -p -e -t {self.target}")
-        await self._command(f"display-message -p -t {self.target} '#{{cursor_x}} #{{cursor_y}}'")
-        content = await self._block()
-        x, y = (int(number) for number in (await self._block())[0].split())
+        content = await self._command(f"capture-pane -p -e -t {self.target}")
+        cursor = await self._command(
+            f"display-message -p -t {self.target} '#{{cursor_x}} #{{cursor_y}}'"
+        )
+        x, y = (int(number) for number in cursor[0].split())
         self.screen = b"\x1b[H\x1b[2J" + b"\r\n".join(content) + f"\x1b[{y + 1};{x + 1}H".encode()
+        self.output.clear()
 
     async def read(self) -> bytes:
         if self.screen is not None:
             screen, self.screen = self.screen, None
             return screen
-        while not self.ended:
-            line = await self._line()
-            if line.startswith(b"%output "):
-                data = unescape(line.split(b" ", 2)[2])
-                if data:
-                    return data
-            elif line.startswith(b"%begin"):
-                while not self.ended and not line.startswith((b"%end", b"%error")):
-                    line = await self._line()
-        return b""
+        while not self.output and not self.ended:
+            async with self.reading:
+                if not self.output and not self.ended:
+                    await self._receive()
+        return self.output.popleft() if self.output else b""
 
     async def send(self, data: bytes) -> None:
-        for start in range(0, len(data), SEND):
-            keys = " ".join(f"{byte:02x}" for byte in data[start : start + SEND])
-            await self._command(f"send-keys -t {self.target} -H {keys}")
+        async with self.sending:
+            if self.ended:
+                raise TerminalNotFoundError(self.target)
+            try:
+                for start in range(0, len(data), SEND):
+                    keys = " ".join(f"{byte:02x}" for byte in data[start : start + SEND])
+                    await self._command(f"send-keys -t {self.target} -H {keys}")
+            except (OSError, PlaceError, TmuxError) as failure:
+                raise InputUncertainError("tmux did not confirm the input") from failure
 
     async def resize(self, width: int, height: int) -> None:
-        await self._command(f"resize-window -t {self.target} -x {width} -y {height}")
+        async with self.sending:
+            await self._command(f"resize-window -t {self.target} -x {width} -y {height}")

@@ -3,6 +3,7 @@
 // and connects again by itself, catching up through the events' sequence numbers.
 
 export const UNREACHABLE = -1;
+export const INPUT_UNCERTAIN = -32005;
 const DELAYS = [250, 500, 1000, 2000];
 const DEVICE = 'qoqpit.device';
 

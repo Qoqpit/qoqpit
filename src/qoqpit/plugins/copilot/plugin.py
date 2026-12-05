@@ -331,7 +331,11 @@ class Session:
                     return
                 async with self.typing, self.place.attach(self.terminal) as terminal:
                     await self.look(terminal)
-                    await self.flush(terminal)
+                    try:
+                        await self.flush(terminal)
+                    except api.InputUncertainError:
+                        self.log.add(api.uncertain_input_notice())
+                        self.publish(datetime.now(UTC))
             await anyio.sleep(self.harness.poll)
 
     async def look(self, terminal: api.Attachment) -> Screen:

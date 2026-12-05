@@ -20,7 +20,7 @@ from qoqpit.kernel.harnesses import (
     Usage,
     WaitingFor,
 )
-from qoqpit.kernel.places import Attachment, Place, TerminalInfo, TerminalSpec
+from qoqpit.kernel.places import Attachment, InputUncertainError, Place, TerminalInfo, TerminalSpec
 from qoqpit.testing.fake_harness import (
     Asks,
     AsksPermission,
@@ -316,6 +316,44 @@ async def test_start_up_waits_without_typing_into_a_native_question(
         assert await session.holds("hold this") is True
         await session.stop()
         assert place.typed["one"] == []
+
+
+@pytest.mark.parametrize("deferred", [False, True], ids=["direct", "deferred"])
+async def test_an_unconfirmed_enter_leaves_the_following_message_held(
+    copilot_harness: Harness, monkeypatch: pytest.MonkeyPatch, *, deferred: bool
+) -> None:
+    place = CopilotPlace()
+    launch = await copilot_harness.launch(LaunchRequest("one", "/work"), place)
+    await place.start(launch.terminal("one"))
+    driver = place.drivers["one"]
+    send = Input.send
+    missed = anyio.Event()
+
+    async def lose_first_enter(view: Input, data: bytes) -> None:
+        if data == b"\r" and not missed.is_set():
+            place.typed["one"].append(data)
+            missed.set()
+            raise InputUncertainError("tmux did not confirm the Enter")
+        await send(view, data)
+
+    monkeypatch.setattr(Input, "send", lose_first_enter)
+    async with copilot_harness.open(Running("one", launch, "one"), place) as session:
+        if deferred:
+            driver.screen(PERMISSION)
+            await until(session, "waiting", "permission")
+            assert await session.send("First.") == "queued"
+            assert await session.send("Second.") == "queued"
+            driver.screen()
+            [notice] = await take(session.events(), 1)
+            assert notice.kind == "notice"
+        else:
+            with pytest.raises(InputUncertainError, match="did not confirm"):
+                await session.send("First.")
+            assert await session.send("Second.") == "queued"
+        assert await session.holds("Second.") is True
+        assert await driver.received() == ["First."]
+        assert place.typed["one"].count(b"\r") == 1
+        assert b"First." in place.terminals_by_name["one"].screen
 
 
 @pytest.mark.parametrize(
