@@ -320,10 +320,10 @@ def test_theme_text_size_views_and_sessions_change_with_the_terminal_open(
     )
     page.click(f'.row[data-id="{second["id"]}"] .row-main')
     expect(page.get_by_role("radio", name="Both")).to_have_attribute("aria-checked", "true")
+    other = settled_size(kernel, second["terminal"], changed_from=(80, 24))
     page.get_by_role("radio", name="Chat").click()
     expect(page.locator("#terminal")).to_be_hidden()
     expect(page.locator("#chat .chat-text")).to_have_value("")
-    other = settled_size(kernel, second["terminal"])
     page.click(f'.row[data-id="{session["id"]}"] .row-main')
 
     screen(page).to_contain_text("first-2")
@@ -332,7 +332,6 @@ def test_theme_text_size_views_and_sessions_change_with_the_terminal_open(
     assert (light["surface"], dark["surface"]) == ("rgb(17, 20, 24)", "rgb(11, 13, 16)")
     assert dark["line"] > light["line"]
     assert larger[0] < before[0]
-    assert other != (80, 24)
     assert settled_size(kernel, second["terminal"]) == other
     assert opened.console == []
     opened.close()
