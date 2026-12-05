@@ -230,6 +230,8 @@ class Sessions:
         launch = replace(launch, environment={**launch.environment, **environment})
         terminal = None
         secret = () if source is None else source.secrets.keys()
+        if secret:
+            self.sources.allow_secrets(place)
         if harness.capabilities.terminal:
             terminal = (await place.start(launch.terminal(record.id, secret=secret))).name
         try:

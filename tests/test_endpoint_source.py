@@ -118,6 +118,7 @@ async def test_the_key_reaches_only_the_harness_s_process(
     with own_tmux(data), answering_endpoint() as address:
         async with kernel.running():
             await configure_endpoint(kernel, address, models="gateway-large=Gateway large")
+            await kernel.settings.write("kernel.carryCredentials", value=False)
             watcher = Connection()
             kernel.events.subscribe(watcher, [CHANGED], None)
             params = {"harness": "fake", "place": "local", "folder": str(work)}
@@ -346,7 +347,10 @@ async def test_the_endpoint_source_says_why_it_cannot_be_used(tmp_path: Path) ->
     reasons.append(await setting("key", KEY))
     with answering_endpoint() as address:
         await configure_endpoint(kernel, address)
-        reasons.append((await source.check("fake", "elsewhere")).reason)
+        elsewhere = await kernel.call(
+            "kernel.modelSources.list", {"harness": "fake", "place": "elsewhere"}
+        )
+        reasons.append(next(s["reason"] for s in elsewhere["sources"] if s["id"] == "endpoint"))
         listed = await kernel.call(
             "kernel.modelSources.list", {"harness": "fake", "place": "local"}
         )
@@ -356,7 +360,7 @@ async def test_the_endpoint_source_says_why_it_cannot_be_used(tmp_path: Path) ->
         "no http or https address is set",
         "no key is set",
         "the variables for the address and the key are not named",
-        "for now it works only on this computer, where its key is kept",
+        "the place cannot pass secrets only to the harness process",
     ]
     endpoint = next(s for s in listed["sources"] if s["id"] == "endpoint")
     assert endpoint["usable"] is True

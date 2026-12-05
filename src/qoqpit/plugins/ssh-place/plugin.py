@@ -241,6 +241,8 @@ class SshAttachment:
 
 
 class SshPlace:
+    credential_scope = "remote"
+
     def __init__(
         self, host: Host, identity: str, worker: bytes, report: Callable[[str, PlaceState], None]
     ) -> None:
@@ -379,15 +381,17 @@ class SshPlace:
         return await (await self.connect()).ask(operation, *args)
 
     async def start(self, spec: TerminalSpec) -> TerminalInfo:
-        if spec.secrets:
-            raise PlaceError("model secrets cannot be sent to an SSH computer")
-        pid = await self.ask(
+        transport = await self.connect()
+        if spec.secrets and (await transport.ready) is not True:
+            raise PlaceError("the SSH computer cannot verify a private launch socket's peer")
+        pid = await transport.ask(
             "start",
             {
                 "name": spec.name,
                 "command": list(spec.command),
                 "folder": spec.folder,
                 "environment": dict(spec.environment),
+                "secrets": dict(spec.secrets),
                 "width": spec.width,
                 "height": spec.height,
             },

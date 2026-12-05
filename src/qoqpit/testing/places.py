@@ -80,6 +80,7 @@ class FakePlace:
     and a test gives it files with `write_file`, `append_file` and `replace_file`."""
 
     LAUNCHES = "/fake/launches"
+    credential_scope = "local"
 
     def __init__(self, id: str = "fake", name: str = "Fake place") -> None:
         self._id, self._name = id, name

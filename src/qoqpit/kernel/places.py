@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 from qoqpit.kernel.kinds import Kind
 
@@ -54,7 +54,7 @@ class TerminalSpec:
     environment: Mapping[str, str] = field(default_factory=dict)
     width: int = 80
     height: int = 24
-    secrets: Mapping[str, str] = field(default_factory=dict, kw_only=True)
+    secrets: Mapping[str, str] = field(default_factory=dict, kw_only=True, repr=False)
     """Environment variables that reach the command's process only: the place keeps them
     in no terminal's environment, no command line and no file once the command runs."""
 
@@ -121,6 +121,16 @@ class Attachment(Protocol):
         ...
 
     async def resize(self, width: int, height: int) -> None: ...
+
+
+@runtime_checkable
+class SecretPlace(Protocol):
+    """A place that can hand secrets to the launched process alone."""
+
+    @property
+    def credential_scope(self) -> Literal["local", "remote"]:
+        """Where the secrets go, so the kernel can apply its remote transfer setting."""
+        ...
 
 
 @runtime_checkable

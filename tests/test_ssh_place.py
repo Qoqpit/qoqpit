@@ -278,8 +278,10 @@ async def test_missing_program_and_secrets_are_refused(remote: Computer, tmp_pat
     async with connected(tmp_path / "kernel", remote) as (_, place):
         with pytest.raises(PlaceError, match="missing-harness is not installed"):
             await place.start(TerminalSpec("missing", ["missing-harness"]))
-        with pytest.raises(PlaceError, match="model secrets"):
-            await place.start(TerminalSpec("secret", ["cat"], secrets={"MODEL_KEY": "test-key"}))
+        with pytest.raises(PlaceError, match="missing-harness is not installed"):
+            await place.start(
+                TerminalSpec("secret", ["missing-harness"], secrets={"MODEL_KEY": "test-key"})
+            )
         assert not await place.terminals()
 
 

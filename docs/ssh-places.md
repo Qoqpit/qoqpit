@@ -25,10 +25,21 @@ The far computer needs a Linux user account with shell access, Python 3.11
 or later, tmux in its PATH and the `C.UTF-8` locale. Install the harness there
 and sign in to it there before starting a session. The place reports missing
 prerequisites and the start reports a missing harness executable. Sign-in
-prompts and errors from the harness appear in its terminal. Use the harness's
-own login as the model source. Qoqpit sends the launch's instructions and
+prompts and errors from the harness appear in its terminal. Qoqpit sends the launch's instructions and
 hooks, with separate storage and a tmux socket under
-`~/.local/share/qoqpit/ssh/`. Model keys and agent messaging are local.
+`~/.local/share/qoqpit/ssh/`. Agent messaging is local.
+
+An endpoint model source can use the remote harness's connection to a vendor
+or gateway. Qoqpit checks the source configuration and the place's ability to
+pass the key privately. The harness connects to the endpoint from the SSH
+computer when it runs. The model key travels through the authenticated SSH
+connection, then through an owner-only Unix socket to the new harness process.
+The key is never written to disk on the SSH computer.
+
+**Carry credentials to other computers** (`kernel.carryCredentials`) is
+enabled by default in General settings. Turn it off to require remote sessions
+to use a model source that can run without receiving credentials from this
+computer.
 
 Each place opens one SSH connection on demand. Terminals, file reads and
 commands share it. A disconnected session shows the reason while its tmux

@@ -104,6 +104,8 @@ async def start_command(command: Sequence[str], folder: str | None) -> asyncio.s
 
 
 class LocalPlace:
+    credential_scope = "local"
+
     def __init__(self, folder: Path | None) -> None:
         self.folder = folder
         """The plugin's folder of the data directory: the tmux socket and the launches."""

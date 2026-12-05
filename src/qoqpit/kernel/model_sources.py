@@ -28,6 +28,8 @@ class SourceCheck:
     usable: bool
     reason: str | None = None
     """Why the source cannot be used now."""
+    private_environment: bool = False
+    """Whether this source needs a place that can pass secrets only to the harness."""
 
     def __post_init__(self) -> None:
         if self.usable != (self.reason is None):

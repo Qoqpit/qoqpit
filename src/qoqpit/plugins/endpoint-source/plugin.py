@@ -2,12 +2,10 @@
 with a key. The harness is started with the address and the key in the environment
 variables its program reads them from, named in the settings; the key is a secret.
 
-Its check reads the settings, then asks the address for an answer within `TIMEOUT`
-seconds, off the event loop and without the key: an answer with a status below 500
-shows that the endpoint can be reached, not that it accepts the key or serves a model.
-
-The key is kept on the kernel's computer, so for now the source works only in the
-local place, and says so for every other.
+Its check validates the settings. For a local launch it also asks the address for
+an answer without the key, since the harness will reach it from the same computer.
+Remote launches depend on the place's private launch environment and the harness's
+own connection to the endpoint.
 """
 
 import re
@@ -138,11 +136,9 @@ class EndpointSource:
             reason = "no key is set"
         elif not all(VARIABLE.fullmatch(variable) for variable in variables):
             reason = "the variables for the address and the key are not named"
-        elif place != LOCAL:
-            reason = "for now it works only on this computer, where its key is kept"
-        else:
+        elif place == LOCAL:
             reason = await anyio.to_thread.run_sync(unreachable, address.geturl())
-        return SourceCheck(usable=reason is None, reason=reason)
+        return SourceCheck(usable=reason is None, reason=reason, private_environment=True)
 
     async def launch(self, harness: str, model: str | None) -> SourceLaunch | None:  # noqa: ARG002 - the model goes to the harness itself
         address = {self._value(ADDRESS_VARIABLE): self._value(ADDRESS)}

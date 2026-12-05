@@ -43,8 +43,9 @@ def track_worker(folder: Path) -> None:
         script(folder / "python3", f'exec {shlex.join([sys.executable, "-I", str(entry)])} "$@"')
 
 
-def force_shell(path: Path, home: Path, search: str) -> None:
-    clean = shlex.join(["env", "-i", f"HOME={home}", f"PATH={search}"])
+def force_shell(path: Path, home: Path, search: str, *, scratch: Path | None = None) -> None:
+    environment = [] if scratch is None else [f"TMPDIR={scratch}"]
+    clean = shlex.join(["env", "-i", f"HOME={home}", f"PATH={search}", *environment])
     script(
         path,
         f"""{clean} /bin/sh -c 'cd "$HOME" && exec /bin/sh -c "$1"' run "$SSH_ORIGINAL_COMMAND" """,

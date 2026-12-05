@@ -8,21 +8,35 @@ import os
 import shlex
 import shutil
 import signal
+import socket
+import struct
 import sys
-from collections.abc import Sequence
-from contextlib import suppress
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from functools import partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 CHUNK = 1 << 16
 FRAME = 1 << 27
 TMUX = ("tmux", "-u", "-f", "/dev/null", "-S", "tmux.sock")
 LIST = "#{session_name}\t#{pane_dead}\t#{window_width}\t#{window_height}\t#{pane_pid}"
+HANDOVER_TIME = 5
+PEER = struct.Struct("iII")
 EXEC = (
-    "import base64, json, os, sys\n"
+    "import base64, json, os, socket, sys\n"
     "command, environment = json.loads(base64.b64decode(sys.argv[1]))\n"
     "os.environ.update(environment)\n"
+    "if len(sys.argv) > 2:\n"
+    "    try:\n"
+    "        with socket.socket(socket.AF_UNIX) as channel:\n"
+    "            channel.settimeout(8)\n"
+    "            channel.connect(sys.argv[2])\n"
+    "            with channel.makefile('rb') as stream:\n"
+    "                os.environ.update(json.load(stream))\n"
+    "    except (OSError, ValueError):\n"
+    "        sys.exit('Could not receive the private launch environment.')\n"
     "os.execvp(command[0], command)\n"
 )
 
@@ -72,6 +86,47 @@ class WorkerError(Exception):
         self.kind, self.reason = kind, reason
 
 
+@contextmanager
+def private_socket() -> Iterator[tuple[socket.socket, str]]:
+    if not hasattr(socket, "SO_PEERCRED"):
+        raise WorkerError("place", "the SSH computer cannot verify a private launch socket's peer")
+    try:
+        with (
+            TemporaryDirectory(prefix="qoqpit-ssh-") as folder,
+            socket.socket(socket.AF_UNIX) as listener,
+        ):
+            path = Path(folder) / "handover.sock"
+            listener.bind(str(path))
+            path.chmod(0o600)
+            listener.listen(1)
+            listener.setblocking(False)  # noqa: FBT003 - the socket API takes its flag positionally
+            yield listener, str(path)
+    except OSError:
+        raise WorkerError(
+            "place", "the SSH computer could not use an owner-only launch socket"
+        ) from None
+
+
+async def hand_over(listener: socket.socket, pid: int, secrets: Mapping[str, str]) -> None:
+    loop = asyncio.get_running_loop()
+    try:
+        async with asyncio.timeout(HANDOVER_TIME):
+            connection, _ = await loop.sock_accept(listener)
+            with connection:
+                peer, uid, _ = PEER.unpack(
+                    connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, PEER.size)
+                )
+                if (peer, uid) != (pid, os.geteuid()):
+                    raise WorkerError(
+                        "place", "the private launch socket did not reach the harness process"
+                    )
+                await loop.sock_sendall(connection, json.dumps(dict(secrets)).encode())
+    except TimeoutError:
+        raise WorkerError(
+            "place", "the harness did not take its private environment in time"
+        ) from None
+
+
 class Worker:
     def __init__(self, root: Path, folder: str | None) -> None:
         self.root = root
@@ -99,7 +154,7 @@ class Worker:
         return base64.b64decode(stdout).decode()
 
     async def start(self, spec: dict[str, Any]) -> int:
-        name, command, env = spec["name"], spec["command"], spec["environment"]
+        command, env = spec["command"], spec["environment"]
         folder = self.workdir(spec["folder"])
         if not folder.is_dir():
             raise FileNotFoundError(str(folder))
@@ -110,6 +165,29 @@ class Worker:
             raise WorkerError("place", f"{command[0]} is not installed on the SSH computer")
         payload = b64(json.dumps([command, env]).encode())
         launch = shlex.join([sys.executable, "-I", "-c", EXEC, payload])
+        if secrets := spec.get("secrets"):
+            return await self.start_private(spec, folder, launch, secrets)
+        return await self.start_terminal(spec, folder, launch)
+
+    async def start_private(
+        self, spec: dict[str, Any], folder: Path, launch: str, secrets: Mapping[str, str]
+    ) -> int:
+        with private_socket() as (listener, path):
+            opening = asyncio.create_task(
+                self.start_terminal(spec, folder, f"exec {launch} {shlex.quote(path)}")
+            )
+            try:
+                pid = await asyncio.shield(opening)
+                await hand_over(listener, pid, secrets)
+            except BaseException:
+                with suppress(WorkerError, OSError):
+                    await opening
+                    await self.end(spec["name"])
+                raise
+            return pid
+
+    async def start_terminal(self, spec: dict[str, Any], folder: Path, launch: str) -> int:
+        name = spec["name"]
         target = ("set-option", "-w", "-t", f"={name}:")
         try:
             pid = await self.tmux(
@@ -266,7 +344,7 @@ class Channel:
             message = error.reason if isinstance(error, WorkerError) else str(error)
             await self.send(0, "unreachable", message)
             return
-        await self.send(0, "ok", None)
+        await self.send(0, "ok", hasattr(socket, "SO_PEERCRED"))
         try:
             async with asyncio.TaskGroup() as group:
                 try:

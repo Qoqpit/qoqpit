@@ -9,8 +9,8 @@ from datetime import datetime
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, Namespace, RpcError
 from qoqpit.kernel.harnesses import FILES, HARNESSES, Harness, SourceLaunch
 from qoqpit.kernel.kinds import Contributions
-from qoqpit.kernel.model_sources import MODEL_SOURCES, OWN_LOGIN, ModelSource
-from qoqpit.kernel.places import PLACES, Place, PlaceState
+from qoqpit.kernel.model_sources import MODEL_SOURCES, OWN_LOGIN, ModelSource, SourceCheck
+from qoqpit.kernel.places import PLACES, Place, PlaceState, SecretPlace
 from qoqpit.kernel.prices import PriceSource, Table
 from qoqpit.kernel.session_records import SessionRecord, refused
 from qoqpit.kernel.settings import Setting, Settings
@@ -32,6 +32,15 @@ MODEL = Setting(
     description="The model a new session asks for when none is chosen and its source "
     "gives it; empty for the harness's own default.",
     order=21,
+)
+CARRY_CREDENTIALS = Setting(
+    name="carryCredentials",
+    value_type=bool,
+    default=True,
+    label="Carry credentials to other computers",
+    description="Allow a session to use credentials from this computer in a remote place "
+    "that can pass them privately to its harness.",
+    order=22,
 )
 
 
@@ -66,6 +75,7 @@ class SessionSources:
     def __post_init__(self) -> None:
         self.default_source = self.settings.declare("kernel", SOURCE)
         self.default_model = self.settings.declare("kernel", MODEL)
+        self.carry_credentials = self.settings.declare("kernel", CARRY_CREDENTIALS)
 
     def place(self, id: str) -> Place:
         contribution = self.contributions.of(PLACES).get(id)
@@ -140,21 +150,45 @@ class SessionSources:
         if contribution is None or not contribution.implementation.serves(record.harness):
             raise ValueError(f"the model source {record.source} is not available")
         source = contribution.implementation
-        check = await source.check(record.harness, record.place)
+        check = await self.check(source, record.harness, record.place)
         if not check.usable:
             raise ValueError(f"{source.name} cannot be used: {check.reason}")
         return Choice(source, record.model)
 
     async def usable(self, source: ModelSource, harness: str, place: str) -> None:
-        check = await source.check(harness, place)
+        check = await self.check(source, harness, place)
         if not check.usable:
             raise refused(f"{source.name} cannot be used: {check.reason}", source=source.id)
+
+    async def check(self, source: ModelSource, harness: str, place: str) -> SourceCheck:
+        check = await source.check(harness, place)
+        if not check.usable or not check.private_environment:
+            return check
+        contribution = self.contributions.of(PLACES).get(place)
+        reason = self.secret_refusal(contribution.implementation if contribution else None)
+        return SourceCheck(reason is None, reason, private_environment=True)
+
+    def secret_refusal(self, place: Place | None) -> str | None:
+        scope = place.credential_scope if isinstance(place, SecretPlace) else None
+        if scope == "local":
+            return None
+        if scope != "remote":
+            return "the place cannot pass secrets only to the harness process"
+        if not self.settings.value(self.carry_credentials):
+            return f"the {self.carry_credentials.label} setting is off"
+        return None
+
+    def allow_secrets(self, place: Place) -> None:
+        if (reason := self.secret_refusal(place)) is not None:
+            raise ValueError(reason)
 
     async def needs(
         self, choice: Choice, harness: str, place: Place, session: str
     ) -> SourceLaunch | None:
         """What the source adds to the session's launch, its files written in the place."""
         needs = await choice.source.launch(harness, choice.model)
+        if needs is not None and needs.secrets:
+            self.allow_secrets(place)
         if needs is None or not needs.files:
             return needs
         folder = await place.prepare(launch_folder(session), needs.files)
@@ -210,7 +244,7 @@ def declare(kernel: Namespace, sources: SessionSources) -> None:
             source = contribution.implementation
             if not source.serves(harness.id):
                 continue
-            check = await source.check(harness.id, params.place)
+            check = await sources.check(source, harness.id, params.place)
             models = [SourceModel(id=m.id, name=m.name) for m in await source.models(harness)]
             listed.append(
                 SourceInfo(

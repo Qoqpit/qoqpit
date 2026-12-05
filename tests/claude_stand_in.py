@@ -7,6 +7,7 @@ message with `Echo: <message>`, ending on `/exit`. In a folder `$HOME/.claude.js
 not trust it shows the trust question and waits, as Claude Code does, before any hook.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -111,6 +112,11 @@ class StandIn:
             )
             while True:
                 time.sleep(60)
+        if key := os.environ.get("QOQPIT_TEST_KEY"):
+            marker = "resumed" if option("--resume") else "started"
+            (Path.home() / f"model-key-{marker}").write_text(
+                hashlib.sha256(key.encode()).hexdigest()
+            )
         self.hook("SessionStart", source="resume" if option("--resume") else "startup")
         self.state("idle")
         show(">")
