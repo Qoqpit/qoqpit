@@ -29,7 +29,7 @@ from anyio.abc import TaskGroup, TaskStatus
 from qoqpit.kernel import session_records
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
 from qoqpit.kernel.chat_records import PERSON, Sender, Sent
-from qoqpit.kernel.chats import Chats
+from qoqpit.kernel.chats import Chats, Outgoing
 from qoqpit.kernel.harnesses import (
     AgentState,
     Harness,
@@ -357,7 +357,7 @@ class Sessions:
         return live
 
     async def send(
-        self, id: str, text: str, sender: Sender = PERSON, event: str | None = None
+        self, id: str, text: str | Outgoing, sender: Sender = PERSON, event: str | None = None
     ) -> Sent:
         sent = await self.chats.send(id, self._running(id).session, text, sender, event)
         await self._touch(id)

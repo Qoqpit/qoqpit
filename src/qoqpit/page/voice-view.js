@@ -1,0 +1,340 @@
+// Voice in the chat: a microphone by the message box that dictates into it, a control on
+// each answer that reads it aloud, new answers read by themselves when the person chose
+// so, and the conversation mode with the session shown, named the whole time. Reading
+// stops when the person speaks, types or presses a key; listening stops when the mode is
+// left, the session or the view changes, or the page is hidden. The logic is in
+// voice-model.js, listening and speaking behind its two interfaces.
+
+import { icon } from './icons.js';
+import { QUIET, Reader, dictated, listeningError, readVoices } from './voice-model.js';
+import { Talk, talkLine } from './voice-talk.js';
+
+const DEFAULTS = {
+  'kernel.voice': true,
+  'kernel.voiceReadNew': false,
+  'kernel.voiceRate': 1,
+  'kernel.voiceBrief': '',
+  'kernel.voiceListening': '',
+  'kernel.voices': '{}',
+};
+
+// The values the voice follows, from the settings as the kernel told them, the defaults
+// until then, and the browser's language for listening while none is chosen.
+export function voiceOptions(get, browserLanguage) {
+  const value = (key) => get(key)?.value ?? DEFAULTS[key];
+  return {
+    on: value('kernel.voice'),
+    readNew: value('kernel.voiceReadNew'),
+    rate: value('kernel.voiceRate'),
+    instruction: value('kernel.voiceBrief'),
+    language: value('kernel.voiceListening') || browserLanguage || 'en-US',
+    chosen: readVoices(value('kernel.voices')),
+  };
+}
+
+export class VoiceView {
+  // `send(id, text, instruction)` sends a message through the chat and gives the kernel's
+  // answer; `scope` is the document whose keys and visibility the voice follows.
+  constructor({ store, listener, speaker, send, scope = document, language = navigator.language, later, cancel }) {
+    this.store = store;
+    this.listener = listener;
+    this.speaker = speaker;
+    this.scope = scope;
+    this.browserLanguage = language;
+    this.session = null;
+    this.visible = false;
+    this.dictation = null;
+    this.ticket = 0;
+    this.fresh = null;
+    this.worked = false;
+    this.quiet = null;
+    this.auto = null;
+    this.problem = null;
+    this.later = later ?? ((run, delay) => setTimeout(run, delay));
+    this.cancel = cancel ?? ((timer) => clearTimeout(timer));
+    const options = () => {
+      const { rate, chosen, language: listening } = this.options();
+      return { rate, chosen, fallback: listening };
+    };
+    this.reader = new Reader({ speaker, options });
+    this.reader.onChange(() => this.drawReading());
+    this.talk = new Talk({
+      listener,
+      reader: this.reader,
+      send,
+      options: () => this.options(),
+      later: this.later,
+      cancel: this.cancel,
+      onChange: () => this.drawTalk(),
+    });
+    scope.addEventListener('keydown', () => this.hush(), true);
+    scope.addEventListener('visibilitychange', () => scope.hidden && this.quietDown());
+    store.onChange(() => this.settingsChanged());
+  }
+
+  options() {
+    return voiceOptions((key) => this.store.get(key), this.browserLanguage);
+  }
+
+  // Put the controls into the chat: the microphone and the conversation mode by the box,
+  // and the mode's line above it.
+  attach({ compose, box, foot, before }) {
+    this.box = box;
+    this.mic = button('mic', 'Dictate', () => this.toggleDictation());
+    this.mic.classList.add('voice-mic');
+    this.talkButton = button('talk', 'Talk to this session', () => this.toggleTalk());
+    this.talkButton.classList.add('voice-talk-button');
+    compose.insertBefore(this.mic, before);
+    compose.insertBefore(this.talkButton, before);
+    this.line = element('div', 'voice-line');
+    this.line.setAttribute('role', 'status');
+    this.lineTitle = element('strong', 'voice-title');
+    this.lineStep = element('span', 'voice-step');
+    this.leaveButton = element('button', 'small ghost voice-leave', 'Stop talking');
+    this.leaveButton.type = 'button';
+    this.leaveButton.addEventListener('click', () => this.talk.leave());
+    this.line.append(this.lineTitle, this.lineStep, this.leaveButton);
+    this.note = element('p', 'voice-note');
+    this.note.setAttribute('role', 'alert');
+    foot.insertBefore(this.note, compose);
+    foot.insertBefore(this.line, compose);
+    box.addEventListener('input', (event) => event.isTrusted && this.typed());
+    this.draw();
+  }
+
+  // The read-aloud control of an answer, in its foot.
+  decorate(foot, event) {
+    const read = button('speak', 'Read aloud', () => this.toggleReading(event));
+    read.classList.add('voice-read');
+    read.dataset.read = event.id;
+    read.hidden = !this.offers().read;
+    foot.append(read);
+  }
+
+  // The chat shows `session`, or none; `visible` says whether the chat is on the screen.
+  // Listening for another session, or for a chat no longer shown, stops at once.
+  show(session, visible) {
+    const id = session?.id ?? null;
+    if (id !== (this.session?.id ?? null) || !visible) {
+      this.stopDictation();
+      this.talk.leave();
+      this.problem = null;
+      this.talk.error = null;
+      if (id !== (this.session?.id ?? null)) {
+        this.reader.stop();
+        this.fresh = null;
+        this.worked = false;
+      }
+    }
+    this.session = session;
+    this.visible = visible;
+    if (session !== null) this.stateChanged(session);
+    this.draw();
+  }
+
+  // A change of the shown session's conversation, as the kernel published it.
+  changed(change) {
+    if (change.session !== this.session?.id) return;
+    this.talk.changed(change);
+    const { event } = change;
+    if (event.kind === 'message' && event.sender.kind === 'agent' && !event.waiting && !this.talk.on && this.readsNew()) {
+      this.fresh = event;
+      this.maybeReadNew();
+    }
+  }
+
+  stateChanged(session) {
+    if (session.id !== this.session?.id) return;
+    this.session = session;
+    this.talk.stateChanged(session);
+    if (session.state === 'working') this.worked = true;
+    this.maybeReadNew();
+  }
+
+  readsNew() {
+    const { on, readNew } = this.options();
+    return on && readNew && this.speaker.available;
+  }
+
+  // A new answer is read by itself, when the person chose so, once the turn is over, and
+  // only while they still choose so when it is read.
+  maybeReadNew() {
+    this.cancel(this.quiet);
+    this.quiet = null;
+    if (this.fresh === null || this.talk.on || this.session?.state === 'working') return;
+    const read = () => {
+      const answer = this.fresh;
+      this.fresh = null;
+      this.worked = false;
+      if (answer === null || !this.readsNew() || this.talk.on) return;
+      this.auto = answer.id;
+      this.reader.read(answer.text, { key: answer.id });
+    };
+    if (this.worked) read();
+    else this.quiet = this.later(read, QUIET);
+  }
+
+  offers() {
+    const { on } = this.options();
+    return { read: on && this.speaker.available, listen: on && this.listener.available };
+  }
+
+  // A setting changed: what it no longer allows stops at once. An answer waiting to be
+  // read by itself is forgotten, so that it is not read when the setting is on again.
+  settingsChanged() {
+    if (!this.readsNew()) {
+      this.cancel(this.quiet);
+      this.quiet = null;
+      this.fresh = null;
+      this.worked = false;
+      if (this.auto !== null && this.reader.key === this.auto) this.reader.stop();
+    }
+    if (!this.offers().listen) {
+      this.stopDictation();
+      this.talk.leave();
+    }
+    if (!this.offers().read) this.reader.stop();
+    this.draw();
+  }
+
+  toggleReading(event) {
+    if (this.reader.key === event.id) this.reader.stop();
+    else this.reader.read(event.text, { key: event.id });
+  }
+
+  toggleTalk() {
+    if (this.talk.on) {
+      this.talk.leave();
+      return;
+    }
+    if (this.session === null || !this.visible || this.session.state === 'ended') return;
+    this.stopDictation();
+    this.reader.stop();
+    this.problem = null;
+    this.talk.start(this.session);
+  }
+
+  // Dictate into the box: what is heard appears in it as it arrives, after what it held,
+  // and stays there for the person to send or correct. Nothing is sent by itself.
+  toggleDictation() {
+    if (this.dictation !== null) {
+      this.stopDictation();
+      return;
+    }
+    if (this.session === null || !this.offers().listen || this.box.disabled) return;
+    this.reader.stop();
+    const ticket = ++this.ticket;
+    const mine = (run) => (...args) => ticket === this.ticket && run(...args);
+    const dictation = { before: this.box.value, phrases: [], partial: '', handle: null };
+    const fill = () => {
+      this.box.value = dictated(dictation.before, dictation.phrases, dictation.partial);
+      this.box.dispatchEvent(new Event('input'));
+    };
+    this.dictation = dictation;
+    this.problem = null;
+    dictation.handle = this.listener.start({
+      language: this.options().language,
+      onPartial: mine((text) => { dictation.partial = text; fill(); }),
+      onPhrase: mine((text) => { dictation.phrases.push(text); dictation.partial = ''; fill(); }),
+      onEnd: mine((error) => {
+        this.problem = listeningError(error);
+        this.dictation = null;
+        this.ticket += 1;
+        this.draw();
+      }),
+    });
+    this.draw();
+  }
+
+  stopDictation() {
+    if (this.dictation === null) return;
+    const { handle } = this.dictation;
+    this.dictation = null;
+    this.ticket += 1;
+    handle?.stop();
+    this.draw();
+  }
+
+  // The person typed in the box: reading stops, and so does dictation, whose words would
+  // otherwise overwrite theirs.
+  typed() {
+    this.hush();
+    this.stopDictation();
+  }
+
+  // A key pressed anywhere stops the reading; the conversation mode listens on.
+  hush() {
+    if (this.talk.phase === 'speaking') this.talk.hush();
+    else this.reader.stop();
+  }
+
+  quietDown() {
+    this.stopDictation();
+    this.talk.leave();
+  }
+
+  draw() {
+    if (this.mic === undefined) return;
+    const { read, listen } = this.offers();
+    const usable = listen && this.session !== null && this.session.state !== 'ended';
+    this.mic.hidden = !listen || this.talk.on;
+    this.mic.disabled = !usable;
+    this.mic.classList.toggle('on', this.dictation !== null);
+    this.mic.setAttribute('aria-pressed', String(this.dictation !== null));
+    label(this.mic, this.dictation === null ? 'Dictate' : 'Stop dictating');
+    this.talkButton.hidden = !listen || !read;
+    this.talkButton.disabled = !usable;
+    this.talkButton.classList.toggle('on', this.talk.on);
+    this.talkButton.setAttribute('aria-pressed', String(this.talk.on));
+    label(this.talkButton, this.talk.on ? 'Stop talking' : 'Talk to this session');
+    for (const node of this.box.closest('.chat-view')?.querySelectorAll('.voice-read') ?? []) node.hidden = !read;
+    this.drawTalk();
+    this.drawReading();
+  }
+
+  drawTalk() {
+    if (this.line === undefined) return;
+    const line = talkLine(this.talk);
+    this.line.hidden = !this.talk.on;
+    this.line.dataset.phase = this.talk.phase;
+    this.lineTitle.textContent = line.title;
+    this.lineStep.textContent = line.step;
+    const problem = line.error ?? this.problem;
+    this.note.hidden = problem === null;
+    this.note.textContent = problem ?? '';
+    this.talkButton.classList.toggle('on', this.talk.on);
+    this.mic.hidden = !this.offers().listen || this.talk.on;
+  }
+
+  drawReading() {
+    if (this.box === undefined) return;
+    const root = this.box.closest('.chat-view') ?? this.scope;
+    for (const node of root.querySelectorAll('.voice-read')) {
+      const on = this.reader.key === node.dataset.read;
+      node.classList.toggle('on', on);
+      node.replaceChildren(icon(on ? 'stop' : 'speak'));
+      label(node, on ? 'Stop reading' : 'Read aloud');
+    }
+  }
+}
+
+function label(node, text) {
+  node.title = text;
+  node.setAttribute('aria-label', text);
+}
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function button(name, text, onClick) {
+  const node = element('button', 'icon');
+  node.type = 'button';
+  label(node, text);
+  node.append(icon(name));
+  node.addEventListener('click', onClick);
+  return node;
+}

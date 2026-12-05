@@ -103,7 +103,7 @@ export class MainArea {
     this.drawSwitch(!tab && available.length > 1 ? available : [], id);
     const terminal = hasTerminal(this.session, this.harnesses) ? this.session : null;
     this.terminal.show(terminal, !tab && view.sections.includes(this.room));
-    this.chat.show(this.session);
+    this.chat.show(this.session, !tab && view.sections.includes(this.chatRoom));
     const current = tab ? null : view;
     if (current !== this.current) current?.shown?.();
     this.current = current;

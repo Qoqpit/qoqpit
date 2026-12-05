@@ -46,6 +46,7 @@ from qoqpit.kernel.terminals import CHANGED, Terminals
 from qoqpit.kernel.usage import UsageBook
 from qoqpit.kernel.usage_methods import declare as declare_usage
 from qoqpit.kernel.usage_methods import prices
+from qoqpit.kernel.voice import BRIEF_INSTRUCTION, LISTENING, RATE, READ_NEW, VOICE, VOICES
 
 NAME = "qoqpit"
 SETTINGS_CHANGED = "kernel.settings.changed"
@@ -305,6 +306,11 @@ class Kernel:
         kernel = self.table.namespace("kernel")
         self.settings.declare("kernel", THEME)
         self.settings.declare("kernel", TEXT_SIZE)
+        for flag in (VOICE, READ_NEW):
+            self.settings.declare("kernel", flag)
+        self.settings.declare("kernel", RATE)
+        for text in (BRIEF_INSTRUCTION, LISTENING, VOICES):
+            self.settings.declare("kernel", text)
 
         kernel.topic(
             "settings.changed",

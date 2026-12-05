@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from websockets.sync.client import connect
 
+from qoqpit.kernel.voice import BRIEF
 from tests.kernel import StartKernel
 
 
@@ -146,6 +147,12 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         ("kernel.prices", ""),
         ("kernel.theme", "system"),
         ("kernel.textSize", 14),
+        ("kernel.voice", True),
+        ("kernel.voiceReadNew", False),
+        ("kernel.voiceRate", 1.0),
+        ("kernel.voiceBrief", BRIEF),
+        ("kernel.voiceListening", ""),
+        ("kernel.voices", "{}"),
         ("basic-agents.enabled", True),
         ("claude-code.enabled", True),
         ("endpoint-source.enabled", True),

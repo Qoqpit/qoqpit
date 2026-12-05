@@ -83,3 +83,19 @@ button.icon.chat-latest { position: absolute; bottom: calc(100% + var(--space-5)
 .chat-text:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .chat-text:disabled { opacity: .6; }
 button.icon.chat-send { color: var(--accent); }
+
+/* Voice: the microphone and the conversation mode by the box, the mode's line naming the
+   session it talks to, and the read-aloud control of each answer. */
+button.icon.on { background: var(--selected); color: var(--accent); }
+button.icon.voice-mic.on { color: var(--danger); }
+.voice-line { display: flex; align-items: baseline; gap: var(--space-4); max-width: calc(var(--chat-width) + 2 * var(--space-7)); margin: 0 auto; padding: var(--space-3) var(--space-7) 0; font-size: var(--text-md); }
+.voice-title { flex: none; color: var(--accent); }
+.voice-step { flex: 1; min-width: 0; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.voice-line[data-phase="speaking"] .voice-step { color: var(--state-working); }
+.voice-leave { flex: none; }
+.voice-note { max-width: calc(var(--chat-width) + 2 * var(--space-7)); margin: 0 auto; padding: var(--space-2) var(--space-7); color: var(--danger); font-size: var(--text-md); }
+button.icon.voice-read { width: 20px; height: 16px; min-height: 0; padding: 0; color: var(--text-muted); }
+button.icon.voice-read svg { width: 13px; height: 13px; }
+button.icon.voice-read:hover, button.icon.voice-read.on { color: var(--accent); }
+#settings-body > .set-card + .set-card { margin-top: var(--space-8); }
+.voice-voices > .voice-where { margin: 0; padding: var(--space-6) var(--space-8); color: var(--text-muted); font-size: var(--text-sm); }

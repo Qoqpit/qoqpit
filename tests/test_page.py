@@ -109,6 +109,11 @@ PAGE_FILES = (
     "screen-host.js",
     "screens.js",
     "plugin-list.js",
+    "voice.js",
+    "voice-model.js",
+    "voice-talk.js",
+    "voice-view.js",
+    "voice-settings.js",
 )
 
 

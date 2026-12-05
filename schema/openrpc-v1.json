@@ -959,6 +959,20 @@
             "title": "Id",
             "type": "string"
           },
+          "instruction": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Instruction"
+          },
           "text": {
             "minLength": 1,
             "pattern": "\\S",
@@ -3463,6 +3477,24 @@
             "pattern": "\\S",
             "title": "Text",
             "type": "string"
+          }
+        },
+        {
+          "name": "instruction",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Instruction"
           }
         }
       ],

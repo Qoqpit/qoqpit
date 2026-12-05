@@ -1,0 +1,120 @@
+// The Voice page of the settings: the shared choices and the listening language, drawn from
+// their descriptions; whether this browser listens and where the sound of the person's
+// voice goes; and the voice this device reads each language with.
+
+import { voiceOptions } from './voice-view.js';
+import { base, chooseVoice, keepVoice, listeningNote, makerOf, voiceLanguages, voiceNote } from './voice-model.js';
+
+export const VOICE_PAGE = 'voice';
+const KEYS = ['kernel.voice', 'kernel.voiceReadNew', 'kernel.voiceRate', 'kernel.voiceBrief', 'kernel.voiceListening'];
+const SAMPLES = {
+  pl: 'Tak brzmi głos, który czyta odpowiedzi po polsku.',
+  en: 'This is the voice that reads answers in English.',
+};
+
+export function languageName(language, display = 'en') {
+  try {
+    return new Intl.DisplayNames([display], { type: 'language' }).of(language) ?? language;
+  } catch {
+    return language;
+  }
+}
+
+// The choices of a language's voice: automatic, naming the voice it picks now, then every
+// voice of the device for the language, each saying whether the text leaves the device.
+export function voiceChoices(voices, language, chosen) {
+  const own = voices.filter((voice) => base(voice.language) === base(language));
+  const automatic = chooseVoice(voices, language, {});
+  return [
+    { id: '', label: automatic === null ? 'Automatic: the browser picks' : `Automatic: ${voiceNote(automatic)}` },
+    ...own.map((voice) => ({ id: voice.id, label: voiceNote(voice) })),
+  ].map((choice) => ({ ...choice, chosen: (chosen[base(language)] ?? '') === choice.id }));
+}
+
+export class VoiceSettings {
+  constructor({ store, window: settings, listener, speaker, reader, userAgent = navigator.userAgent, language = navigator.language }) {
+    Object.assign(this, { store, settings, listener, speaker, reader, language });
+    this.maker = makerOf(userAgent);
+    speaker.onVoices?.(() => settings.refresh(VOICE_PAGE));
+  }
+
+  page() {
+    return { id: VOICE_PAGE, label: 'Voice', icon: 'mic', render: (body) => this.render(body) };
+  }
+
+  options() {
+    return voiceOptions((key) => this.store.get(key), this.language);
+  }
+
+  render(body) {
+    body.append(this.settings.settingRows(KEYS), this.listening(), this.voices());
+  }
+
+  listening() {
+    const card = element('div', 'set-card voice-listening');
+    const { reason, available } = this.listener;
+    const text = listeningNote({ available, reason, maker: this.maker });
+    card.append(row('Listening', null, null, element('p', 'voice-where', text)));
+    return card;
+  }
+
+  voices() {
+    const card = element('div', 'set-card voice-voices');
+    if (!this.speaker.available) {
+      card.append(row('Voices on this device', null, null, element('p', '', 'This browser cannot read aloud.')));
+      return card;
+    }
+    const { chosen, language } = this.options();
+    const voices = this.speaker.voices();
+    for (const each of voiceLanguages(language, chosen)) {
+      const select = document.createElement('select');
+      select.setAttribute('aria-label', `Voice for ${languageName(each)}`);
+      for (const choice of voiceChoices(voices, each, chosen)) {
+        select.append(new Option(choice.label, choice.id, choice.chosen, choice.chosen));
+      }
+      select.addEventListener('change', () => this.choose(each, select.value));
+      const sample = element('button', 'small ghost', 'Try');
+      sample.type = 'button';
+      sample.addEventListener('click', () => this.reader.read(SAMPLES[each] ?? languageName(each, each), { key: `sample:${each}` }));
+      const control = element('div', 'set-ctl');
+      control.append(select, sample);
+      const text = `Voice for ${languageName(each)}`;
+      card.append(row(text, control, 'This device only'));
+    }
+    if (voices.length === 0) {
+      card.append(element('p', 'voice-where', 'This browser offers no voices on this device, so an answer read aloud may not be heard.'));
+    }
+    if (voices.some((voice) => !voice.local)) {
+      card.append(element('p', 'voice-where', 'An online voice sends the text it reads over the network to a speech service, which the browser does not name and need not be its maker\'s; a voice of this device keeps the text here.'));
+    }
+    return card;
+  }
+
+  async choose(language, id) {
+    const value = keepVoice(this.options().chosen, language, id);
+    try {
+      this.store.put(await this.store.write('kernel.voices', value));
+      this.settings.saved();
+    } catch {
+      this.settings.refresh(VOICE_PAGE);
+    }
+  }
+}
+
+function row(label, control, scope = null, description = null) {
+  const node = element('div', 'set-row');
+  const text = element('div', 'set-text');
+  text.append(element('span', 'set-label', label));
+  if (description !== null) text.append(description);
+  if (scope !== null) text.append(element('span', 'set-scope', scope));
+  node.append(text);
+  if (control !== null) node.append(control);
+  return node;
+}
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}

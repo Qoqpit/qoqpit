@@ -1,5 +1,5 @@
 // The page: the API client, the sidebar, the main area with its chat and terminal views,
-// the plugins' screens and the settings, put together.
+// the voice, the plugins' screens and the settings, put together.
 
 import { KernelClient, apiAddress, deviceId, pageStorage } from './api.js';
 import { followAppearance } from './appearance.js';
@@ -13,6 +13,9 @@ import { SETTINGS_TOPICS, SettingStore } from './settings-store.js';
 import { SettingsWindow } from './settings-window.js';
 import { Sidebar, TOPICS } from './sidebar.js';
 import { TERMINAL_TOPICS, TerminalView } from './terminal.js';
+import { BrowserListener, BrowserSpeaker } from './voice.js';
+import { VoiceSettings } from './voice-settings.js';
+import { VoiceView } from './voice-view.js';
 
 const MESSAGE_TIME = 5000;
 
@@ -26,12 +29,18 @@ const kernel = new KernelClient({
 const store = new SettingStore({ kernel, device });
 followAppearance(store, storage);
 const settings = new SettingsWindow({ store, root: document.body, opener: document.getElementById('open-settings') });
+const listener = new BrowserListener();
+const speaker = new BrowserSpeaker();
+const voice = new VoiceView({ store, listener, speaker, send: (id, text, instruction) => chat.say(id, text, instruction) });
+const voiceSettings = new VoiceSettings({ store, window: settings, listener, speaker, reader: voice.reader });
+settings.addPage(voiceSettings.page());
 settings.addPage(new PluginList({ kernel, refresh: () => settings.refresh('plugins') }).page());
 const chat = new ChatView({
   kernel,
   root: document.getElementById('chat'),
   storage,
   nameOf: (id) => sidebar.list.get(id)?.name ?? null,
+  voice,
 });
 const terminal = new TerminalView({ kernel, root: document.getElementById('terminal') });
 const main = new MainArea({ root: document.body, storage, chat, terminal });

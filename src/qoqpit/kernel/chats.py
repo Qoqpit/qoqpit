@@ -22,6 +22,7 @@ Every new event and every change is published on `kernel.sessions.chat.changed`.
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 from uuid import uuid4
 
 import anyio
@@ -48,6 +49,14 @@ CHAT_CHANGED = "kernel.sessions.chat.changed"
 
 Change = tuple[ChatEvent, str | None]
 """An event to publish, and the waiting message it replaces."""
+
+
+class Outgoing(NamedTuple):
+    """A message to give an agent: its text, as shown, and an instruction for the agent
+    alone, given after it."""
+
+    text: str
+    instruction: str | None = None
 
 
 @dataclass
@@ -86,7 +95,7 @@ class Chat:
         run: list[ChatEvent] = []
         for id in reversed(self.taken):
             event = self.events[self.index[id]]
-            if event.text.strip() != text:
+            if self.kept.given(event).strip() != text:
                 break
             run.append(event)
         return run[::-1]
@@ -209,16 +218,12 @@ class Chats:
     async def _message(self, id: str, chat: Chat, event: ConversationEvent) -> list[Change]:
         kept, text = chat.kept, event.text.strip()
         sender, replaces = kept.senders.get(event.id), None
-        waiting = next((w for w in kept.waiting if w.text.strip() == text), None)
-        waiting = waiting or next((w for w in kept.expected if w.text.strip() == text), None)
+        given = kept.given
+        waiting = next((w for w in kept.waiting if given(w).strip() == text), None)
+        waiting = waiting or next((w for w in kept.expected if given(w).strip() == text), None)
         if sender is None and waiting is not None:
             sender, replaces = waiting.sender, waiting.id
-            left = [w for w in kept.waiting if w is not waiting]
-            expected = [w for w in kept.expected if w is not waiting]
-            senders = {**kept.senders, event.id: sender}
-            taken = {**kept.taken, waiting.id: event.id}
-            update = {"waiting": left, "expected": expected, "senders": senders, "taken": taken}
-            await self._keep(id, chat, kept.model_copy(update=update))
+            await self._keep(id, chat, _taken(kept, waiting, event.id))
         twins = [] if sender is not None else chat.twins(text)
         uncertain = any(twin.id in kept.senders for twin in twins)
         changes: list[Change] = []
@@ -233,7 +238,7 @@ class Chats:
             kind="message",
             at=event.at,
             sender=sender or PERSON,
-            text=event.text,
+            text=_without(event.text, chat.kept.instructions.get(event.id)),
             uncertain=uncertain,
         )
         chat.add(shown)
@@ -249,10 +254,16 @@ class Chats:
         await self._record(id, [(event, None)])
 
     async def send(
-        self, id: str, session: HarnessSession, text: str, sender: Sender, event: str | None = None
+        self,
+        id: str,
+        session: HarnessSession,
+        message: str | Outgoing,
+        sender: Sender,
+        event: str | None = None,
     ) -> Sent:
         """Give the agent a message, shown as waiting from the moment it is given, as the
-        event `event` when given."""
+        event `event` when given; its instruction follows it for the agent only."""
+        text, instruction = Outgoing(message) if isinstance(message, str) else message
         chat = await self.open(id)
         waiting = ChatEvent(
             id=event or f"sent-{uuid4().hex}",
@@ -262,12 +273,14 @@ class Chats:
             text=text,
             waiting=True,
         )
-        await self._keep(
-            id, chat, chat.kept.model_copy(update={"waiting": [*chat.kept.waiting, waiting]})
-        )
+        instructions = dict(chat.kept.instructions)
+        if instruction is not None:
+            instructions[waiting.id] = instruction
+        update = {"waiting": [*chat.kept.waiting, waiting], "instructions": instructions}
+        await self._keep(id, chat, chat.kept.model_copy(update=update))
         self.publish(CHAT_CHANGED, ChatChanged(session=id, event=waiting))
         try:
-            delivery = await session.send(text)
+            delivery = await session.send(chat.kept.given(waiting))
         except HarnessError as error:
             await self._gone(id, chat, {waiting.id})
             raise refused(f"the agent took no message: {error}", id=id) from error
@@ -301,7 +314,11 @@ class Chats:
             return
         left = [w for w in chat.kept.waiting if w not in gone]
         kept = chat.kept.expected if only is not None else []
-        update = {"waiting": left, "expected": kept if expected is None else expected}
+        expected = kept if expected is None else expected
+        held = {w.id for w in [*left, *expected]}
+        dropped = {w.id for w in [*chat.kept.waiting, *chat.kept.expected]} - held
+        instructions = {k: v for k, v in chat.kept.instructions.items() if k not in dropped}
+        update = {"waiting": left, "expected": expected, "instructions": instructions}
         await self._keep(id, chat, chat.kept.model_copy(update=update))
         for event in gone:
             self.publish(CHAT_CHANGED, ChatChanged(session=id, event=event, gone=True))
@@ -317,3 +334,25 @@ class Chats:
         if self.data is not None:
             async with self._lock:
                 await anyio.to_thread.run_sync(chat_records.discard, self.data, id)
+
+
+def _taken(kept: Kept, waiting: ChatEvent, event: str) -> Kept:
+    """What is kept once the agent took a waiting or expected message as its event `event`."""
+    instructions = {k: v for k, v in kept.instructions.items() if k != waiting.id}
+    if waiting.id in kept.instructions:
+        instructions[event] = kept.instructions[waiting.id]
+    update = {
+        "waiting": [w for w in kept.waiting if w is not waiting],
+        "expected": [w for w in kept.expected if w is not waiting],
+        "senders": {**kept.senders, event: waiting.sender},
+        "taken": {**kept.taken, waiting.id: event},
+        "instructions": instructions,
+    }
+    return kept.model_copy(update=update)
+
+
+def _without(text: str, instruction: str | None) -> str:
+    """A message's text as the person wrote it, without the instruction given after it."""
+    if instruction is None or not text.rstrip().endswith(instruction):
+        return text
+    return text.rstrip().removesuffix(instruction).rstrip()

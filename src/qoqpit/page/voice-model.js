@@ -1,0 +1,282 @@
+// The logic of talking to a session by voice, which knows nothing of the page: what is
+// spoken for an answer, the language of a text and the voice to read it with, the words
+// dictated into the message box, and reading aloud; the conversation mode's steps are in
+// voice-talk.js. Listening and speaking come from two small interfaces (voice.js gives the
+// browser's), so that both are tested with stand-ins.
+//
+// A listener: `{ available, reason, start({ language, onPartial, onPhrase, onEnd }) }`,
+// where `start` gives `{ stop() }`; `onPartial(text)` is what is being heard now and may
+// still change (empty when nothing), `onPhrase(text)` a phrase heard for good, and
+// `onEnd(error)` the end of listening, with an error code or null.
+// A speaker: `{ available, voices(), utter(text, { language, voice, rate, onEnd }) }`, where
+// `utter` gives `{ stop() }` and a voice is `{ id, name, language, local, isDefault }`.
+
+import { Marked } from './vendor/marked.js';
+
+export const QUIET = 4000;
+const PIECE = 200;
+const lexer = new Marked({ gfm: true });
+
+// The names said in place of what is skipped, by language.
+const SKIPPED = {
+  en: { code: 'A code block.', table: 'A table.', link: 'a link', image: 'a picture' },
+  pl: { code: 'Blok kodu.', table: 'Tabela.', link: 'link', image: 'obrazek' },
+};
+const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
+const BARE_ADDRESS = /^(?:[a-z][a-z+.-]*:\/\/|www\.|mailto:)\S*$/i;
+const POLISH = /[ąćęłńóśźż]|\b(?:się|jest|nie|że|czy|oraz|jak|już|tak|dla|albo|może)\b/i;
+// The makers whose browsers send the sound to their own service, by their documentation.
+const SERVER_MAKERS = new Set(['Google', 'Microsoft']);
+const ENGLISH = /\b(?:the|and|is|are|you|this|that|with|of|to|it|for|was|not)\b/i;
+
+// The words spoken for an answer written in Markdown: its text, headings, lists and
+// quotes read, each block ending a sentence; code blocks and tables named and skipped;
+// links read by their text, and a bare address as "a link"; markup never said.
+export function spokenText(text, language = languageOf(text)) {
+  const names = SKIPPED[base(language)] ?? SKIPPED.en;
+  const parts = lexer.lexer(String(text)).map((token) => block(token, names));
+  return tidy(parts.join(' '));
+}
+
+function block(token, names) {
+  switch (token.type) {
+    case 'code': return names.code;
+    case 'table': return names.table;
+    case 'space': case 'hr': case 'def': return '';
+    case 'list': return token.items.map((item) => sentence(item.tokens.map((t) => block(t, names)).join(' '))).join(' ');
+    case 'blockquote': return token.tokens.map((t) => block(t, names)).join(' ');
+    case 'html': return sentence(token.text.replace(/<[^>]*>/g, ' '));
+    default: return sentence(inline(token, names));
+  }
+}
+
+function inline(token, names) {
+  if (token.type === 'link') {
+    const said = token.tokens ? token.tokens.map((t) => inline(t, names)).join('') : token.text;
+    return BARE_ADDRESS.test(said.trim()) ? names.link : said;
+  }
+  if (token.type === 'image') return token.text ? token.text : names.image;
+  if (token.type === 'br') return ' ';
+  if (token.type === 'html') return token.text.replace(/<[^>]*>/g, '');
+  if (token.type === 'list' || token.type === 'code' || token.type === 'table') return block(token, names);
+  if (Array.isArray(token.tokens)) return token.tokens.map((t) => inline(t, names)).join('');
+  return decode(token.text ?? '');
+}
+
+function decode(text) {
+  return text.replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => ENTITIES[entity]);
+}
+
+// A block's words as a sentence: ended by a stop unless they end in one already.
+function sentence(words) {
+  const said = words.replace(/\s+/g, ' ').trim();
+  if (said === '') return '';
+  return /[.!?…:;]$/.test(said) ? said : `${said}.`;
+}
+
+function tidy(text) {
+  return text.replace(/[→⇒←↔]/g, ', ').replace(/[*_#|>~`]+/g, ' ').replace(/\s+/g, ' ')
+    .replace(/\s+([,.!?:;])/g, '$1').replace(/([.!?:;])(?:\s*[.])+/g, '$1').trim();
+}
+
+export function base(language) {
+  return String(language ?? '').split('-')[0].toLowerCase();
+}
+
+// The language of a text, for the voice that reads it: Polish or English by their
+// commonest marks, else `fallback`, the language the person listens in.
+export function languageOf(text, fallback = 'en') {
+  if (POLISH.test(text)) return 'pl';
+  if (ENGLISH.test(text)) return 'en';
+  return base(fallback) || 'en';
+}
+
+// The voice that reads `language`: the one chosen for it on this device while the device
+// still has it, else the device's default for the language, else one on the device, else
+// any for it; null when the device has none, and the browser then picks.
+export function chooseVoice(voices, language, chosen = {}) {
+  const wanted = base(language);
+  const own = voices.filter((voice) => base(voice.language) === wanted);
+  const kept = own.find((voice) => voice.id === chosen[wanted]);
+  return kept ?? own.find((voice) => voice.isDefault) ?? own.find((voice) => voice.local) ?? own[0] ?? null;
+}
+
+// The languages the voice settings offer a voice for: Polish and English, the listening
+// language, and any with a voice chosen already.
+export function voiceLanguages(listening, chosen = {}) {
+  return [...new Set(['pl', 'en', base(listening), ...Object.keys(chosen)].filter(Boolean))];
+}
+
+// The chosen voices as kept in the device setting `kernel.voices`; nothing for a value
+// that is not an object of names.
+export function readVoices(text) {
+  try {
+    const voices = JSON.parse(text ?? '{}');
+    return voices !== null && typeof voices === 'object' && !Array.isArray(voices) ? voices : {};
+  } catch {
+    return {};
+  }
+}
+
+export function keepVoice(chosen, language, id) {
+  const voices = { ...chosen };
+  if (id === '') delete voices[base(language)];
+  else voices[base(language)] = id;
+  return JSON.stringify(voices);
+}
+
+// The pieces an answer is read in, a few sentences each, since some browsers cut off a
+// long utterance; a sentence longer than a piece is cut at its spaces.
+export function pieces(text, size = PIECE) {
+  const out = [];
+  for (const sentence of text.match(/[^.!?…]+[.!?…]*\s*/g) ?? []) {
+    for (const part of cut(sentence.trim(), size)) {
+      if (out.length > 0 && out.at(-1).length + part.length + 1 <= size) out[out.length - 1] += ` ${part}`;
+      else out.push(part);
+    }
+  }
+  return out.filter(Boolean);
+}
+
+function cut(sentence, size) {
+  const parts = [];
+  let rest = sentence;
+  while (rest.length > size) {
+    const at = rest.lastIndexOf(' ', size);
+    const end = at > 0 ? at : size;
+    parts.push(rest.slice(0, end).trim());
+    rest = rest.slice(end).trim();
+  }
+  parts.push(rest);
+  return parts;
+}
+
+// The message box while dictating: what it held before, then what was heard.
+export function dictated(before, phrases, partial) {
+  const heard = [...phrases, partial].map((part) => part.trim()).filter(Boolean).join(' ');
+  if (heard === '') return before;
+  return before.trim() === '' ? heard : `${before.replace(/\s+$/, '')} ${heard}`;
+}
+
+// Whether words heard while an answer is read are only that answer coming back through
+// the microphone: every word of them is in what is read.
+export function isEcho(heard, spoken) {
+  const words = (text) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const said = new Set(words(spoken));
+  return words(heard).every((word) => said.has(word));
+}
+
+// The company whose service a browser's listening and online voices use, by its user
+// agent; null when it is not known.
+export function makerOf(userAgent) {
+  if (/Edg(?:e|A|iOS)?\//.test(userAgent)) return 'Microsoft';
+  if (/OPR\//.test(userAgent)) return 'Opera';
+  if (/Firefox\/|FxiOS/.test(userAgent)) return 'Mozilla';
+  if (/Chrome\/|CriOS/.test(userAgent)) return 'Google';
+  if (/Safari\//.test(userAgent)) return 'Apple';
+  return null;
+}
+
+// What the voice settings say about listening: whether the microphone is offered, and
+// where the sound of the person's voice goes, as far as the browser's maker documents it:
+// said plainly for a maker whose browser sends it to its service, as a possibility for
+// any other, since the page cannot see where a browser sends it.
+export function listeningNote({ available, reason, maker }) {
+  if (!available) return `The microphone is not offered: ${reason} Reading aloud still works.`;
+  if (SERVER_MAKERS.has(maker)) return `This browser sends the sound of your voice to ${maker}'s speech service to recognise it, so listening needs the internet.`;
+  const service = maker === null ? "its maker's speech service" : `${maker}'s speech service`;
+  return `This browser may send the sound of your voice to ${service} to recognise it; the page cannot tell whether it listens on this device instead.`;
+}
+
+// A voice as the settings name it: on this device, or online, where the text it reads goes
+// over the network to a speech service the browser does not name.
+export function voiceNote(voice) {
+  return voice.local ? `${voice.name} (this device)` : `${voice.name} (online: the text goes to a speech service)`;
+}
+
+// Why listening stopped, as the page says it; null for an end that is not a failure.
+export function listeningError(code) {
+  const reasons = {
+    'not-allowed': 'The microphone is not allowed for this page.',
+    'service-not-allowed': "The browser's speech service is not allowed.",
+    'audio-capture': 'No microphone was found.',
+    network: "The browser's speech service cannot be reached.",
+    'language-not-supported': 'The browser cannot listen in this language.',
+    'bad-grammar': 'The browser could not listen.',
+  };
+  if (code === null || code === 'no-speech' || code === 'aborted') return null;
+  return reasons[code] ?? `Listening stopped (${code}).`;
+}
+
+// An answer read aloud, in pieces, one reading at a time: by its own language's voice from
+// this device's, at the chosen speed. `options()` gives `{ rate, chosen, fallback }`.
+export class Reader {
+  constructor({ speaker, options }) {
+    this.speaker = speaker;
+    this.options = options;
+    this.key = null;
+    this.spoken = '';
+    this.handle = null;
+    this.ticket = 0;
+    this.handlers = [];
+  }
+
+  // `handler` learns the key of what is read whenever it changes, or null.
+  onChange(handler) {
+    this.handlers.push(handler);
+  }
+
+  // Read the answer `text` under `key`; `onEnd(done)` follows when it was read to its end
+  // (true) or stopped (false).
+  read(text, { key = null, onEnd = () => {} } = {}) {
+    this.stop();
+    const { rate, chosen, fallback } = this.options();
+    const language = languageOf(text, fallback);
+    const spoken = spokenText(text, language);
+    const voice = chooseVoice(this.speaker.voices(), language, chosen);
+    const ticket = ++this.ticket;
+    this.key = key;
+    this.spoken = spoken;
+    this.onEnd = onEnd;
+    this.tell();
+    const queue = pieces(spoken);
+    const next = () => {
+      if (ticket !== this.ticket) return;
+      const piece = queue.shift();
+      if (piece === undefined) {
+        this.finish(true);
+        return;
+      }
+      this.handle = this.speaker.utter(piece, { language: voice?.language ?? language, voice, rate, onEnd: next });
+    };
+    next();
+    return { spoken, language, voice };
+  }
+
+  get reading() {
+    return this.key !== null || this.handle !== null;
+  }
+
+  stop() {
+    if (!this.reading) return;
+    const handle = this.handle;
+    this.handle = null;
+    handle?.stop();
+    this.finish(false);
+  }
+
+  finish(done) {
+    const onEnd = this.onEnd ?? (() => {});
+    this.ticket += 1;
+    this.handle = null;
+    this.key = null;
+    this.spoken = '';
+    this.onEnd = null;
+    this.tell();
+    onEnd(done);
+  }
+
+  tell() {
+    for (const handler of this.handlers) handler(this.key);
+  }
+}

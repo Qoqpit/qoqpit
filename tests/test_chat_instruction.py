@@ -1,0 +1,207 @@
+"""A message sent with an instruction for the agent alone, as the conversation mode sends it:
+the agent gets both, the conversation shows the person's words exactly, live, after a
+restart and when the same words come from the terminal; and the voice's settings."""
+
+import json
+from pathlib import Path
+
+import anyio
+import pytest
+
+from qoqpit.kernel.api.table import INVALID_PARAMS, RpcError
+from qoqpit.kernel.chat_records import PERSON
+from qoqpit.kernel.chats import Outgoing
+from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.voice import BRIEF as VOICE_BRIEF
+from qoqpit.testing.fake_harness import Ends, FakeHarness, Finishes, Says, Takes
+from qoqpit.testing.places import FakePlace
+from tests.chats import chat, send, texts, usage
+from tests.messages import key, message, place
+from tests.sessions import create, refusal, running
+
+pytestmark = pytest.mark.anyio
+
+BRIEF = "[Answer briefly.]"
+SAID = "Co się zmieniło w testach?"
+GIVEN = f"{SAID}\n\n{BRIEF}"
+
+
+async def test_the_agent_gets_the_instruction_and_the_chat_shows_only_the_words() -> None:
+    harness = FakeHarness(answer=lambda _: [Says("Two tests.", usage("r1")), Finishes()])
+    async with running(None, harness, FakePlace()) as kernel:
+        session = await create(kernel)
+
+        sent = await send(kernel, session["id"], SAID, instruction=BRIEF)
+        page = await chat(kernel, session["id"])
+        plain = await send(kernel, session["id"], "And now?")
+
+    assert harness.session(session["id"]).received == [GIVEN, "And now?"]
+    assert sent["event"]["text"] == SAID
+    assert sent["delivery"] == "delivered"
+    assert texts(page["events"]) == [SAID, "Two tests."]
+    assert page["events"][0]["sender"]["kind"] == "person"
+    assert page["waiting"] == []
+    assert plain["event"]["text"] == "And now?"
+
+
+async def test_a_waiting_message_keeps_its_words_and_binding_after_a_restart(
+    tmp_path: Path,
+) -> None:
+    harness = FakeHarness()
+    async with running(tmp_path, harness, FakePlace()) as kernel:
+        session = await create(kernel)
+        agent = harness.session(session["id"])
+        agent.play(Takes("Start."))
+        await anyio.wait_all_tasks_blocked()
+        sent = await send(kernel, session["id"], SAID, instruction=BRIEF)
+
+    async with running(tmp_path, harness, FakePlace()) as kernel:
+        waiting = (await chat(kernel, session["id"]))["waiting"]
+        agent.play(Finishes(), Takes(GIVEN), Says("Two tests.", usage("r1")))
+        await anyio.wait_all_tasks_blocked()
+        live = await chat(kernel, session["id"])
+
+    async with running(tmp_path, harness, FakePlace()) as kernel:
+        again = await chat(kernel, session["id"])
+
+    assert texts(waiting) == [SAID]
+    assert texts(live["events"]) == ["Start.", SAID, "Two tests."]
+    assert live["waiting"] == []
+    assert again == live
+    kept = json.loads((tmp_path / "chats" / f"{session['id']}.json").read_text())
+    assert kept["instructions"] == {live["events"][1]["id"]: BRIEF}
+    assert sent["event"]["id"] not in kept["instructions"]
+
+
+async def test_the_same_words_typed_in_the_terminal_are_not_taken_for_the_spoken_ones() -> None:
+    harness = FakeHarness()
+    async with running(None, harness, FakePlace()) as kernel:
+        session = await create(kernel)
+        agent = harness.session(session["id"])
+        agent.play(Takes("Start."))
+        await anyio.wait_all_tasks_blocked()
+
+        await send(kernel, session["id"], SAID, instruction=BRIEF)
+        agent.play(Finishes(), Takes(SAID), Takes(GIVEN), Takes(SAID))
+        await anyio.wait_all_tasks_blocked()
+        page = await chat(kernel, session["id"])
+
+    shown = [(e["text"], e["uncertain"]) for e in page["events"][1:]]
+    assert shown == [(SAID, False), (SAID, False), (SAID, False)]
+    assert page["waiting"] == []
+
+
+async def test_a_refused_message_leaves_no_instruction_behind(tmp_path: Path) -> None:
+    harness = FakeHarness()
+    async with running(tmp_path, harness, FakePlace()) as kernel:
+        session = await create(kernel)
+        harness.session(session["id"]).play(Ends())
+        live = kernel.sessions.live[session["id"]]
+        with pytest.raises(RpcError) as raised:
+            await kernel.sessions.chats.send(
+                session["id"], live.session, Outgoing(SAID, BRIEF), PERSON
+            )
+        page = await chat(kernel, session["id"])
+
+    assert raised.value.data["reason"].startswith("the agent took no message")
+    assert page["waiting"] == []
+    kept = json.loads((tmp_path / "chats" / f"{session['id']}.json").read_text())
+    assert kept["instructions"] == {}
+
+
+async def test_an_empty_instruction_is_refused() -> None:
+    async with running(None, FakeHarness(), FakePlace()) as kernel:
+        session = await create(kernel)
+        refused = await refusal(
+            kernel, "kernel.sessions.send", {"id": session["id"], "text": SAID, "instruction": " "}
+        )
+
+    assert refused.code == INVALID_PARAMS
+
+
+async def test_the_voice_settings_are_declared_shared_and_for_the_device() -> None:
+    kernel = Kernel()
+    listed = (await kernel.call("kernel.settings.list", {"device": "phone"}))["settings"]
+    voice = {s["key"]: s for s in listed if s["key"].startswith("kernel.voice")}
+
+    assert {key: (s["scope"], s["listed"]) for key, s in voice.items()} == {
+        "kernel.voice": ("shared", False),
+        "kernel.voiceReadNew": ("shared", False),
+        "kernel.voiceRate": ("shared", False),
+        "kernel.voiceBrief": ("shared", False),
+        "kernel.voiceListening": ("device", False),
+        "kernel.voices": ("device", False),
+    }
+    assert (voice["kernel.voice"]["value"], voice["kernel.voiceReadNew"]["value"]) == (True, False)
+    assert voice["kernel.voiceListening"]["value"] == ""
+    assert voice["kernel.voiceBrief"]["value"] == VOICE_BRIEF
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "reason"),
+    [
+        ("kernel.voiceListening", "Polish please", "A language tag"),
+        ("kernel.voices", "[]", "An object"),
+        ("kernel.voices", "{not json", "An object"),
+        ("kernel.voices", '{"pl": 3}', "An object"),
+        ("kernel.voiceBrief", "x" * 2001, "At most 2000"),
+        ("kernel.voiceRate", 3.0, "at most 2.0"),
+    ],
+)
+async def test_a_voice_setting_that_does_not_fit_is_refused(
+    key: str, value: object, reason: str
+) -> None:
+    kernel = Kernel()
+    refused = await refusal(
+        kernel, "kernel.settings.set", {"key": key, "value": value, "device": "phone"}
+    )
+
+    assert reason in refused.data["reason"]
+
+
+async def test_a_voice_setting_that_fits_is_kept_for_its_device() -> None:
+    kernel = Kernel()
+    params = {"key": "kernel.voices", "value": '{"pl": "Zosia"}', "device": "phone"}
+    await kernel.call("kernel.settings.set", params)
+    await kernel.call(
+        "kernel.settings.set", {"key": "kernel.voiceListening", "value": "pl-PL", "device": "phone"}
+    )
+    phone = (await kernel.call("kernel.settings.list", {"device": "phone"}))["settings"]
+    laptop = (await kernel.call("kernel.settings.list", {"device": "laptop"}))["settings"]
+
+    def value(settings: list[dict[str, object]], key: str) -> object:
+        return next(s["value"] for s in settings if s["key"] == key)
+
+    assert value(phone, "kernel.voices") == '{"pl": "Zosia"}'
+    assert value(phone, "kernel.voiceListening") == "pl-PL"
+    assert value(laptop, "kernel.voices") == "{}"
+
+
+async def test_a_spoken_message_and_an_agent_message_each_appear_once_from_their_sender() -> None:
+    harness, local = FakeHarness(), place()
+    async with running(None, harness, local) as kernel:
+        planner = await create(kernel, place="local", name="Planner")
+        worker = await create(kernel, place="local", name="Worker")
+        agent = harness.session(worker["id"])
+        agent.play(Takes("Start."))
+        await anyio.wait_all_tasks_blocked()
+
+        await send(kernel, worker["id"], SAID, instruction=BRIEF)
+        planned = key(local, planner["id"])
+        await message(kernel, "send", key=planned, to=worker["id"], text="Run the tests.")
+        given = list(agent.received)
+        agent.play(Finishes(), *(Takes(text) for text in given))
+        await anyio.wait_all_tasks_blocked()
+        page = await chat(kernel, worker["id"])
+
+    assert given[0] == GIVEN
+    start, spoken, relayed = page["events"]
+    assert (start["text"], start["sender"]["kind"]) == ("Start.", "person")
+    assert (spoken["text"], spoken["sender"]["kind"], spoken["uncertain"]) == (
+        SAID,
+        "person",
+        False,
+    )
+    assert relayed["sender"] == {"kind": "session", "session": planner["id"]}
+    assert relayed["text"].endswith("\nRun the tests.")
+    assert page["waiting"] == []

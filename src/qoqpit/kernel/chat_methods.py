@@ -2,13 +2,13 @@
 
 from qoqpit.kernel.api.table import Namespace
 from qoqpit.kernel.chat_records import (
-    PERSON,
     ChatChanged,
     ChatPage,
     ChatRead,
     NewMessage,
     Sent,
 )
+from qoqpit.kernel.chats import Outgoing
 from qoqpit.kernel.session_methods import SessionId
 from qoqpit.kernel.session_records import SessionInfo
 from qoqpit.kernel.sessions import Sessions
@@ -36,9 +36,11 @@ def declare(kernel: Namespace, sessions: Sessions) -> None:
         """Give a session's agent a message from the person.
 
         It is shown at once, waiting until the agent takes it. Another session's agent
-        sends through `kernel.messages.send`.
+        sends through `kernel.messages.send`. An instruction, such as to answer briefly,
+        follows the message for the agent only; the conversation shows the message without
+        it.
         """
-        return await sessions.send(params.id, params.text, PERSON)
+        return await sessions.send(params.id, Outgoing(params.text, params.instruction))
 
     @kernel.method("sessions.stop")
     async def stop(params: SessionId) -> SessionInfo:

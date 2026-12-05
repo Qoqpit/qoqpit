@@ -105,6 +105,9 @@ class NewMessage(ApiModel):
 
     id: str
     text: Text
+    instruction: Text | None = None
+    """Words for the agent only, given after the message, such as to answer briefly; the
+    conversation shows the message as written, without them."""
 
 
 class Sent(ApiModel):
@@ -124,6 +127,14 @@ class Kept(ApiModel):
     expected: list[ChatEvent] = Field(default_factory=list)
     """Copies of a message the agent took in another copy: no longer shown as waiting,
     and still from their sender when the agent takes one of them too."""
+    instructions: dict[str, str] = Field(default_factory=dict)
+    """By a waiting message's id, and once the agent took it by the harness's event id:
+    the instruction the agent was given after it."""
+
+    def given(self, message: ChatEvent) -> str:
+        """The text the agent was given for a message: as shown, then its instruction."""
+        instruction = self.instructions.get(message.id)
+        return message.text if instruction is None else f"{message.text}\n\n{instruction}"
 
 
 def path(data: Path, session: str, suffix: str = ".json") -> Path:

@@ -112,6 +112,18 @@ export class SettingsWindow {
     this.body.append(card);
   }
 
+  // A card of the rows of the settings `keys`, drawn from their descriptions as on the
+  // generated pages, for a page added with `addPage` to hold; a key not declared is left out.
+  settingRows(keys) {
+    const card = element('div', 'set-card');
+    for (const setting of keys.map((key) => this.store.get(key)).filter((setting) => setting !== null)) {
+      const row = new SettingRow(setting, this);
+      this.rows.set(setting.key, row);
+      card.append(row.node);
+    }
+    return card;
+  }
+
   saved() {
     this.note.textContent = 'Saved';
     this.note.classList.add('on');

@@ -24,9 +24,11 @@ const NEAR_TOP = 300;
 const NO_SESSION = 'Choose a session on the left, or start a new one with +.';
 
 export class ChatView {
-  // `nameOf` gives a session's name by its id, for messages from other sessions' agents.
-  constructor({ kernel, root, storage, nameOf = () => null }) {
+  // `nameOf` gives a session's name by its id, for messages from other sessions' agents;
+  // `voice`, when given, is the voice's view (voice-view.js), told what the chat shows.
+  constructor({ kernel, root, storage, nameOf = () => null, voice = null }) {
     this.kernel = kernel;
+    this.voice = voice;
     this.root = root;
     this.drafts = new Drafts(storage);
     this.nameOf = nameOf;
@@ -76,6 +78,7 @@ export class ChatView {
     this.compose = this.buildCompose();
     const foot = element('div', 'chat-foot');
     foot.append(this.latest, this.status, this.unsent, this.compose);
+    this.voice?.attach({ compose: this.compose, box: this.box, foot, before: this.send });
     this.view.append(this.list, foot);
     this.empty = element('p', 'placeholder', NO_SESSION);
   }
@@ -98,11 +101,12 @@ export class ChatView {
     return compose;
   }
 
-  // Show `session`, or none. Shown again, it keeps its conversation and its place in it
-  // and only takes the session's new state.
-  show(session) {
+  // Show `session`, or none, `visible` or hidden behind another view. Shown again, it keeps
+  // its conversation and its place in it and only takes the session's new state.
+  show(session, visible = true) {
     const before = this.session?.id ?? null;
     this.session = session;
+    this.voice?.show(session, visible);
     if (session === null) {
       this.root.replaceChildren(this.empty);
       this.ticket += 1;
@@ -198,6 +202,7 @@ export class ChatView {
   }
 
   changed(change) {
+    this.voice?.changed(change);
     if (change.session !== this.session?.id || !this.conversation.change(change)) return;
     this.redraw();
   }
@@ -255,6 +260,7 @@ export class ChatView {
     time.dateTime = event.at;
     foot.append(time);
     if (waiting) foot.append(element('span', 'msg-mark', 'Waiting for the agent'));
+    if (kind === 'agent') this.voice?.decorate(foot, event);
     if (event.uncertain) foot.append(element('span', 'msg-mark', 'May have been typed in the terminal'));
     node.append(foot);
     node.classList.toggle('waiting', waiting);
@@ -329,6 +335,7 @@ export class ChatView {
     this.box.disabled = !line.canSend;
     this.send.disabled = !line.canSend;
     this.box.placeholder = line.canSend ? `Message ${this.session.name}` : 'This session has ended';
+    this.voice?.stateChanged(this.session);
     const error = this.errors.get(this.session.id) ?? null;
     this.unsent.hidden = error === null;
     this.unsent.textContent = error ?? '';
@@ -353,10 +360,8 @@ export class ChatView {
     this.drafts.set(id, '');
     this.errors.delete(id);
     this.drawState();
-    this.following = true;
     try {
-      const sent = await this.kernel.call('kernel.sessions.send', { id, text });
-      if (id === this.session?.id && this.conversation.sent(sent.event)) this.redraw();
+      await this.say(id, text);
     } catch (error) {
       const shown = id === this.session?.id;
       const draft = restoredDraft(text, shown ? this.box.value : this.drafts.get(id));
@@ -367,6 +372,16 @@ export class ChatView {
         this.drawState();
       }
     }
+  }
+
+  // Send `text` to the session `id` as the person's message, with an instruction for the
+  // agent alone when given, and show it once; the kernel's answer, or its refusal.
+  async say(id, text, instruction = null) {
+    if (id === this.session?.id) this.following = true;
+    const params = instruction === null ? { id, text } : { id, text, instruction };
+    const sent = await this.kernel.call('kernel.sessions.send', params);
+    if (id === this.session?.id && this.conversation.sent(sent.event)) this.redraw();
+    return sent;
   }
 
   async stopTurn() {

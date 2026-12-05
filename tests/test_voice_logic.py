@@ -1,0 +1,257 @@
+"""The voice's logic, run as modules in a browser with stand-ins for listening and speaking:
+the spoken text made from an answer, the language and voice it is read with, dictation, and
+where the sound goes."""
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from playwright.sync_api import Browser, Page, Route
+
+from tests.page_modules import ORIGIN, answer
+
+VOICE_SUPPORT = Path(__file__).with_name("voice_support.js")
+ANSWER = """Here is what changed in **the tests**.
+
+- One test was *renamed*.
+- See [the guide](https://example.com/guide) or https://example.com/raw.
+
+```python
+def test_it():
+    assert True
+```
+
+| Test | Result |
+|------|--------|
+| a    | passed |
+
+Run `uv run pytest` → done."""
+
+
+def answer_voice(route: Route) -> None:
+    if route.request.url == f"{ORIGIN}/voice-support.js":
+        route.fulfill(path=VOICE_SUPPORT, content_type="text/javascript")
+    else:
+        answer(route)
+
+
+@pytest.fixture
+def page(browser: Browser) -> Iterator[Page]:
+    context = browser.new_context()
+    context.route(f"{ORIGIN}/**", answer_voice)
+    page = context.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(f"{ORIGIN}/")
+    yield page
+    context.close()
+    assert errors == []
+
+
+def run(page: Page, body: str, arg: Any = None) -> Any:
+    return page.evaluate(
+        f"""async (arg) => {{
+            const voice = await import('/voice-model.js');
+            const browser = await import('/voice.js');
+            const support = await import('/voice-support.js');
+            const {{ standInListener, standInSpeaker, settle, talking, VOICES }} = support;
+            const {{ talkLine, PAUSE }} = await import('/voice-talk.js');
+            const {{ Reader, QUIET }} = voice;
+            {body}
+        }}""",
+        arg,
+    )
+
+
+def test_an_answer_is_spoken_as_text_with_code_and_tables_named_and_links_by_their_text(
+    page: Page,
+) -> None:
+    spoken = run(page, "return voice.spokenText(arg);", ANSWER)
+
+    assert spoken == (
+        "Here is what changed in the tests. One test was renamed. See the guide or a link."
+        " A code block. A table. Run uv run pytest, done."
+    )
+
+
+def test_a_polish_answer_names_what_it_skips_in_polish(page: Page) -> None:
+    spoken = run(
+        page,
+        "return voice.spokenText(arg);",
+        "## Wynik\n\nTesty przeszły, ale jest jedna uwaga:\n\n```\nlog\n```\n\n| a |\n|---|\n| 1 |",
+    )
+
+    assert spoken == "Wynik. Testy przeszły, ale jest jedna uwaga: Blok kodu. Tabela."
+
+
+def test_the_language_of_a_text_and_the_voice_that_reads_it(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const pick = (language, chosen = {}) =>
+            voice.chooseVoice(VOICES, language, chosen)?.name ?? null;
+        return {
+            polish: voice.languageOf('Czy to się da zrobić?'),
+            english: voice.languageOf('Is this done?'),
+            other: voice.languageOf('Hallo Welt', 'de-DE'),
+            pl: pick('pl'), en: pick('en-GB'), chosen: pick('pl-PL', { pl: 'pl-2' }),
+            gone: pick('pl', { pl: 'gone' }), none: pick('de'),
+        };
+        """,
+    )
+
+    assert result == {
+        "polish": "pl",
+        "english": "en",
+        "other": "de",
+        "pl": "Zosia",
+        "en": "Samantha",
+        "chosen": "Krzysztof",
+        "gone": "Zosia",
+        "none": None,
+    }
+
+
+def test_a_polish_answer_is_read_by_a_polish_voice_and_an_english_one_by_an_english_voice(
+    page: Page,
+) -> None:
+    result = run(
+        page,
+        """
+        const speaker = standInSpeaker();
+        const options = () => ({ rate: 1.5, chosen: {}, fallback: 'en' });
+        const reader = new Reader({ speaker, options });
+        reader.read('Wszystkie testy przeszły.');
+        speaker.finish();
+        reader.read(arg);
+        const english = speaker.utterances.slice(1).map((u) => u.voice.name);
+        return { polish: speaker.utterances[0], english, rate: speaker.current.rate };
+        """,
+        ANSWER,
+    )
+
+    assert result["polish"]["voice"]["name"] == "Zosia"
+    assert result["polish"]["language"] == "pl-PL"
+    assert result["polish"]["text"] == "Wszystkie testy przeszły."
+    assert set(result["english"]) == {"Samantha"}
+    assert result["rate"] == 1.5
+
+
+def test_a_long_answer_is_read_in_pieces_and_a_reading_stops_at_once(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const speaker = standInSpeaker();
+        const options = () => ({ rate: 1, chosen: {}, fallback: 'en' });
+        const reader = new Reader({ speaker, options });
+        const ends = [];
+        const sentence = (n) => `This is sentence number ${n} of the answer.`;
+        const long = Array.from({ length: 12 }, (_, n) => sentence(n)).join(' ');
+        reader.read(long, { key: 'e1', onEnd: (done) => ends.push(done) });
+        const first = { key: reader.key, count: speaker.utterances.length };
+        speaker.current.onEnd();
+        reader.stop();
+        const pieces = voice.pieces('word '.repeat(90));
+        return { first, stopped: speaker.current.stopped, key: reader.key, ends,
+                 sizes: voice.pieces(long).map((p) => p.length <= 200),
+                 longest: Math.max(...pieces.map((p) => p.length)) };
+        """,
+    )
+
+    assert result["first"] == {"key": "e1", "count": 1}
+    assert result["stopped"] is True
+    assert result["key"] is None
+    assert result["ends"] == [False]
+    assert all(result["sizes"])
+    assert result["longest"] <= 200
+
+
+def test_dictated_words_follow_what_the_box_held(page: Page) -> None:
+    result = run(
+        page,
+        """
+        return [
+            voice.dictated('', ['Dzień dobry'], ''),
+            voice.dictated('Napisz test.', ['Potem'], 'uruchom go'),
+            voice.dictated('Held ', [], ''),
+        ];
+        """,
+    )
+
+    assert result == ["Dzień dobry", "Napisz test. Potem uruchom go", "Held "]
+
+
+def test_where_the_sound_goes_and_why_the_microphone_is_absent(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const ua = {
+            chrome: 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/142.0 Safari/537.36',
+            edge: 'Mozilla/5.0 (Windows NT 10.0) Chrome/142.0 Safari/537.36 Edg/142.0',
+            safari: 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/26.0 Safari/605.1.15',
+            firefox: 'Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0',
+        };
+        const makers = Object.fromEntries(
+            Object.entries(ua).map(([name, agent]) => [name, voice.makerOf(agent)]));
+        const note = (fields) => voice.listeningNote({ available: true, reason: null, ...fields });
+        const Recognition = function () {};
+        return {
+            makers,
+            google: note({ maker: 'Google' }),
+            edge: note({ maker: 'Microsoft' }),
+            apple: note({ maker: 'Apple' }),
+            unknown: note({ maker: null }),
+            none: note({ available: false, reason: browser.listeningAbsence({}) }),
+            insecure: browser.listeningAbsence({
+                webkitSpeechRecognition: Recognition, isSecureContext: false }),
+            offered: browser.listeningAbsence({
+                SpeechRecognition: Recognition, isSecureContext: true }),
+        };
+        """,
+    )
+
+    assert result["makers"] == {
+        "chrome": "Google",
+        "edge": "Microsoft",
+        "safari": "Apple",
+        "firefox": "Mozilla",
+    }
+    assert result["google"] == (
+        "This browser sends the sound of your voice to Google's speech service to recognise it,"
+        " so listening needs the internet."
+    )
+    assert "to Microsoft's speech service" in result["edge"]
+    assert result["apple"].startswith(
+        "This browser may send the sound of your voice to Apple's speech service"
+    )
+    assert "may send the sound of your voice to its maker's speech service" in result["unknown"]
+    assert result["none"] == (
+        "The microphone is not offered: this browser has no built-in listening."
+        " Reading aloud still works."
+    )
+    assert "HTTPS" in result["insecure"]
+    assert result["offered"] is None
+
+
+def test_an_online_voice_is_named_without_guessing_whose_service_reads_it(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const settings = await import('/voice-settings.js');
+        return {
+            online: voice.voiceNote(VOICES[0]),
+            local: voice.voiceNote(VOICES[1]),
+            choices: settings.voiceChoices(VOICES, 'en', { en: 'en-online' })
+                .map((c) => [c.label, c.chosen]),
+        };
+        """,
+    )
+
+    assert result["online"] == "Online English (online: the text goes to a speech service)"
+    assert result["local"] == "Samantha (this device)"
+    assert result["choices"] == [
+        ["Automatic: Samantha (this device)", False],
+        ["Online English (online: the text goes to a speech service)", True],
+        ["Samantha (this device)", False],
+    ]
