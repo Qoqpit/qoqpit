@@ -24,6 +24,7 @@ from typing import Protocol
 import pytest
 
 from qoqpit.kernel.agent_kinds import ID
+from qoqpit.kernel.input_confirmation import FILE_BOUNDARY
 from qoqpit.kernel.places import (
     Attachment,
     CommandResult,
@@ -152,6 +153,10 @@ class FakePlace:
         self._require_reachable()
         self.runs.append((tuple(command), folder))
         program, *arguments = command
+        if program == "python3" and arguments[:3] == ["-I", "-c", FILE_BOUNDARY]:
+            file = self.files.get(arguments[3])
+            output = b"missing\n" if file is None else f"0 {id(file)} {len(file.data)}\n".encode()
+            return CommandResult(0, output, b"", timed_out=False)
         if program == "echo":
             return CommandResult(0, (" ".join(arguments) + "\n").encode(), b"", timed_out=False)
         if program == "sleep":

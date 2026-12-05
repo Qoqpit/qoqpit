@@ -2,14 +2,14 @@
 
 import json
 import math
-import re
 import runpy
 import subprocess
 import threading
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -19,22 +19,33 @@ import qoqpit.plugin_api as api
 from qoqpit.plugin_api import Activity, AgentState, ConversationEvent, Place, Usage, WaitingFor
 
 PROGRAM, ALONE = "codex", "--no-daemon"
+"""`--no-daemon` gives each terminal its own agent process and session file."""
 FIND = (Path(__file__).parent / "find.py").read_text()
 LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
+TERMINAL = runpy.run_path(str(Path(__file__).with_name("terminal.py")))
+lines_of: Callable[[bytes], list[str]] = TERMINAL["lines_of"]
+question_on: Callable[[list[str]], WaitingFor | None] = TERMINAL["question_on"]
+box_on: Callable[[list[str]], bool] = TERMINAL["box_on"]
+pasted: Callable[[str], bytes] = TERMINAL["pasted"]
+typed_text: Callable[[str], str] = TERMINAL["typed_text"]
+ROLLOUT = runpy.run_path(str(Path(__file__).with_name("rollout.py")))
+TOOLS: dict[str, str] = ROLLOUT["TOOLS"]
+parse: Callable[[bytes], dict[str, Any]] = ROLLOUT["parse"]
+moment: Callable[[object], datetime] = ROLLOUT["moment"]
+words: Callable[[object], str] = ROLLOUT["words"]
+asks: Callable[[object], bool] = ROLLOUT["asks"]
+tool_input: Callable[[str, dict[str, Any]], str] = ROLLOUT["tool_input"]
+output_of: Callable[[object], str] = ROLLOUT["output_of"]
 State = tuple[Activity, WaitingFor | None]
-TOOLS = {"function_call": "arguments", "custom_tool_call": "input", "local_shell_call": "action"}
 RESULTS = ("function_call_output", "custom_tool_call_output")
-ASKING = re.compile(r"\benter\b\W{0,3}(?:to )?(?:confirm|continue)\b", re.IGNORECASE)
-PERMISSION = re.compile(r"\btrust|\bapprov|\ballow\b|would you like to run", re.IGNORECASE)
-BOX, RULE, FOOTER = "\u203a", "\u2500", 3
-CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
-CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
-PASTE, STOP, EXIT = (b"\x1b[200~", b"\x1b[201~"), b"\x1b", "/exit"
+STOP, EXIT = b"\x1b", "/exit"
 REFERENCE = "Your reference material is in {}; read files there when you need them."
 
 
 @dataclass(frozen=True)
 class Timing:
+    """Waits in seconds. The poll interval and screen read timeout are independent."""
+
     check: float = 1.0
     read_timeout: float = 1.0
     quiet: float = 2.0
@@ -66,74 +77,15 @@ def read_models(program: str = PROGRAM) -> tuple[api.Model, ...]:
 
 
 def toml_string(text: str) -> str:
+    """`text` as a TOML string, which `-c key=value` takes as it is."""
     return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")
-
-
-def parse(line: bytes) -> dict[str, Any]:
-    with suppress(ValueError):
-        return value if isinstance(value := json.loads(line), dict) else {}
-    return {}
-
-
-def moment(value: object) -> datetime:
-    with suppress(ValueError, TypeError):
-        return datetime.fromisoformat(str(value))
-    return datetime.now(UTC)
-
-
-def words(content: object) -> str:
-    parts = content if isinstance(content, list) else []
-    texts = [p["text"] for p in parts if isinstance(p, dict) and isinstance(p.get("text"), str)]
-    return "\n".join(texts)
-
-
-def asks(last: object) -> bool:
-    return isinstance(last, str) and last.rstrip().rstrip("*_`)\"'»").endswith("?")
-
-
-def lines_of(screen: bytes) -> list[str]:
-    raw = screen.replace(b"\r", b"").split(b"\n")
-    lines = [" ".join(CODES.sub(b" ", line).decode(errors="replace").split()) for line in raw]
-    return [line for line in lines if line]
-
-
-def question_on(lines: list[str]) -> WaitingFor | None:
-    if not any(ASKING.search(line) for line in lines[-2:]):
-        return None
-    return "permission" if any(PERMISSION.search(line) for line in lines[-20:]) else "question"
-
-
-def box_on(lines: list[str]) -> bool:
-    match [index for index, line in enumerate(lines) if set(line) == {RULE}][-2:]:
-        case [above, below] if below >= len(lines) - FOOTER - 1 and question_on(lines) is None:
-            return below > above + 1 and lines[above + 1].startswith(BOX + " ")
-    return False
-
-
-def pasted(text: str) -> bytes:
-    text = CONTROL.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
-    return PASTE[0] + text.encode() + PASTE[1]
-
-
-def tool_input(kind: str, payload: dict[str, Any]) -> str:
-    value = payload.get(TOOLS[kind])
-    if isinstance(value, str):
-        with suppress(ValueError):
-            json.loads(value)
-            return value
-        return json.dumps({"input": value}, ensure_ascii=False)
-    return json.dumps(value if isinstance(value, dict) else {}, ensure_ascii=False)
-
-
-def output_of(output: object) -> str:
-    output = output.get("content") if isinstance(output, dict) else output
-    return output if isinstance(output, str) else words(output)
 
 
 @dataclass
 class Codex:
     timing: Timing = field(default_factory=Timing)
     catalog: Sequence[api.Model] = ()
+    """The models Codex lists (`read_models`)."""
     id: str = "codex"
     name: str = "Codex"
 
@@ -206,6 +158,7 @@ class CodexSession:
         self.heard = self.searched = datetime.min.replace(tzinfo=UTC)
         self.held: list[Held] = []
         self.drafted = False
+        self.input = api.InputConfirmation()
         self.pid: int | None = None
         self.typing, self.changed = anyio.Lock(), anyio.Event()
         self.following = anyio.CancelScope()
@@ -250,6 +203,7 @@ class CodexSession:
         return info is not None and info.alive
 
     async def _find(self, *, now: bool = False) -> None:
+        """Find the rollout after the first message and after `/new`."""
         at = datetime.now(UTC)
         recent = at - self.searched < timedelta(seconds=self.timing.find)
         if self.pid is None or (self.rollout is not None and recent and not now):
@@ -259,8 +213,12 @@ class CodexSession:
         if found.exit_code != 0 or found.timed_out:
             return
         paths = found.stdout.decode(errors="replace").splitlines()
-        if len(paths) == 1 and paths[0] != self.rollout:
-            self.rollout = path = paths[0]
+        if len(paths) == 1:
+            self._use_rollout(paths[0])
+
+    def _use_rollout(self, path: str) -> None:
+        if path != self.rollout:
+            self.rollout = path
             self.conversation_id = PurePosixPath(path).stem[-36:]
             self.following.cancel()
             self._wake()
@@ -269,17 +227,20 @@ class CodexSession:
         quiet = datetime.now(UTC) - self.heard >= timedelta(seconds=self.timing.quiet)
         return not self.started or self.screen is not None or (self.base[0] == "working" and quiet)
 
-    async def _look(self, keys: bytes = b"") -> bool:
+    async def _look(
+        self, keys: bytes = b"", before: Callable[[], Awaitable[bool]] | None = None
+    ) -> bool:
         """Check the current screen before typing. Keep the keys pending if it cannot be read."""
         lines, ready = list[str](), False
         with suppress(api.PlaceError), anyio.move_on_after(self.timing.read_timeout) as scope:
             async with self.place.attach(self.terminal) as attachment:
                 lines = lines_of(await attachment.read())
                 if box_on(lines):
-                    if keys:
-                        scope.deadline, scope.shield = math.inf, True
-                        await attachment.send(keys)
-                    ready = True
+                    scope.deadline, scope.shield = math.inf, True
+                    if before is None or await before():
+                        if keys:
+                            await attachment.send(keys)
+                        ready = True
         if lines:
             question, started = question_on(lines), self.started or ready
             if (question, started) != (self.screen, self.started):
@@ -303,6 +264,7 @@ class CodexSession:
         for line in lines:
             index = self.taken.get(path, 0)
             self.taken[path] = index + 1
+            self.input.read(path, line)
             self._entry(f"{name}:{index}", parse(line))
         self.heard = datetime.now(UTC)
         self._wake()
@@ -333,6 +295,8 @@ class CodexSession:
         if event.id not in self.ids:
             self.ids[event.id] = len(self.events_)
             self.events_.append(event)
+            if event.kind == "person":
+                self.input.observe(event.text)
 
     def _flush(self, reply: str | None) -> None:
         """Give the agent's events of a reply, once the reply's usage names it."""
@@ -398,13 +362,40 @@ class CodexSession:
         self.ended = self.finished = True
         self._publish(datetime.now(UTC))
 
+    async def _before_paste(self, text: str) -> bool:
+        if self.pid is None:
+            return False
+        args = [str(self.pid), "--input-source"]
+        if self.rollout is None and self.conversation_id is not None:
+            args.append(self.conversation_id)
+        found = await self.place.run(["python3", "-I", "-c", FIND, *args], self.timing.find)
+        if found.exit_code == 0 and not found.timed_out:
+            with suppress(ValueError, TypeError):
+                source = json.loads(found.stdout)
+                if source is None:
+                    return self.conversation_id is None and self.input.mark(
+                        api.FileBoundary(None), typed_text(text).strip()
+                    )
+                path, device, inode, size, opened = source
+                if opened:
+                    self._use_rollout(path)
+                return self.input.mark(
+                    api.FileBoundary(path, (device, inode), size), typed_text(text).strip()
+                )
+        return False
+
     async def _type_held(self) -> None:
         async with self.typing:
             while self.held and not self.ended:
                 first = self.held[0]
                 try:
                     if not self.drafted:
-                        if not await self._look(pasted(first.text)):
+                        if not await self.input.confirmed(self.place, self.timing.read_timeout):
+                            return
+                        if not await self._look(
+                            pasted(first.text), partial(self._before_paste, first.text)
+                        ):
+                            self.input.finish()
                             return
                         self.drafted = True
                         await anyio.sleep(self.timing.paste)
@@ -413,12 +404,15 @@ class CodexSession:
                     first.result = error
                 if not first.result:
                     return
+                if first.result is True:
+                    self.input.finish()
                 self.held.pop(0)
                 self.drafted = False
 
     async def _items[T](
         self, items: list[T], at: int, done: Callable[[], bool]
     ) -> AsyncIterator[T]:
+        """Items from `at` on, as they come, until `done` once all were given."""
         while True:
             while at < len(items):
                 yield items[at]
@@ -465,6 +459,7 @@ class CodexSession:
         return "delivered" if item.result and not (working or waited) else "queued"
 
     async def holds(self, text: str) -> bool | None:
+        """True while the plugin holds it to type; Codex's file shows no message it holds."""
         return True if any(held.text.strip() == text.strip() for held in self.held) else None
 
     async def stop(self) -> None:
@@ -478,6 +473,10 @@ class CodexSession:
             return
         await self.stop()
         async with self.typing:
+            if not self.drafted and not await self.input.confirmed(
+                self.place, self.timing.read_timeout
+            ):
+                raise api.HarnessError("Confirm the pending input in the Codex terminal.")
             if not self.drafted and await self._look(pasted(EXIT)):
                 await anyio.sleep(self.timing.paste)
                 sent = await self._look(b"\r")

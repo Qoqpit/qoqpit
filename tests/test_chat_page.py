@@ -289,7 +289,10 @@ def test_unconfirmed_delivery_keeps_the_message_in_the_chat_and_out_of_the_draft
     page.fill(".chat-text", "Did this arrive?")
     page.press(".chat-text", "Enter")
     expect(page.locator(".chat-unsent")).to_have_text(
-        "Delivery unconfirmed. The message may have reached the terminal."
+        "The message may have reached the terminal. Later messages wait for it. "
+        "Check the conversation. If the message is missing, submit the full draft in the terminal. "
+        "If you cleared it, copy the exact waiting text from the conversation into the terminal "
+        "and press Enter. Ending the terminal clears the waiting messages."
     )
     expect(page.locator(".chat-text")).to_have_value("")
     message = page.locator(".msg", has_text="Did this arrive?")

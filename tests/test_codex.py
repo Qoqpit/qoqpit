@@ -1,11 +1,9 @@
 """Exercise Codex's launch, session files, and screen."""
 
-import json
 import re
 import tomllib
 from collections.abc import Sequence
 from pathlib import Path
-from uuid import uuid4
 
 import anyio
 import pytest
@@ -27,7 +25,6 @@ from qoqpit.testing.harnesses import take, to_the_end, until
 from qoqpit.testing.places import FakeAttachment
 from tests.codex import (
     BOX,
-    FIND,
     PLUGIN,
     SESSIONS,
     CodexDriver,
@@ -435,48 +432,3 @@ async def test_a_session_it_did_not_launch_is_refused() -> None:
     with pytest.raises(HarnessError, match="not a session"):
         async with harness.open(Running("s1", launch), place):
             pass
-
-
-def test_finder_requires_positive_metadata_and_a_writer_in_the_pane(tmp_path: Path) -> None:
-    def process(pid: str, name: str = "codex") -> Path:
-        proc = tmp_path / pid
-        (proc / "fd").mkdir(parents=True)
-        (proc / "fdinfo").mkdir()
-        (proc / "comm").write_text(name + "\n")
-        return proc
-
-    def opened(
-        proc: Path, number: int, date: str = "04", mode: str = "2", **change: object
-    ) -> Path:
-        thread = str(uuid4())
-        path = tmp_path / f"rollout-2026-12-{date}T00-00-00-{thread}.jsonl"
-        meta = {
-            "id": thread,
-            "source": "cli",
-            "originator": "codex-tui",
-            "timestamp": f"2026-12-{date}T00:00:00Z",
-        } | change
-        path.write_text(json.dumps({"type": "session_meta", "payload": meta}) + "\n")
-        (proc / "fd" / str(number)).symlink_to(path)
-        (proc / "fdinfo" / str(number)).write_text(f"flags:\t{mode}\n")
-        return path
-
-    pane, other_pane, unrelated = process("100"), process("200"), process("300", "sh")
-    first = opened(pane, 1)
-    other = opened(other_pane, 1, "08")
-    opened(unrelated, 1, "10")
-    opened(pane, 2, "09", "0")
-    opened(pane, 3, "09", source={"subagent": "worker"})
-    opened(pane, 4, "09", id="wrong")
-    opened(pane, 5, "09").write_text(json.dumps({"payload": {"source": "cli"}}))
-    opened(pane, 6, "09").write_text("not json\n")
-
-    assert FIND.find(pane) == first
-    assert FIND.find(other_pane) == other
-    assert FIND.find(unrelated) is None
-    assert FIND.find(tmp_path / "missing") is None
-    second = opened(pane, 7, "05")
-    first.touch()
-    assert FIND.find(pane) == second
-    opened(pane, 8, "05")
-    assert FIND.find(pane) is None

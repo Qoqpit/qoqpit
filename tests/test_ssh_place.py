@@ -25,6 +25,7 @@ from qoqpit.kernel.places import (
     PlaceUnreachableError,
     TerminalSpec,
 )
+from qoqpit.kernel.ssh_place import SshPlace, Transport
 from qoqpit.testing.places import POLISH, read_until
 from tests.ssh_place import Computer, GatedEnter, computer, connected, force_shell, script
 
@@ -55,15 +56,17 @@ async def get_session(kernel: Kernel, id: str, state: str) -> dict[str, Any]:
 
 
 async def start_sessions(kernel: Kernel) -> list[str]:
-    sessions = []
-    for name in ("One", "Two"):
-        session = await kernel.call(
-            "kernel.sessions.create",
-            {"place": "ssh-test", "harness": "claude-code", "folder": ".", "name": name},
-        )
-        sessions.append(session["id"])
-        await get_session(kernel, session["id"], "idle")
-    return sessions
+    return [await start_session(kernel, name) for name in ("One", "Two")]
+
+
+async def start_session(kernel: Kernel, name: str) -> str:
+    session = await kernel.call(
+        "kernel.sessions.create",
+        {"place": "ssh-test", "harness": "claude-code", "folder": ".", "name": name},
+    )
+    id: str = session["id"]
+    await get_session(kernel, id, "idle")
+    return id
 
 
 async def conversation(kernel: Kernel, id: str, *messages: str) -> list[str]:
@@ -205,14 +208,43 @@ async def test_three_terminals_two_conversations_share_one_connection_across_a_d
     assert client_pids(remote) == set()
 
 
+@pytest.mark.parametrize("clear", [False, True], ids=["submit", "recreate"])
 async def test_an_enter_without_tmux_confirmation_is_uncertain_and_is_not_replayed(
-    remote: Computer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    remote: Computer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, clear: bool
 ) -> None:
     stand_in(remote)
-    text = "Czy dotarła?"
-    gate = GatedEnter(remote, text, monkeypatch, drop=True)
+    first, second = "Pierwsza wiadomość", "Druga wiadomość"
     async with connected(tmp_path / "kernel", remote) as (kernel, place):
-        id, _ = await start_sessions(kernel)
+        id = await start_session(kernel, "Unconfirmed")
+        earlier = await conversation(kernel, id, first) if clear else []
+        await lose_enter(kernel, id, first, monkeypatch, remote)
+        await wait_for_place(place, reachable=True)
+        await get_session(kernel, id, "idle")
+        sent = await kernel.call("kernel.sessions.send", {"id": id, "text": second})
+        assert sent["delivery"] == "queued"
+        result = await kernel.call("kernel.sessions.chat", {"id": id})
+        assert [event["text"] for event in result["waiting"]] == [first, second]
+        assert [event["id"] for event in result["events"]] == earlier
+        assert remote.tmux("capture-pane", "-p", "-t", f"={id}:").endswith(first)
+
+        async with place.attach(id) as view:
+            if clear:
+                await view.send(b"\x15")
+                assert not remote.tmux("capture-pane", "-p", "-t", f"={id}:").endswith(first)
+                await view.send(first.encode())
+            await view.send(b"\r")
+        messages = (first, first, second) if clear else (first, second)
+        result = await observed_chat(kernel, id, *messages)
+        assert result["waiting"] == []
+    assert remote.connections() == 0
+    assert client_pids(remote) == set()
+
+
+async def lose_enter(
+    kernel: Kernel, id: str, text: str, monkeypatch: pytest.MonkeyPatch, remote: Computer
+) -> None:
+    with monkeypatch.context() as patch:
+        gate = GatedEnter(remote, text, patch, drop=True)
         with pytest.raises(RpcError) as uncertain:
             await kernel.call("kernel.sessions.send", {"id": id, "text": text})
         assert uncertain.value.code == INPUT_UNCERTAIN
@@ -223,20 +255,6 @@ async def test_an_enter_without_tmux_confirmation_is_uncertain_and_is_not_replay
                     break
                 await asyncio.sleep(0.02)
         await gate.release("connection lost")
-        await wait_for_place(place, reachable=True)
-        await get_session(kernel, id, "idle")
-        result = await kernel.call("kernel.sessions.chat", {"id": id})
-        assert [event["text"] for event in result["waiting"]] == [text]
-        assert result["events"] == []
-        assert text in remote.tmux("capture-pane", "-p", "-t", f"={id}:")
-
-        # A person can submit the saved draft. This is the one Enter the agent sees.
-        async with place.attach(id) as view:
-            await view.send(b"\r")
-        result = await observed_chat(kernel, id, text)
-        assert result["waiting"] == []
-    assert remote.connections() == 0
-    assert client_pids(remote) == set()
 
 
 async def drop_during_drain(
@@ -273,6 +291,50 @@ async def drop_during_drain(
             if not request.done():
                 request.cancel()
                 await asyncio.gather(request, return_exceptions=True)
+
+
+async def test_typist_cancels_pending_output_before_detaching(
+    remote: Computer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frames: list[tuple[int, str, tuple[object, ...]]] = []
+    awaiting_output = asyncio.Event()
+    send = Transport._send  # noqa: SLF001 - record the frames sent over the real SSH pipe
+
+    def record(transport: Transport, id: int, operation: str, args: tuple[object, ...]) -> None:
+        frames.append((id, operation, args))
+        if operation == "output":
+            awaiting_output.set()
+        send(transport, id, operation, args)
+
+    monkeypatch.setattr(Transport, "_send", record)
+    async with connected(tmp_path / "kernel", remote) as (kernel, place):
+        assert isinstance(place, SshPlace)
+        terminal = await place.start(TerminalSpec("mailbox", ["cat"]))
+        ref = {"place": "ssh-test", "name": terminal.name}
+        await kernel.call("kernel.terminals.send", {**ref, "data": ""})
+        typist = kernel.terminals.typists[("ssh-test", terminal.name)]
+        task = typist.task
+        assert task is not None
+        async with asyncio.timeout(WAIT):
+            while True:
+                await awaiting_output.wait()
+                awaiting_output.clear()
+                assert place.transport is not None
+                pending = place.transport.pending
+                if candidates := [
+                    (id, args) for id, op, args in frames if op == "output" and id in pending
+                ]:
+                    [(request, handle)] = candidates
+                    break
+            typist.close()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        assert (request, "cancel", ()) in frames
+        close = next(id for id, op, args in frames if op == "detach" and args == handle)
+        assert frames.index((request, "cancel", ())) < frames.index((close, "detach", handle))
+        assert remote.connections() == 1
+        assert await place.terminals() == [terminal]
+        assert client_pids(remote) == set()
 
 
 @pytest.mark.parametrize("cancel", [False, True], ids=["drain-error", "cancelled"])
