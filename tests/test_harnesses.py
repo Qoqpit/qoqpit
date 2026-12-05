@@ -122,12 +122,13 @@ async def test_a_plugin_gives_a_harness_and_withdraws_it_when_disabled(tmp_path:
     assert [(h["id"], h["plugin"]) for h in listed["harnesses"]] == [
         ("claude-code", "claude-code"),
         ("codex", "codex"),
+        ("copilot", "copilot"),
         ("log-agent", "log-agent"),
     ]
 
     await kernel.call("kernel.plugins.disable", {"id": "log-agent"})
     listed = await kernel.call("kernel.harnesses.list")
-    assert [h["id"] for h in listed["harnesses"]] == ["claude-code", "codex"]
+    assert [h["id"] for h in listed["harnesses"]] == ["claude-code", "codex", "copilot"]
 
 
 def harness_plugin(path: Path) -> bool:

@@ -1,0 +1,8 @@
+id = "copilot"
+name = "GitHub Copilot"
+version = "0.1.0"
+api = "v1"
+description = "GitHub Copilot CLI in a terminal, followed through its event log and screen."
+module = "plugin.py"
+
+[contributes.harnesses]

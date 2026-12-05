@@ -1,0 +1,334 @@
+import json
+from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+import anyio
+import pytest
+
+from qoqpit.kernel.api.table import REFUSED, RpcError
+from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.harnesses import (
+    HARNESSES,
+    Harness,
+    HarnessError,
+    LaunchRequest,
+    Model,
+    Running,
+    Usage,
+    WaitingFor,
+)
+from qoqpit.kernel.places import Attachment, Place, TerminalInfo, TerminalSpec
+from qoqpit.testing.fake_harness import (
+    Asks,
+    AsksPermission,
+    Calls,
+    Ends,
+    Finishes,
+    Interrupted,
+    Returns,
+    Says,
+    Step,
+    Takes,
+)
+from qoqpit.testing.harnesses import Drive, HarnessContract, take, until
+from qoqpit.testing.places import FakeAttachment, FakePlace
+from tests.copilot_stand_in import IDLE, PERMISSION, PROMPT, RULE, WORKING, event
+
+pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("copilot_cli")]
+PASTE = b"\x1b[200~"
+STOP = b"\x03"
+ESC = b"\x1b"
+
+
+class Driver:
+    def __init__(self, place: "CopilotPlace", name: str) -> None:
+        self.place, self.name = place, name
+
+    async def received(self) -> list[str]:
+        chunks = [chunk for chunk in self.place.typed[self.name] if chunk.startswith(PASTE)]
+        return [chunk[len(PASTE) :].split(b"\x1b[201~")[0].decode() for chunk in chunks]
+
+    async def stops(self) -> int:
+        return self.place.typed[self.name].count(STOP)
+
+    def write(self, kind: str, data: dict[str, object], id: str | None = None) -> None:
+        self.place.append_file(self.place.logs[self.name], event(kind, data, id))
+
+    def screen(self, footer: str = IDLE, draft: str = "") -> None:
+        body = "\n  ".join(draft.split("\n"))
+        shown = footer if footer == PERMISSION else f"{RULE}\n{PROMPT} {body}\n{RULE}\n{footer}"
+        self.place.terminals_by_name[self.name].screen[:] = shown.encode()
+
+    def usage(self, usage: Usage) -> None:
+        self.write(
+            "session.usage_record",
+            {
+                "usage": {
+                    "model": usage.model,
+                    "inputTokens": usage.input,
+                    "cacheReadTokens": usage.cache_read,
+                    "cacheWriteTokens": usage.cache_write,
+                    "outputTokens": usage.output,
+                }
+            },
+            usage.reply,
+        )
+
+    def request(self, step: Calls | AsksPermission) -> None:
+        self.usage(step.usage)
+        self.write(
+            "assistant.message",
+            {
+                "messageId": step.usage.reply,
+                "toolRequests": [
+                    {
+                        "toolCallId": step.call,
+                        "name": step.tool,
+                        "arguments": json.loads(step.input),
+                    },
+                ],
+            },
+        )
+
+    async def play(self, *steps: Step) -> None:
+        following_steps = (*steps[1:], None) if steps else ()
+        for step, following in zip(steps, following_steps, strict=True):
+            keys = self.place.typed[self.name]
+            typed = keys.count(b"\r")
+            await self.step(step)
+            if isinstance(step, Finishes) and isinstance(following, Takes):
+                with anyio.fail_after(2):
+                    while keys.count(b"\r") == typed:  # noqa: ASYNC110 - watch the fake terminal input
+                        await anyio.sleep(0.01)
+
+    async def step(self, step: Step) -> None:
+        match step:
+            case Takes(text):
+                self.screen(WORKING)
+                self.write("user.message", {"content": text})
+            case Says(text, usage) | Asks(text, usage):
+                self.usage(usage)
+                self.write("assistant.message", {"messageId": usage.reply, "content": text})
+            case Calls():
+                self.request(step)
+            case AsksPermission():
+                self.request(step)
+                self.screen(PERMISSION)
+                self.write("permission.requested", {"requestId": "permission"})
+            case Returns(call, text, error):
+                self.screen(WORKING)
+                self.write(
+                    "permission.completed",
+                    {"requestId": "permission", "result": {"kind": "approved"}},
+                )
+                self.write(
+                    "tool.execution_complete",
+                    {"toolCallId": call, "result": {"content": text}, "success": not error},
+                )
+            case Finishes() | Interrupted():
+                self.finish()
+                await anyio.sleep(0.09)
+            case Ends():
+                with anyio.CancelScope(shield=True):
+                    if self.place.terminals_by_name.get(self.name) is not None:
+                        await self.place.end(self.name)
+
+    def finish(self) -> None:
+        self.screen()
+        self.write("assistant.turn_end", {})
+
+    def interrupt(self, key: bytes) -> None:
+        self.write("abort", {"reason": "user_initiated"})
+        if key == ESC:
+            self.write(
+                "permission.completed", {"requestId": "permission", "result": {"kind": "cancelled"}}
+            )
+        self.finish()
+
+
+class Input(FakeAttachment):
+    def __init__(self, driver: Driver) -> None:
+        super().__init__(driver.place.terminals_by_name[driver.name])
+        self.driver = driver
+
+    async def send(self, data: bytes) -> None:
+        self.driver.place.typed[self.driver.name].append(data)
+        if data in {STOP, ESC} and self.driver.place.confirms:
+            self.driver.interrupt(data)
+        elif data.startswith(PASTE):
+            draft = data[len(PASTE) :].removesuffix(b"\x1b[201~").decode()
+            self.driver.screen(draft=self.driver.place.replacement or draft)
+        elif data == b"\r":
+            self.driver.screen()
+
+
+class CopilotPlace(FakePlace):
+    def __init__(self) -> None:
+        super().__init__()
+        self.typed: dict[str, list[bytes]] = {}
+        self.logs: dict[str, str] = {}
+        self.drivers: dict[str, Driver] = {}
+        self.confirms = True
+        self.replacement: str | None = None
+
+    async def start(self, spec: TerminalSpec) -> TerminalInfo:
+        info = await super().start(spec)
+        wrapper, conversation = spec.command[2:4]
+        log = f"/sessions/{conversation}/events.jsonl"
+        self.write_file(str(PurePosixPath(wrapper).with_name("transcript")), log.encode())
+        self.logs[spec.name] = log
+        self.typed[spec.name] = []
+        driver = Driver(self, spec.name)
+        self.drivers[spec.name] = driver
+        driver.screen()
+        return info
+
+    def attach(self, name: str) -> AbstractAsyncContextManager[Attachment]:
+        @asynccontextmanager
+        async def attached() -> AsyncIterator[Attachment]:
+            yield Input(self.drivers[name])
+
+        return attached()
+
+
+async def load_harness() -> Harness:
+    kernel = Kernel()
+    await kernel.start()
+    harness: Any = kernel.contributions.of(HARNESSES)["copilot"].implementation
+    harness.poll, harness.confirm = 0.02, 0.25
+    with anyio.fail_after(5):
+        while not harness.capabilities.models:  # noqa: ASYNC110 - the plugin reads its native model list in a thread
+            await anyio.sleep(0.02)
+    assert harness.capabilities.models == (Model("fixture-native", "Fixture native"),)
+    result: Harness = harness
+    return result
+
+
+@pytest.fixture(name="copilot_harness")
+def fixture_harness() -> Harness:
+    return anyio.run(load_harness)
+
+
+class TestCopilot(HarnessContract):
+    @pytest.fixture
+    def harness(self, copilot_harness: Harness) -> Harness:
+        return copilot_harness
+
+    @pytest.fixture
+    def place(self) -> Place:
+        return CopilotPlace()
+
+    @pytest.fixture
+    def drive(self, harness: Harness, place: Place) -> Drive:  # noqa: ARG002 - the driver's data is in the place
+        assert isinstance(place, CopilotPlace)
+        return lambda running: place.drivers[running.terminal or running.session]
+
+
+@pytest.mark.parametrize("confirm", [True, False])
+async def test_permission_stop_sends_one_escape_and_requires_the_cancel_record(
+    copilot_harness: Harness,
+    *,
+    confirm: bool,
+) -> None:
+    place = CopilotPlace()
+    place.confirms = confirm
+    launch = await copilot_harness.launch(LaunchRequest("one", "/work"), place)
+    await place.start(launch.terminal("one"))
+    driver = place.drivers["one"]
+    async with copilot_harness.open(Running("one", launch, "one"), place) as session:
+        await driver.play(Takes("open"))
+        driver.screen(PERMISSION)
+        driver.write("permission.requested", {"requestId": "permission"})
+        await until(session, "waiting", "permission")
+        assert await session.send("later") == "queued"
+        assert place.typed["one"] == []
+        if confirm:
+            await session.stop()
+            await until(session, "idle")
+            assert ESC in place.typed["one"]
+        else:
+            for _ in range(2):
+                with pytest.raises(RpcError) as error:
+                    await session.stop()
+                assert error.value.code == REFUSED
+            assert place.typed["one"] == [ESC]
+
+
+async def test_usage_keeps_the_native_id_once_when_the_log_repeats_a_copied_reply(
+    copilot_harness: Harness,
+) -> None:
+    place = CopilotPlace()
+    launch = await copilot_harness.launch(LaunchRequest("one", "/work"), place)
+    await place.start(launch.terminal("one"))
+    log = Path(__file__).with_name("fixtures") / "copilot" / "events.jsonl"
+    place.write_file(place.logs["one"], log.read_bytes())
+    async with copilot_harness.open(Running("one", launch, "one"), place) as session:
+        assert [item.text for item in await take(session.events(), 2)] == [
+            "Hello",
+            "Fixture complete.",
+        ]
+        assert [
+            (u.fresh_input, u.cache_read, u.cache_write, u.output) for u in await session.usage()
+        ] == [
+            (30, 30, 0, 5),
+            (10, 30, 20, 7),
+        ]
+
+
+@pytest.mark.parametrize(
+    ("shown", "waiting"),
+    [
+        ("╭──╮\n│ Confirm folder trust │\n│ esc to cancel │\n╰──╯", "permission"),
+        ("Please run /login to sign in", "question"),
+    ],
+)
+async def test_start_up_waits_without_typing_into_a_native_question(
+    copilot_harness: Harness,
+    shown: str,
+    waiting: WaitingFor,
+) -> None:
+    place = CopilotPlace()
+    launch = await copilot_harness.launch(LaunchRequest("one", "/work"), place)
+    await place.start(launch.terminal("one"))
+    place.terminals_by_name["one"].screen[:] = shown.encode()
+    async with copilot_harness.open(Running("one", launch, "one"), place) as session:
+        await until(session, "waiting", waiting)
+        assert await session.send("hold this") == "queued"
+        assert await session.holds("hold this") is True
+        await session.stop()
+        assert place.typed["one"] == []
+
+
+@pytest.mark.parametrize(
+    ("text", "replacement"),
+    [
+        ("Original text", "Originaltext"),
+        ("\n".join(f"line {index}" for index in range(13)), "[Paste #1 - 13 lines]"),
+    ],
+)
+async def test_an_edited_or_collapsed_draft_is_left_for_the_person(
+    copilot_harness: Harness,
+    text: str,
+    replacement: str,
+) -> None:
+    place = CopilotPlace()
+    place.replacement = replacement
+    launch = await copilot_harness.launch(LaunchRequest("one", "/work"), place)
+    await place.start(launch.terminal("one"))
+    driver = place.drivers["one"]
+    async with copilot_harness.open(Running("one", launch, "one"), place) as session:
+        with pytest.raises(HarnessError, match="Review or clear"):
+            await session.send(text)
+        driver.screen(draft=text)
+        await anyio.sleep(0.1)
+        assert place.typed["one"] == [PASTE + text.encode() + b"\x1b[201~"]
+        place.replacement = None
+        driver.screen()
+        assert await session.send("next") == "queued"
+        with anyio.fail_after(2):
+            while b"\r" not in place.typed["one"]:  # noqa: ASYNC110 - watch the fake terminal
+                await anyio.sleep(0.01)
+        assert await driver.received() == [text, "next"]
+        assert await session.holds(text) is not True

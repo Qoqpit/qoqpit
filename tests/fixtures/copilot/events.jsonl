@@ -1,0 +1,8 @@
+{"type":"user.message","data":{"content":"Hello","messageId":"m0"},"id":"person","timestamp":"2026-12-05T06:18:13.953Z"}
+{"type":"assistant.turn_start","data":{"turnId":"0"},"id":"start","timestamp":"2026-12-05T06:18:13.960Z"}
+{"type":"session.usage_record","data":{"usage":{"model":"fixture","inputTokens":60,"outputTokens":5,"cacheReadTokens":30,"cacheWriteTokens":0}},"id":"first-reply","timestamp":"2026-12-05T06:18:13.974Z"}
+{"type":"assistant.message","data":{"messageId":"m1","content":"Fixture complete.","toolRequests":[]},"id":"assistant","timestamp":"2026-12-05T06:18:13.975Z"}
+{"type":"assistant.turn_end","data":{"turnId":"0"},"id":"end","timestamp":"2026-12-05T06:18:13.976Z"}
+{"type":"session.usage_record","data":{"usage":{"model":"fixture","inputTokens":60,"outputTokens":5,"cacheReadTokens":30,"cacheWriteTokens":0}},"id":"first-reply","timestamp":"2026-12-05T06:18:13.974Z"}
+{"type":"session.resume","data":{},"id":"resume","timestamp":"2026-12-05T06:19:00.000Z"}
+{"type":"session.usage_record","data":{"usage":{"model":"fixture","inputTokens":60,"outputTokens":7,"cacheReadTokens":30,"cacheWriteTokens":20}},"id":"second-reply","timestamp":"2026-12-05T06:19:20.000Z"}

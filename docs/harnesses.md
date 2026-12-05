@@ -278,6 +278,62 @@ The built-in `codex` plugin is the harness of Codex, as seen on version 0.174.0.
 
 The plugin's tests play its contract driver as Codex writes its session file and draws its screen, read a session file Codex itself wrote against a stand-in model (`tests/fixtures/codex/`, with the usage counted by hand), and run a stand-in for Codex on the local place (`tests/codex_stand_in.py`), with a home of the test's own. Every test kernel finds the stand-in first on its `PATH` (`tests/conftest.py`), so none reaches the person's Codex.
 
+### GitHub Copilot
+
+The built-in Copilot plugin follows the interactive Copilot CLI. It was checked with
+version 1.0.121 on Linux.
+
+- **Launch and resume.** A new terminal gets a UUID through `--session-id`. A resume passes
+  the same UUID to `--resume`. A launcher records the path to that session's
+  `events.jsonl` using the terminal's own `COPILOT_HOME`, or its default. This also gives
+  a reopened kernel the same log. The launcher removes `GH_TOKEN` from the Copilot process
+  because the native CLI rejects classic GitHub tokens. The person's other authentication
+  sources, native model and permission defaults, and other harnesses' environments stay in force.
+- **Instructions.** A kind's saved instructions become a private Copilot agent profile,
+  selected by `--agent` in the session's own `--add-dir`. The plugin supplies the same
+  version on resume. The profile also tells the agent where the kind's reference files are.
+  The working tree and the person's Copilot settings need no changes.
+- **State and conversation.** The log provides stable event IDs, replies, tool activity and
+  permissions. The terminal snapshot detects native startup dialogs and guards input.
+  The plugin queues messages until the composer is ready and verifies the pasted draft
+  before submitting it. If the CLI wraps a draft (which can happen with ordinary
+  messages at 80 columns), collapses a paste, or shows an edited draft, the plugin
+  leaves it in the terminal. Review it there and press Enter to send it, or use
+  Ctrl+C in the composer to clear it. After the composer clears, the next message can
+  be sent through the API. The plugin never submits or retries an unconfirmed draft.
+  Use the terminal for native slash and shell commands. Conversation
+  switches made inside the native CLI, such as `/new` or `/fork`, are outside the plugin's
+  session lifecycle. Start another Qoqpit session to keep its chat bound to its own conversation.
+- **Permissions and stopping.** A native prompt waits for the person. The plugin sends
+  Ctrl+C from the working composer, or Escape from a tool permission prompt with a matching
+  outstanding request. A stop needs the turn's user-initiated abort in the log. A permission
+  stop also needs the matching request marked cancelled. An unconfirmed stop is refused
+  without sending the key again.
+- **Usage and model list.** Each `session.usage_record` is counted once by its event ID.
+  Copilot's input count includes cache reads and writes, so both are subtracted for fresh
+  input. Qoqpit estimates price using its normal token rates. The plugin reads the CLI's
+  `models.list` SDK request over stdio on setup, without opening a session. If the CLI can't
+  provide a catalog, Qoqpit offers the native default.
+
+Run the manual Linux check from the checkout after `uv sync --locked`:
+
+```sh
+env -i PATH="$PATH" LANG=C.UTF-8 .venv/bin/python -m tests.copilot_manual
+```
+
+The check uses an isolated home, an empty working folder, a private tmux socket, and
+Copilot's offline mode with a scripted loopback provider. It demonstrates startup trust
+waiting, messages and tool permission waiting, both stop paths, resume with the same
+conversation and kind instructions, token totals, and end, through the public session API.
+It also clears a wrapped draft in the terminal and sends the next message through the API.
+The fixture grants trust to its own empty working folder before launch. The untrusted
+folder is a separate trial. The native tool prompts are never approved. The loopback check
+does not exercise GitHub sign-in, hosted inference, or the real account model catalog.
+
+See GitHub's [CLI command reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference),
+[authentication guide](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli),
+and [SDK and CLI compatibility](https://docs.github.com/en/copilot/how-tos/copilot-sdk/troubleshooting/compatibility).
+
 ## Testing a harness
 
 Every harness passes the same contract suite, `HarnessContract` in `qoqpit.testing.harnesses`. Name your harness, and a driver: the suite tells the driver what the agent does, in steps (`Takes`, `Says`, `Asks`, `Calls`, `AsksPermission`, `Returns`, `Finishes`, `Interrupted`, `Ends`, in `qoqpit.testing.fake_harness`), and the driver writes into the place what the real program would write. The driver also says what the agent was given, `received()`, and how many times it was told to stop, `stops()`. The place is a `FakePlace` unless you name another.

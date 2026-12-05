@@ -7,6 +7,7 @@ import pytest
 from playwright.sync_api import Browser, Playwright, sync_playwright
 
 from tests.codex import stand_in
+from tests.copilot_stand_in import stand_in as copilot_stand_in
 from tests.kernel import QOQPIT, Kernel, StartKernel, free_port, wait_until_listening
 
 
@@ -72,15 +73,25 @@ def no_tmux_of_the_person(
 
 
 @pytest.fixture(autouse=True)
-def no_codex_of_the_person(
+def no_harnesses_of_the_person(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Make the Codex every kernel a test starts reads its models from a stand-in, never
-    the person's Codex or its configuration."""
+    """Keep automatic model discovery in tests on stand-ins."""
     programs = tmp_path_factory.mktemp("programs")
     stand_in(programs)
+    unavailable = programs / "copilot"
+    unavailable.write_text("#!/bin/sh\nexit 1\n")
+    unavailable.chmod(0o700)
     monkeypatch.setenv("PATH", f"{programs}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.delenv("CODEX_HOME", raising=False)
+    for name in ("CODEX_HOME", "COPILOT_HOME", "COPILOT_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def copilot_cli(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    programs = tmp_path_factory.mktemp("copilot")
+    copilot_stand_in(programs)
+    monkeypatch.setenv("PATH", f"{programs}{os.pathsep}{os.environ['PATH']}")
 
 
 ISOLATED = ["--site-per-process", "--enable-features=IsolateSandboxedIframes"]

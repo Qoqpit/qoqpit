@@ -150,14 +150,19 @@ class HarnessContract:
         self, harness: Harness, place: Place, drive: Drive, request: LaunchRequest | None = None
     ) -> AsyncIterator[tuple[HarnessSession, Driver]]:
         """Launch a session as the kernel will, open it and make its driver."""
+        running = await self.launched(harness, place, request)
+        async with harness.open(running, place) as session:
+            yield session, drive(running)
+
+    async def launched(
+        self, harness: Harness, place: Place, request: LaunchRequest | None = None
+    ) -> Running:
         request = request or LaunchRequest("contract", "/work/contract")
         launch = await harness.launch(request, place)
         terminal = None
         if harness.capabilities.terminal:
             terminal = (await place.start(launch.terminal(request.session))).name
-        running = Running(request.session, launch, terminal)
-        async with harness.open(running, place) as session:
-            yield session, drive(running)
+        return Running(request.session, launch, terminal)
 
     def test_follows_the_protocol(self, harness: Harness) -> None:
         assert isinstance(harness, Harness)
@@ -296,13 +301,12 @@ class HarnessContract:
     async def test_its_ids_are_the_same_when_opened_again(
         self, harness: Harness, place: Place, drive: Drive
     ) -> None:
-        async with self.started(harness, place, drive) as (session, driver):
-            await driver.play(Takes(FIX), Says("Fixed.", usage("r1")), Finishes())
+        running = await self.launched(harness, place)
+        async with harness.open(running, place) as session:
+            await drive(running).play(Takes(FIX), Says("Fixed.", usage("r1")), Finishes())
             first = await take(session.events(), 2)
             await until(session, "idle")
-            launch = await harness.launch(LaunchRequest("contract", "/work/contract"), place)
 
-        running = Running("contract", launch, "contract" if harness.capabilities.terminal else None)
         async with harness.open(running, place) as again:
             assert await take(again.events(), 2) == first
 
