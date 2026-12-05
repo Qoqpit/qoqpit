@@ -1,0 +1,205 @@
+"""The codex plugin on the local place, in the test's own tmux, with a stand-in for Codex
+(`tests/codex_stand_in.py`) and a home of the test's own, alone and through the public API."""
+
+import hashlib
+import os
+import sys
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import anyio
+import pytest
+
+from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.harnesses import HARNESSES, Harness, LaunchRequest, Running
+from qoqpit.kernel.places import PLACES, Place
+from qoqpit.testing.harnesses import take, until
+from tests.codex import codex, stand_in
+from tests.places import kernel_place, own_tmux
+
+pytestmark = [pytest.mark.anyio, pytest.mark.skipif(sys.platform != "linux", reason="needs /proc")]
+SAVED = 'model = "model-sol"\nmodel_reasoning_effort = "low"\n'
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@dataclass
+class Machine:
+    home: Path
+    data: Path
+    work: Path
+
+    @property
+    def config(self) -> Path:
+        return self.home / ".codex" / "config.toml"
+
+    def digest(self) -> str:
+        return hashlib.sha256(self.config.read_bytes()).hexdigest()
+
+
+@pytest.fixture
+def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Machine]:
+    home, work, programs = tmp_path / "home", tmp_path / "work", tmp_path / "bin"
+    for folder in (home / ".codex", work, programs):
+        folder.mkdir(parents=True)
+    (home / ".codex" / "config.toml").write_text(SAVED)
+    (home / ".codex" / "auth.json").write_text('{"auth_mode": "stand-in"}\n')
+    stand_in(programs)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
+    monkeypatch.setenv("PATH", f"{programs}{os.pathsep}{os.environ['PATH']}")
+    with own_tmux(tmp_path / "data"):
+        yield Machine(home, tmp_path / "data", work)
+
+
+async def started(harness: Harness, place: Place, request: LaunchRequest) -> Running:
+    launch = await harness.launch(request, place)
+    await place.start(launch.terminal(request.session))
+    return Running(request.session, launch, request.session)
+
+
+async def test_a_session_runs_answers_and_is_followed_again_leaving_the_defaults(
+    machine: Machine,
+) -> None:
+    before = machine.digest()
+    harness, place = codex(start=10, check=0.1), await kernel_place(machine.data)
+    running = await started(harness, place, LaunchRequest("s1", str(machine.work)))
+
+    async with harness.open(running, place) as session:
+        assert await session.send("Hello") == "delivered"
+        assert [e.text for e in await take(session.events(), 2)] == ["Hello", "Echo: Hello"]
+        await until(session, "idle")
+        assert await session.send("one\ntwo") == "delivered"
+        events = await take(session.events(), 4)
+        assert [e.text for e in events][2:] == ["one\ntwo", "Echo: one\ntwo"]
+        await until(session, "idle")
+        conversation = await session.conversation()
+
+    async with codex(check=0.1).open(running, place) as again:
+        assert await take(again.events(), 4) == events
+        assert await again.conversation() == conversation
+        assert [(u.fresh_input, u.cache_write, u.cache_read) for u in await again.usage()] == [
+            (10, 20, 30),
+            (10, 20, 30),
+        ]
+        with anyio.fail_after(10):
+            await again.end()
+        assert (await again.state()).activity == "ended"
+    assert machine.digest() == before
+    await place.end("s1")
+
+
+@pytest.mark.parametrize("question", ["trust", "sign-in"])
+async def test_a_start_up_question_waits_for_the_person_and_nothing_answers_it(
+    machine: Machine, question: str
+) -> None:
+    before = machine.digest()
+    folder = machine.work
+    if question == "trust":
+        folder = machine.work.parent / "repository"
+        (folder / ".git").mkdir(parents=True)
+    else:
+        (machine.home / ".codex" / "auth.json").unlink()
+    harness, place = codex(start=1, check=0.1), await kernel_place(machine.data)
+    running = await started(harness, place, LaunchRequest("s2", str(folder)))
+
+    async with harness.open(running, place) as session:
+        with anyio.fail_after(10):
+            await until(session, "waiting", "permission" if question == "trust" else "question")
+        assert await session.send("Hello") == "queued"
+        assert next(t for t in await place.terminals() if t.name == "s2").alive
+
+    assert not (machine.home / ".codex" / "sessions").exists()
+    assert machine.digest() == before
+    await place.end("s2")
+
+
+async def test_a_model_the_account_does_not_offer_waits_with_the_reason(
+    machine: Machine,
+) -> None:
+    harness, place = codex(check=0.1), await kernel_place(machine.data)
+    running = await started(harness, place, LaunchRequest("s3", str(machine.work), "model-luna"))
+
+    async with harness.open(running, place) as session:
+        await session.send("Hello")
+        events = await take(session.events(), 2)
+        await until(session, "waiting", "question")
+
+    assert "model-luna` does not exist" in events[1].text
+    await place.end("s3")
+
+
+async def call(kernel: Kernel, method: str, **params: Any) -> Any:
+    return await kernel.call(method, params)
+
+
+async def chat(kernel: Kernel, id: str, count: int) -> list[tuple[str, str]]:
+    with anyio.fail_after(10):
+        while True:
+            events = (await call(kernel, "kernel.sessions.chat", id=id))["events"]
+            if len(events) >= count:
+                return [(event["sender"]["kind"], event["text"]) for event in events]
+            await anyio.sleep(0.1)
+
+
+async def usage_of(kernel: Kernel, id: str) -> dict[str, Any]:
+    usage: dict[str, Any] = await call(kernel, "kernel.usage.get", id=id)
+    return usage
+
+
+async def state(kernel: Kernel, id: str, wanted: str) -> dict[str, Any]:
+    info: dict[str, Any]
+    with anyio.fail_after(10):
+        while (info := await call(kernel, "kernel.sessions.get", id=id))["state"] != wanted:  # noqa: ASYNC110 - the API is polled
+            await anyio.sleep(0.1)
+    return info
+
+
+async def test_a_session_is_created_messaged_stopped_resumed_and_ended_through_the_api(
+    machine: Machine,
+) -> None:
+    before = machine.digest()
+    kernel = Kernel(machine.data)
+    async with kernel.running():
+        harness: Any = kernel.contributions.of(HARNESSES)["codex"].implementation
+        harness.timing = type(harness.timing)(check=0.1, quiet=0.5, find=1)
+        new = {"harness": "codex", "place": "local", "folder": str(machine.work)}
+        session = await call(kernel, "kernel.sessions.create", **new)
+        id = session["id"]
+
+        await call(kernel, "kernel.sessions.send", id=id, text="Hello")
+        assert await chat(kernel, id, 2) == [("person", "Hello"), ("agent", "Echo: Hello")]
+        await call(kernel, "kernel.sessions.send", id=id, text="work on the report")
+        await state(kernel, id, "working")
+        await call(kernel, "kernel.sessions.stop", id=id)
+        idle = await state(kernel, id, "idle")
+        place = kernel.contributions.of(PLACES)["local"].implementation
+        async with place.attach(session["terminal"]) as terminal:
+            await terminal.send(b"\x1b[200~/exit\x1b[201~\r")
+        stopped = await state(kernel, id, "interrupted")
+
+        resumed = await call(kernel, "kernel.sessions.resume", id=id)
+        await call(kernel, "kernel.sessions.send", id=id, text="Again")
+        told = await chat(kernel, id, 5)
+        with anyio.fail_after(10):
+            while (await usage_of(kernel, id))["tokens"]["input"] < 120:  # noqa: ASYNC110 - the API is polled
+                await anyio.sleep(0.1)
+        usage = await usage_of(kernel, id)
+        await call(kernel, "kernel.sessions.end", id=id)
+        ended = await state(kernel, id, "ended")
+
+    assert idle["conversation"] == stopped["conversation"] == resumed["conversation"]
+    assert ended["conversation"] == idle["conversation"]
+    assert told[-2:] == [("person", "Again"), ("agent", "Echo: Again")]
+    assert told[:3] == [
+        ("person", "Hello"),
+        ("agent", "Echo: Hello"),
+        ("person", "work on the report"),
+    ]
+    assert usage["tokens"]["input"] == 120
+    assert machine.digest() == before

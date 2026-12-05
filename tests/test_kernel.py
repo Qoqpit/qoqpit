@@ -129,6 +129,7 @@ def test_the_kernel_starts_with_a_broken_plugin_and_lists_it_as_failed(
     assert states == {
         "basic-agents": "enabled",
         "claude-code": "enabled",
+        "codex": "enabled",
         "endpoint-source": "enabled",
         "local-place": "enabled",
         "broken": "failed",
@@ -155,6 +156,7 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         ("kernel.voices", "{}"),
         ("basic-agents.enabled", True),
         ("claude-code.enabled", True),
+        ("codex.enabled", True),
         ("endpoint-source.enabled", True),
         ("endpoint-source.address", ""),
         ("endpoint-source.key", None),

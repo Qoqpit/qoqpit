@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Browser, Playwright, sync_playwright
 
+from tests.codex import stand_in
 from tests.kernel import QOQPIT, Kernel, StartKernel, free_port, wait_until_listening
 
 
@@ -68,6 +69,18 @@ def no_tmux_of_the_person(
     monkeypatch.delenv("TMUX", raising=False)
     monkeypatch.delenv("TMUX_PANE", raising=False)
     monkeypatch.setenv("TMUX_TMPDIR", str(tmp_path))
+
+
+@pytest.fixture(autouse=True)
+def no_codex_of_the_person(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Make the Codex every kernel a test starts reads its models from a stand-in, never
+    the person's Codex or its configuration."""
+    programs = tmp_path_factory.mktemp("programs")
+    stand_in(programs)
+    monkeypatch.setenv("PATH", f"{programs}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.delenv("CODEX_HOME", raising=False)
 
 
 ISOLATED = ["--site-per-process", "--enable-features=IsolateSandboxedIframes"]

@@ -1,0 +1,222 @@
+"""A stand-in for Codex in the codex plugin's tests.
+
+`codex debug models` prints `fixtures/codex/models.json`. Otherwise it takes what the plugin
+gives Codex (`resume <id>`, `--model`, `-c developer_instructions=...`) and draws its message
+box. Without `$CODEX_HOME/auth.json` it asks the person to sign in, and in a Git folder its
+`config.toml` does not trust it asks whether to trust it, as Codex does; it then waits. It
+keeps its session file where Codex keeps it, opened at the first message and held open, in
+the shapes Codex 0.174.0 writes. It answers each message with `Echo: <message>`, works on a
+message that begins with `work on` until Esc, refuses every message for the model
+`model-luna`, which the account does not offer, and ends on `/exit`.
+"""
+
+import ctypes
+import json
+import os
+import sys
+import termios
+import tomllib
+import tty
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import IO, Any
+from uuid import uuid4
+
+PASTE = (b"\x1b[200~", b"\x1b[201~")
+RULE = "\u2500" * 50
+MODELS = Path(__file__).parent / "fixtures" / "codex" / "models.json"
+UNAVAILABLE = "model-luna"
+HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+
+
+def show(*lines: str) -> None:
+    sys.stdout.write("\r\n".join(lines) + "\r\n")
+    sys.stdout.flush()
+
+
+def composer(*above: str) -> None:
+    show(*above, RULE, "\u203a Ask Codex to do anything", RULE, "  ? for shortcuts")
+
+
+def option(name: str) -> str | None:
+    arguments = sys.argv[1:]
+    return arguments[arguments.index(name) + 1] if name in arguments else None
+
+
+def instructions() -> str | None:
+    given = [value for value in sys.argv[1:] if value.startswith("developer_instructions=")]
+    return tomllib.loads(given[0])["developer_instructions"] if given else None
+
+
+def trusted(folder: Path) -> bool:
+    if not (folder / ".git").exists():
+        return True
+    config = HOME / "config.toml"
+    settings = tomllib.loads(config.read_text()) if config.exists() else {}
+    level: object = settings.get("projects", {}).get(str(folder), {}).get("trust_level")
+    return level == "trusted"
+
+
+class StandIn:
+    def __init__(self) -> None:
+        self.folder = Path.cwd()
+        self.resumed = sys.argv[-1] if "resume" in sys.argv[1:2] else None
+        self.thread = self.resumed or str(uuid4())
+        self.model = option("--model") or "model-sol"
+        self.file: IO[str] | None = None
+        self.working = False
+        self.replies = 0
+
+    def write(self, kind: str, payload: dict[str, Any]) -> None:
+        if self.file is None:
+            self.file = self.open()
+        line = {"timestamp": datetime.now(UTC).isoformat(), "type": kind, "payload": payload}
+        self.file.write(json.dumps(line) + "\n")
+        self.file.flush()
+
+    def open(self) -> IO[str]:
+        earlier = list((HOME / "sessions").glob(f"*/*/*/rollout-*-{self.thread}.jsonl"))
+        now = datetime.now(UTC)
+        path = (
+            earlier[0]
+            if earlier
+            else HOME
+            / "sessions"
+            / now.strftime("%Y/%m/%d")
+            / (f"rollout-{now.strftime('%Y-%m-%dT%H-%M-%S')}-{self.thread}.jsonl")
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        file = path.open("a", encoding="utf-8")
+        if not earlier:
+            meta = {
+                "id": self.thread,
+                "cwd": str(self.folder),
+                "source": "cli",
+                "originator": "codex-tui",
+                "timestamp": now.isoformat(),
+            }
+            line = {"timestamp": now.isoformat(), "type": "session_meta", "payload": meta}
+            file.write(json.dumps(line) + "\n")
+            told = instructions()
+            if told is not None:
+                content = [{"type": "input_text", "text": told}]
+                item = {"type": "message", "role": "developer", "content": content}
+                file.write(json.dumps({"type": "response_item", "payload": item}) + "\n")
+        return file
+
+    def event(self, kind: str, **fields: Any) -> None:
+        self.write("event_msg", {"type": kind, **fields})
+
+    def take(self, text: str) -> None:
+        if not self.working:
+            self.event("task_started", turn_id=str(uuid4()))
+        content = [{"type": "text", "text": text}]
+        self.event(
+            "item_completed", item={"type": "UserMessage", "id": str(uuid4()), "content": content}
+        )
+        self.working = True
+        if self.model == UNAVAILABLE:
+            refused = f"The model `{self.model}` does not exist or you do not have access to it."
+            error = {"message": refused}
+            self.event(
+                "task_complete",
+                last_agent_message=None,
+                error=error | {"codex_error_info": "model_not_found"},
+            )
+            self.working = False
+        elif not text.startswith("work on"):
+            self.answer(f"Echo: {text}")
+
+    def answer(self, words: str) -> None:
+        self.replies += 1
+        content = [{"type": "Text", "text": words}]
+        self.event(
+            "item_completed",
+            item={"type": "AgentMessage", "id": f"msg_{self.replies}", "content": content},
+        )
+        usage = {
+            "input_tokens": 60,
+            "cached_input_tokens": 30,
+            "cache_write_input_tokens": 20,
+            "output_tokens": 5,
+        }
+        record = {
+            "response_id": f"resp_{uuid4().hex}",
+            "model": self.model,
+            "usage": usage,
+        }
+        self.write("token_usage_record", record)
+        for _ in range(2):
+            self.event("token_count", info={"last_token_usage": usage})
+        self.event("task_complete", last_agent_message=words)
+        self.working = False
+        composer(f"• {words}")
+
+    def interrupt(self) -> None:
+        if self.working:
+            self.event("turn_aborted", reason="interrupted")
+            self.working = False
+            composer("■ Conversation interrupted")
+
+    def keys(self) -> Any:
+        """Each message pasted and entered, and `None` for each Esc on its own."""
+        pending = b""
+        while chunk := os.read(0, 4096):
+            pending += chunk
+            while pending:
+                if pending.startswith(PASTE[0]):
+                    if PASTE[1] not in pending:
+                        break
+                    text, _, pending = pending[len(PASTE[0]) :].partition(PASTE[1])
+                    yield text.decode().strip()
+                elif len(pending) > 1 and PASTE[0].startswith(pending):
+                    break
+                elif pending.startswith(b"\x1b"):
+                    pending = pending[1:]
+                    yield None
+                else:
+                    pending = pending[pending.find(b"\x1b") :] if b"\x1b" in pending else b""
+
+    def run(self) -> None:
+        if not (HOME / "auth.json").exists():
+            show("  Welcome to Codex", "> 1. Sign in with ChatGPT", "  Press enter to continue")
+            os.read(0, 1)
+            return
+        if not trusted(self.folder):
+            show(
+                "  Folder access",
+                f"  {self.folder}",
+                "  Trust this folder?",
+                "\u203a 1. Trust and continue",
+            )
+            show("  enter continue · esc back · ^c quit")
+            os.read(0, 1)
+            return
+        composer(f"  >_ Codex stand-in ({self.model})")
+        for text in self.keys():
+            if text is None:
+                self.interrupt()
+            elif text == "/exit":
+                break
+            elif text:
+                self.take(text)
+        show("To continue this session, run:", f"  codex resume {self.thread}")
+
+
+def main() -> None:
+    if sys.argv[1:3] == ["debug", "models"]:
+        sys.stdout.write(MODELS.read_text())
+        return
+    ctypes.CDLL(None).prctl(15, b"codex", 0, 0, 0)
+    attributes = termios.tcgetattr(0) if os.isatty(0) else None
+    if attributes is not None:
+        tty.setcbreak(0)
+    try:
+        StandIn().run()
+    finally:
+        if attributes is not None:
+            termios.tcsetattr(0, termios.TCSADRAIN, attributes)
+
+
+if __name__ == "__main__":
+    main()
