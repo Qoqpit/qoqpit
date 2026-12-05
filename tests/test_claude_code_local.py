@@ -18,7 +18,7 @@ from qoqpit.testing.harnesses import take, until
 from tests.claude_code import claude_code
 from tests.places import kernel_place, own_tmux
 
-pytestmark = pytest.mark.anyio
+pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("measure_plugin_launchers")]
 STAND_IN = Path(__file__).parent / "claude_stand_in.py"
 
 

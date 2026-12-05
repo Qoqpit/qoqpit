@@ -19,7 +19,11 @@ from qoqpit.testing.harnesses import take, until
 from tests.codex import codex, stand_in
 from tests.places import kernel_place, own_tmux
 
-pytestmark = [pytest.mark.anyio, pytest.mark.skipif(sys.platform != "linux", reason="needs /proc")]
+pytestmark = [
+    pytest.mark.anyio,
+    pytest.mark.skipif(sys.platform != "linux", reason="needs /proc"),
+    pytest.mark.usefixtures("measure_plugin_launchers"),
+]
 SAVED = 'model = "model-sol"\nmodel_reasoning_effort = "low"\n'
 
 

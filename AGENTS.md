@@ -77,6 +77,6 @@ In a new checkout, run `git config core.hooksPath .githooks` once: the pre-push 
 - import boundaries (import-linter, `[tool.importlinter]`): the kernel imports no plugin and nothing from the page, only tests import `qoqpit.testing`, and `qoqpit.remote` imports nothing else of Qoqpit;
 - declared dependencies are the imported ones (deptry);
 - `scripts/rules.py` (`[tool.qoqpit.checks]`): at most 500 lines per module; a plugin's module imports nothing of Qoqpit but `qoqpit.plugin_api` (it is loaded from its folder, so import-linter does not see it); `src/qoqpit/remote/` imports the standard library only; a `# noqa`, `# type: ignore` or `# pragma: no cover` names its rule and gives a reason on the same line (`# noqa: BLE001 - why`), and an unused one fails in Ruff or mypy;
-- the tests, with branch coverage of at least 96% (`fail_under`); raise the floor when coverage grows, never lower it.
+- the tests, with branch coverage of at least 96% (`fail_under`), including the built-in plugins; raise the floor when coverage grows, never lower it.
 
 Fix the code rather than suppress a rule; suppress only where the rule is wrong for that line. Look up the current documentation of every tool and package before using it.

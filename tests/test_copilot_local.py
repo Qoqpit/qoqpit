@@ -13,7 +13,7 @@ from qoqpit.testing.fake_harness import FakeHarness
 from tests.places import own_tmux
 from tests.test_codex_local import chat, state, usage_of
 
-pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("copilot_cli")]
+pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("copilot_cli", "measure_plugin_launchers")]
 
 
 class EnvironmentReader(FakeHarness):

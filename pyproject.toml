@@ -104,13 +104,13 @@ filterwarnings = ["error"]
 
 [tool.coverage.run]
 branch = true
-source = ["qoqpit"]
-patch = ["subprocess"]
+source = ["src/qoqpit"]
+patch = ["subprocess", "execv"]
 
 [tool.coverage.report]
 fail_under = 96
 show_missing = true
-skip_covered = true
+include_namespace_packages = true
 
 [tool.deptry]
 known_first_party = ["qoqpit"]

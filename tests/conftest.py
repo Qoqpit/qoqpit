@@ -1,9 +1,12 @@
 import os
+import shlex
 import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from coverage import Coverage
 from playwright.sync_api import Browser, Playwright, sync_playwright
 
 from tests.codex import stand_in
@@ -91,6 +94,20 @@ def no_harnesses_of_the_person(
 def copilot_cli(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
     programs = tmp_path_factory.mktemp("copilot")
     copilot_stand_in(programs)
+    monkeypatch.setenv("PATH", f"{programs}{os.pathsep}{os.environ['PATH']}")
+
+
+@pytest.fixture
+def measure_plugin_launchers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    if Coverage.current() is None:
+        return
+    programs = tmp_path / "plugin-python"
+    programs.mkdir()
+    python = programs / "python3"
+    entry = Path(__file__).resolve().with_name("plugin_python.py")
+    command = shlex.join((sys.executable, "-I", str(entry)))
+    python.write_text(f'#!/bin/sh\nexec {command} "$@"\n')
+    python.chmod(0o700)
     monkeypatch.setenv("PATH", f"{programs}{os.pathsep}{os.environ['PATH']}")
 
 
