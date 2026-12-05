@@ -142,12 +142,19 @@ async def call(kernel: Kernel, method: str, **params: Any) -> Any:
     return await kernel.call(method, params)
 
 
-async def chat(kernel: Kernel, id: str, count: int) -> list[tuple[str, str]]:
+async def chat(
+    kernel: Kernel, id: str, count: int, *, messages_only: bool = False
+) -> list[tuple[str, str]]:
     with anyio.fail_after(10):
         while True:
             events = (await call(kernel, "kernel.sessions.chat", id=id))["events"]
-            if len(events) >= count:
-                return [(event["sender"]["kind"], event["text"]) for event in events]
+            shown = [
+                (event["sender"]["kind"], event["text"])
+                for event in events
+                if not messages_only or event["kind"] == "message"
+            ]
+            if len(shown) >= count:
+                return shown
             await anyio.sleep(0.1)
 
 

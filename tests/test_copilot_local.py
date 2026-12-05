@@ -85,7 +85,7 @@ async def test_copilot_through_the_api_keeps_its_conversation_kind_and_usage(
             resumed = await kernel.call("kernel.sessions.resume", {"id": id})
             assert resumed["conversation"] == stopped["conversation"] == started["conversation"]
             await kernel.call("kernel.sessions.send", {"id": id, "text": "show instructions"})
-            assert (await chat(kernel, id, 7))[-2:] == [
+            assert (await chat(kernel, id, 6, messages_only=True))[-2:] == [
                 ("person", "show instructions"),
                 ("agent", "Echo: Original instructions"),
             ]
