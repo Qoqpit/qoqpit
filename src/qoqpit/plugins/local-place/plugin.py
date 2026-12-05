@@ -27,7 +27,7 @@ import shlex
 import shutil
 import signal
 import sys
-from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Collection, Coroutine, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from functools import partial
 from pathlib import Path, PurePosixPath
@@ -77,29 +77,39 @@ def environment() -> dict[str, str]:
     return env
 
 
-async def stop_command(process: asyncio.subprocess.Process) -> None:
+async def stop_command(process: asyncio.subprocess.Process, *, group: bool = False) -> None:
     with anyio.CancelScope(shield=True):
         with suppress(ProcessLookupError):
-            os.killpg(process.pid, signal.SIGKILL)
+            if group:
+                os.killpg(process.pid, signal.SIGKILL)
+            else:
+                process.kill()
         await process.communicate()
 
 
-async def start_command(command: Sequence[str], folder: str | None) -> asyncio.subprocess.Process:
-    starting = asyncio.create_task(
-        asyncio.create_subprocess_exec(
-            *command,
-            cwd=folder,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            start_new_session=True,
-        )
-    )
+async def start_command(
+    spawn: Coroutine[object, object, asyncio.subprocess.Process], *, group: bool = False
+) -> asyncio.subprocess.Process:
+    starting = asyncio.create_task(spawn)
     try:
         return await asyncio.shield(starting)
     except asyncio.CancelledError:
         with anyio.CancelScope(shield=True), suppress(OSError):
-            await stop_command(await starting)
+            await stop_command(await starting, group=group)
+        raise
+
+
+async def close_attachment(process: asyncio.subprocess.Process) -> None:
+    if process.stdin is not None:
+        process.stdin.close()
+    try:
+        with anyio.CancelScope(shield=True):
+            async with asyncio.timeout(2):
+                await process.communicate()
+    except TimeoutError:
+        await stop_command(process)
+    except asyncio.CancelledError:
+        await stop_command(process)
         raise
 
 
@@ -138,15 +148,21 @@ class LocalPlace:
         return self.folder
 
     async def _tmux(self, *arguments: str) -> str:
-        process = await asyncio.create_subprocess_exec(
-            *TMUX,
-            *arguments,
-            cwd=await self._folder(),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=environment(),
+        process = await start_command(
+            asyncio.create_subprocess_exec(
+                *TMUX,
+                *arguments,
+                cwd=await self._folder(),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=environment(),
+            )
         )
-        stdout, stderr = await process.communicate()
+        try:
+            stdout, stderr = await process.communicate()
+        except asyncio.CancelledError:
+            await stop_command(process)
+            raise
         if process.returncode != 0:
             raise TmuxError(stderr.decode(errors="replace").strip())
         return stdout.decode()
@@ -202,15 +218,17 @@ class LocalPlace:
         async def attached() -> AsyncIterator[Attachment]:
             if name not in [terminal.name for terminal in await self.terminals()]:
                 raise TerminalNotFoundError(name)
-            process = await asyncio.create_subprocess_exec(
-                *TMUX,
-                *("-C", "attach-session", "-t", f"={name}"),
-                cwd=await self._folder(),
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-                env=environment(),
-                limit=1 << 24,
+            process = await start_command(
+                asyncio.create_subprocess_exec(
+                    *TMUX,
+                    *("-C", "attach-session", "-t", f"={name}"),
+                    cwd=await self._folder(),
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                    env=environment(),
+                    limit=1 << 24,
+                )
             )
             stdin, stdout = process.stdin, process.stdout
             if stdin is None or stdout is None:
@@ -225,14 +243,7 @@ class LocalPlace:
                 await attachment.begin()
                 yield attachment
             finally:
-                if process.stdin is not None:
-                    process.stdin.close()
-                try:
-                    async with asyncio.timeout(2):
-                        await process.wait()
-                except TimeoutError:
-                    process.kill()
-                    await process.wait()
+                await close_attachment(process)
 
         return attached()
 
@@ -247,15 +258,25 @@ class LocalPlace:
     async def run(
         self, command: Sequence[str], time_limit: float, folder: str | None = None
     ) -> CommandResult:
-        process = await start_command(command, folder)
+        process = await start_command(
+            asyncio.create_subprocess_exec(
+                *command,
+                cwd=folder,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                start_new_session=True,
+            ),
+            group=True,
+        )
         try:
             async with asyncio.timeout(time_limit):
                 stdout, stderr = await process.communicate()
         except TimeoutError:
-            await stop_command(process)
+            await stop_command(process, group=True)
             return CommandResult(None, b"", b"", timed_out=True)
         except asyncio.CancelledError:
-            await stop_command(process)
+            await stop_command(process, group=True)
             raise
         return CommandResult(process.returncode, stdout, stderr, timed_out=False)
 

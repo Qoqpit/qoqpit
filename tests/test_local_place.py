@@ -1,12 +1,15 @@
 """What the local place does beyond the contract: tmux on its own socket only."""
 
 import asyncio
+import gc
 import os
 import signal
 import stat
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
+import anyio
 import pytest
 
 from qoqpit.kernel.places import Place, PlaceUnreachableError, TerminalSpec
@@ -142,12 +145,9 @@ async def test_without_a_data_directory_the_place_is_unreachable() -> None:
         await place.terminals()
 
 
-@pytest.mark.parametrize("stage", ["starting", "running"])
-async def test_a_cancelled_command_reaps_the_process_and_closes_its_pipes(
-    monkeypatch: pytest.MonkeyPatch, stage: str
-) -> None:
-    place = await kernel_place(None)
-    started, release = asyncio.Event(), asyncio.Event()
+def observe_command(
+    monkeypatch: pytest.MonkeyPatch, stage: str, started: asyncio.Event, release: asyncio.Event
+) -> list[asyncio.subprocess.Process]:
     captured: list[asyncio.subprocess.Process] = []
     spawn = asyncio.create_subprocess_exec
 
@@ -168,6 +168,16 @@ async def test_a_cancelled_command_reaps_the_process_and_closes_its_pipes(
         return process
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", capture)
+    return captured
+
+
+@pytest.mark.parametrize("stage", ["starting", "running"])
+async def test_a_cancelled_command_reaps_the_process_and_closes_its_pipes(
+    monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    place = await kernel_place(None)
+    started, release = asyncio.Event(), asyncio.Event()
+    captured = observe_command(monkeypatch, stage, started, release)
     async with asyncio.timeout(WAIT):
         calling = asyncio.create_task(place.run(["sleep", "30"], time_limit=WAIT))
         try:
@@ -187,3 +197,124 @@ async def test_a_cancelled_command_reaps_the_process_and_closes_its_pipes(
                 if process.returncode is None:
                     os.killpg(process.pid, signal.SIGKILL)
                     await process.communicate()
+
+
+async def tmux_server_pid(socket: Path) -> int:
+    command = await asyncio.create_subprocess_exec(
+        "tmux",
+        "-S",
+        str(socket),
+        "display-message",
+        "-p",
+        "#{pid}",
+        stdout=asyncio.subprocess.PIPE,
+    )
+    stdout, _ = await command.communicate()
+    assert command.returncode == 0
+    return int(stdout)
+
+
+@pytest.mark.parametrize("stage", ["starting", "running"])
+async def test_a_cancelled_terminal_listing_reaps_its_tmux_client_and_closes_its_pipes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    data = tmp_path / "data"
+    with own_tmux(data) as socket:
+        place: Place = await kernel_place(data)
+        terminal = await place.start(TerminalSpec("kept", ["cat"]))
+        server = await tmux_server_pid(socket)
+        started, release = asyncio.Event(), asyncio.Event()
+        with monkeypatch.context() as patch:
+            captured = observe_command(patch, stage, started, release)
+            os.kill(server, signal.SIGSTOP)
+            try:
+                await cancel_listing(place, started, release, captured)
+            finally:
+                os.kill(server, signal.SIGCONT)
+        captured.clear()
+        assert await place.terminals() == [terminal]
+    gc.collect()
+
+
+async def cancel_listing(
+    place: Place,
+    started: asyncio.Event,
+    release: asyncio.Event,
+    captured: list[asyncio.subprocess.Process],
+) -> None:
+    async with asyncio.timeout(WAIT):
+        listing = asyncio.create_task(place.terminals())
+        try:
+            await started.wait()
+            (client,) = captured
+            before = client.returncode
+            assert before is None
+            assert client.stdout is not None
+            assert client.stderr is not None
+            listing.cancel("cancel terminal listing")
+            release.set()
+            with pytest.raises(asyncio.CancelledError, match="cancel terminal listing"):
+                await listing
+            assert (client.returncode, client.stdout.at_eof(), client.stderr.at_eof()) == (
+                -signal.SIGKILL,
+                True,
+                True,
+            )
+        finally:
+            if not listing.done():
+                listing.cancel()
+                release.set()
+                with suppress(asyncio.CancelledError):
+                    await listing
+            for client in captured:
+                if client.returncode is None:
+                    client.kill()
+                    await client.communicate()
+
+
+async def test_a_cancelled_attachment_reaps_its_tmux_client_and_keeps_the_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = tmp_path / "data"
+    with own_tmux(data):
+        place: Place = await kernel_place(data)
+        terminal = await place.start(TerminalSpec("kept", ["cat"]))
+        spawn = asyncio.create_subprocess_exec
+        captured: list[asyncio.subprocess.Process] = []
+
+        async def capture(*args: str, **options: Any) -> asyncio.subprocess.Process:
+            process = await spawn(*args, **options)
+            if "attach-session" in args:
+                captured.append(process)
+            return process
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", capture)
+        attached = anyio.Event()
+        with anyio.fail_after(WAIT):
+            try:
+                async with anyio.create_task_group() as tasks:
+                    tasks.start_soon(hold_attachment, place, attached, captured)
+                    await attached.wait()
+                    tasks.cancel_scope.cancel()
+                (client,) = captured
+                assert client.stdin is not None
+                assert client.stdin.is_closing()
+                assert client.stdout is not None
+                assert (client.returncode, client.stdout.at_eof()) == (-signal.SIGKILL, True)
+            finally:
+                for client in captured:
+                    if client.returncode is None:
+                        client.kill()
+                        await client.communicate()
+
+        assert await place.terminals() == [terminal]
+
+
+async def hold_attachment(
+    place: Place, attached: anyio.Event, captured: list[asyncio.subprocess.Process]
+) -> None:
+    async with place.attach("kept"):
+        (client,) = captured
+        client.send_signal(signal.SIGSTOP)
+        attached.set()
+        await anyio.sleep_forever()
