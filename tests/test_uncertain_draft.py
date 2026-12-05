@@ -90,9 +90,9 @@ async def test_codex_holds_the_second_message_while_the_first_draft_is_unconfirm
         with anyio.fail_after(2):
             await composer.flushed.wait()
         await driver.play(Takes("Earlier input"))
-        assert [event.text for event in await take(session.events(previous[0].id), 1)] == [
-            "Earlier input"
-        ]
+        notice, earlier = await take(session.events(previous[0].id), 2)
+        assert notice.kind == "notice"
+        assert earlier.text == "Earlier input"
         await CODEX.CodexSession._type_held(session)  # noqa: SLF001 - drive the next poll
         assert len(composer.writes) == 2
         assert composer.draft == "First."
@@ -124,9 +124,9 @@ async def test_claude_holds_the_second_message_while_the_first_draft_is_unconfir
         with anyio.fail_after(2):
             await composer.flushed.wait()
         driver.step(Takes("Earlier input"))
-        assert [event.text for event in await take(session.events(initial[-1].id), 2)][-1] == (
-            "Earlier input"
-        )
+        _, notice, earlier = await take(session.events(initial[-1].id), 3)
+        assert notice.kind == "notice"
+        assert earlier.text == "Earlier input"
         await CLAUDE.ClaudeSession._type_held(session)  # noqa: SLF001 - drive the next poll
         assert len(composer.writes) == 2
         assert composer.draft == "First."
@@ -171,7 +171,8 @@ async def test_a_transcript_entry_written_before_the_attempt_cannot_release_the_
         release.set()
         if split:
             place.append_file(driver.transcript, complete[cut:])
-        [old] = await take(session.events(initial[-1].id), 1)
+        notice, old = await take(session.events(initial[-1].id), 2)
+        assert notice.kind == "notice"
         assert old.text == "First."
         await CLAUDE.ClaudeSession._type_held(session)  # noqa: SLF001 - drive the next poll
         assert composer.submitted == []
@@ -211,7 +212,8 @@ async def test_a_rollout_entry_written_before_the_attempt_cannot_release_the_que
         with anyio.fail_after(2):
             await composer.flushed.wait()
         release.set()
-        [old] = await take(session.events(previous[0].id), 1)
+        notice, old = await take(session.events(previous[0].id), 2)
+        assert notice.kind == "notice"
         assert old.text == "First."
         await CODEX.CodexSession._type_held(session)  # noqa: SLF001 - drive the next poll
         assert composer.submitted == []

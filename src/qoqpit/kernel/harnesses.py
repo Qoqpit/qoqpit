@@ -11,16 +11,23 @@ harness reaches the place its agent runs in only through `Place`.
 from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal, Protocol, runtime_checkable
+from uuid import uuid4
 
 from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.places import Place, TerminalSpec
 
 Activity = Literal["working", "idle", "waiting", "ended"]
 WaitingFor = Literal["question", "permission"]
-EventKind = Literal["person", "assistant", "tool-call", "tool-result"]
+EventKind = Literal["person", "assistant", "tool-call", "tool-result", "notice"]
 Delivery = Literal["delivered", "queued"]
+INPUT_RECOVERY = (
+    "The message may have reached the terminal. Later messages wait for it. "
+    "Check the conversation. If the message is missing, submit the full draft in the terminal. "
+    "If you cleared it, copy the exact waiting text from the conversation into the terminal "
+    "and press Enter. Ending the terminal clears the waiting messages."
+)
 
 
 class HarnessError(Exception):
@@ -237,6 +244,11 @@ class ConversationEvent:
     """For a tool call and its result: the call's id."""
     error: bool = False
     """For a tool result: whether the tool failed."""
+
+
+def uncertain_input_notice() -> ConversationEvent:
+    """Report unconfirmed input found after the send request had already returned."""
+    return ConversationEvent(f"input-{uuid4().hex}", "notice", datetime.now(UTC), INPUT_RECOVERY)
 
 
 @runtime_checkable

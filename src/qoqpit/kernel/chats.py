@@ -42,7 +42,7 @@ from qoqpit.kernel.chat_records import (
     Sender,
     Sent,
 )
-from qoqpit.kernel.harnesses import ConversationEvent, HarnessError, HarnessSession
+from qoqpit.kernel.harnesses import INPUT_RECOVERY, ConversationEvent, HarnessError, HarnessSession
 from qoqpit.kernel.places import InputUncertainError
 from qoqpit.kernel.session_records import now, refused
 
@@ -183,16 +183,20 @@ class Chats:
         elif event.kind == "person":
             changes = await self._message(id, chat, event)
         else:
-            changes = [(self._agent(chat, event), None)]
+            changes = [(self._shown(chat, event), None)]
         await self._record(id, changes)
 
-    def _agent(self, chat: Chat, event: ConversationEvent) -> ChatEvent:
-        kind: ChatKind = "tool" if event.kind == "tool-call" else "message"
+    def _shown(self, chat: Chat, event: ConversationEvent) -> ChatEvent:
+        kind: ChatKind = "message"
+        if event.kind == "tool-call":
+            kind = "tool"
+        elif event.kind == "notice":
+            kind = "notice"
         shown = ChatEvent(
             id=event.id,
             kind=kind,
             at=event.at,
-            sender=AGENT,
+            sender=KERNEL if kind == "notice" else AGENT,
             text=event.text,
             reply=event.reply,
             tool=event.tool,
@@ -284,7 +288,7 @@ class Chats:
             delivery = await session.send(chat.kept.given(waiting))
         except InputUncertainError as error:
             data = {"id": id, "reason": str(error)}
-            raise RpcError(INPUT_UNCERTAIN, "Input may have arrived in part", data) from error
+            raise RpcError(INPUT_UNCERTAIN, INPUT_RECOVERY, data) from error
         except HarnessError as error:
             await self._gone(id, chat, {waiting.id})
             raise refused(f"the agent took no message: {error}", id=id) from error

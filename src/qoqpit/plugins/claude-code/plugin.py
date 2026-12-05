@@ -414,6 +414,8 @@ class ClaudeSession:
                         return
                 except api.InputUncertainError:
                     self.held.pop(0)
+                    self._add(api.uncertain_input_notice())
+                    self._wake()
                     return
                 self.held.pop(0)
 

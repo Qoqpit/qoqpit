@@ -11,12 +11,13 @@ import time
 from collections.abc import Iterator
 from contextlib import AsyncExitStack
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 import pytest
 
 from qoqpit.kernel.api.table import INPUT_UNCERTAIN, RpcError
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.harnesses import INPUT_RECOVERY
 from qoqpit.kernel.places import (
     PLACES,
     Place,
@@ -70,8 +71,7 @@ async def start_session(kernel: Kernel, name: str) -> str:
 
 
 async def conversation(kernel: Kernel, id: str, *messages: str) -> list[str]:
-    sent = await kernel.call("kernel.sessions.send", {"id": id, "text": messages[-1]})
-    assert sent["delivery"] == "delivered"
+    await kernel.call("kernel.sessions.send", {"id": id, "text": messages[-1]})
     return [event["id"] for event in (await observed_chat(kernel, id, *messages))["events"]]
 
 
@@ -80,7 +80,7 @@ async def observed_chat(kernel: Kernel, id: str, *messages: str) -> dict[str, An
     async with asyncio.timeout(WAIT):
         while True:
             result = await kernel.call("kernel.sessions.chat", {"id": id})
-            events = result["events"]
+            events = [event for event in result["events"] if event["kind"] == "message"]
             if len(events) >= len(expected):
                 assert [event["text"] for event in events] == expected
                 return dict(result)
@@ -153,7 +153,9 @@ async def exercise_reconnect(
             )
         )
         assert (await conversation(kernel, sessions[0], POLISH, "Po powrocie"))[:2] == first_ids
-        await conversation(kernel, sessions[1], "Druga rozmowa", "Też wróciła")
+        sent = await kernel.call("kernel.sessions.send", {"id": sessions[1], "text": "Też wróciła"})
+        assert sent["delivery"] == "delivered"
+        await observed_chat(kernel, sessions[1], "Druga rozmowa", "Też wróciła")
         assert remote.connections() == 1
         assert len(client_pids(remote)) == 3
         assert old_clients.isdisjoint(client_pids(remote))
@@ -240,6 +242,52 @@ async def test_an_enter_without_tmux_confirmation_is_uncertain_and_is_not_replay
     assert client_pids(remote) == set()
 
 
+async def test_a_deferred_enter_without_confirmation_reports_one_notice(
+    remote: Computer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stand_in(remote)
+    first, second, third = "Pierwsza wiadomość", "Druga wiadomość", "Trzecia wiadomość"
+    async with connected(tmp_path / "kernel", remote) as (kernel, place):
+        id = await start_session(kernel, "Deferred")
+        await conversation(kernel, id, "Warmup")
+        [state_file] = list(remote.home.glob(".local/share/qoqpit/ssh/*/launches/*/state.jsonl"))
+        with state_file.open("a") as log:
+            append_state(log, "PermissionRequest", ["waiting", "permission"])
+            await get_session(kernel, id, "waiting")
+            for text in (first, second, third):
+                sent = await kernel.call("kernel.sessions.send", {"id": id, "text": text})
+                assert sent["delivery"] == "queued"
+            with monkeypatch.context() as patch:
+                gate = GatedEnter(remote, first, patch, drop=True)
+                append_state(log, "PreToolUse", ["working", None])
+                async with asyncio.timeout(WAIT):
+                    while True:
+                        chat = await kernel.call("kernel.sessions.chat", {"id": id})
+                        if notices := [e for e in chat["events"] if e["kind"] == "notice"]:
+                            break
+                        await asyncio.sleep(0.02)
+                assert gate.enter_written
+                await release_lost_client(gate, remote)
+        assert [event["text"] for event in chat["waiting"]] == [first, second, third]
+        [notice] = notices
+        assert notice["sender"] == {"kind": "kernel", "session": None}
+        assert notice["text"] == INPUT_RECOVERY
+        await wait_for_place(place, reachable=True)
+        assert remote.tmux("capture-pane", "-p", "-t", f"={id}:").endswith(first)
+        async with place.attach(id) as view:
+            await view.send(b"\x15")
+            await view.send(first.encode())
+            await view.send(b"\r")
+        recovered = await observed_chat(kernel, id, "Warmup", first, second, third)
+        assert [e["id"] for e in recovered["events"] if e["kind"] == "notice"] == [notice["id"]]
+        assert recovered["waiting"] == []
+
+
+def append_state(log: TextIO, event: str, state: list[str | None]) -> None:
+    log.write(json.dumps({"at": time.time(), "event": event, "state": state}) + "\n")
+    log.flush()
+
+
 async def lose_enter(
     kernel: Kernel, id: str, text: str, monkeypatch: pytest.MonkeyPatch, remote: Computer
 ) -> None:
@@ -249,12 +297,16 @@ async def lose_enter(
             await kernel.call("kernel.sessions.send", {"id": id, "text": text})
         assert uncertain.value.code == INPUT_UNCERTAIN
         assert gate.enter_written
-        async with asyncio.timeout(WAIT):
-            while True:
-                if not await asyncio.to_thread(client_pids, remote):
-                    break
-                await asyncio.sleep(0.02)
-        await gate.release("connection lost")
+        await release_lost_client(gate, remote)
+
+
+async def release_lost_client(gate: GatedEnter, remote: Computer) -> None:
+    async with asyncio.timeout(WAIT):
+        while True:
+            if not await asyncio.to_thread(client_pids, remote):
+                break
+            await asyncio.sleep(0.02)
+    await gate.release("connection lost")
 
 
 async def drop_during_drain(

@@ -1,5 +1,6 @@
 """Read Codex's terminal screen and build the keys that type a message."""
 
+import json
 import re
 
 from qoqpit.plugin_api import WaitingFor
@@ -43,3 +44,8 @@ def typed_text(text: str) -> str:
 
 def pasted(text: str) -> bytes:
     return PASTE[0] + typed_text(text).encode() + PASTE[1]
+
+
+def toml_string(text: str) -> str:
+    """`text` as a TOML string, which `-c key=value` takes as it is."""
+    return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")

@@ -46,22 +46,26 @@ def test_finder_requires_positive_metadata_and_a_writer_in_the_pane(tmp_path: Pa
     assert FIND.find(pane) == first
     assert FIND.find(other_pane) == other
     assert FIND.find(unrelated) is None
+    with pytest.raises(SystemExit, match="process was not found"):
+        FIND.input_source(unrelated, None)
     assert FIND.find(tmp_path / "missing") is None
     second = opened(pane, 7, "05")
     first.touch()
     assert FIND.find(pane) == second
     opened(pane, 8, "05")
     assert FIND.find(pane) is None
+    with pytest.raises(SystemExit, match="current Codex rollout could not be determined"):
+        FIND.input_source(pane, None)
 
 
 def test_resume_position_locates_only_the_named_file_without_following_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    process, root = tmp_path / "process", tmp_path / "codex-home"
+    process, root = tmp_path / "process", tmp_path / "account/.codex"
     (process / "fd").mkdir(parents=True)
     (process / "comm").write_text("codex\n")
     (process / "environ").write_bytes(f"HOME=/wrong\0CODEX_HOME={root}\0OTHER=synthetic\0".encode())
-    thread = str(uuid4())
+    thread = "deadbeef-0000-4000-8000-0123456789ab"
     folder = root / "sessions/2026/12/05"
     folder.mkdir(parents=True)
     file = folder / f"rollout-2026-12-05T00-00-00-{thread}.jsonl"
@@ -87,11 +91,24 @@ def test_resume_position_locates_only_the_named_file_without_following_it(
         False,
     ]
     assert FIND.find(process) is None
+    (process / "environ").write_bytes(f"HOME={root.parent}\0".encode())
+    FIND.input_source(process, thread)
+    assert json.loads(capsys.readouterr().out)[0] == str(file)
+    with pytest.raises(SystemExit, match="Invalid Codex conversation id"):
+        FIND.input_source(process, thread.upper())
+    (process / "environ").write_bytes(b"HOME=relative\0")
+    with pytest.raises(SystemExit, match="home could not be determined"):
+        FIND.input_source(process, thread)
+    (process / "environ").write_bytes(f"CODEX_HOME={root}\0".encode())
     with pytest.raises(SystemExit, match="could not be identified"):
         FIND.input_source(process, str(uuid4()))
     duplicate = folder / f"rollout-later-{thread}.jsonl"
     duplicate.write_bytes(file.read_bytes())
     with pytest.raises(SystemExit, match="could not be identified"):
+        FIND.input_source(process, thread)
+    duplicate.unlink()
+    file.write_text("{}\n")
+    with pytest.raises(SystemExit, match="rollout could not be verified"):
         FIND.input_source(process, thread)
 
 
@@ -109,3 +126,20 @@ def test_a_replaced_resume_file_is_refused_during_discovery(
     monkeypatch.setattr(FIND, "created", replace)
     with pytest.raises(SystemExit, match="changed during discovery"):
         FIND.report_position(tmp_path, path, opened=False)
+
+
+def test_a_reused_pane_pid_is_refused_during_discovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = tmp_path / "process"
+    (process / "fd").mkdir(parents=True)
+    (process / "comm").write_text("codex\n")
+
+    def replace(_process: Path) -> list[Path]:
+        process.rename(tmp_path / "old-process")
+        process.mkdir()
+        return []
+
+    monkeypatch.setattr(FIND, "written", replace)
+    with pytest.raises(SystemExit, match="process changed during discovery"):
+        FIND.input_source(process, None)

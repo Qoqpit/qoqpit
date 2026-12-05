@@ -318,8 +318,9 @@ async def test_start_up_waits_without_typing_into_a_native_question(
         assert place.typed["one"] == []
 
 
+@pytest.mark.parametrize("deferred", [False, True], ids=["direct", "deferred"])
 async def test_an_unconfirmed_enter_leaves_the_following_message_held(
-    copilot_harness: Harness, monkeypatch: pytest.MonkeyPatch
+    copilot_harness: Harness, monkeypatch: pytest.MonkeyPatch, *, deferred: bool
 ) -> None:
     place = CopilotPlace()
     launch = await copilot_harness.launch(LaunchRequest("one", "/work"), place)
@@ -337,9 +338,18 @@ async def test_an_unconfirmed_enter_leaves_the_following_message_held(
 
     monkeypatch.setattr(Input, "send", lose_first_enter)
     async with copilot_harness.open(Running("one", launch, "one"), place) as session:
-        with pytest.raises(InputUncertainError, match="did not confirm"):
-            await session.send("First.")
-        assert await session.send("Second.") == "queued"
+        if deferred:
+            driver.screen(PERMISSION)
+            await until(session, "waiting", "permission")
+            assert await session.send("First.") == "queued"
+            assert await session.send("Second.") == "queued"
+            driver.screen()
+            [notice] = await take(session.events(), 1)
+            assert notice.kind == "notice"
+        else:
+            with pytest.raises(InputUncertainError, match="did not confirm"):
+                await session.send("First.")
+            assert await session.send("Second.") == "queued"
         assert await session.holds("Second.") is True
         assert await driver.received() == ["First."]
         assert place.typed["one"].count(b"\r") == 1

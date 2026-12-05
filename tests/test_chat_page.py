@@ -11,6 +11,7 @@ from playwright.sync_api import Browser, Page, expect
 
 from qoqpit.kernel.chat_records import Sender
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.harnesses import INPUT_RECOVERY
 from qoqpit.kernel.places import InputUncertainError
 from qoqpit.testing.fake_harness import AsksPermission, FakeHarness, Says, Takes
 from tests import chat_script
@@ -295,6 +296,7 @@ def test_unconfirmed_delivery_keeps_the_message_in_the_chat_and_out_of_the_draft
         "and press Enter. Ending the terminal clears the waiting messages."
     )
     expect(page.locator(".chat-text")).to_have_value("")
+    expect(page.locator(".chat-notice")).to_have_count(0)
     message = page.locator(".msg", has_text="Did this arrive?")
     expect(message).to_have_class("msg person waiting")
 
@@ -302,6 +304,28 @@ def test_unconfirmed_delivery_keeps_the_message_in_the_chat_and_out_of_the_draft
     expect(message).to_have_count(1)
     expect(message).to_have_class("msg person")
     assert attempts == ["Did this arrive?"]
+
+
+def test_a_deferred_notice_is_visible_beside_waiting_messages(
+    opened: Opened, kernel: Served
+) -> None:
+    page = opened.page
+    id = create(kernel, "Deferred message")
+    play(kernel, id, Takes("Start"))
+    choose(page, "Deferred message")
+    page.fill(".chat-text", "Still waiting")
+    page.press(".chat-text", "Enter")
+    waiting = page.locator(".msg.waiting .msg-body")
+    expect(waiting).to_have_text("Still waiting")
+
+    async def report() -> None:
+        assert kernel.kernel is not None
+        await kernel.kernel.sessions.chats.notice(id, INPUT_RECOVERY)
+
+    kernel.run(report)
+    expect(page.locator(".chat-notice")).to_have_text(INPUT_RECOVERY)
+    expect(waiting).to_have_text("Still waiting")
+    expect(page.locator(".chat-text")).to_have_value("")
 
 
 def test_a_draft_belongs_to_its_session_through_switching_and_a_reload(

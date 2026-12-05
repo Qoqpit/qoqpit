@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from qoqpit.kernel.places import InputUncertainError, TerminalNotFoundError
-from qoqpit.kernel.tmux import TmuxAttachment
+from qoqpit.kernel.tmux import TmuxAttachment, TmuxError
 
 pytestmark = pytest.mark.anyio
 
@@ -44,4 +44,29 @@ async def test_lost_confirmation_ends_the_attachment_with_one_write() -> None:
     assert written.get_nowait() == b"send-keys -t =chat: -H 0d\n"
     with pytest.raises(TerminalNotFoundError):
         await client.send(b"\r")
+    assert written.empty()
+
+
+async def test_tmux_rejection_does_not_confirm_input() -> None:
+    stream: asyncio.Queue[bytes] = asyncio.Queue()
+    written: asyncio.Queue[bytes] = asyncio.Queue()
+    client = TmuxAttachment(stream.get, written.put, "=chat:")
+    for line in (b"%begin 17 10 1\n", b"no pane\n", b"%error 17 10 1\n"):
+        stream.put_nowait(line)
+    with pytest.raises(InputUncertainError) as failure:
+        await client.send(b"\r")
+    assert isinstance(failure.value.__cause__, TmuxError)
+    assert str(failure.value.__cause__) == "no pane"
+    assert written.get_nowait() == b"send-keys -t =chat: -H 0d\n"
+    assert written.empty()
+
+
+async def test_resize_does_not_write_to_an_attachment_that_has_ended() -> None:
+    stream: asyncio.Queue[bytes] = asyncio.Queue()
+    written: asyncio.Queue[bytes] = asyncio.Queue()
+    client = TmuxAttachment(stream.get, written.put, "=chat:")
+    stream.put_nowait(b"%exit\n")
+    assert await client.read() == b""
+    with pytest.raises(TerminalNotFoundError):
+        await client.resize(81, 25)
     assert written.empty()

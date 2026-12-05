@@ -23,10 +23,6 @@ import { errorText } from './sidebar.js';
 
 const NEAR_TOP = 300;
 const NO_SESSION = 'Choose a session on the left, or start a new one with +.';
-const UNCONFIRMED = 'The message may have reached the terminal. Later messages wait for it. '
-  + 'Check the conversation. If the message is missing, submit the full draft in the terminal. '
-  + 'If you cleared it, copy the exact waiting text from the conversation into the terminal and press Enter. '
-  + 'Ending the terminal clears the waiting messages.';
 
 export class ChatView {
   // `nameOf` gives a session's name by its id, for messages from other sessions' agents;
@@ -369,7 +365,7 @@ export class ChatView {
     } catch (error) {
       const shown = id === this.session?.id;
       if (error.code === INPUT_UNCERTAIN) {
-        this.errors.set(id, UNCONFIRMED);
+        this.errors.set(id, error.message);
         if (shown) this.drawState();
         return;
       }

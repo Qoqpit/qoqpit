@@ -23,6 +23,7 @@ from qoqpit.kernel.harnesses import (
     SourceLaunch,
     Usage,
     WaitingFor,
+    uncertain_input_notice,
 )
 from qoqpit.kernel.input_confirmation import FileBoundary, InputConfirmation
 from qoqpit.kernel.model_sources import MODEL_SOURCES, ModelSource, SourceCheck
@@ -129,4 +130,5 @@ __all__ = [
     "launch_files",
     "ssh_identity",
     "ssh_worker",
+    "uncertain_input_notice",
 ]

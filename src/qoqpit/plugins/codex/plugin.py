@@ -27,6 +27,7 @@ lines_of: Callable[[bytes], list[str]] = TERMINAL["lines_of"]
 question_on: Callable[[list[str]], WaitingFor | None] = TERMINAL["question_on"]
 box_on: Callable[[list[str]], bool] = TERMINAL["box_on"]
 pasted: Callable[[str], bytes] = TERMINAL["pasted"]
+toml_string: Callable[[str], str] = TERMINAL["toml_string"]
 typed_text: Callable[[str], str] = TERMINAL["typed_text"]
 ROLLOUT = runpy.run_path(str(Path(__file__).with_name("rollout.py")))
 TOOLS: dict[str, str] = ROLLOUT["TOOLS"]
@@ -74,11 +75,6 @@ def read_models(program: str = PROGRAM) -> tuple[api.Model, ...]:
     except (OSError, subprocess.TimeoutExpired):
         return ()
     return listed(done.stdout) if done.returncode == 0 else ()
-
-
-def toml_string(text: str) -> str:
-    """`text` as a TOML string, which `-c key=value` takes as it is."""
-    return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
 @dataclass
@@ -139,6 +135,7 @@ class Codex:
 class Held:
     text: str
     result: bool | api.InputUncertainError = False
+    queued: bool = False
 
 
 class CodexSession:
@@ -402,6 +399,9 @@ class CodexSession:
                     first.result = await self._look(b"\r")
                 except api.InputUncertainError as error:
                     first.result = error
+                    if first.queued:
+                        self._add(api.uncertain_input_notice())
+                        self._wake()
                 if not first.result:
                     return
                 if first.result is True:
@@ -456,6 +456,7 @@ class CodexSession:
         await self._type_held()
         if isinstance(item.result, api.InputUncertainError):
             raise item.result
+        item.queued = not item.result
         return "delivered" if item.result and not (working or waited) else "queued"
 
     async def holds(self, text: str) -> bool | None:
