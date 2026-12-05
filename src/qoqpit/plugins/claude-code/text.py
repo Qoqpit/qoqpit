@@ -2,17 +2,29 @@
 
 import json
 import re
+from collections.abc import Iterator
 from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any
 
-from qoqpit.plugin_api import WaitingFor
+from qoqpit.plugin_api import ConversationEvent, WaitingFor
 
 MOVES = ("SessionStart", "Kept")
 PASTED = re.compile(
     r'\n*<pasted_content id="([^"]*)">\n(.*?)\n</pasted_content id="\1">\n?', re.DOTALL
 )
 ESCAPED = re.compile(r"<\\(/?)pasted_content(?![\w-])")
+NOISE = re.compile(
+    r"<(system-reminder|task-notification|agent-message|cross-session-message|"
+    r"(?:local-)?command-[\w-]+|bash-[\w-]+)(?=[\s/>])(?:[^>]*?/>|[^>]*>.*?</\1>)",
+    re.DOTALL,
+)
+NOTICE_BY_ORIGIN = {
+    "scheduled": "Scheduled prompt.",
+    "task_notification": "Background task notification.",
+    "peer": "Message from another session.",
+}
+INTERRUPTED = "[Request interrupted by user"
 FOOTERS = ("Enter to confirm", "Esc to cancel", "Esc to exit", "Esc to close")
 """What the last lines of the screen show while Claude Code asks a question."""
 CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
@@ -75,3 +87,63 @@ def blocks(content: object) -> list[dict[str, Any]]:
 
 def texts(content: object) -> list[str]:
     return [item["text"] for item in blocks(content) if isinstance(item.get("text"), str)]
+
+
+def origin_kind(entry: dict[str, Any]) -> str | None:
+    origin = entry.get("origin")
+    kind = origin.get("kind") if isinstance(origin, dict) else None
+    return kind if isinstance(kind, str) else None
+
+
+def user_notice(entry: dict[str, Any]) -> str | None:
+    if entry.get("isCompactSummary"):
+        return "Claude Code compacted the conversation."
+    for origin in (entry.get("turnOrigin"), origin_kind(entry)):
+        if isinstance(origin, str) and origin != "human":
+            return NOTICE_BY_ORIGIN.get(origin, "Claude Code started a turn.")
+    return None
+
+
+def queued_prompt(attachment: object) -> tuple[list[str], str | None]:
+    if (
+        not isinstance(attachment, dict)
+        or attachment.get("type") != "queued_command"
+        or attachment.get("commandMode", "prompt") != "prompt"
+    ):
+        return [], None
+    origin = origin_kind(attachment)
+    if origin != "human":
+        return [], NOTICE_BY_ORIGIN.get(origin or "", "Claude Code queued an input.")
+    prompt = attachment.get("prompt")
+    return [prompt] if isinstance(prompt, str) else [], None
+
+
+def prompt_text(words: list[str]) -> str:
+    kept = []
+    for word in words:
+        visible = NOISE.sub("", word)
+        if visible.strip() or visible == word:
+            kept.append(visible)
+    return person_text("\n".join(kept))
+
+
+def user_content(content: object) -> tuple[list[dict[str, Any]], list[str], bool]:
+    if isinstance(content, str):
+        return [], [content], False
+    parts = blocks(content)
+    words = texts([part for part in parts if part.get("type") == "text"])
+    interrupted = len(parts) == len(words) == 1 and words[0].startswith(INTERRUPTED)
+    return parts, words, interrupted
+
+
+def tool_results(
+    uuid: str, parts: list[dict[str, Any]], at: datetime
+) -> Iterator[ConversationEvent]:
+    for index, part in enumerate(parts):
+        if part.get("type") == "tool_result":
+            result = part.get("content")
+            text = result if isinstance(result, str) else "\n".join(texts(result))
+            call, error = part.get("tool_use_id"), part.get("is_error") is True
+            yield ConversationEvent(
+                f"{uuid}:{index}", "tool-result", at, text, call=call, error=error
+            )

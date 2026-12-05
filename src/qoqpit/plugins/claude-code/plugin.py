@@ -6,7 +6,7 @@ answered by the plugin. docs/harnesses.md tells what each part relies on."""
 
 import json
 import runpy
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -30,9 +30,6 @@ State = tuple[Activity, WaitingFor | None]
 KNOWN = (("idle", None), ("working", None), ("waiting", "question"), ("waiting", "permission"))
 TOKENS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 """A reply's usage, as `Usage` counts it: fresh input, cache writes, cache reads, output."""
-INTERRUPTED = "[Request interrupted by user"
-COMMANDS = ("<command-", "<local-command-", "<bash-")
-"""How the transcript records a command typed in the terminal, and its output."""
 SYNTHETIC = "<synthetic>"
 """The model of the replies Claude Code writes itself, with no tokens used."""
 STOP, EXIT = b"\x1b", "/exit"
@@ -46,7 +43,15 @@ followed: Callable[[bytes], bytes] = TEXT["followed"]
 parse: Callable[[bytes], dict[str, Any]] = TEXT["parse"]
 moment: Callable[[object], datetime] = TEXT["moment"]
 blocks: Callable[[object], list[dict[str, Any]]] = TEXT["blocks"]
-texts: Callable[[object], list[str]] = TEXT["texts"]
+user_content: Callable[[object], tuple[list[dict[str, Any]], list[str], bool]] = TEXT[
+    "user_content"
+]
+user_notice: Callable[[dict[str, Any]], str | None] = TEXT["user_notice"]
+queued_prompt: Callable[[object], tuple[list[str], str | None]] = TEXT["queued_prompt"]
+prompt_text: Callable[[list[str]], str] = TEXT["prompt_text"]
+tool_results: Callable[[str, list[dict[str, Any]], datetime], Iterator[ConversationEvent]] = TEXT[
+    "tool_results"
+]
 CAPABILITIES = api.Capabilities(terminal=True, resume=True, reports_state=True, login=LOGIN)
 REFERENCE = "Your reference material is in {}; read files there when you need them."
 
@@ -228,7 +233,7 @@ class ClaudeSession:
     def _entry(self, entry: dict[str, Any]) -> None:
         message, uuid = entry.get("message"), entry.get("uuid")
         if entry.get("type") == "queue-operation":
-            text = person_text(str(entry.get("content")))
+            text = prompt_text([str(entry.get("content"))])
             self._queued(entry.get("operation"), text, moment(entry.get("timestamp")))
         if entry.get("isSidechain") or not isinstance(uuid, str):
             return
@@ -236,13 +241,17 @@ class ClaudeSession:
         match entry.get("type"):
             case "assistant" if isinstance(message, dict):
                 self._reply(uuid, message, at)
-            case "user" if isinstance(message, dict) and not entry.get("isMeta"):
-                self._user(uuid, message.get("content"), at)
-            case "attachment" if (
-                isinstance(attachment, dict) and attachment.get("type") == "queued_command"
-            ):
-                if attachment.get("commandMode", "prompt") == "prompt":
-                    self._person(uuid, texts([{"text": attachment.get("prompt")}]), at)
+            case "user" if isinstance(message, dict):
+                if notice := user_notice(entry):
+                    self._add(ConversationEvent(uuid, "notice", at, notice))
+                elif not entry.get("isMeta"):
+                    self._user(uuid, message.get("content"), at)
+            case "attachment":
+                words, notice = queued_prompt(attachment)
+                if notice is not None:
+                    self._add(ConversationEvent(uuid, "notice", at, notice))
+                else:
+                    self._person(uuid, words, at)
 
     def _queued(self, operation: object, text: str, at: datetime) -> None:
         """Note an operation on Claude Code's queue; an unknown one leaves nothing known."""
@@ -276,28 +285,17 @@ class ClaudeSession:
         self._later("working", at)
 
     def _user(self, uuid: str, content: object, at: datetime) -> None:
-        if isinstance(content, str):
-            if not content.startswith(COMMANDS):
-                self._person(uuid, [content], at)
-            return
-        parts = blocks(content)
-        words = texts([part for part in parts if part.get("type") == "text"])
-        if len(parts) == len(words) == 1 and words[0].startswith(INTERRUPTED):
+        parts, words, interrupted = user_content(content)
+        if interrupted:
             self._later("idle", at)
             return
-        for index, part in enumerate(parts):
-            if part.get("type") == "tool_result":
-                result = part.get("content")
-                text = result if isinstance(result, str) else "\n".join(texts(result))
-                call, error = part.get("tool_use_id"), part.get("is_error") is True
-                id = f"{uuid}:{index}"
-                self._add(ConversationEvent(id, "tool-result", at, text, None, None, call, error))
-                self._later("working", at)
+        for event in tool_results(uuid, parts, at):
+            self._add(event)
+            self._later("working", at)
         self._person(uuid, words, at)
 
     def _person(self, uuid: str, words: list[str], at: datetime) -> None:
-        if words:
-            text = person_text("\n".join(words))
+        if text := prompt_text(words):
             self._add(ConversationEvent(uuid, "person", at, text, position=self.input.record))
             self._queued("remove", text, at)
             if self.held and self.input.witness is not None:
