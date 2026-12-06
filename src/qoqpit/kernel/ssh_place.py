@@ -210,6 +210,9 @@ class SshAttachment:
                 return b""
         return b""
 
+    async def read_joined(self) -> bytes:
+        return await (await self.open()).read_joined()
+
     async def send(self, data: bytes) -> None:
         await (await self.open()).send(data)
 

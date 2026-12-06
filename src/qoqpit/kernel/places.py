@@ -139,6 +139,15 @@ class Attachment(Protocol):
 
 
 @runtime_checkable
+class JoinedScreen(Protocol):
+    """An attachment that can read the screen with terminal soft wraps joined."""
+
+    async def read_joined(self) -> bytes:
+        """Return the visible UTF-8 text with LF for hard line breaks and spaces preserved."""
+        ...
+
+
+@runtime_checkable
 class SecretPlace(Protocol):
     """A place that can hand secrets to the launched process alone."""
 

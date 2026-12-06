@@ -104,6 +104,7 @@ class Fixture:
         flag = next(arg for arg in sys.argv[1:] if arg.startswith(("--session-id=", "--resume=")))
         self.id = flag.partition("=")[2]
         home = Path(os.environ.get("COPILOT_HOME") or Path.home() / ".copilot")
+        self.replace_paste = home / "replace-next-paste"
         self.log = home / "session-state" / self.id / "events.jsonl"
         self.log.parent.mkdir(parents=True, exist_ok=True)
         self.mode = IDLE
@@ -169,7 +170,7 @@ class Fixture:
             else:
                 pending += chunk
                 if b"\x1b[201~" in pending:
-                    self.pasted(pending)
+                    pending = self.pasted(pending)
                 if b"\r" in pending:
                     self.prompt(
                         pending.removesuffix(b"\r")
@@ -179,11 +180,17 @@ class Fixture:
                     )
                     pending = b""
 
-    def pasted(self, pending: bytes) -> None:
-        if self.mode == IDLE:
-            content, _, _ = pending.rpartition(b"\x1b[201~")
-            draft = content.replace(b"\x1b[200~", b"").replace(b"\x1b[201~", b"").decode()
-            draw(draft=draft)
+    def pasted(self, pending: bytes) -> bytes:
+        if self.mode != IDLE:
+            return pending
+        content, end, rest = pending.rpartition(b"\x1b[201~")
+        if self.replace_paste.exists():
+            content = self.replace_paste.read_bytes()
+            self.replace_paste.unlink()
+            pending = b"\x1b[200~" + content + end + rest
+        draft = content.replace(b"\x1b[200~", b"").replace(b"\x1b[201~", b"").decode()
+        draw(draft=draft)
+        return pending
 
 
 if __name__ == "__main__":

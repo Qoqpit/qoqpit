@@ -154,6 +154,16 @@ class TmuxAttachment:
             await self._finish_pane()
         return self.output.popleft() if self.output else b""
 
+    async def read_joined(self) -> bytes:
+        async with self.sending:
+            if self.pane_dead:
+                raise TerminalNotFoundError(self.target)
+            try:
+                lines = await self._command(f"capture-pane -p -e -J -t {self.target}")
+            except (OSError, TmuxError) as failure:
+                raise PlaceError("tmux did not provide a joined screen") from failure
+            return b"\n".join(lines)
+
     async def send(self, data: bytes) -> None:
         async with self.sending:
             if self.ended or self.pane_dead:

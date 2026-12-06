@@ -34,8 +34,14 @@ class Screen(NamedTuple):
     tool_permission: bool = False
 
 
+class ScreenReader(Protocol):
+    def __call__(
+        self, raw: bytes, *, joined: bool = False
+    ) -> tuple[str | None, bool, WaitingFor | None, bool]: ...
+
+
 read_screen = cast(
-    "Callable[[bytes], tuple[str | None, bool, WaitingFor | None, bool]]",
+    "ScreenReader",
     runpy.run_path(str(Path(__file__).with_name("screen.py")))["screen_of"],
 )
 
@@ -242,8 +248,11 @@ class Session:
                     self.take(path, index, line)
         return list(self.log.events)
 
-    async def look(self, terminal: api.Attachment) -> Screen:
-        self.screen = Screen(*read_screen(await terminal.read()))
+    async def look(self, terminal: api.Attachment, *, confirm_paste: bool = False) -> Screen:
+        if confirm_paste and isinstance(terminal, api.JoinedScreen):
+            self.screen = Screen(*read_screen(await terminal.read_joined(), joined=True))
+        else:
+            self.screen = Screen(*read_screen(await terminal.read()))
         if self.draft is not None and self.screen.draft:
             self.draft_visible = True
         elif self.draft is not None and self.draft_visible and self.screen.draft == "":
@@ -276,7 +285,7 @@ class Session:
             await terminal.send(b"\x1b[200~" + message.text.encode() + b"\x1b[201~")
             await anyio.sleep(PASTE_WAIT)
             async with self.place.attach(self.terminal) as fresh:
-                await self.look(fresh)
+                await self.look(fresh, confirm_paste=True)
                 return await self.submit(fresh)
         except api.InputUncertainError:
             if message.changed is not None:

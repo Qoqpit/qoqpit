@@ -19,9 +19,13 @@ class Screen(NamedTuple):
     tool_permission: bool = False
 
 
-def screen_of(raw: bytes) -> Screen:
-    lines = [line.rstrip(" ") for line in ANSI.sub(b"", raw).decode(errors="replace").splitlines()]
-    while lines and not lines[-1]:
+def screen_of(raw: bytes, *, joined: bool = False) -> Screen:
+    try:
+        text = ANSI.sub(b"", raw).decode(errors="strict" if joined else "replace")
+    except UnicodeDecodeError:
+        text = ""
+    lines = text.split("\n") if joined else [line.rstrip(" ") for line in text.splitlines()]
+    while lines and not lines[-1].strip(" "):
         lines.pop()
     rules = [at for at, line in enumerate(lines) if line.startswith("────")]
     match rules[-2:]:
