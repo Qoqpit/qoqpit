@@ -37,6 +37,7 @@ def test_a_tree_that_keeps_the_rules_passes(tmp_path: Path) -> None:
         "src/qoqpit/remote/tools.py": "import qoqpit.remote\n",
         "src/qoqpit/plugins/my-plugin/plugin.py": (
             "import json\nimport anyio\nfrom qoqpit.plugin_api import Plugin\n"
+            "from . import helpers\nfrom .helpers import go\n"
         ),
     }
     assert check(tmp_path, files) == (0, "")
@@ -97,7 +98,8 @@ def test_code_for_another_machine_imports_the_standard_library_only(
         ("from qoqpit.page import app", "qoqpit.page"),
         ("from qoqpit import plugin_api_extra", "qoqpit"),
         ("from ...kernel import core", "qoqpit.kernel"),
-        ("from . import helpers", "qoqpit.plugins.my-plugin"),
+        ("from .. import other_plugin", "qoqpit.plugins"),
+        ("import qoqpit.plugins.other_plugin", "qoqpit.plugins.other_plugin"),
     ],
 )
 def test_a_plugin_imports_nothing_of_qoqpit_but_the_plugin_api(

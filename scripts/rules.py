@@ -66,29 +66,33 @@ def module_name(path: Path, source_root: Path) -> list[str]:
     return parts[:-1] if parts[-1] == "__init__" else parts
 
 
-def imported(tree: ast.Module, module: list[str], *, package: bool) -> Iterator[tuple[int, str]]:
-    """Each absolute module name `tree` imports, with its line."""
+def imported(
+    tree: ast.Module, module: list[str], *, package: bool
+) -> Iterator[tuple[int, str, bool]]:
+    """Each resolved module name, with its line and whether the import is relative."""
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                yield node.lineno, alias.name
+                yield node.lineno, alias.name, False
         elif isinstance(node, ast.ImportFrom):
             if node.level == 0:
-                yield node.lineno, node.module or ""
+                yield node.lineno, node.module or "", False
                 continue
             base = module if package else module[:-1]
             base = base[: len(base) - node.level + 1] if node.level > 1 else base
-            yield node.lineno, ".".join([*base, *([node.module] if node.module else [])])
+            yield node.lineno, ".".join([*base, *([node.module] if node.module else [])]), True
 
 
 def import_problems(
-    root: Path, folder: Path, allowed: Callable[[str], bool], rule: str
+    root: Path, folder: Path, allowed: Callable[[str], bool], rule: str, *, plugin: bool = False
 ) -> Iterator[str]:
+    source = root / "src"
     for path in sorted(folder.rglob("*.py")):
-        module = module_name(path, root / "src")
+        module = module_name(path, source)
+        own = ".".join((*folder.relative_to(source).parts, path.relative_to(folder).parts[0]))
         tree = ast.parse(path.read_bytes(), str(path))
-        for line, name in imported(tree, module, package=path.name == "__init__.py"):
-            if not allowed(name):
+        for line, name, relative in imported(tree, module, package=path.name == "__init__.py"):
+            if not (within(name, own) if plugin and relative else allowed(name)):
                 yield f"{path.relative_to(root)}:{line}: imports {name}, but {rule}\n"
 
 
@@ -113,6 +117,7 @@ def plugin_problems(root: Path, plugins: Path, plugin_api: str) -> Iterator[str]
         plugins,
         lambda name: within(name, plugin_api) or not within(name, first_party),
         f"a plugin imports nothing of {first_party} but {plugin_api}",
+        plugin=True,
     )
 
 

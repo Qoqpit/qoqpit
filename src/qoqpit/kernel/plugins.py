@@ -5,15 +5,13 @@ kernel reads, and in code, by a Python module whose `setup(plugin)` registers me
 topics and contributions through the `Plugin` it is given.
 """
 
-import importlib.util
 import inspect
 import logging
-import sys
 import tomllib
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import CodeType, ModuleType
+from types import CodeType
 from typing import TYPE_CHECKING, Any, Literal
 
 import anyio
@@ -27,6 +25,7 @@ from qoqpit.kernel.model_sources import MODEL_SOURCES
 from qoqpit.kernel.place_lifecycle import LIFECYCLE_PROVIDERS, ManagedPlace
 from qoqpit.kernel.places import PLACES, PlaceState
 from qoqpit.kernel.plugin_cleanup import close_callbacks
+from qoqpit.kernel.plugin_package import PluginPackage
 from qoqpit.kernel.plugin_store import PluginStore
 from qoqpit.kernel.screens import SCREENS, SITE
 from qoqpit.kernel.settings import Setting
@@ -307,7 +306,7 @@ class Record:
     reason: str | None = None
     manifest: Manifest | None = None
     plugin: Plugin | None = None
-    module: ModuleType | None = field(default=None, repr=False)
+    package: PluginPackage | None = field(default=None, repr=False)
 
     def info(self) -> PluginInfo:
         manifest, plugin = self.manifest, self.plugin
@@ -471,15 +470,8 @@ class Plugins:
     async def _run_module(self, record: Record, code: CodeType) -> None:
         if record.plugin is None:
             raise RuntimeError(f"{record.folder} is not enabled")
-        name = "qoqpit_plugin_" + record.plugin.id.replace("-", "_")
-        spec = importlib.util.spec_from_loader(name, loader=None, origin=code.co_filename)
-        if spec is None:
-            raise ImportError(f"{code.co_filename} cannot be loaded")
-        module = importlib.util.module_from_spec(spec)
-        module.__file__ = code.co_filename
-        sys.modules[name] = module
-        record.module = module
-        exec(code, module.__dict__)  # noqa: S102 - this is how a plugin's own module is run
+        record.package = PluginPackage(record.plugin.id)
+        module = record.package.load(code)
         setup = getattr(module, "setup", None)
         if not callable(setup):
             raise TypeError(f"{code.co_filename} has no setup(plugin)")
@@ -491,9 +483,9 @@ class Plugins:
         if record.plugin is not None:
             await record.plugin.withdraw()
             record.plugin = None
-        if record.module is not None:
-            sys.modules.pop(record.module.__name__, None)
-            record.module = None
+        if record.package is not None:
+            record.package.unload()
+            record.package = None
 
     def _changed(self, record: Record) -> None:
         if self._started:

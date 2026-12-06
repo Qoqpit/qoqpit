@@ -29,7 +29,7 @@ from qoqpit.kernel.places import (
     TerminalSpec,
 )
 from qoqpit.kernel.session_records import SESSIONS_FILE
-from qoqpit.kernel.settings import SECRETS_FILE
+from qoqpit.kernel.settings import SECRETS_FILE, SETTINGS_FILE
 from qoqpit.testing.fake_harness import FakeHarness, FakeSession
 from tests.model_sources import (
     KEY,
@@ -205,7 +205,7 @@ async def test_the_local_place_removes_secrets_its_command_never_took(tmp_path: 
         with pytest.raises(TerminalExistsError):
             await place.start(TerminalSpec("taken", ["cat"], secrets={"QOQPIT_TEST_KEY": KEY}))
         after_refusal = in_any_file(data, KEY)
-        hand_over = sys.modules["qoqpit_plugin_local_place"]._hand_over  # noqa: SLF001 - the file a start writes
+        hand_over = sys.modules[type(place).__module__]._hand_over  # noqa: SLF001 - the file a start writes
         await anyio.to_thread.run_sync(
             hand_over, socket_of(data).parent, "taken", {"QOQPIT_TEST_KEY": KEY}
         )
@@ -228,7 +228,7 @@ async def test_two_terminals_whose_names_begin_alike_keep_their_own_secrets(
         spec = TerminalSpec("task", ["sh", "-c", writes], str(work))
         await place.start(replace(spec, secrets={"QOQPIT_TEST_KEY": KEY}))
         got = await anyio.to_thread.run_sync(received_by, work / "received")
-        hand_over = sys.modules["qoqpit_plugin_local_place"]._hand_over  # noqa: SLF001 - the file a start writes
+        hand_over = sys.modules[type(place).__module__]._hand_over  # noqa: SLF001 - the file a start writes
         waiting = await anyio.to_thread.run_sync(
             hand_over, socket_of(data).parent, "task-2", {"QOQPIT_TEST_KEY": other}
         )
@@ -256,7 +256,7 @@ async def test_a_start_that_fails_to_write_or_run_leaves_no_secrets(
         kernel = Kernel(data)
         await kernel.start()
         place = local_place(kernel)
-        module = sys.modules["qoqpit_plugin_local_place"]
+        module = sys.modules[type(place).__module__]
         spec = TerminalSpec("task", ["cat"], secrets={"QOQPIT_TEST_KEY": KEY})
         with monkeypatch.context() as patched:
             patched.setattr(module, "json", SimpleNamespace(dump=half_written))
@@ -278,6 +278,33 @@ async def endpoint_kernel(tmp_path: Path, address: str) -> tuple[Kernel, ModelSo
     await kernel.start()
     await configure_endpoint(kernel, address)
     return kernel, kernel.contributions.of(MODEL_SOURCES)["endpoint"].implementation
+
+
+async def test_the_endpoint_package_keeps_existing_settings_across_restart(tmp_path: Path) -> None:
+    address = "http://127.0.0.1:12345/v1"
+    (tmp_path / SETTINGS_FILE).write_text(
+        json.dumps(
+            {"shared": {"endpoint-source.enabled": False, "endpoint-source.address": address}}
+        )
+    )
+    (tmp_path / SECRETS_FILE).write_text(json.dumps({"endpoint-source.key": KEY}))
+    kernel = Kernel(tmp_path)
+    await kernel.start()
+    id = {"id": "endpoint-source"}
+    enabled = {"key": "endpoint-source.enabled"}
+    assert (await kernel.call("kernel.settings.get", enabled))["value"] is False
+    assert "endpoint" not in kernel.contributions.of(MODEL_SOURCES)
+
+    assert (await kernel.call("kernel.plugins.enable", id))["state"] == "enabled"
+    restarted = Kernel(tmp_path)
+    await restarted.start()
+    assert "endpoint" in restarted.contributions.of(MODEL_SOURCES)
+    assert (await restarted.call("kernel.settings.get", enabled))["value"] is True
+    kept = await restarted.call("kernel.settings.get", {"key": "endpoint-source.address"})
+    assert kept["value"] == address
+    secret = await restarted.call("kernel.settings.get", {"key": "endpoint-source.key"})
+    assert secret["isSet"] is True
+    assert secret["value"] is None
 
 
 async def test_the_check_says_the_endpoint_is_reachable_only_when_it_answers(
@@ -307,8 +334,8 @@ async def test_a_silent_endpoint_is_given_up_in_time_while_the_kernel_answers_ot
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with silent_endpoint() as address:
-        kernel, _source = await endpoint_kernel(tmp_path, address)
-        monkeypatch.setattr(sys.modules["qoqpit_plugin_endpoint_source"], "TIMEOUT", 0.5)
+        kernel, source = await endpoint_kernel(tmp_path, address)
+        monkeypatch.setattr(sys.modules[type(source).__module__], "TIMEOUT", 0.5)
         query = {"harness": "fake", "place": "local"}
         pinged: list[float] = []
         listing: dict[str, Any] = {}

@@ -17,7 +17,6 @@ from urllib.parse import urlsplit
 import anyio.to_thread
 
 from qoqpit.plugin_api import (
-    MODEL_SOURCES,
     Harness,
     Model,
     Plugin,
@@ -146,7 +145,3 @@ class EndpointSource:
 
     def prices(self, harness: str) -> Mapping[str, Rates]:  # noqa: ARG002 - an endpoint's prices are not known
         return {}
-
-
-def setup(plugin: Plugin) -> None:
-    plugin.contribute(MODEL_SOURCES, EndpointSource(plugin))

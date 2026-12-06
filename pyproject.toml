@@ -61,6 +61,7 @@ ignore = [
 ]
 "src/qoqpit/plugins/**" = [
     "INP001",  # a plugin is a folder with a manifest; its module is loaded from it, not imported
+    "TID252",  # plugin packages use relative imports for siblings, checked by scripts/rules.py
 ]
 "tests/plugins/**" = [
     "INP001",  # a test plugin is a folder with a manifest, loaded as the built-in ones are
@@ -91,8 +92,8 @@ ban-relative-imports = "all"
 [tool.mypy]
 strict = true
 files = ["src", "tests", "scripts"]
-# A plugin's folder is not a package, so two plugins' `plugin.py` would be one module
-# to mypy; scripts/check checks each plugin's modules in a run of their own.
+# Standalone `plugin.py` files in different folders would be one module to mypy.
+# scripts/check checks each plugin's modules in a run of their own.
 exclude = ["^src/qoqpit/plugins/[^/]+/"]
 plugins = ["pydantic.mypy"]
 enable_error_code = ["ignore-without-code"]

@@ -1,4 +1,5 @@
 import asyncio
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -156,13 +157,15 @@ async def test_a_plugin_whose_setup_fails_leaves_nothing_behind(tmp_path: Path) 
             "plugin.toml": manifest("half", module='"plugin.py"')
             + '[contributes.agent-kinds]\nfiles = ["agents/*.md"]\n',
             "agents/helper.md": AGENT_FILE,
+            "helper.py": "REASON = 'setup broke'\n",
             "plugin.py": (
                 "from qoqpit.plugin_api import NoParams, Plugin\n\n"
+                "from .helper import REASON\n\n"
                 "def setup(plugin: Plugin) -> None:\n"
                 "    @plugin.method('early')\n"
                 "    async def early(params: NoParams) -> NoParams:\n"
                 "        return params\n\n"
-                "    raise RuntimeError('setup broke')\n"
+                "    raise RuntimeError(f'{REASON} in {__package__}')\n"
             ),
         },
     )
@@ -170,7 +173,10 @@ async def test_a_plugin_whose_setup_fails_leaves_nothing_behind(tmp_path: Path) 
 
     half = plugins_of(await kernel.call("kernel.plugins.list"))["half"]
     assert half["state"] == "failed"
-    assert half["reason"].endswith("setup broke")
+    _, marker, package = half["reason"].rpartition("setup broke in ")
+    assert marker
+    assert package
+    assert all(name != package and not name.startswith(f"{package}.") for name in sys.modules)
     assert "half.early" not in kernel.table.methods
     assert await agent_kind_ids(kernel) == ["general"]
 

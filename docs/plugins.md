@@ -29,6 +29,10 @@ Screens are written in the manifest itself, with the folder of the plugin's stat
 
 A plugin's module may only contribute the kinds named under `contributes`.
 
+Split a Python plugin across files with relative imports such as `from .helpers import greet`.
+Each enabled plugin has its own package, so it can use the same sibling module names as another
+plugin. Disabling it removes those modules, and enabling it again reads their source anew.
+
 ## A kind of agent, by a file
 
 A kind of agent is defined by the instructions a session of that kind starts with. As a file it is a Markdown file with a short front matter, or a folder with an `AGENT.md` and reference material beside it; [Writing a kind of agent](agent-kinds.md) describes both. A person's own kinds need no plugin at all. A plugin names its kinds' files under `contributes`; a file that is not a valid kind fails the plugin, with the file and the reason.
