@@ -45,6 +45,19 @@ def test_finder_requires_positive_metadata_and_a_writer_in_the_pane(tmp_path: Pa
 
     assert FIND.find(pane) == first
     assert FIND.find(other_pane) == other
+    tracer = process("400", "proot")
+    children = tracer / "task" / tracer.name / "children"
+    children.parent.mkdir(parents=True)
+    children.write_text(pane.name)
+    assert FIND.find(FIND.pane_process(tracer)) == first
+    from_shell = unrelated / "task" / unrelated.name / "children"
+    from_shell.parent.mkdir(parents=True)
+    from_shell.write_text(tracer.name)
+    assert FIND.find(FIND.pane_process(unrelated)) == first
+    from_shell.write_text(pane.name)
+    assert FIND.pane_process(unrelated) == unrelated
+    children.write_text(f"{pane.name} {other_pane.name}")
+    assert FIND.find(FIND.pane_process(tracer)) is None
     assert FIND.find(unrelated) is None
     with pytest.raises(SystemExit, match="process was not found"):
         FIND.input_source(unrelated, None)

@@ -249,6 +249,9 @@ button.icon.danger:hover:not(:disabled) { color: var(--danger); }
 }
 .field input:focus-visible, .field select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .note-text { margin: 0; color: var(--text-muted); }
+.proot-option { font-size: var(--text-sm); }
+.proot-option label { display: flex; align-items: center; gap: var(--space-2); }
+.proot-option .note-text { margin-top: var(--space-2); }
 .error { margin: 0; color: var(--danger); font-size: var(--text-md); }
 .actions { display: flex; justify-content: flex-end; gap: var(--space-4); }
 

@@ -60,6 +60,7 @@ def test_a_session_is_created_and_ended_from_the_sidebar_over_the_api_only(
     expect(row.locator(".row-facts")).to_have_text("IdleFakeFake placefake-large")
     (created,) = kernel.call("kernel.sessions.list")["sessions"]
     assert (created["source"], created["model"]) == ("own", "fake-large")
+    assert created["runInProot"] is False
     expect(page.locator("#title")).to_have_text("Fix the login flow")
     expect(page.locator("#chat .chat-text")).to_have_attribute(
         "placeholder", "Message Fix the login flow"
@@ -83,6 +84,26 @@ def test_a_session_is_created_and_ended_from_the_sidebar_over_the_api_only(
     static = {f"{origin}/{name}" for name in PAGE_FILES}
     assert set(opened.requests) <= api | static, set(opened.requests) - api - static
     assert opened.console == []
+
+
+def test_proot_is_opt_in_and_the_form_explains_when_it_cannot_start(opened: Opened) -> None:
+    page = opened.page
+    page.click("#new-session")
+    dialog = page.get_by_role("dialog", name="New session")
+    option = dialog.get_by_role("checkbox", name="Run in PRoot")
+    expect(option).not_to_be_checked()
+    expect(option).to_have_accessible_description(
+        "Use separate user settings for this session. With the harness's own login, sign in there."
+    )
+    option.check()
+    dialog.get_by_label("Harness").select_option("fake")
+    dialog.get_by_role("textbox", name="Folder").fill("/work")
+    dialog.get_by_role("button", name="Start", exact=True).click()
+    expect(dialog.get_by_role("alert")).to_contain_text("cannot use PRoot")
+    expect(option).to_be_checked()
+    dialog.get_by_role("button", name="Cancel").click()
+    page.click("#new-session")
+    expect(option).not_to_be_checked()
 
 
 PAGE_FILES = (

@@ -75,6 +75,26 @@ def created(path: Path) -> datetime | None:
     return None
 
 
+def pane_process(pane: Path) -> Path:
+    """Follow the sole foreground launch beneath a PRoot tracer."""
+    with suppress(OSError):
+        process, traced = pane, False
+        for _ in range(8):
+            if process.stat().st_uid != os.geteuid():
+                break
+            name = (process / "comm").read_text().strip()
+            if BINARY.fullmatch(name):
+                return process if traced else pane
+            traced |= name == "proot"
+            if not traced and name not in {"sh", "bash", "dash", "zsh", "ash", "fish", "ksh"}:
+                break
+            children = (process / "task" / process.name / "children").read_text().split()
+            if len(children) != 1:
+                break
+            process = pane.with_name(children[0])
+    return pane
+
+
 def find(process: Path) -> Path | None:
     with suppress(FileNotFoundError, ProcessLookupError):
         if BINARY.fullmatch((process / "comm").read_text().strip()):
@@ -170,7 +190,7 @@ if __name__ == "__main__":
         check_proc()
     else:
         with suppress(BrokenPipeError):
-            process = PROC / str(int(sys.argv[1]))
+            process = pane_process(PROC / str(int(sys.argv[1])))
             if sys.argv[2:3] == ["--input-source"]:
                 input_source(process, next(iter(sys.argv[3:]), None))
             elif (path := find(process)) is not None:

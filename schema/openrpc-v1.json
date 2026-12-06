@@ -1312,6 +1312,11 @@
             "title": "Place",
             "type": "string"
           },
+          "runInProot": {
+            "default": false,
+            "title": "Runinproot",
+            "type": "boolean"
+          },
           "source": {
             "anyOf": [
               {
@@ -2560,6 +2565,11 @@
             ],
             "default": null,
             "title": "Reason"
+          },
+          "runInProot": {
+            "default": false,
+            "title": "Runinproot",
+            "type": "boolean"
           },
           "since": {
             "format": "date-time",
@@ -5114,6 +5124,15 @@
             ],
             "default": null,
             "title": "Message"
+          }
+        },
+        {
+          "name": "runInProot",
+          "required": false,
+          "schema": {
+            "default": false,
+            "title": "Runinproot",
+            "type": "boolean"
           }
         },
         {

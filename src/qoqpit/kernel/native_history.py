@@ -24,6 +24,7 @@ class NativeConversation:
     session: str
     conversation: str
     folder: str
+    proot_home: str | None = None
 
 
 @runtime_checkable
@@ -50,11 +51,13 @@ class NativeFileLayout:
 
 
 class NativeFileHistory:
-    """Use the place's own account and copy only files matching this harness's layout."""
+    """Copy only the files matching the conversation and its harness's user settings layout."""
 
     native_layout: ClassVar[NativeFileLayout]
 
-    def _history_command(self, mode: str, conversation: str, argument: str) -> list[str]:
+    def _history_command(
+        self, mode: str, conversation: NativeConversation, argument: str
+    ) -> list[str]:
         layout = self.native_layout
         return [
             "python3",
@@ -62,19 +65,20 @@ class NativeFileHistory:
             "-c",
             TOOL,
             mode,
-            conversation,
+            conversation.conversation,
             layout.environment,
             layout.fallback,
             layout.primary,
             json.dumps(layout.auxiliary),
             argument,
+            *([conversation.proot_home] if conversation.proot_home is not None else []),
         ]
 
     async def export_history(
         self, conversation: NativeConversation, place: Place
     ) -> Mapping[str, bytes]:
         limit = (MAX_COPY_FILE_BYTES * 3) // 4
-        command = self._history_command("read", conversation.conversation, str(limit))
+        command = self._history_command("read", conversation, str(limit))
         result = await place.run(command, TIME_LIMIT)
         if result.exit_code != 0:
             raise HarnessError("the native conversation could not be read on its place")
@@ -93,9 +97,7 @@ class NativeFileHistory:
         )
         try:
             folder = await place.prepare(stage, {"history.json": content.encode()})
-            command = self._history_command(
-                "install", conversation.conversation, f"{folder}/history.json"
-            )
+            command = self._history_command("install", conversation, f"{folder}/history.json")
             result = await place.run(command, TIME_LIMIT)
             if result.exit_code != 0:
                 raise HarnessError(

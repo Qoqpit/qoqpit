@@ -91,11 +91,12 @@ export function chosen(stored, list) {
 
 // The params of kernel.sessions.create from the form's values; an empty name is left
 // for the kernel to choose, and so are the source and model when none was offered.
-export function newSession({ harness, place, folder, name, model = '', workspace }) {
+export function newSession({ harness, place, folder, name, model = '', workspace, runInProot }) {
   const params = { harness, place, folder: folder.trim() };
   if (name.trim() !== '') params.name = name.trim();
   if (model !== '') Object.assign(params, JSON.parse(model));
   if (workspace === 'worktree') params.workspace = workspace;
+  if (runInProot === 'on') params.runInProot = true;
   return params;
 }
 
@@ -331,6 +332,7 @@ export class Sidebar {
     fill(form.elements.harness, (this.harnesses ?? []).map((h) => ({ value: h.id, label: h.name })));
     fill(select, placeChoices(this.places ?? []));
     const pending = this.submissions.pending(START);
+    form.elements.runInProot.checked = pending?.runInProot === true;
     showError(form, pending ? 'The previous start is awaiting a result. Retry with its original settings.' : null);
     this.drawCreating(form);
     dialog.showModal();

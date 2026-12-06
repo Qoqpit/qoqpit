@@ -1,5 +1,6 @@
 """A session in the local place, whose terminal is a real tmux one on the test's socket."""
 
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -39,8 +40,16 @@ async def test_a_local_session_outlives_the_kernel_and_resumes_after_its_agent_s
                 (session["terminal"], True)
             ]
 
+        kept = data / "sessions.json"
+        saved = json.loads(kept.read_text())
+        saved["sessions"][0].pop("runInProot")
+        saved["sessions"][0].pop("prootHome")
+        kept.write_text(json.dumps(saved))
+
         async with running(data, harness) as (kernel, place):
-            assert (await kernel.call("kernel.sessions.get", id))["state"] == "idle"
+            resumed = await kernel.call("kernel.sessions.get", id)
+            assert resumed["state"] == "idle"
+            assert resumed["runInProot"] is False
         await (await kernel_place(data)).end(session["terminal"])
 
         async with running(data, harness) as (kernel, place):

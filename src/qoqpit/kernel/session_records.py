@@ -104,6 +104,8 @@ class SessionRecord(Record):
     """When the session last changed or was given a message."""
     ended: datetime | None = None
     worktree: Worktree | None = None
+    run_in_proot: bool = False
+    proot_home: str | None = None
     start_operation: StartOperation | None = None
 
 
@@ -184,6 +186,7 @@ class SessionInfo(ApiModel):
     reason: str | None = None
     """Why the session is interrupted, or why its state is unknown."""
     worktree: Worktree | None = Field(default=None, exclude_if=lambda value: value is None)
+    run_in_proot: bool = False
 
 
 DATED = r"(?:-\d{8}|-\d{4}-\d{2}-\d{2})?"
@@ -238,6 +241,8 @@ class NewSession(ApiModel):
     kernel.sessions.model when the source gives that model, else the harness's default."""
     message: str | None = None
     """A first message for the agent, sent once it runs."""
+    run_in_proot: bool = False
+    """Use PRoot and a private home for this session's user settings."""
     operation_key: OperationKey | None = None
     """Reuse this key to recover the same start if the result is lost."""
 

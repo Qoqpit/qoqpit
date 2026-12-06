@@ -29,6 +29,7 @@ from qoqpit.kernel.session_end import (
     remove_terminal,
     terminal_alive,
 )
+from qoqpit.kernel.session_isolation import in_proot, isolation_home, require_proot
 from qoqpit.kernel.session_kinds import KindSnapshot, SessionKinds
 from qoqpit.kernel.session_records import (
     Live,
@@ -154,6 +155,9 @@ class Sessions:
         self, opening: Opening, snapshot: KindSnapshot | None, source: SourceLaunch | None
     ) -> None:
         record, harness, place = opening.record, opening.harness, opening.place
+        home = await isolation_home(place, record) if record.run_in_proot else None
+        if record.launch is not None:
+            await self.sources.histories.prepare_resume(record, harness, place)
         login = await self.sources.login_for(record, harness, place)
         request, environment, instructions = await self.kinds.request(place, record, snapshot)
         if record.conversation is not None and record.terminal is not None:
@@ -166,11 +170,14 @@ class Sessions:
         try:
             if harness.capabilities.terminal:
                 spec = launch.terminal(record.id, secret=secret)
+                if home is not None:
+                    spec = in_proot(spec, home)
                 with anyio.CancelScope(shield=True):
                     terminal = (await self.terminals.start_in(place, spec, login)).name
             fields: dict[str, Any] = {
                 "launch": StoredLaunch.of(launch, secret, record.launch),
                 "command_instructions": instructions,
+                "proot_home": home,
                 "terminal": terminal,
                 "active": now(),
             }
@@ -348,6 +355,8 @@ class Sessions:
         self.changed(id)
         needs = None
         try:
+            if record.run_in_proot:
+                await require_proot(place, harness)
             await worktrees.check_resume(place, record.worktree, record.conversation)
             snapshot = await self.kinds.started_with(record)
             choice = await self.sources.resumed(record)
@@ -418,7 +427,7 @@ class Sessions:
                 await self.update(id, worktree=tree)
             await self.chats.ended(id)
             self.reasons.pop(id, None)
-            await discard(place, id)
+            await discard(place, record)
         finally:
             self.ending.discard(id)
         self.changed(id)

@@ -63,7 +63,7 @@ def _encode(value: dict[str, Any]) -> bytes:
 
 def _ref(record: SessionRecord) -> NativeConversation | None:
     if record.conversation and archive_path(record.id) is not None:
-        return NativeConversation(record.id, record.conversation, record.folder)
+        return NativeConversation(record.id, record.conversation, record.folder, record.proot_home)
     return None
 
 

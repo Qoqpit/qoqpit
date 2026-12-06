@@ -61,6 +61,10 @@
       <option value="worktree">A separate Git worktree</option>
     </select></label>
     <label class="field">Name <input name="name" autocomplete="off" placeholder="Optional"></label>
+    <div class="proot-option">
+      <label><input type="checkbox" name="runInProot" aria-describedby="proot-help"> Run in PRoot</label>
+      <p class="note-text" id="proot-help">Use separate user settings for this session. With the harness's own login, sign in there.</p>
+    </div>
     <p class="note-text creation-progress" role="status" hidden></p>
     <p class="error" role="alert" hidden></p>
     <div class="actions">

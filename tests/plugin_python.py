@@ -11,6 +11,7 @@ INLINE = (
     PLUGINS / "codex" / "find.py",
     PLUGINS / "claude-code" / "usage_source.py",
     QOQPIT / "remote" / "native_files.py",
+    QOQPIT / "remote" / "proot_agent.py",
 )
 COPIES = {
     "hook.py": PLUGINS / "claude-code" / "hook.py",

@@ -105,10 +105,14 @@ def install_history(root: Path, required: str, extra: list[str], package: Path) 
 
 
 def main(argv: list[str]) -> int:
-    mode, conversation, environment, fallback, pattern, auxiliary, argument = argv
+    mode, conversation, environment, fallback, pattern, auxiliary, argument, *private = argv
     try:
         validate_id(conversation)
-        root = Path(os.environ.get(environment) or Path.home() / fallback).expanduser().resolve()
+        home = next(iter(private), "")
+        directory = (
+            Path(home) / fallback if home else os.environ.get(environment) or Path.home() / fallback
+        )
+        root = Path(directory).expanduser().resolve()
         required = pattern.replace("{id}", conversation)
         extras = [rule.replace("{id}", conversation) for rule in json.loads(auxiliary)]
         if mode == "read":

@@ -86,7 +86,7 @@ class SessionSources:
     async def login_for(
         self, record: SessionRecord, harness: Harness, place: Place
     ) -> CarryLogin | None:
-        if record.source != OWN_LOGIN or not harness.capabilities.terminal:
+        if record.run_in_proot or record.source != OWN_LOGIN or not harness.capabilities.terminal:
             return None
         return await select_login(
             harness, place, record.folder, enabled=self.settings.value(self.carry_credentials)
@@ -189,9 +189,6 @@ class SessionSources:
         check = await self.check(source, record.harness, record.place)
         if not check.usable:
             raise ValueError(f"{source.name} cannot be used: {check.reason}")
-        await self.histories.prepare_resume(
-            record, self.harness(record.harness), self.place(record.place)
-        )
         return Choice(source, record.model)
 
     async def usable(self, source: ModelSource, harness: str, place: str) -> None:

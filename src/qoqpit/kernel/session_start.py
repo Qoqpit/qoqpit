@@ -6,7 +6,9 @@ from uuid import uuid4
 import anyio
 
 from qoqpit.kernel import session_records, worktrees
+from qoqpit.kernel.harnesses import HarnessError
 from qoqpit.kernel.session_end import discard, start_refusal
+from qoqpit.kernel.session_isolation import require_proot
 from qoqpit.kernel.session_kinds import KindSnapshot
 from qoqpit.kernel.session_records import (
     NewSession,
@@ -30,6 +32,11 @@ async def create(sessions: "Sessions", params: NewSession) -> SessionInfo:
     snapshot = None if params.kind is None else await sessions.kinds.take(params.kind)
     kind_harness = snapshot.harness if snapshot else None
     harness, place, choice = await sessions.sources.for_creation(params, kind_harness)
+    if params.run_in_proot:
+        try:
+            await require_proot(place, harness)
+        except HarnessError as error:
+            raise refused(str(error)) from error
     id = uuid4().hex
     worktree = await session_records.plan_worktree(params, place, id)
     async with sessions.record_lock:
@@ -47,6 +54,7 @@ async def create(sessions: "Sessions", params: NewSession) -> SessionInfo:
             kind_version=snapshot.version if snapshot else None,
             folder=worktree.path if worktree is not None else params.folder,
             worktree=worktree,
+            run_in_proot=params.run_in_proot,
             source=choice.source.id,
             model=choice.model,
             created=moment,
@@ -92,7 +100,7 @@ async def start(
                 raise
             raise refused(reason, id=record.id, operation="uncertain") from error
         with anyio.CancelScope(shield=True):
-            await discard(place, record.id)
+            await discard(place, record)
             retained = await worktrees.rollback(
                 place,
                 worktree if added else None,
