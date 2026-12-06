@@ -226,6 +226,8 @@ class NewSession(ApiModel):
     folder: str
     workspace: Literal["folder", "worktree"] = "folder"
     """Use the named folder directly or start in a new Git worktree."""
+    worktree_branch: str | None = None
+    """An explicit new branch for a worktree; absent, the session's default branch."""
     name: Name | None = None
     kind: str | None = None
     """A kind of agent, whose instructions the session starts with."""
@@ -259,9 +261,11 @@ class SessionInstructions(ApiModel):
 
 async def plan_worktree(params: NewSession, place: Place, id: str) -> Worktree | None:
     if params.workspace == "folder":
+        if params.worktree_branch is not None:
+            raise refused("a worktree branch requires the worktree workspace")
         return None
     try:
-        return await worktrees.plan(place, params.folder, id)
+        return await worktrees.plan(place, params.folder, id, branch=params.worktree_branch)
     except (OSError, PlaceError, worktrees.WorktreeError) as error:
         raise refused(str(error)) from error
 

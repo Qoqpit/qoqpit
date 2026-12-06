@@ -173,6 +173,7 @@ def test_the_kernel_starts_with_a_broken_plugin_and_lists_it_as_failed(
         "local-place": "enabled",
         "ona-place": "enabled",
         "ssh-place": "enabled",
+        "tasks": "enabled",
         "broken": "failed",
     }
 
@@ -219,6 +220,12 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         ("ona-place.totalLimit", 0),
         ("ssh-place.enabled", True),
         ("ssh-place.hosts", "[]"),
+        ("tasks.enabled", True),
+        ("tasks.repositories", ""),
+        ("tasks.agentKind", "general"),
+        ("tasks.place", "local"),
+        ("tasks.harness", ""),
+        ("tasks.maxWorking", 3),
     ]
     assert kernel.call("kernel.settings.get", {"key": "kernel.nothing"})["error"]["data"] == {
         "key": "kernel.nothing"

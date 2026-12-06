@@ -177,7 +177,7 @@ def test_the_example_plugin_is_enabled_and_its_screens_use_the_public_api(
 ) -> None:
     page = opened.page
     create(kernel, "Fix the login flow", "/work/login")
-    expect(page.locator(".screen-tab")).to_have_text(["Faulty", "Silent"])
+    expect(page.locator(".screen-tab")).to_have_text(["Faulty", "Silent", "Tasks"])
 
     switch_plugin(page, "Overview")
     tab = page.locator(".screen-tab", has_text="Overview")

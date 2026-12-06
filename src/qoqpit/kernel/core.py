@@ -235,6 +235,7 @@ class Kernel:
             self.sessions.running(),
             self.messages.running(),
             self.usage.running(self.sessions),
+            self.plugins.jobs.running(),
             anyio.create_task_group() as tasks,
         ):
             tasks.start_soon(self.agent_kinds.watch)

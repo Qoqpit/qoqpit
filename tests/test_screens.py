@@ -55,7 +55,14 @@ async def test_the_screens_of_enabled_plugins_are_listed_with_their_addresses(
     write_guide_examples(tmp_path / "plugins")
     kernel = await started(tmp_path)
 
-    screens = (await kernel.call("kernel.screens.list"))["screens"]
+    async def overview_screens() -> list[dict[str, Any]]:
+        return [
+            entry
+            for entry in (await kernel.call("kernel.screens.list"))["screens"]
+            if entry["plugin"] == "overview"
+        ]
+
+    screens = await overview_screens()
     assert screens == [
         {
             "id": "overview",
@@ -77,9 +84,9 @@ async def test_the_screens_of_enabled_plugins_are_listed_with_their_addresses(
     assert (await plugin(kernel, "overview"))["kinds"] == ["screens"]
 
     await kernel.call("kernel.plugins.disable", {"id": "overview"})
-    assert (await kernel.call("kernel.screens.list"))["screens"] == []
+    assert await overview_screens() == []
     await kernel.call("kernel.plugins.enable", {"id": "overview"})
-    assert len((await kernel.call("kernel.screens.list"))["screens"]) == 2
+    assert len(await overview_screens()) == 2
 
 
 @pytest.mark.parametrize(

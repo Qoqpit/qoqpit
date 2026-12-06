@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tasks</title>
+  <link rel="stylesheet" href="tasks.css">
+  <script type="module" src="tasks.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <button id="refresh" type="button">Refresh</button>
+    </header>
+    <p id="action-error" role="alert" hidden></p>
+    <ul id="errors" aria-label="GitHub issues that could not be read" aria-live="polite"></ul>
+    <p id="empty" role="status">Loading tasks…</p>
+    <ul id="tasks" aria-label="GitHub tasks"></ul>
+  </main>
+
+  <dialog id="start" aria-labelledby="start-title">
+    <form>
+      <h2 id="start-title">Start task</h2>
+      <p id="issue-title"></p>
+      <label>Agent kind<select name="kind" required></select></label>
+      <label>Place<select name="place" required></select></label>
+      <label>Repository folder<input name="folder" required autocomplete="off"></label>
+      <p id="start-error" role="alert" hidden></p>
+      <footer>
+        <button id="cancel" type="button">Cancel</button>
+        <button id="submit" type="button">Start</button>
+      </footer>
+    </form>
+  </dialog>
+</body>
+</html>

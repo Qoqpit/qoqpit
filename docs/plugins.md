@@ -121,6 +121,11 @@ A place of work is where terminals run, short commands run and files are read: t
 
 Every method but `state` raises `PlaceUnreachableError` when the place cannot be reached, and none of them starts a stopped machine. A command is a program and its arguments, never a shell line. Text is UTF-8 both ways.
 
+A plugin with work to do between requests can register one async background job with
+`plugin.run(job)`. The job runs while the kernel serves and the plugin is enabled. Disabling the
+plugin or shutting down cancels the job and waits for it to leave before closing the plugin or
+its session API. Listing the schema does not start the job.
+
 A place plugin can report reachability changes with `plugin.place_changed(id, state)`, so sessions show the reason while their place is unavailable. A plugin that holds resources registers async cleanup with `plugin.on_close(callback)`. The kernel runs those callbacks in reverse registration order on disable or shutdown and logs the exception type if one fails.
 
 The built-in `local-place` plugin is the place `local`, "This computer": a tmux session per terminal, on a socket of the plugin's own in its data folder, `plugin-data/local-place/`, so a person can attach to a terminal from their own terminal:

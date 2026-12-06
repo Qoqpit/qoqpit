@@ -25,6 +25,7 @@ from qoqpit.kernel.model_sources import MODEL_SOURCES
 from qoqpit.kernel.place_lifecycle import LIFECYCLE_PROVIDERS, ManagedPlace
 from qoqpit.kernel.places import PLACES, PlaceState
 from qoqpit.kernel.plugin_cleanup import close_callbacks
+from qoqpit.kernel.plugin_jobs import Job, PluginJobs
 from qoqpit.kernel.plugin_package import PluginPackage
 from qoqpit.kernel.plugin_store import PluginStore
 from qoqpit.kernel.screens import SCREENS, SITE
@@ -273,7 +274,12 @@ class Plugin:
         until the result is called or the plugin is disabled."""
         return self._kernel.settings.watch(setting, watcher)
 
+    def run(self, job: Job) -> None:
+        """Run one background job while the plugin is enabled and the kernel serves."""
+        self._kernel.plugins.jobs.register(self.id, job)
+
     async def withdraw(self) -> None:
+        await self._kernel.plugins.jobs.withdraw(self.id)
         await self.close()
         for name in self.methods:
             self._kernel.table.methods.pop(name, None)
@@ -336,6 +342,7 @@ class Plugins:
         self._kernel = kernel
         self._folders = list(folders)
         self.records: dict[str, Record] = {}
+        self.jobs = PluginJobs()
         self._lock = anyio.Lock()
         self._started = False
 

@@ -527,6 +527,33 @@
         "title": "CreatePlace",
         "type": "object"
       },
+      "Defaults": {
+        "additionalProperties": false,
+        "properties": {
+          "folders": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Folders",
+            "type": "object"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "place",
+          "folders"
+        ],
+        "title": "Defaults",
+        "type": "object"
+      },
       "DeletePlace": {
         "additionalProperties": false,
         "properties": {
@@ -628,6 +655,18 @@
           "apiVersion"
         ],
         "title": "KernelInfo",
+        "type": "object"
+      },
+      "ListTasks": {
+        "additionalProperties": false,
+        "properties": {
+          "refresh": {
+            "default": false,
+            "title": "Refresh",
+            "type": "boolean"
+          }
+        },
+        "title": "ListTasks",
         "type": "object"
       },
       "MachineState": {
@@ -1234,6 +1273,18 @@
             ],
             "title": "Workspace",
             "type": "string"
+          },
+          "worktreeBranch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Worktreebranch"
           }
         },
         "required": [
@@ -3025,6 +3076,62 @@
         "title": "SourcesQuery",
         "type": "object"
       },
+      "StartTask": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folder"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Kind"
+          },
+          "number": {
+            "exclusiveMinimum": 0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Place"
+          },
+          "repository": {
+            "title": "Repository",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "number"
+        ],
+        "title": "StartTask",
+        "type": "object"
+      },
       "StartTerminal": {
         "additionalProperties": false,
         "properties": {
@@ -3164,6 +3271,135 @@
           "run"
         ],
         "title": "Subscription",
+        "type": "object"
+      },
+      "Task": {
+        "additionalProperties": false,
+        "properties": {
+          "canRemove": {
+            "default": false,
+            "title": "Canremove",
+            "type": "boolean"
+          },
+          "canStart": {
+            "default": false,
+            "title": "Canstart",
+            "type": "boolean"
+          },
+          "number": {
+            "exclusiveMinimum": 0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "repository": {
+            "title": "Repository",
+            "type": "string"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session"
+          },
+          "state": {
+            "enum": [
+              "notStarted",
+              "waiting",
+              "working",
+              "finished"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "number",
+          "title",
+          "url",
+          "state"
+        ],
+        "title": "Task",
+        "type": "object"
+      },
+      "TaskList": {
+        "additionalProperties": false,
+        "properties": {
+          "defaults": {
+            "$ref": "#/components/schemas/Defaults"
+          },
+          "errors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "object"
+          },
+          "loading": {
+            "title": "Loading",
+            "type": "boolean"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/Task"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tasks",
+          "defaults",
+          "errors",
+          "loading"
+        ],
+        "title": "TaskList",
+        "type": "object"
+      },
+      "TaskRef": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "exclusiveMinimum": 0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "repository": {
+            "title": "Repository",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "number"
+        ],
+        "title": "TaskRef",
         "type": "object"
       },
       "TerminalChanged": {
@@ -4655,6 +4891,22 @@
           }
         },
         {
+          "name": "worktreeBranch",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Worktreebranch"
+          }
+        },
+        {
           "name": "name",
           "required": false,
           "schema": {
@@ -5645,6 +5897,136 @@
         }
       },
       "summary": "The OpenRPC description of every method and event topic."
+    },
+    {
+      "name": "tasks.list",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "refresh",
+          "required": false,
+          "schema": {
+            "default": false,
+            "title": "Refresh",
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/TaskList"
+        }
+      },
+      "summary": "The assigned issues, task states and defaults. Set refresh to read GitHub now."
+    },
+    {
+      "name": "tasks.remove",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "repository",
+          "required": true,
+          "schema": {
+            "title": "Repository",
+            "type": "string"
+          }
+        },
+        {
+          "name": "number",
+          "required": true,
+          "schema": {
+            "exclusiveMinimum": 0,
+            "title": "Number",
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Task"
+        }
+      },
+      "summary": "Take a waiting task out of the queue."
+    },
+    {
+      "name": "tasks.start",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "repository",
+          "required": true,
+          "schema": {
+            "title": "Repository",
+            "type": "string"
+          }
+        },
+        {
+          "name": "number",
+          "required": true,
+          "schema": {
+            "exclusiveMinimum": 0,
+            "title": "Number",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "kind",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Kind"
+          }
+        },
+        {
+          "name": "place",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Place"
+          }
+        },
+        {
+          "name": "folder",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folder"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Task"
+        }
+      },
+      "summary": "Request a session for an assigned issue, using the next free slot in the queue."
     }
   ],
   "openrpc": "1.3.2",
@@ -5741,6 +6123,13 @@
           "$ref": "#/components/schemas/SessionUsage"
         },
         "summary": "A session's token use changed, or the prices of its models did; with its tokens and its cost, an estimate at list prices. At most one a second per session."
+      },
+      {
+        "name": "tasks.changed",
+        "payload": {
+          "$ref": "#/components/schemas/NoParams"
+        },
+        "summary": "The assigned issues, task queue or session links changed."
       }
     ]
   },

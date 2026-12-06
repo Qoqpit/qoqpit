@@ -1,0 +1,13 @@
+id = "tasks"
+name = "Tasks"
+version = "0.1.0"
+api = "v1"
+description = "Start assigned GitHub issues in agent sessions and queue them when busy."
+module = "plugin.py"
+static = "static"
+
+[[contributes.screens.entries]]
+id = "tasks"
+title = "Tasks"
+place = "sidebar"
+entry = "tasks.html"

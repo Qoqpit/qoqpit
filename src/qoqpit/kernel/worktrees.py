@@ -83,14 +83,27 @@ async def available(place: Place, folder: str) -> bool:
     return True
 
 
-async def plan(place: Place, folder: str, session: str) -> Worktree:
+async def plan(place: Place, folder: str, session: str, *, branch: str | None = None) -> Worktree:
     if not isinstance(place, WorktreePlace):
         raise WorktreeError("This place cannot store session worktrees")
     repo, base = await _base(place, folder)
+    if branch is None:
+        branch = f"session/{session}"
+    else:
+        await _check_branch(place, repo, branch)
+        await _require_new_branch(place, repo, branch)
     path = PurePosixPath(await place.worktree_root()) / session
     if path.is_relative_to(repo):
         raise WorktreeError("The place's worktree directory is inside the Git repository")
-    return Worktree(path=str(path), branch=f"session/{session}", repository=repo, base=base)
+    return Worktree(path=str(path), branch=branch, repository=repo, base=base)
+
+
+async def _check_branch(place: Place, folder: str, branch: str) -> None:
+    if branch.startswith("-") or "\0" in branch:
+        raise WorktreeError("Git refused the worktree branch name")
+    result = await git(place, "check-ref-format", "--branch", branch, folder=folder)
+    if result.exit_code != 0 or output(result) != branch:
+        raise WorktreeError("Git refused the worktree branch name")
 
 
 async def add(place: Place, worktree: Worktree | None) -> bool:
@@ -101,12 +114,16 @@ async def add(place: Place, worktree: Worktree | None) -> bool:
     return True
 
 
-async def _add(place: Place, worktree: Worktree) -> None:
+async def _require_new_branch(place: Place, repository: str, branch: str) -> None:
     existing = await git(
-        place, "show-ref", "--verify", "--quiet", worktree.ref, folder=worktree.repository
+        place, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}", folder=repository
     )
     if existing.exit_code == 0:
-        raise WorktreeError(f"The branch {worktree.branch} already exists")
+        raise WorktreeError(f"The branch {branch} already exists")
+
+
+async def _add(place: Place, worktree: Worktree) -> None:
+    await _require_new_branch(place, worktree.repository, worktree.branch)
     result = await git(
         place,
         "worktree",

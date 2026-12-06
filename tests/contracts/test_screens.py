@@ -6,6 +6,7 @@ import anyio
 import pytest
 
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.plugins import BUILT_IN
 from qoqpit.kernel.screens import SCREENS, Screen
 from qoqpit.testing.screens import ScreenContract, loaded, write_fake_screen
 from tests.plugin_folders import write_guide_examples
@@ -35,6 +36,18 @@ class TestTheGuidesScreens(ScreenContract):
         anyio.run(kernel.start)
         screen: Screen = kernel.contributions.of(SCREENS)[request.param].implementation
         return screen
+
+
+class TestTasksScreen(ScreenContract):
+    @pytest.fixture
+    def files(self) -> Path:
+        return BUILT_IN / "tasks" / "static"
+
+    @pytest.fixture
+    def screen(self) -> Screen:
+        kernel = Kernel()
+        anyio.run(kernel.start)
+        return kernel.contributions.of(SCREENS)["tasks"].implementation
 
 
 def test_the_suite_finds_the_client_through_the_scripts(tmp_path: Path) -> None:
