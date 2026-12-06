@@ -9,7 +9,7 @@ from typing import Any
 import anyio
 import pytest
 
-from qoqpit.kernel import note_records
+from qoqpit.kernel import data
 from qoqpit.kernel.api.events import Connection
 from qoqpit.kernel.api.table import INTERNAL_ERROR, INVALID_PARAMS, REFUSED, RpcError
 from qoqpit.kernel.core import Kernel
@@ -378,7 +378,8 @@ async def test_a_deleted_note_id_cannot_be_given_again_even_after_restart(
 async def test_a_failed_write_leaves_every_committed_version_after_restart(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    kernel = Kernel(tmp_path)
+    changed: list[Path] = []
+    kernel = Kernel(tmp_path, data_changed=changed.append)
     await notes(kernel, "create", title="Plan", content="<p>1</p>")
     for version in range(2, KEPT_VERSIONS + 1):
         await notes(kernel, "write", id="plan", base=version - 1, content=f"<p>{version}</p>")
@@ -389,11 +390,13 @@ async def test_a_failed_write_leaves_every_committed_version_after_restart(
         write_json(path, content)
 
     with monkeypatch.context() as patch:
-        patch.setattr(note_records, "write_json", fail_note_write)
+        patch.setattr(data, "write_json", fail_note_write)
+        changed.clear()
         failed = await refusal(
             kernel, "kernel.notes.write", {"id": "plan", "base": KEPT_VERSIONS, "content": PLAN}
         )
         assert failed.code == INTERNAL_ERROR
+        assert changed == [tmp_path / VERSIONS / "plan" / f"{KEPT_VERSIONS + 1}.json"]
 
     restarted = Kernel(tmp_path)
     async with restarted.running():

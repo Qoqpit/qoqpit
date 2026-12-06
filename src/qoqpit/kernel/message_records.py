@@ -9,7 +9,6 @@ folder in its place, never into a record, a result, an event or a log.
 
 import hashlib
 import hmac
-import os
 import re
 import secrets
 from datetime import datetime
@@ -19,10 +18,12 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, Field, StringConstraints
 
 from qoqpit.kernel.api.table import ApiModel
+from qoqpit.kernel.data import DataWriter, KeptFiles
 from qoqpit.kernel.record_files import Record, Remainder, load_records, save_records
 
 MESSAGES_FILE = "messages.json"
 KEY_FILE = "message-key"
+KEY_BYTES = 32
 CHAT_EVENT = "message-"
 """How the id of a message's waiting event in the recipient's conversation begins."""
 
@@ -176,26 +177,47 @@ def message_launch(session: str) -> str:
     return f"{session}-messages"
 
 
-def secret(data: Path | None, *, make: bool) -> bytes | None:
-    """The kernel's secret for message keys, kept in the data directory and readable by
-    its owner only; made with `make` when there is none, else None. Without a data
-    directory, one for this run."""
-    if data is None:
-        return secrets.token_bytes(32) if make else None
-    path = data / KEY_FILE
+def _message_secret(text: str) -> bytes | None:
     try:
-        return bytes.fromhex(path.read_text(encoding="ascii").strip())
-    except FileNotFoundError:
-        if not make:
-            return None
-    path.parent.mkdir(parents=True, exist_ok=True)
-    made = secrets.token_bytes(32)
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(descriptor, "w", encoding="ascii") as file:
-        file.write(made.hex())
-        file.flush()
-        os.fsync(file.fileno())
-    return made
+        secret = bytes.fromhex(text.strip())
+    except ValueError:
+        return None
+    return secret if len(secret) == KEY_BYTES else None
+
+
+class MessageKeys:
+    def __init__(self, data: Path | None, writer: DataWriter) -> None:
+        self.data = data
+        self.writer = writer
+        self._secret: bytes | None = None
+
+    async def _get(self, *, make: bool) -> bytes | None:
+        if self._secret is None:
+            if self.data is None:
+                if make:
+                    self._secret = secrets.token_bytes(KEY_BYTES)
+            else:
+                path = self.data / KEY_FILE
+                generate = (lambda: secrets.token_bytes(KEY_BYTES).hex()) if make else None
+
+                def accept(value: bytes | None) -> None:
+                    if value is not None:
+                        self._secret = value
+
+                await self.writer.commit(
+                    lambda files: files.identity(path, _message_secret, generate), accept=accept
+                )
+        return self._secret
+
+    async def key_for(self, session: str) -> str:
+        secret = await self._get(make=True)
+        if secret is None:
+            raise OSError("the message key could not be kept")
+        return key(secret, session)
+
+    async def session_of(self, given: str) -> str | None:
+        secret = await self._get(make=False)
+        return session_of(secret, given) if secret is not None else None
 
 
 def key(secret: bytes, session: str) -> str:
@@ -213,5 +235,5 @@ def load(data: Path) -> tuple[dict[str, Message], Remainder]:
     return load_records(data / MESSAGES_FILE, "messages", Message)
 
 
-def save(data: Path, records: dict[str, Message], remaining: Remainder) -> None:
-    save_records(data / MESSAGES_FILE, "messages", records, remaining)
+def save(data: Path, records: dict[str, Message], remaining: Remainder, files: KeptFiles) -> None:
+    save_records(data / MESSAGES_FILE, "messages", records, remaining, files)

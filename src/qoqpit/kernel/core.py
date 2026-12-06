@@ -1,6 +1,6 @@
 """The kernel: its method table, its events and its own methods."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from importlib.metadata import version
 from pathlib import Path
@@ -27,6 +27,7 @@ from qoqpit.kernel.api.table import (
 from qoqpit.kernel.appearance import TEXT_SIZE, THEME
 from qoqpit.kernel.chat_methods import declare as declare_chats
 from qoqpit.kernel.chats import CHAT_CHANGED
+from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.message_methods import declare as declare_messages
@@ -149,13 +150,18 @@ class HarnessList(ApiModel):
 class Kernel:
     """The kernel, with the built-in plugins and, given its data directory, the person's."""
 
-    def __init__(self, data: Path | None = None) -> None:
+    def __init__(
+        self, data: Path | None = None, *, data_changed: Callable[[Path], None] | None = None
+    ) -> None:
         self.data = data
         """The data directory; None keeps nothing on disk."""
+        self.data_writer = DataWriter(data_changed)
         self.table = MethodTable()
         self.events = EventHub(self.table)
         self.settings = Settings(
-            data, lambda change: self.events.publish(SETTINGS_CHANGED, change, change.device)
+            data,
+            lambda change: self.events.publish(SETTINGS_CHANGED, change, change.device),
+            writer=self.data_writer,
         )
         self.info = KernelInfo(name=NAME, version=version(NAME), api_version=API_VERSION)
         self.contributions = Contributions()
@@ -168,8 +174,9 @@ class Kernel:
             self.events.publish,
             self._source_prices,
             self._answered,
+            writer=self.data_writer,
         )
-        kinds = SessionKinds(data, self.agent_kinds)
+        kinds = SessionKinds(data, self.agent_kinds, self.data_writer)
         self.terminals = Terminals(
             self.contributions, lambda change: self.events.publish(CHANGED, change)
         )
@@ -181,14 +188,19 @@ class Kernel:
             self.usage.counting,
             self.sources,
             self.terminals,
+            self.data_writer,
         )
-        self.messages = Messages(data, self.sessions, self.events.publish, self.settings)
+        self.messages = Messages(
+            data, self.sessions, self.events.publish, self.settings, self.data_writer
+        )
         self.sessions.chats.waiting_before = self.messages.waiting_before
         self.events.listen(SESSIONS_CHANGED, self.messages.session_changed)
         self.events.listen(SESSION_REMOVED, self.messages.session_removed)
         self.events.listen(CHAT_CHANGED, self.messages.chat_changed)
         self.messages.commands[NOTE_COMMAND] = "note_command.py"
-        self.notes = Notes(data, self.sessions, self.messages, self.events.publish)
+        self.notes = Notes(
+            data, self.sessions, self.messages, self.events.publish, self.data_writer
+        )
         kinds.prepare_commands = self.notes.prepare_commands
         folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])
         self.plugins = Plugins(self, folders)

@@ -3,14 +3,15 @@
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-import anyio.to_thread
+import anyio
 from pydantic import ConfigDict, JsonValue, StringConstraints, TypeAdapter, ValidationError
 
 from qoqpit.kernel.api.table import INVALID_PARAMS, NAMESPACE, SHORT_NAME, ApiModel, RpcError
-from qoqpit.kernel.data import keep_unreadable, read_json, write_json
+from qoqpit.kernel.data import DataWriter, KeptFiles, keep_unreadable, read_json
 
 log = logging.getLogger(__name__)
 
@@ -165,9 +166,12 @@ class Settings:
         self,
         data: Path | None = None,
         publish: Callable[[SettingChanged], object] | None = None,
+        *,
+        writer: DataWriter | None = None,
     ) -> None:
         self.data = data
         self.publish = publish
+        self.writer = writer or DataWriter()
         self.declared: dict[str, Setting[Any]] = {}
         self._watchers: dict[str, list[Watcher]] = {}
         self._lock = anyio.Lock()
@@ -258,11 +262,14 @@ class Settings:
         save = _save_secrets if setting.secret else _save_settings
         async with self._lock:
             stored = self._stored.changed(setting, value, device)
-            # A cancelled caller must not leave the file and the memory disagreeing.
-            with anyio.CancelScope(shield=True):
-                if self.data is not None:
-                    await anyio.to_thread.run_sync(save, self.data, stored)
+
+            def accept(_: None) -> None:
                 self._stored = stored
+
+            if self.data is None:
+                accept(None)
+            else:
+                await self.writer.commit(partial(save, self.data, stored), accept=accept)
         self._tell(setting, device)
         info = self.info(setting, device)
         if self.publish is not None:
@@ -320,7 +327,7 @@ def _load(data: Path) -> Stored:
     return Stored(shared, devices, secrets)
 
 
-def _save_settings(data: Path, stored: Stored) -> None:
+def _save_settings(data: Path, stored: Stored, files: KeptFiles) -> None:
     path = data / SETTINGS_FILE
     content = read_json(path)
     devices = content.get("devices", {})
@@ -336,14 +343,14 @@ def _save_settings(data: Path, stored: Stored) -> None:
     ):
         keep_unreadable(path, move=False)
     updated = {"shared": stored.shared, "devices": {**unreadable, **stored.devices}}
-    write_json(path, {**content, **updated})
+    files.json(path, {**content, **updated})
 
 
-def _save_secrets(data: Path, stored: Stored) -> None:
+def _save_secrets(data: Path, stored: Stored, files: KeptFiles) -> None:
     path = data / SECRETS_FILE
     unreadable = {
         key: value for key, value in read_json(path).items() if not isinstance(value, str)
     }
     if not unreadable.keys().isdisjoint(stored.secrets):
         keep_unreadable(path, move=False)
-    write_json(path, {**unreadable, **stored.secrets})
+    files.json(path, {**unreadable, **stored.secrets})

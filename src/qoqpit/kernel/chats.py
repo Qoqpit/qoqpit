@@ -39,6 +39,7 @@ from qoqpit.kernel.chat_records import (
 )
 from qoqpit.kernel.chat_state import Chat, observed_position
 from qoqpit.kernel.chat_store import CHAT_CHANGED, Change, ChatStore
+from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.harnesses import (
     INPUT_RECOVERY,
     ConversationEvent,
@@ -63,13 +64,14 @@ log = logging.getLogger(__name__)
 class Chats:
     data: Path | None
     publish: Callable[[str, ApiModel], object]
+    writer: DataWriter
     chats: dict[str, Chat] = field(default_factory=dict)
     store: ChatStore = field(init=False)
     ready: anyio.Event = field(default_factory=anyio.Event)
     waiting_before: Callable[[str, datetime, Kept], bool] | None = None
 
     def __post_init__(self) -> None:
-        self.store = ChatStore(self.data, self.publish)
+        self.store = ChatStore(self.data, self.publish, self.writer)
 
     async def page(self, id: str, limit: int, before: str | None) -> ChatPage:
         return (await self.open(id)).page(limit, before)
@@ -164,16 +166,16 @@ class Chats:
         elif event.kind == "person":
             changes = await self._message(id, chat, event, place)
         else:
-            changes = [(self._shown(chat, event), None)]
-        await self.store.record(id, changes)
+            changes = [(self._shown(event), None)]
+        await self.store.record(id, chat, changes)
 
-    def _shown(self, chat: Chat, event: ConversationEvent) -> ChatEvent:
+    def _shown(self, event: ConversationEvent) -> ChatEvent:
         kind: ChatKind = "message"
         if event.kind == "tool-call":
             kind = "tool"
         elif event.kind == "notice":
             kind = "notice"
-        shown = ChatEvent(
+        return ChatEvent(
             id=event.id,
             kind=kind,
             at=event.at,
@@ -183,8 +185,6 @@ class Chats:
             tool=event.tool,
             call=event.call,
         )
-        chat.add(shown)
-        return shown
 
     def _result(self, chat: Chat, event: ConversationEvent) -> list[Change]:
         call = chat.calls.get(event.call or "")
@@ -192,13 +192,11 @@ class Chats:
             if event.id in chat.index:
                 return []
             shown = ChatEvent(id=event.id, kind="tool", at=event.at, sender=AGENT, call=event.call)
-            chat.add(shown)
         else:
             shown = chat.events[chat.index[call]]
         result = shown.model_copy(update={"result": event.text, "error": event.error})
-        if result == shown:
+        if call is not None and result == shown:
             return []
-        chat.update(result)
         return [(result, None)]
 
     async def _message(
@@ -230,6 +228,10 @@ class Chats:
     async def _receive_message(self, id: str, chat: Chat, event: ConversationEvent) -> list[Change]:
         kept, text = chat.kept, line_endings(event.text).strip()
         sender, replaces = kept.senders.get(event.id), None
+        if sender is not None:
+            replaces = next(
+                (offer for offer, receipt in kept.taken.items() if receipt == event.id), None
+            )
         waiting = chat.match(text, event.position)
         if sender is None and (possible := chat_records.consume(kept, event, text)) is not None:
             await self.store.keep(id, chat, possible)
@@ -247,7 +249,6 @@ class Chats:
             for twin in twins:
                 if not twin.uncertain:
                     marked = twin.model_copy(update={"uncertain": True})
-                    chat.update(marked)
                     changes.append((marked, None))
         shown = ChatEvent(
             id=event.id,
@@ -257,7 +258,6 @@ class Chats:
             text=without(event.text, chat.kept.instructions.get(event.id)),
             uncertain=uncertain,
         )
-        chat.add(shown)
         return [*changes, (shown, replaces)]
 
     async def notice(self, id: str, text: str) -> None:
@@ -266,8 +266,7 @@ class Chats:
         event = ChatEvent(
             id=f"notice-{uuid4().hex}", kind="notice", at=now(), sender=KERNEL, text=text
         )
-        chat.add(event)
-        await self.store.record(id, [(event, None)])
+        await self.store.record(id, chat, [(event, None)])
 
     async def send(
         self,
@@ -470,7 +469,7 @@ class Chats:
             await self.notice(id, "The turn was stopped.")
 
     async def remove(self, id: str) -> None:
-        self.chats.pop(id, None)
-        if self.data is not None:
-            async with self.store.lock:
-                await anyio.to_thread.run_sync(chat_records.discard, self.data, id)
+        def accept(_: None) -> None:
+            self.chats.pop(id, None)
+
+        await self.store.discard(id, accept)

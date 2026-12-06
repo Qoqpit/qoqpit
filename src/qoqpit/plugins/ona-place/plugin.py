@@ -27,7 +27,6 @@ from qoqpit.plugin_api import (
     ProviderInfo,
     SshEndpoint,
     SshPlace,
-    ssh_identity,
     ssh_worker,
 )
 
@@ -487,7 +486,7 @@ async def setup(plugin: Plugin) -> None:
     base, environment, own, unknown, running, total = found
     cli = Ona(base, plugin.data, environment)
     worker = await ssh_worker()
-    key = await anyio.to_thread.run_sync(ssh_identity, plugin.data)
+    key = await plugin.store.machine_id()
     provider = Provider(plugin, Connection(cli, worker, key, own, unknown), Limits(running, total))
     plugin.contribute(LIFECYCLE_PROVIDERS, provider)
     plugin.on_close(provider.close)

@@ -10,6 +10,7 @@ import pytest
 from qoqpit.kernel import chat_records
 from qoqpit.kernel.api.table import INPUT_UNCERTAIN, INTERNAL_ERROR, REFUSED, RpcError
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.data import KeptFiles
 from qoqpit.kernel.harnesses import ConversationEvent, Delivery
 from qoqpit.kernel.input_confirmation import (
     FileBoundary,
@@ -52,7 +53,9 @@ async def test_a_failed_removal_write_preserves_the_message_and_blocks_pasting_d
         event = (await call(kernel, "kernel.sessions.send", id=id, text=BODY))["event"]
         writing, release = anyio.Event(), Event()
 
-        def fail_write(_data: Path, session: str, kept: chat_records.Kept) -> None:
+        def fail_write(
+            _data: Path, session: str, kept: chat_records.Kept, _files: KeptFiles
+        ) -> None:
             assert session == id
             assert kept.waiting == []
             anyio.from_thread.run_sync(writing.set)

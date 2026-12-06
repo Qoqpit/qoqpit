@@ -4,7 +4,6 @@ one too, in `note-versions/<id>/<version>.json`, the newest `KEPT_VERSIONS` of t
 
 import logging
 import re
-import shutil
 import unicodedata
 from contextlib import suppress
 from datetime import datetime
@@ -14,7 +13,7 @@ from typing import Annotated, Literal
 from pydantic import Field, StringConstraints
 
 from qoqpit.kernel.api.table import ApiModel
-from qoqpit.kernel.data import keep_unreadable, read_json, read_object, stored_fields, write_json
+from qoqpit.kernel.data import KeptFiles, keep_unreadable, read_json, read_object, stored_fields
 
 log = logging.getLogger(__name__)
 
@@ -190,7 +189,7 @@ def load(data: Path) -> tuple[dict[str, Note], set[str], set[str]]:
     return notes, deleted, unreadable
 
 
-def save(data: Path, note: Note, *, version: bool) -> None:
+def save(data: Path, note: Note, files: KeptFiles, *, version: bool) -> None:
     """Keep the note, and with `version` its current version. The version is kept first, so
     that a note kept always has its own, and the oldest beyond `KEPT_VERSIONS` are forgotten
     only once the note is kept, so that a write that fails leaves every kept version."""
@@ -199,11 +198,11 @@ def save(data: Path, note: Note, *, version: bool) -> None:
         path = folder / f"{note.version}.json"
         if path.exists(follow_symlinks=False):
             _preserve_unreadable_version(path, note.version)
-        write_json(path, version_of(note).model_dump(mode="json"))
-    write_json(data / NOTES / f"{note.id}.json", stored_fields(note))
+        files.json(path, version_of(note).model_dump(mode="json"))
+    files.json(data / NOTES / f"{note.id}.json", stored_fields(note))
     if version:
         try:
-            _forget_old_versions(folder, note.version - KEPT_VERSIONS)
+            _forget_old_versions(folder, note.version - KEPT_VERSIONS, files)
         except OSError as error:
             log.warning("old versions of note %s are kept for now: %s", note.id, error)
 
@@ -222,12 +221,12 @@ def _preserve_unreadable_version(path: Path, number: int) -> None:
         keep_unreadable(path, move=False)
 
 
-def _forget_old_versions(folder: Path, cutoff: int) -> None:
+def _forget_old_versions(folder: Path, cutoff: int, files: KeptFiles) -> None:
     for path in folder.glob("*.json"):
         if path.stem.isdecimal() and (number := int(path.stem)) <= cutoff:
             try:
                 _preserve_unreadable_version(path, number)
-                path.unlink(missing_ok=True)
+                files.remove(path)
             except OSError as error:
                 log.warning("old version %s is kept for now: %s", path, error)
 
@@ -246,7 +245,7 @@ def versions(data: Path, note: Note) -> list[NoteVersion]:
     return sorted(found, key=lambda kept: kept.version)
 
 
-def remove(data: Path, id: str, deleted: set[str]) -> None:
+def remove(data: Path, id: str, deleted: set[str], files: KeptFiles) -> None:
     """Delete the note, its id kept among `deleted` first, so that it is never given again."""
     path = data / DELETED
     content = read_json(path)
@@ -255,9 +254,10 @@ def remove(data: Path, id: str, deleted: set[str]) -> None:
         keep_unreadable(path, move=False)
         ids = []
     remaining = [entry for entry in ids if not isinstance(entry, str)]
-    write_json(path, {**content, "ids": [*sorted(deleted), *remaining]})
+    files.json(path, {**content, "ids": [*sorted(deleted), *remaining]})
     try:
-        (data / NOTES / f"{id}.json").unlink(missing_ok=True)
+        files.remove(data / NOTES / f"{id}.json")
     except OSError as error:
         log.warning("the deleted note %s could not be cleaned up: %s", id, error)
-    shutil.rmtree(data / VERSIONS / id, ignore_errors=True)
+    with suppress(OSError):
+        files.remove_tree(data / VERSIONS / id)

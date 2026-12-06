@@ -3,16 +3,103 @@
 import json
 import logging
 import os
+import shutil
 import tempfile
+from collections.abc import Callable, Iterable
+from contextlib import suppress
 from dataclasses import fields, is_dataclass
 from pathlib import Path
 from typing import Any
 
+import anyio
+import anyio.to_thread
 from pydantic import BaseModel
+
+from qoqpit.kernel.identity_files import identity
 
 log = logging.getLogger(__name__)
 
 DATA_DIR_VARIABLE = "QOQPIT_HOME"
+
+
+class KeptFiles:
+    """Files successfully changed by one write operation in a worker thread."""
+
+    def __init__(self) -> None:
+        self.changed: list[Path] = []
+
+    def json(self, path: Path, content: dict[str, Any]) -> None:
+        write_json(path, content)
+        self.changed.append(path)
+
+    def new_json(self, path: Path, content: dict[str, Any]) -> None:
+        if not path.exists():
+            self.json(path, content)
+
+    def identity[T](
+        self, path: Path, parse: Callable[[str], T | None], make: Callable[[], str] | None
+    ) -> T | None:
+        value, made = identity(path, parse, make)
+        if made:
+            self.changed.append(path)
+        return value
+
+    def append(self, path: Path, lines: Iterable[bytes]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a+b") as file:
+            if file.tell():
+                file.seek(-1, os.SEEK_END)
+                if file.read(1) != b"\n":
+                    file.write(b"\n")
+            file.writelines(lines)
+            file.flush()
+            os.fsync(file.fileno())
+        self.changed.append(path)
+
+    def remove(self, path: Path) -> None:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            return
+        self.changed.append(path)
+
+    def remove_tree(self, folder: Path) -> None:
+        if folder.is_symlink():
+            return
+        paths = [root / name for root, _, names in folder.walk() for name in names]
+        shutil.rmtree(folder, ignore_errors=True)
+        for path in paths:
+            with suppress(OSError):
+                if not path.exists(follow_symlinks=False):
+                    self.changed.append(path)
+
+
+class DataWriter:
+    """Keep data before replacing its in-memory state, under the caller's lock."""
+
+    def __init__(self, changed: Callable[[Path], None] | None = None) -> None:
+        self.changed = changed
+
+    async def commit[T](
+        self, write: Callable[[KeptFiles], T], *, accept: Callable[[T], None] | None = None
+    ) -> T:
+        files = KeptFiles()
+        with anyio.CancelScope(shield=True):
+            try:
+                result = await anyio.to_thread.run_sync(write, files)
+                if accept is not None:
+                    accept(result)
+            finally:
+                self._notify(files.changed)
+        return result
+
+    def _notify(self, paths: list[Path]) -> None:
+        if self.changed is not None:
+            for path in paths:
+                try:
+                    self.changed(path)
+                except Exception:
+                    log.exception("could not notify a change to kept data at %s", path)
 
 
 def data_dir() -> Path:
@@ -99,9 +186,3 @@ def write_json(path: Path, content: dict[str, Any]) -> None:
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
-
-
-def keep_new_json(path: Path, content: dict[str, Any]) -> None:
-    """Keep a snapshot only once, leaving the fields another kernel wrote in it."""
-    if not path.exists():
-        write_json(path, content)

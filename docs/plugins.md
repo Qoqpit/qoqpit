@@ -127,6 +127,8 @@ cd ~/.qoqpit/plugin-data/local-place && tmux -u -S tmux.sock attach -t =<name>
 
 A plugin's `plugin.data` is that folder, the plugin's own in the data directory, or None when the kernel keeps nothing on disk; then the local place is unreachable. The local place hands a terminal's secrets over in a file only its user can read, which a small Python step reads and removes before it runs the command with them; a file a command never took is removed when its terminal ends.
 
+Use `plugin.store` for a plugin's durable JSON objects. `await plugin.store.write("preferences.json", values, copy=True)` replaces the file as a whole and marks it eligible for a copy of the data. Use the same `copy` value with `read` and `remove`. Each entry takes a plain filename. Files with `copy=True` are in `kept/` under the plugin's data folder. The default puts files in `private/`. Reading an absent entry returns an empty object. Both `read` and `write` report an error if an existing entry cannot be read as a JSON object. A kernel without a data directory keeps these entries in memory for the lifetime of the plugin.
+
 ## A model source, by Python code
 
 A model source says where a session's model comes from: the harness's own login, a vendor's API with a key, a company gateway, a model served on this computer. Which one a session uses decides what it costs and whose account pays. A model source is any object that follows `ModelSource` in `qoqpit.plugin_api`, contributed to `MODEL_SOURCES`:

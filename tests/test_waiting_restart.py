@@ -12,6 +12,7 @@ import pytest
 
 from qoqpit.kernel import chat_records
 from qoqpit.kernel.api.table import REFUSED, RpcError
+from qoqpit.kernel.data import KeptFiles
 from qoqpit.kernel.places import Attachment, PlaceUnreachableError
 from tests.ssh_place import append_state
 from tests.test_codex_local import call, chat, state
@@ -148,14 +149,16 @@ async def test_a_failed_first_key_record_holds_the_message_until_it_can_be_saved
             failed, writable = anyio.Event(), Event()
             save = chat_records.save
 
-            def save_when_writable(data: Path, session_id: str, kept: chat_records.Kept) -> None:
+            def save_when_writable(
+                data: Path, session_id: str, kept: chat_records.Kept, files: KeptFiles
+            ) -> None:
                 starting = any(
                     row.text == text and kept.boundary(row.id) is not None for row in kept.waiting
                 )
                 if session_id == id and starting and not writable.is_set():
                     anyio.from_thread.run_sync(failed.set)
                     raise OSError("the queue file is temporarily unwritable")
-                save(data, session_id, kept)
+                save(data, session_id, kept, files)
 
             with monkeypatch.context() as patch:
                 patch.setattr(chat_records, "save", save_when_writable)

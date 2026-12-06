@@ -8,7 +8,6 @@ sent each message given through the API, and the messages still waiting for the 
 
 import json
 import logging
-import os
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal, NamedTuple
@@ -16,7 +15,7 @@ from typing import Annotated, Literal, NamedTuple
 from pydantic import Field, StringConstraints, ValidationError
 
 from qoqpit.kernel.api.table import ApiModel
-from qoqpit.kernel.data import read_object, stored_fields, write_json
+from qoqpit.kernel.data import KeptFiles, read_object, stored_fields
 from qoqpit.kernel.harnesses import ConversationEvent, Delivery
 from qoqpit.kernel.input_confirmation import FileBoundary, InputPosition
 
@@ -275,24 +274,20 @@ def events(log_path: Path) -> list[ChatEvent]:
     return list(read.values())
 
 
-def save(data: Path, session: str, kept: Kept) -> None:
-    write_json(path(data, session), stored_fields(kept))
+def save(data: Path, session: str, kept: Kept, files: KeptFiles) -> None:
+    files.json(path(data, session), stored_fields(kept))
 
 
-def append(data: Path, session: str, events: list[ChatEvent]) -> None:
+def append(data: Path, session: str, events: list[ChatEvent], files: KeptFiles) -> None:
     """Add new events, and new versions of events, to the session's log of them."""
-    log_path = path(data, session, EVENTS)
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    with log_path.open("ab") as file:
-        file.writelines(json.dumps(stored_fields(event)).encode() + b"\n" for event in events)
-        file.flush()
-        os.fsync(file.fileno())
+    lines = [json.dumps(stored_fields(event)).encode() + b"\n" for event in events]
+    files.append(path(data, session, EVENTS), lines)
 
 
-def discard(data: Path, session: str) -> None:
+def discard(data: Path, session: str, files: KeptFiles) -> None:
     if _read_kept(data, session) is not None:
-        path(data, session).unlink(missing_ok=True)
-    path(data, session, EVENTS).unlink(missing_ok=True)
+        files.remove(path(data, session))
+    files.remove(path(data, session, EVENTS))
 
 
 def taken(kept: Kept, waiting: ChatEvent, event: str) -> Kept:

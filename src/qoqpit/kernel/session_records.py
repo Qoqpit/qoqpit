@@ -9,10 +9,10 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import anyio
-import anyio.to_thread
 from pydantic import Field, StringConstraints
 
 from qoqpit.kernel.api.table import REFUSED, ApiModel, RpcError
+from qoqpit.kernel.data import KeptFiles
 from qoqpit.kernel.harnesses import AgentState, Harness, HarnessSession, Launch, WaitingFor
 from qoqpit.kernel.model_sources import OWN_LOGIN
 from qoqpit.kernel.places import Place
@@ -193,16 +193,10 @@ def load(data: Path) -> tuple[dict[str, SessionRecord], Remainder]:
     return load_records(data / SESSIONS_FILE, "sessions", SessionRecord)
 
 
-async def save(
+def save(
     data: Path,
     records: dict[str, SessionRecord],
     remaining: Remainder,
-    *,
-    removed: str | None = None,
+    files: KeptFiles,
 ) -> None:
-    if removed is not None:
-        records = {id: record for id, record in records.items() if id != removed}
-    with anyio.CancelScope(shield=True):
-        await anyio.to_thread.run_sync(
-            save_records, data / SESSIONS_FILE, "sessions", records, remaining
-        )
+    save_records(data / SESSIONS_FILE, "sessions", records, remaining, files)

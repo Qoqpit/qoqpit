@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import anyio
@@ -18,6 +19,7 @@ from qoqpit.kernel.chat_records import (
     line_endings,
 )
 from qoqpit.kernel.chat_state import Chat
+from qoqpit.kernel.data import DataWriter, KeptFiles
 from qoqpit.kernel.harnesses import HarnessError
 from qoqpit.kernel.input_confirmation import WaitingInput
 from qoqpit.kernel.message_records import CHAT_EVENT, attempt_of
@@ -33,18 +35,29 @@ Change = tuple[ChatEvent, str | None]
 class ChatStore:
     data: Path | None
     publish: Callable[[str, ApiModel], object]
+    writer: DataWriter
     lock: anyio.Lock = field(default_factory=anyio.Lock)
 
     async def keep(self, id: str, chat: Chat, kept: Kept) -> None:
         """Keep `kept` as what is kept of the conversation, which it becomes once kept."""
         if chat.readonly:
             raise refused("the conversation's waiting messages could not be read", id=id)
-        if self.data is not None:
-            with anyio.CancelScope(shield=True):
-                async with self.lock:
-                    await anyio.to_thread.run_sync(chat_records.save, self.data, id, kept)
-        chat.kept = kept
-        chat.wake_input()
+
+        def accept(_: None) -> None:
+            chat.kept = kept
+            chat.wake_input()
+
+        if self.data is None:
+            accept(None)
+        else:
+            await self._write(partial(chat_records.save, self.data, id, kept), accept)
+
+    async def _write(
+        self, write: Callable[[KeptFiles], None], accept: Callable[[None], None]
+    ) -> None:
+        with anyio.CancelScope(shield=True):
+            async with self.lock:
+                await self.writer.commit(write, accept=accept)
 
     async def restore(self, id: str, chat: Chat, *, stopped: bool = False) -> None:
         if chat.readonly:
@@ -87,17 +100,31 @@ class ChatStore:
             )
             chat.inputs.clear()
 
-    async def record(self, id: str, changes: list[Change]) -> None:
+    async def record(self, id: str, chat: Chat, changes: list[Change]) -> None:
         """Keep and publish new events and new versions of events."""
         if not changes:
             return
-        if self.data is not None:
-            events = [event for event, _ in changes]
-            with anyio.CancelScope(shield=True):
-                async with self.lock:
-                    await anyio.to_thread.run_sync(chat_records.append, self.data, id, events)
+        events = [event for event, _ in changes]
+
+        def accept(_: None) -> None:
+            for event in events:
+                if event.id in chat.index:
+                    chat.update(event)
+                else:
+                    chat.add(event)
+
+        if self.data is None:
+            accept(None)
+        else:
+            await self._write(partial(chat_records.append, self.data, id, events), accept)
         for event, replaces in changes:
             self.publish(CHAT_CHANGED, ChatChanged(session=id, event=event, replaces=replaces))
+
+    async def discard(self, id: str, accept: Callable[[None], None]) -> None:
+        if self.data is None:
+            accept(None)
+        else:
+            await self._write(partial(chat_records.discard, self.data, id), accept)
 
     async def prune_receipts(self, id: str, chat: Chat, messages: set[str]) -> None:
         """Forget settled offer receipts, keeping the log and copies the harness may take."""

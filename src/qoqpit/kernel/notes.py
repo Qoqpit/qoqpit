@@ -20,6 +20,7 @@ import anyio.to_thread
 
 from qoqpit.kernel import note_records
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
+from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.message_envelopes import COMMAND as MESSAGE_COMMAND
 from qoqpit.kernel.message_envelopes import FOLDER_VARIABLE
 from qoqpit.kernel.message_envelopes import INSTRUCTIONS as MESSAGE_INSTRUCTIONS
@@ -68,6 +69,7 @@ class Notes:
     sessions: Sessions
     messages: Messages
     publish: Callable[[str, ApiModel], object]
+    writer: DataWriter
     notes: dict[str, Note] = field(default_factory=dict)
     deleted: set[str] = field(default_factory=set)
     """The ids of deleted notes, never given again."""
@@ -276,26 +278,34 @@ class Notes:
         async with self._lock:
             self.note(id)
             deleted = self.deleted | {id}
-            if self.data is not None:
+
+            def accept(_: None) -> None:
+                self.deleted = deleted
+                del self.notes[id]
+                self._versions.pop(id, None)
+
+            if self.data is None:
+                accept(None)
+            else:
                 remove = partial(note_records.remove, self.data, id, deleted)
-                with anyio.CancelScope(shield=True):
-                    await anyio.to_thread.run_sync(remove)
-            self.deleted = deleted
-            del self.notes[id]
-            self._versions.pop(id, None)
+                await self.writer.commit(remove, accept=accept)
         self.publish(NOTES_REMOVED, NoteRemoved(id=id))
 
     async def _keep(self, note: Note, *, version: bool) -> None:
         """Keep the note, with its current version when it is a new one; it counts only
         once kept."""
-        if self.data is not None:
+
+        def accept(_: None) -> None:
+            self.notes[note.id] = note
+
+        if self.data is None:
+            if version:
+                kept = [*self._versions.get(note.id, []), version_of(note)]
+                self._versions[note.id] = kept[-KEPT_VERSIONS:]
+            accept(None)
+        else:
             save = partial(note_records.save, self.data, note, version=version)
-            with anyio.CancelScope(shield=True):
-                await anyio.to_thread.run_sync(save)
-        elif version:
-            kept = [*self._versions.get(note.id, []), version_of(note)]
-            self._versions[note.id] = kept[-KEPT_VERSIONS:]
-        self.notes[note.id] = note
+            await self.writer.commit(save, accept=accept)
 
     def _changed(self, note: Note, change: Change, session: str | None = None) -> None:
         self.publish(NOTES_CHANGED, NoteChanged(note=info(note), change=change, session=session))

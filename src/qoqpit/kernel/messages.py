@@ -22,12 +22,14 @@ from qoqpit.kernel import message_records
 from qoqpit.kernel.api.table import INPUT_UNCERTAIN, ApiModel, RpcError
 from qoqpit.kernel.chat_records import ChatChanged, Kept, Sender
 from qoqpit.kernel.chats import Outgoing
+from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.harnesses import HARNESSES, TerminalInputSession
 from qoqpit.kernel.message_envelopes import COMMAND, FOLDER_VARIABLE, IDENTITY, envelope
 from qoqpit.kernel.message_limits import QUEUE_LIMIT, RETENTION_DAYS, prune
 from qoqpit.kernel.message_records import (
     CHAT_EVENT,
     Message,
+    MessageKeys,
     MessageState,
     Peer,
     attempt_of,
@@ -68,6 +70,7 @@ class Messages:
     sessions: Sessions
     publish: Callable[[str, ApiModel], object]
     settings: Settings
+    writer: DataWriter
     _queue_limit: Setting[int] = field(init=False)
     _retention_days: Setting[int] = field(init=False)
     address: str | None = None
@@ -75,7 +78,7 @@ class Messages:
     messages: dict[str, Message] = field(default_factory=dict)
     _remaining: Remainder = field(default_factory=Remainder)
     _uncertain: set[str] = field(default_factory=set)
-    _secret: bytes | None = None
+    _keys: MessageKeys = field(init=False)
     _lock: anyio.Lock = field(default_factory=anyio.Lock)
     _work: MemoryObjectSendStream[Work] | None = None
     retry: float = 0.5
@@ -86,6 +89,7 @@ class Messages:
     """Commands from `qoqpit.remote` installed beside the session's identity."""
 
     def __post_init__(self) -> None:
+        self._keys = MessageKeys(self.data, self.writer)
         self._queue_limit = self.settings.declare("kernel", QUEUE_LIMIT)
         self._retention_days = self.settings.declare("kernel", RETENTION_DAYS)
 
@@ -342,13 +346,17 @@ class Messages:
         kept = await prune(kept, self.sessions, cutoff, changed)
         if kept == self.messages:
             return
-        if self.data is not None:
-            with anyio.CancelScope(shield=True):
-                await anyio.to_thread.run_sync(
-                    message_records.save, self.data, kept, self._remaining
-                )
-        self.messages = kept
-        self._uncertain.intersection_update(kept)
+
+        def accept(_: None) -> None:
+            self.messages = kept
+            self._uncertain.intersection_update(kept)
+
+        if self.data is None:
+            accept(None)
+        else:
+            await self.writer.commit(
+                partial(message_records.save, self.data, kept, self._remaining), accept=accept
+            )
 
     async def install(self, record: SessionRecord, place: Place) -> dict[str, str]:
         """Install the session's command and identity and return their environment."""
@@ -356,7 +364,7 @@ class Messages:
             return {}
         identity = {
             "session": record.id,
-            "key": message_records.key(await self._key_secret(make=True), record.id),
+            "key": await self._keys.key_for(record.id),
             "api": self.address,
         }
         remote = files("qoqpit.remote")
@@ -378,18 +386,10 @@ class Messages:
             except Exception as error:  # noqa: BLE001 - one place that fails leaves the other sessions their commands
                 log.warning("session %s has no message command: %s", record.id, error)
 
-    async def _key_secret(self, *, make: bool) -> bytes:
-        """The secret of message keys, made when the first session needs a key."""
-        if self._secret is None:
-            found = partial(message_records.secret, self.data, make=make)
-            self._secret = await anyio.to_thread.run_sync(found)
-        return self._secret or b""
-
     async def sender(self, key: str) -> SessionRecord:
         """The session the message key names; refused for a key the kernel did not make,
         whose content is never repeated."""
-        secret = await self._key_secret(make=False)
-        id = message_records.session_of(secret, key) if secret else None
+        id = await self._keys.session_of(key)
         record = None if id is None else self.sessions.records.get(id)
         if record is None:
             raise refused("the message key names no session")

@@ -9,6 +9,7 @@ import pytest
 
 from qoqpit.kernel import chat_records, message_records
 from qoqpit.kernel.api.table import INTERNAL_ERROR
+from qoqpit.kernel.data import KeptFiles
 from qoqpit.kernel.input_confirmation import InputPosition
 from qoqpit.kernel.record_files import Remainder
 from qoqpit.testing.fake_harness import Says, Takes
@@ -39,11 +40,13 @@ def failing_once(monkeypatch: pytest.MonkeyPatch, when: Callable[[list[Any]], bo
     does; the failures, as they came."""
     save, failed = message_records.save, list[str]()
 
-    def failing(data: Path, messages: dict[str, Any], remaining: Remainder) -> None:
+    def failing(
+        data: Path, messages: dict[str, Any], remaining: Remainder, files: KeptFiles
+    ) -> None:
         if not failed and when(list(messages.values())):
             failed.append("the disk is full")
             raise OSError(failed[-1])
-        save(data, messages, remaining)
+        save(data, messages, remaining, files)
 
     monkeypatch.setattr(message_records, "save", failing)
     return failed
@@ -117,11 +120,11 @@ def chat_failing(
     fail, as a full disk does; the failures, as they came."""
     save, failed = chat_records.save, list[str]()
 
-    def failing(data: Path, session: str, kept: Any) -> None:
+    def failing(data: Path, session: str, kept: Any, files: KeptFiles) -> None:
         if len(failed) < times and when(kept):
             failed.append("the disk is full")
             raise OSError(failed[-1])
-        save(data, session, kept)
+        save(data, session, kept, files)
 
     monkeypatch.setattr(chat_records, "save", failing)
     return failed

@@ -13,6 +13,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 import anyio
@@ -21,7 +22,7 @@ from anyio.abc import TaskGroup
 from pydantic import Field, ValidationError
 
 from qoqpit.kernel.api.table import ApiModel
-from qoqpit.kernel.data import keep_unreadable, read_json, stored_fields, write_json
+from qoqpit.kernel.data import DataWriter, KeptFiles, keep_unreadable, read_json, stored_fields
 from qoqpit.kernel.harnesses import AgentState, BackgroundUsage, HarnessSession, Usage
 from qoqpit.kernel.prices import KINDS, Prices, PriceSource, Rates
 from qoqpit.kernel.session_records import Live, now
@@ -130,15 +131,18 @@ class UsageBook:
     in order, and none is kept once the session is removed.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - the per-kernel store's collaborators
         self,
         data: Path | None,
         prices: Prices,
         publish: Callable[[str, ApiModel], object],
         source_prices: Callable[[str], PriceSource | None] = lambda _id: None,
         answered: Callable[[str, str], Awaitable[None]] | None = None,
+        *,
+        writer: DataWriter | None = None,
     ) -> None:
         self.data = data
+        self.writer = writer or DataWriter()
         self.prices = prices
         self.source_prices = source_prices
         """The prices of a session's model source, by the session's id."""
@@ -241,10 +245,16 @@ class UsageBook:
             )
         if replies == kept:
             return
-        if self.data is not None:
-            with anyio.CancelScope(shield=True):
-                await anyio.to_thread.run_sync(save, self.data / USAGE_DIR, id, replies)
-        self.replies[id] = replies
+
+        def accept(_: None) -> None:
+            self.replies[id] = replies
+
+        if self.data is None:
+            accept(None)
+        else:
+            await self.writer.commit(
+                partial(save, self.data / USAGE_DIR, id, replies), accept=accept
+            )
         self.announce(id)
         if self.answered is not None:
             main = next((usage for usage in reversed(usages) if not usage.is_subagent), None)
@@ -311,12 +321,17 @@ class UsageBook:
     async def forget(self, id: str) -> None:
         """Drop a removed session's replies, after a reading under way, and take no more."""
         self._gone.add(id)
-        async with self._locks.setdefault(id, anyio.Lock()):
+
+        def accept(_: None) -> None:
             self.replies.pop(id, None)
             self._published.pop(id, None)
-            if self.data is not None:
+
+        async with self._locks.setdefault(id, anyio.Lock()):
+            if self.data is None:
+                accept(None)
+            else:
                 path = self.data / USAGE_DIR / f"{id}.json"
-                await anyio.to_thread.run_sync(lambda: path.unlink(missing_ok=True))
+                await self.writer.commit(lambda files: files.remove(path), accept=accept)
         self._locks.pop(id, None)
 
 
@@ -348,7 +363,7 @@ def _read_reply(entry: object) -> Reply | None:
         return None
 
 
-def save(folder: Path, id: str, replies: dict[str, Reply]) -> None:
+def save(folder: Path, id: str, replies: dict[str, Reply], files: KeptFiles) -> None:
     path = folder / f"{id}.json"
     content = read_json(path)
     entries = content.get("replies", {})
@@ -358,4 +373,4 @@ def save(folder: Path, id: str, replies: dict[str, Reply]) -> None:
     elif any(_read_reply(entries[key]) is None for key in replies.keys() & entries.keys()):
         keep_unreadable(path, move=False)
     updated = {key: stored_fields(reply) for key, reply in replies.items()}
-    write_json(path, {**content, "replies": {**entries, **updated}})
+    files.json(path, {**content, "replies": {**entries, **updated}})

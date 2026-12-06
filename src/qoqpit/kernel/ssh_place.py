@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import json
+import re
 import shlex
 from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
@@ -15,6 +16,7 @@ from uuid import uuid4
 
 import anyio
 
+from qoqpit.kernel.data import KeptFiles
 from qoqpit.kernel.places import (
     Attachment,
     CommandResult,
@@ -475,17 +477,18 @@ class SshPlace:
             await asyncio.sleep(POLL)
 
 
-def ssh_identity(folder: Path | None) -> str:
+def _machine_id(text: str) -> str | None:
+    # The full text is part of the existing endpoint's root.
+    return text if re.fullmatch(r"[0-9a-fA-F]{32}", text.strip()) else None
+
+
+def ssh_identity(folder: Path | None, files: KeptFiles | None = None) -> str:
     if folder is None:
         return uuid4().hex
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = folder / "machine-id"
-    try:
-        with path.open("x", encoding="ascii") as file:
-            file.write(uuid4().hex)
-    except FileExistsError:
-        pass
-    return path.read_text(encoding="ascii")
+    value = (files or KeptFiles()).identity(folder / "machine-id", _machine_id, lambda: uuid4().hex)
+    if value is None:
+        raise OSError("the machine id could not be kept")
+    return value
 
 
 async def ssh_worker() -> bytes:

@@ -66,6 +66,7 @@ from qoqpit.kernel.places import (
     TerminalSpec,
     launch_files,
 )
+from qoqpit.kernel.plugin_store import PluginStore
 from qoqpit.kernel.plugins import Plugin
 from qoqpit.kernel.prices import Rates
 from qoqpit.kernel.screens import SCREENS, Screen
@@ -122,6 +123,7 @@ __all__ = [
     "PlaceState",
     "PlaceUnreachableError",
     "Plugin",
+    "PluginStore",
     "ProviderInfo",
     "Rates",
     "RpcError",

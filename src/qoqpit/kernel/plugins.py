@@ -27,6 +27,7 @@ from qoqpit.kernel.model_sources import MODEL_SOURCES
 from qoqpit.kernel.place_lifecycle import LIFECYCLE_PROVIDERS, ManagedPlace
 from qoqpit.kernel.places import PLACES, PlaceState
 from qoqpit.kernel.plugin_cleanup import close_callbacks
+from qoqpit.kernel.plugin_store import PluginStore
 from qoqpit.kernel.screens import SCREENS, SITE
 from qoqpit.kernel.settings import Setting
 
@@ -219,8 +220,7 @@ class Plugin:
         self.id = manifest.id
         self.folder = folder
         self.data = None if kernel.data is None else kernel.data / "plugin-data" / manifest.id
-        """The plugin's own folder of the data directory, made by the plugin when it needs
-        it; None when the kernel keeps nothing on disk."""
+        self.store = PluginStore(self.data, kernel.data_writer)
         self._kernel = kernel
         self._manifest = manifest
         self._namespace = kernel.table.namespace(manifest.id)

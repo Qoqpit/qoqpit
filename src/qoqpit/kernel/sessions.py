@@ -17,6 +17,7 @@ from qoqpit.kernel import session_records
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
 from qoqpit.kernel.chat_records import PERSON, Sender, Sent
 from qoqpit.kernel.chats import Chats, Outgoing
+from qoqpit.kernel.data import DataWriter, KeptFiles
 from qoqpit.kernel.harnesses import (
     Harness,
     HarnessSession,
@@ -61,6 +62,7 @@ class Sessions:
     counting: Callable[[str, HarnessSession], AbstractAsyncContextManager[None]]
     sources: SessionSources
     terminals: Terminals
+    writer: DataWriter
     records: dict[str, SessionRecord] = field(default_factory=dict)
     _remaining: Remainder = field(default_factory=Remainder)
     live: dict[str, Live] = field(default_factory=dict)
@@ -73,7 +75,7 @@ class Sessions:
     _tasks: TaskGroup | None = None
 
     def __post_init__(self) -> None:
-        self.chats = Chats(self.data, self.publish)
+        self.chats = Chats(self.data, self.publish, self.writer)
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
@@ -92,18 +94,24 @@ class Sessions:
                 self._tasks = None
                 tasks.cancel_scope.cancel()
 
-    async def _save(self, *, new: SessionRecord | None = None) -> None:
-        if self.data is not None:
-            records = dict(self.records)
-            if new is not None:
-                records[new.id] = new
-            await session_records.save(self.data, records, self._remaining)
+    async def _keep(self, records: dict[str, SessionRecord]) -> None:
+        if (data := self.data) is None:
+            self.records = records
+            return
+
+        def save(files: KeptFiles) -> None:
+            session_records.save(data, records, self._remaining, files)
+
+        def accept(_: None) -> None:
+            self.records = records
+
+        await self.writer.commit(save, accept=accept)
 
     async def _update(self, id: str, **fields: Any) -> SessionRecord:
         """Change fields of the newest record, under the lock, and keep it."""
         async with self._lock:
-            record = self.records[id] = self.record(id).model_copy(update=fields)
-            await self._save()
+            record = self.record(id).model_copy(update=fields)
+            await self._keep({**self.records, id: record})
             return record
 
     def info(self, id: str) -> SessionInfo:
@@ -169,8 +177,7 @@ class Sessions:
                 created=moment,
                 active=moment,
             )
-            await self._save(new=record)
-            self.records[record.id] = record
+            await self._keep({**self.records, record.id: record})
             self.starting.add(record.id)
         needs = None
         try:
@@ -181,9 +188,8 @@ class Sessions:
             with anyio.CancelScope(shield=True):
                 await discard(place, record.id)
                 async with self._lock:
-                    del self.records[record.id]
-                    await self._save()
-                await self.kinds.forget(record.kind_version, self.records)
+                    await self._forget_record(record.id)
+                    await self.kinds.forget(record.kind_version, self.records)
             self.publish(REMOVED, SessionRemoved(id=record.id))
             if not isinstance(error, Exception):
                 raise
@@ -475,12 +481,15 @@ class Sessions:
             record = self.record(id)
             if record.ended is None:
                 raise refused("only an ended session is removed", id=id)
-            if self.data is not None:
-                await session_records.save(self.data, self.records, self._remaining, removed=id)
-            del self.records[id]
-        await self.kinds.forget(record.kind_version, self.records)
+            await self._forget_record(id)
+            await self.kinds.forget(record.kind_version, self.records)
         await self.chats.remove(id)
         self.publish(REMOVED, SessionRemoved(id=id))
+
+    async def _forget_record(self, id: str) -> None:
+        records = dict(self.records)
+        del records[id]
+        await self._keep(records)
 
     def keeps(self, id: str) -> bool:
         return id in self.records or id in self._remaining.ids

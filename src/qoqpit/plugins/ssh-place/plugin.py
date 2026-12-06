@@ -1,9 +1,7 @@
 """Computers reached through aliases in the person's SSH configuration."""
 
-from functools import partial
 from typing import Annotated
 
-import anyio
 from pydantic import StringConstraints, TypeAdapter
 
 from qoqpit.plugin_api import (
@@ -14,7 +12,6 @@ from qoqpit.plugin_api import (
     Setting,
     SshEndpoint,
     SshPlace,
-    ssh_identity,
     ssh_worker,
 )
 
@@ -43,7 +40,7 @@ async def setup(plugin: Plugin) -> None:
     if not hosts:
         return
     source = await ssh_worker()
-    key = await anyio.to_thread.run_sync(partial(ssh_identity, plugin.data))
+    key = await plugin.store.machine_id()
     for host in hosts:
         endpoint = SshEndpoint(
             f"ssh-{host.id}",

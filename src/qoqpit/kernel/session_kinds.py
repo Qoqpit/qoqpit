@@ -17,7 +17,7 @@ import anyio.to_thread
 from qoqpit.kernel.agent_kind_list import AgentKinds
 from qoqpit.kernel.agent_kinds import version
 from qoqpit.kernel.api.table import ApiModel
-from qoqpit.kernel.data import keep_new_json, read_json
+from qoqpit.kernel.data import DataWriter, read_json
 from qoqpit.kernel.harnesses import LaunchRequest
 from qoqpit.kernel.places import Place
 from qoqpit.kernel.session_records import SessionInstructions, SessionRecord
@@ -67,6 +67,7 @@ class KindSnapshot:
 class SessionKinds:
     data: Path | None
     kinds: AgentKinds
+    writer: DataWriter
     prepare_commands: Callable[
         [SessionRecord, Place], Awaitable[tuple[dict[str, str], str | None]]
     ] = field(init=False)
@@ -84,7 +85,6 @@ class SessionKinds:
             instructions=instructions,
             files={name: base64.b64encode(data).decode() for name, data in files.items()},
         )
-        self._kept[content.version] = content
         return KindSnapshot(id, kind.harness, content)
 
     async def started_with(self, record: SessionRecord) -> KindSnapshot | None:
@@ -129,10 +129,7 @@ class SessionKinds:
         )
         instructions, files = None, {}
         if snapshot is not None:
-            file = self._file(snapshot.version)
-            if file is not None:
-                content = snapshot.content.model_dump(mode="json")
-                await anyio.to_thread.run_sync(keep_new_json, file, content)
+            await self._keep(snapshot.content)
             instructions, files = snapshot.content.instructions, snapshot.content.handed()
         if command_instructions is not None:
             instructions = "\n\n".join(filter(None, (instructions, command_instructions)))
@@ -148,11 +145,27 @@ class SessionKinds:
         )
         return request, environment, command_instructions
 
+    async def _keep(self, content: KindContent) -> None:
+        def accept(_: None) -> None:
+            self._kept[content.version] = content
+
+        file = self._file(content.version)
+        if file is None:
+            accept(None)
+        else:
+            data = content.model_dump(mode="json")
+            await self.writer.commit(lambda files: files.new_json(file, data), accept=accept)
+
     async def forget(self, version: str | None, records: dict[str, SessionRecord]) -> None:
         """Drop a kept version that no session's record names any more."""
         if version is None or any(r.kind_version == version for r in records.values()):
             return
-        self._kept.pop(version, None)
+
+        def accept(_: None) -> None:
+            self._kept.pop(version, None)
+
         file = self._file(version)
-        if file is not None:
-            await anyio.to_thread.run_sync(lambda: file.unlink(missing_ok=True))
+        if file is None:
+            accept(None)
+        else:
+            await self.writer.commit(lambda files: files.remove(file), accept=accept)

@@ -9,7 +9,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from qoqpit.kernel.api.table import ApiModel
-from qoqpit.kernel.data import keep_unreadable, read_json, stored_fields, write_json
+from qoqpit.kernel.data import KeptFiles, keep_unreadable, read_json, stored_fields
 
 log = logging.getLogger(__name__)
 IDENTIFIER = re.compile(r"[A-Za-z0-9-]{1,100}")
@@ -59,7 +59,7 @@ def _unreadable(path: Path, position: int, entry: Any, problems: int, remaining:
 
 
 def save_records[T: Record](
-    path: Path, collection: str, records: dict[str, T], remaining: Remainder
+    path: Path, collection: str, records: dict[str, T], remaining: Remainder, files: KeptFiles
 ) -> None:
     entries = [stored_fields(record) for record in records.values()]
-    write_json(path, {**remaining.fields, collection: [*remaining.entries, *entries]})
+    files.json(path, {**remaining.fields, collection: [*remaining.entries, *entries]})
