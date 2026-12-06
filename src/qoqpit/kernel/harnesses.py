@@ -54,8 +54,8 @@ class TerminalInputSession(Protocol):
         """None when writing could not start. Once writing starts, the attempt owns its draft."""
         ...
 
-    async def input_history(self) -> list["ConversationEvent"]:
-        """Transcript evidence already written, including records this reader has yet to follow."""
+    async def input_history(self) -> list["ConversationEvent"] | None:
+        """Transcript evidence already written, or None while the transcript is unavailable."""
         ...
 
 

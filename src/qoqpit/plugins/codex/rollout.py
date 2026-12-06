@@ -3,9 +3,30 @@
 import json
 from contextlib import suppress
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
+from qoqpit.plugin_api import FileBoundary, Place
+
+FIND = Path(__file__).with_name("find.py").read_text()
 TOOLS = {"function_call": "arguments", "custom_tool_call": "input", "local_shell_call": "action"}
+
+
+async def input_source(
+    place: Place, pid: int | None, resume: str | None, limit: float
+) -> tuple[FileBoundary, bool, int] | None:
+    if pid is None:
+        return None
+    args = [str(pid), "--input-source", *([resume] if resume is not None else [])]
+    found = await place.run(["python3", "-I", "-c", FIND, *args], limit)
+    if found.exit_code == 0 and not found.timed_out:
+        with suppress(ValueError, TypeError):
+            source = json.loads(found.stdout)
+            if source is None:
+                return FileBoundary(None), False, 0
+            path, device, inode, size, opened, earlier = source
+            return FileBoundary(path, (device, inode), size), bool(opened), int(earlier)
+    return None
 
 
 def parse(line: bytes) -> dict[str, Any]:

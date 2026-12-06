@@ -1,8 +1,5 @@
-"""Claude Code, as a harness: `claude` in a terminal of the place, with hooks for that
-launch only (`hook.py`), which write each event's state into the launch's `state.jsonl`
-and name the transcript, the source of the conversation and usage. A message is typed
-into the terminal. A question Claude Code asks there is reported as waiting and never
-answered by the plugin. docs/harnesses.md tells what each part relies on."""
+"""Claude Code in a terminal. Launch hooks record state and name the transcript.
+See docs/harnesses.md for its input and question handling."""
 
 import json
 import runpy
@@ -325,11 +322,13 @@ class ClaudeSession:
         self.finished = True
         self._wake()
 
-    async def input_history(self) -> list[ConversationEvent]:
-        if (path := self.transcript) is not None:
-            lines = (await read(self.place, path)).split(b"\n")[:-1]
-            self._take(path, lines[self.taken.get(path, 0) :])
-        return list(self.events_)
+    async def input_history(self) -> list[ConversationEvent] | None:
+        with suppress(FileNotFoundError):
+            if (path := self.transcript) is not None:
+                lines = (await self.place.read_file(path)).split(b"\n")[:-1]
+                self._take(path, lines[self.taken.get(path, 0) :])
+                return list(self.events_)
+        return None
 
     async def _check(self) -> None:
         while not self.ended:

@@ -18,7 +18,6 @@ from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
 from qoqpit.kernel.chat_records import PERSON, Sender, Sent
 from qoqpit.kernel.chats import Chats, Outgoing
 from qoqpit.kernel.harnesses import (
-    AgentState,
     Harness,
     HarnessSession,
     Running,
@@ -31,6 +30,7 @@ from qoqpit.kernel.record_files import Remainder
 from qoqpit.kernel.session_end import discard, end_agent, remove_terminal
 from qoqpit.kernel.session_kinds import KindSnapshot, SessionKinds
 from qoqpit.kernel.session_records import (
+    Live,
     Name,
     NewSession,
     Opening,
@@ -50,15 +50,6 @@ log = logging.getLogger(__name__)
 
 CHANGED = "kernel.sessions.changed"
 REMOVED = "kernel.sessions.removed"
-
-
-@dataclass
-class Live:
-    """A session whose agent runs, open in its harness."""
-
-    session: HarnessSession
-    state: AgentState
-    scope: anyio.CancelScope
 
 
 @dataclass
@@ -231,7 +222,7 @@ class Sessions:
             if launch.conversation is not None:
                 fields["conversation"] = launch.conversation
             updated = await self._update(record.id, **fields)
-            await self._open(Opening(updated, harness, place, launch))
+            await self._open(Opening(updated, harness, place, launch, record.launch is not None))
         except BaseException:
             if terminal is not None:
                 with anyio.CancelScope(shield=True):
@@ -259,7 +250,7 @@ class Sessions:
                     opening.harness.open(running, opening.place) as session,
                     self.counting(record.id, session),
                 ):
-                    mine = Live(session, await session.state(), scope)
+                    mine = Live(session, await session.state(), scope, opening.replacing)
                     self.live[record.id] = mine
                     self.reasons.pop(record.id, None)
                     self.stopped.discard(record.id)

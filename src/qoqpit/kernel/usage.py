@@ -24,8 +24,8 @@ from qoqpit.kernel.api.table import ApiModel
 from qoqpit.kernel.data import keep_unreadable, read_json, stored_fields, write_json
 from qoqpit.kernel.harnesses import AgentState, BackgroundUsage, HarnessSession, Usage
 from qoqpit.kernel.prices import KINDS, Prices, PriceSource, Rates
-from qoqpit.kernel.session_records import now
-from qoqpit.kernel.sessions import Live, Sessions
+from qoqpit.kernel.session_records import Live, now
+from qoqpit.kernel.sessions import Sessions
 
 log = logging.getLogger(__name__)
 

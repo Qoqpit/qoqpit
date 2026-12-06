@@ -240,13 +240,14 @@ class Session:
                     await self.look(terminal)
             await anyio.sleep(self.harness.poll)
 
-    async def input_history(self) -> list[ConversationEvent]:
+    async def input_history(self) -> list[ConversationEvent] | None:
         with suppress(FileNotFoundError):
             if (path := await self.locate()) is not None:
                 lines = (await self.place.read_file(path)).split(b"\n")[:-1]
                 for index, line in enumerate(lines):
                     self.take(path, index, line)
-        return list(self.log.events)
+                return list(self.log.events)
+        return None
 
     async def look(self, terminal: api.Attachment, *, confirm_paste: bool = False) -> Screen:
         if confirm_paste and isinstance(terminal, api.JoinedScreen):

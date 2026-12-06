@@ -1,11 +1,4 @@
-"""Keep agent messages and their receipts; offer them through the recipient's chat queue.
-
-Only the sending session's key identifies the sender. The broker keeps one message
-record and the chat keeps the evidence for each offer. After restart, an offer whose
-handover began without proof goes again with its original message ID. An earlier
-copy's late turn still carries its sender. A confirmed session end refuses offers
-the recipient never took.
-"""
+"""Keep authenticated agent messages and match each offer to its recipient's chat receipt."""
 
 import json
 import logging
@@ -29,7 +22,7 @@ from qoqpit.kernel import message_records
 from qoqpit.kernel.api.table import INPUT_UNCERTAIN, ApiModel, RpcError
 from qoqpit.kernel.chat_records import ChatChanged, Kept, Sender
 from qoqpit.kernel.chats import Outgoing
-from qoqpit.kernel.harnesses import HARNESSES
+from qoqpit.kernel.harnesses import HARNESSES, TerminalInputSession
 from qoqpit.kernel.message_envelopes import COMMAND, FOLDER_VARIABLE, IDENTITY, envelope
 from qoqpit.kernel.message_limits import QUEUE_LIMIT, RETENTION_DAYS, prune
 from qoqpit.kernel.message_records import (
@@ -44,7 +37,14 @@ from qoqpit.kernel.message_records import (
 )
 from qoqpit.kernel.places import PLACES, Place
 from qoqpit.kernel.record_files import Remainder
-from qoqpit.kernel.session_records import SessionInfo, SessionRecord, SessionRemoved, now, refused
+from qoqpit.kernel.session_records import (
+    Live,
+    SessionInfo,
+    SessionRecord,
+    SessionRemoved,
+    now,
+    refused,
+)
 from qoqpit.kernel.sessions import Sessions
 from qoqpit.kernel.settings import Setting, Settings
 
@@ -83,8 +83,7 @@ class Messages:
     _waits: dict[Work, float] = field(default_factory=dict)
     _retrying: set[Work] = field(default_factory=set)
     commands: dict[str, str] = field(default_factory=lambda: {COMMAND: "message_command.py"})
-    """The commands installed for each session beside its identity, by name, with the
-    module of `qoqpit.remote` each is."""
+    """Commands from `qoqpit.remote` installed beside the session's identity."""
 
     def __post_init__(self) -> None:
         self._queue_limit = self.settings.declare("kernel", QUEUE_LIMIT)
@@ -97,9 +96,7 @@ class Messages:
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
-        """Settle what a restart left offered, give every session that runs its message
-        command again, and deliver until the context ends. What happens before is read
-        from what is kept when it starts."""
+        """Settle interrupted offers, install commands and deliver while the kernel runs."""
         work, received = anyio.create_memory_object_stream[Work](math.inf)
         with work, received:
             self._work = work
@@ -143,8 +140,7 @@ class Messages:
     async def _deliver_all(
         self, received: MemoryObjectReceiveStream[Work], tasks: TaskGroup
     ) -> None:
-        """Do the work in order; work that fails, as a change that could not be kept, is
-        done again after a wait, until it succeeds."""
+        """Do the work in order, retrying failures with a backoff."""
         async for work in received:
             what, session, event = work
             try:
@@ -174,36 +170,29 @@ class Messages:
             self._work.send_nowait(work)
 
     async def _settle(self) -> None:
-        """Bring each message in line with its recipient's conversation after a restart,
-        which may have come between a change of the one and of the other."""
         for message in list(self.messages.values()):
-            await self._reconcile(message, restarted=True)
+            if message.state == "offered" or (message.offers > 1 and message.state != "queued"):
+                await self._reconcile(message, restarted=True)
 
     async def _reconcile(self, message: Message, *, restarted: bool) -> None:
-        """Bring the message in line with its recipient's conversation, as a failure or a
-        restart between the two may have left them. Offered and taken, it is delivered;
-        delivered, its other offers wait no more. Offered and still waiting, it stays
-        offered while the kernel runs, since its harness has it, and after a restart as
-        long as its durable record says typing had not begun or the transcript confirms
-        admission. An interrupted offer without either proof goes again with the same id."""
-        once = message.state != "offered" and message.offers == 1
+        """Settle a receipt or recover an offer interrupted by a restart."""
         if (
-            message.state in ("queued", "refused")
-            or once
+            not message.offers
+            or message.state == "refused"
             or message.recipient not in self.sessions.records
         ):
             return
         chat = await self.sessions.chats.open(message.recipient)
         kept = chat.kept
         offers = {chat_event(message.id, offer) for offer in range(1, message.offers + 1)}
-        if message.state != "offered":
-            if offers & {waiting.id for waiting in kept.waiting}:
+        if message.state in ("delivered", "read"):
+            if message.offers > 1 and offers & {waiting.id for waiting in kept.waiting}:
                 await self.sessions.chats.aside(message.recipient, offers)
             return
         if offers & kept.taken.keys():
             await self._took(message.id, message.recipient)
             return
-        if message.id in self._uncertain:
+        if message.state == "queued" or (not restarted and message.id in self._uncertain):
             return
         latest = chat_event(message.id, message.offers)
         if any(waiting.id == latest for waiting in kept.waiting):
@@ -214,7 +203,29 @@ class Messages:
             await self.sessions.chats.aside(message.recipient, {latest})
         await self._change(message.id, "queued")
 
+    async def _reopened(self, id: str, live: Live) -> None:
+        """Reconcile the old agent's attempts before the replacement can type."""
+        pending = [*self._to(id, "offered"), *self._to(id, "queued")]
+        chat = await self.sessions.chats.open(id)
+        offers = {chat_event(m.id, n) for m in pending for n in range(1, m.offers + 1)}
+        needs_history = any(
+            row.id in offers and chat.unconfirmed_offer(row)
+            for row in (*chat.kept.waiting, *chat.kept.expected)
+        )
+        if needs_history and isinstance(live.session, TerminalInputSession):
+            place = self.sessions.sources.place(self.sessions.record(id).place)
+            if not await self.sessions.chats.read_input(id, live.session, place):
+                raise OSError("the resumed agent's transcript is not available yet")
+        for message in pending:
+            if self.sessions.live.get(id) is not live:
+                return
+            await self._reconcile(message, restarted=True)
+        live.replacing = False
+        chat.wake_input()
+
     async def _deliver(self, session: str) -> None:
+        if (live := self.sessions.live.get(session)) is not None and live.replacing:
+            await self._reopened(session, live)
         for message in self._to(session, "offered"):
             await self._reconcile(message, restarted=False)
         record = self.sessions.records.get(session)
@@ -225,7 +236,7 @@ class Messages:
                 await self._refuse(message.id)
             return
         live = self.sessions.live.get(session)
-        if live is None or live.state.activity == "ended":
+        if live is None or live.replacing or live.state.activity == "ended":
             return
         for message in self._to(session, "queued"):
             if not await self._offer(message, can_reply=record.place == LOCAL_PLACE):
@@ -262,8 +273,7 @@ class Messages:
     async def _returned(
         self, what: Literal["taken", "gone"], session: str, id: str, offer: int
     ) -> None:
-        """The recipient's agent took the message, or its harness gave back the latest
-        offer of it."""
+        """Handle a receipt or the return of the latest offer."""
         message = self.messages.get(id)
         if message is not None and message.recipient != session:
             return
@@ -277,8 +287,7 @@ class Messages:
                 await self._change(id, "queued")
 
     async def _took(self, id: str, session: str) -> None:
-        """The agent took the message: delivered, and its other offers are no longer shown
-        as waiting, while a copy the agent takes later is still from its sender."""
+        """Record delivery and put other copies aside for late attribution."""
         message = await self._change(id, "delivered", delivered=now())
         if message is None:
             await self.sessions.prune_chat_receipts(session, {id})
@@ -295,6 +304,8 @@ class Messages:
 
     def waiting_before(self, session: str, at: datetime, kept: Kept) -> bool:
         """Whether an earlier saved broker message has yet to join this conversation's queue."""
+        if (live := self.sessions.live.get(session)) is not None and live.replacing:
+            return True
         known = {row.id for row in kept.waiting} | kept.taken.keys()
         return any(
             message.recipient == session
@@ -340,8 +351,7 @@ class Messages:
         self._uncertain.intersection_update(kept)
 
     async def install(self, record: SessionRecord, place: Place) -> dict[str, str]:
-        """Prepare the session's message command and identity in its place; the variables
-        that name them."""
+        """Install the session's command and identity and return their environment."""
         if place.id != LOCAL_PLACE:
             return {}
         identity = {

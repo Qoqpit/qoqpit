@@ -18,8 +18,6 @@ import qoqpit.plugin_api as api
 from qoqpit.plugin_api import Activity, AgentState, ConversationEvent, Place, Usage, WaitingFor
 
 PROGRAM, ALONE = "codex", "--no-daemon"
-"""`--no-daemon` gives each terminal its own agent process and session file."""
-FIND = (Path(__file__).parent / "find.py").read_text()
 CATALOG = runpy.run_path(str(Path(__file__).with_name("catalog.py")))
 listed = CATALOG["listed"]
 read_models = CATALOG["read_models"]
@@ -34,6 +32,10 @@ pasted: Callable[[str], bytes] = TERMINAL["pasted"]
 toml_string: Callable[[str], str] = TERMINAL["toml_string"]
 typed_text: Callable[[str], str] = TERMINAL["typed_text"]
 ROLLOUT = runpy.run_path(str(Path(__file__).with_name("rollout.py")))
+FIND: str = ROLLOUT["FIND"]
+input_source: Callable[
+    [Place, int | None, str | None, float], Awaitable[tuple[api.FileBoundary, bool, int] | None]
+] = ROLLOUT["input_source"]
 TOOLS: dict[str, str] = ROLLOUT["TOOLS"]
 parse: Callable[[bytes], dict[str, Any]] = ROLLOUT["parse"]
 moment: Callable[[object], datetime] = ROLLOUT["moment"]
@@ -121,6 +123,7 @@ class CodexSession:
         self.place, self.terminal, self.timing = place, running.terminal, timing
         self.conversation_id = running.launch.conversation
         self.rollout: str | None = None
+        self.rollout_opened = False
         self.old_bytes = 0
         self.taken, self.ids, self.replies = dict[str, int](), dict[str, int](), dict[str, Usage]()
         self.events_, self.pending = list[ConversationEvent](), list[ConversationEvent]()
@@ -188,7 +191,8 @@ class CodexSession:
             path, earlier = json.loads(found.stdout)
             self._use_rollout(path, earlier)
 
-    def _use_rollout(self, path: str, earlier: int) -> None:
+    def _use_rollout(self, path: str, earlier: int, *, opened: bool = True) -> None:
+        self.rollout_opened = opened
         if path != self.rollout:
             self.rollout, self.old_bytes = path, earlier
             self.conversation_id = PurePosixPath(path).stem[-36:]
@@ -339,34 +343,30 @@ class CodexSession:
         self.ended = self.finished = True
         self._publish(datetime.now(UTC))
 
-    async def input_history(self) -> list[ConversationEvent]:
+    async def input_history(self) -> list[ConversationEvent] | None:
+        if self.rollout is None and self.conversation_id is not None:
+            source = await input_source(
+                self.place, self.pid, self.conversation_id, self.timing.find
+            )
+            if self.rollout is None and source is not None and (path := source[0].path) is not None:
+                self._use_rollout(path, source[2], opened=source[1])
         with suppress(FileNotFoundError):
             if (path := self.rollout) is not None:
                 lines = (await self.place.read_file(path)).split(b"\n")[:-1]
                 self._take(path, lines[self.taken.get(path, 0) :])
-        return list(self.events_)
+                return list(self.events_)
+        return None
 
     async def _before_paste(self, text: str) -> bool:
-        if self.pid is None:
+        resume = self.conversation_id if not self.rollout_opened else None
+        if (source := await input_source(self.place, self.pid, resume, self.timing.find)) is None:
             return False
-        args = [str(self.pid), "--input-source"]
-        if self.rollout is None and self.conversation_id is not None:
-            args.append(self.conversation_id)
-        found = await self.place.run(["python3", "-I", "-c", FIND, *args], self.timing.find)
-        if found.exit_code == 0 and not found.timed_out:
-            with suppress(ValueError, TypeError):
-                source = json.loads(found.stdout)
-                if source is None:
-                    return self.conversation_id is None and self.input.mark(
-                        api.FileBoundary(None), typed_text(text).strip()
-                    )
-                path, device, inode, size, opened, earlier = source
-                if opened:
-                    self._use_rollout(path, earlier)
-                return self.input.mark(
-                    api.FileBoundary(path, (device, inode), size), typed_text(text).strip()
-                )
-        return False
+        boundary, opened, earlier = source
+        if boundary.path is None and self.conversation_id is not None:
+            return False
+        if opened and boundary.path is not None:
+            self._use_rollout(boundary.path, earlier)
+        return self.input.mark(boundary, typed_text(text).strip())
 
     async def _prepare_paste(self, message: api.WaitingInput) -> bool:
         return await self._before_paste(message.text) and await self.input.start_paste(message)

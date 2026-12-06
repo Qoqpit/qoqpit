@@ -126,7 +126,8 @@ class Chats:
             else session.events()
         )
         async for event in events:
-            await self._take(id, chat, event, place)
+            async with chat.reading:
+                await self._take(id, chat, event, place)
         if isinstance(session, TerminalInputSession):
             await self.store.stopped(id, chat)
         else:
@@ -136,13 +137,21 @@ class Chats:
         """Settle transcript evidence before restarting the queue or re-offering messages."""
         chat = await self.open(id)
         if chat.kept.waiting and isinstance(session, TerminalInputSession):
+            await self.read_input(id, session, place)
+
+    async def read_input(self, id: str, session: TerminalInputSession, place: Place) -> bool:
+        chat = await self.open(id)
+        async with chat.reading:
             try:
                 history = await session.input_history()
             except (HarnessError, OSError, PlaceError):
                 log.info("Transcript evidence of session %s could not be read", id)
-                return
+                return False
+            if history is None:
+                return False
             for event in history:
                 await self._take(id, chat, event, place)
+        return True
 
     async def _take(self, id: str, chat: Chat, event: ConversationEvent, place: Place) -> None:
         changes: list[Change] = []

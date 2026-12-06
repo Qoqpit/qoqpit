@@ -27,6 +27,7 @@ class Chat:
     restored: bool = False
     interrupted: set[str] = field(default_factory=set)
     lock: anyio.Lock = field(default_factory=anyio.Lock)
+    reading: anyio.Lock = field(default_factory=anyio.Lock)
     dispatch: anyio.Lock = field(default_factory=anyio.Lock)
     input_ready: anyio.Event = field(default_factory=anyio.Event)
 

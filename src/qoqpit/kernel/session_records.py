@@ -13,7 +13,7 @@ import anyio.to_thread
 from pydantic import Field, StringConstraints
 
 from qoqpit.kernel.api.table import REFUSED, ApiModel, RpcError
-from qoqpit.kernel.harnesses import Harness, Launch, WaitingFor
+from qoqpit.kernel.harnesses import AgentState, Harness, HarnessSession, Launch, WaitingFor
 from qoqpit.kernel.model_sources import OWN_LOGIN
 from qoqpit.kernel.places import Place
 from qoqpit.kernel.record_files import Record, Remainder, load_records, save_records
@@ -103,6 +103,18 @@ class Opening:
     place: Place
     launch: Launch | None = None
     """What was launched, secrets too; without it, what the record keeps of it."""
+    replacing: bool = False
+
+
+@dataclass
+class Live:
+    """A session whose agent runs, open in its harness."""
+
+    session: HarnessSession
+    state: AgentState
+    scope: anyio.CancelScope
+    replacing: bool = False
+    """A newly launched replacement waits for the Broker to reconcile its old offers."""
 
 
 class SessionInfo(ApiModel):
