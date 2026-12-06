@@ -2,6 +2,7 @@
 model source, then the shipped table; two sources may price one model differently. A
 session resumed on its source keeps its conversation and its count."""
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,7 @@ from qoqpit.kernel.prices import Rates
 from qoqpit.testing.fake_harness import Ends, FakeHarness, Finishes, Says, Takes
 from qoqpit.testing.model_sources import FakeModelSource
 from qoqpit.testing.places import FakePlace
-from tests.chats import chat, texts
+from tests.chats import chat, subscribed, texts
 from tests.sessions import create
 from tests.test_model_sources import reply
 from tests.test_usage import replies, set_prices, usage_of
@@ -111,9 +112,17 @@ async def test_a_session_resumed_on_its_source_keeps_its_conversation_and_its_co
     again = Usage("r2", "gateway-small", fresh_input=MILLION, output=MILLION)
     async with kernel.running():
         resumed = await kernel.call("kernel.sessions.resume", {"id": id})
+        watcher = subscribed(kernel)
         harness.session(id).play(Takes("Check it"), Says("Checked.", again), Finishes())
-        counted = await usage_of(kernel, id, replies(2))
-        conversation = await chat(kernel, id)
+        with anyio.fail_after(5):
+            counted = await usage_of(kernel, id, replies(2))
+            while True:
+                notification = await watcher.queue.get()
+                assert isinstance(notification, str)
+                change = json.loads(notification)["params"]["payload"]
+                if change["session"] == id and change["event"]["text"] == "Checked.":
+                    break
+            conversation = await chat(kernel, id)
 
     kept = await anyio.to_thread.run_sync(contents, tmp_path)
     assert (resumed["source"], resumed["model"]) == ("fake-source", "gateway-small")
