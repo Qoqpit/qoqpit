@@ -73,10 +73,13 @@ class PriceSource(Protocol):
 
 def names(model: str) -> list[str]:
     """The names to look a model up by: as given, then without a region, a provider, a
-    bracketed variant or a version suffix, then without a date, then each of those with
-    dashes for dots; `eu.anthropic.opus-5-5[1m]` and `opus-5.5` both name `opus-5-5`."""
+    bracketed variant or a version suffix, then without any remaining date, version
+    or bracketed suffixes, then each of those with dashes for dots."""
     name = SUFFIX.sub("", REGION.sub("", model.lower()))
-    plain = [name, DATED.sub("", name)]
+    plain = [name]
+    while suffix := DATED.search(name) or SUFFIX.search(name):
+        name = name[: suffix.start()]
+        plain.append(name)
     return list(dict.fromkeys([model, *plain, *(each.replace(".", "-") for each in plain)]))
 
 
