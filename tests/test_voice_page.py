@@ -19,10 +19,13 @@ from tests.test_chat_page import choose, create, play
 
 STAND_INS = Path(__file__).with_name("voice_stand_ins.js")
 NO_LISTENING = "delete window.SpeechRecognition; delete window.webkitSpeechRecognition;"
+ANOTHER_ENGLISH_VOICE = """window.speechSynthesis.getVoices().push({
+    voiceURI: 'en-daniel', name: 'Daniel', lang: 'en-GB', localService: true, default: false,
+});"""
 ENGLISH = """The build is **green**.
 
 ```python
-print("done")
+print("żółw")
 ```
 
 | Test | Result |
@@ -30,7 +33,7 @@ print("done")
 | a    | passed |
 
 Details are in [the report](https://example.com/report)."""
-POLISH = "Wszystkie testy przeszły, a raport jest gotowy."
+POLISH = "Wszystkie testy przeszły, a raport jest gotowy.\n\n```\nThe card is ready.\n```"
 LATE_RESULT = """() => {
     const result = Object.assign([{ transcript: 'Late words' }], { isFinal: true });
     window.__voice.recognitions.at(-1).onresult?.({ resultIndex: 0, results: [result] });
@@ -50,9 +53,7 @@ def kernel(tmp_path: Path, harness: FakeHarness) -> Iterator[Served]:
 
 def open_page(browser: Browser, kernel: Served, *scripts: str) -> Opened:
     context = browser.new_context(locale="en-US")
-    context.add_init_script(path=STAND_INS)
-    for script in scripts:
-        context.add_init_script(script)
+    context.add_init_script("\n".join((STAND_INS.read_text(), *scripts)))
     return Opened(context, kernel.address)
 
 
@@ -151,20 +152,27 @@ def test_an_answer_is_read_by_the_voice_of_its_language_and_stops_on_a_key(
     }
     assert 0 <= stopped_after < 500
     assert (spoken_polish["voice"], spoken_polish["lang"]) == ("Zosia", "pl-PL")
-    assert spoken_polish["text"] == POLISH
+    assert spoken_polish["text"] == "Wszystkie testy przeszły, a raport jest gotowy. Blok kodu."
     opened.close()
 
 
 def test_three_turns_of_the_conversation_run_hands_free_and_stop_with_the_session(
     browser: Browser, tmp_path: Path
 ) -> None:
-    answers = iter(["Zmieniły się dwa testy.", "Tak, wszystkie przechodzą.", "Proszę bardzo."])
+    answers = iter(
+        ["The test suite uses Jest.", "Jest gotowe.", "OK.\n\n```\nThe build is green.\n```"]
+    )
     harness = FakeHarness(answer=lambda _: [Says(next(answers), usage("r")), Finishes()])
     with served(tmp_path / "data", free_port(), harness) as kernel:
         id, other = create(kernel, "Talking"), create(kernel, "Elsewhere")
-        opened = open_page(browser, kernel)
+        opened = open_page(browser, kernel, ANOTHER_ENGLISH_VOICE)
         page = opened.page
         choose(page, "Talking")
+        set_listening(page, "pl-PL")
+        voice_page(page)
+        page.get_by_label("Voice for English").select_option("en-daniel")
+        expect(page.locator("#settings-saved")).to_have_text("Saved")
+        page.click("#settings-close")
         page.click(".voice-talk-button")
         line = page.locator(".voice-line")
         expect(line.locator(".voice-title")).to_have_text("Talking with Talking")
@@ -177,7 +185,7 @@ def test_three_turns_of_the_conversation_run_hands_free_and_stop_with_the_sessio
             expect(line.locator(".voice-title")).to_have_text("Talking with Talking")
             page.wait_for_function("(n) => window.__voice.spoken.length === n", arg=turn)
         expect(line.locator(".voice-step")).to_have_text("Listening…")
-        spoken = page.evaluate("window.__voice.spoken.map((s) => [s.text, s.voice])")
+        spoken = page.evaluate("window.__voice.spoken.map((s) => [s.text, s.lang, s.voice])")
         shown = page.locator(".msg.person .msg-body").all_text_contents()
 
         choose(page, "Elsewhere")
@@ -192,9 +200,9 @@ def test_three_turns_of_the_conversation_run_hands_free_and_stop_with_the_sessio
     assert shown == said
     assert received == [f"{words}\n\n{BRIEF}" for words in said]
     assert spoken == [
-        ["Zmieniły się dwa testy.", "Zosia"],
-        ["Tak, wszystkie przechodzą.", "Zosia"],
-        ["Proszę bardzo.", "Zosia"],
+        ["The test suite uses Jest.", "en-GB", "Daniel"],
+        ["Jest gotowe.", "pl-PL", "Zosia"],
+        ["OK. Blok kodu.", "pl-PL", "Zosia"],
     ]
     assert listening == 0
     assert elsewhere == []

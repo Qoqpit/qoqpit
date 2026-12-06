@@ -22,9 +22,10 @@ const SKIPPED = {
   en: { code: 'A code block.', table: 'A table.', link: 'a link', image: 'a picture' },
   pl: { code: 'Blok kodu.', table: 'Tabela.', link: 'link', image: 'obrazek' },
 };
+const UNNAMED = { code: '', table: '', link: '', image: '' };
 const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
 const BARE_ADDRESS = /^(?:[a-z][a-z+.-]*:\/\/|www\.|mailto:)\S*$/i;
-const POLISH = /[ąćęłńóśźż]|\b(?:się|jest|nie|że|czy|oraz|jak|już|tak|dla|albo|może)\b/i;
+const POLISH = /[ąćęłńóśźż]|\b(?:się|nie|że|czy|oraz|jak|już|tak|dla|albo|może)\b/i;
 // The makers whose browsers send the sound to their own service, by their documentation.
 const SERVER_MAKERS = new Set(['Google', 'Microsoft']);
 const ENGLISH = /\b(?:the|and|is|are|you|this|that|with|of|to|it|for|was|not)\b/i;
@@ -32,10 +33,16 @@ const ENGLISH = /\b(?:the|and|is|are|you|this|that|with|of|to|it|for|was|not)\b/
 // The words spoken for an answer written in Markdown: its text, headings, lists and
 // quotes read, each block ending a sentence; code blocks and tables named and skipped;
 // links read by their text, and a bare address as "a link"; markup never said.
-export function spokenText(text, language = languageOf(text)) {
-  const names = SKIPPED[base(language)] ?? SKIPPED.en;
-  const parts = lexer.lexer(String(text)).map((token) => block(token, names));
-  return tidy(parts.join(' '));
+export function spokenText(text, language) {
+  return readingOf(text, { language }).spoken;
+}
+
+function readingOf(text, { language, fallback } = {}) {
+  const tokens = lexer.lexer(String(text));
+  const render = (names) => tidy(tokens.map((token) => block(token, names)).join(' '));
+  // The announcement of a skipped block is chosen after its language is known.
+  const selected = language ?? languageOf(render(UNNAMED), fallback);
+  return { language: selected, spoken: render(SKIPPED[base(selected)] ?? SKIPPED.en) };
 }
 
 function block(token, names) {
@@ -86,8 +93,10 @@ export function base(language) {
 // The language of a text, for the voice that reads it: Polish or English by their
 // commonest marks, else `fallback`, the language the person listens in.
 export function languageOf(text, fallback = 'en') {
-  if (POLISH.test(text)) return 'pl';
+  if (POLISH.test(text) || /\bjest\b/.test(text)) return 'pl';
   if (ENGLISH.test(text)) return 'en';
+  // At the start of a sentence, capitalized Jest can also be the Polish verb.
+  if (/(?:^|[.!?…]\s+)Jest\b/.test(text)) return 'pl';
   return base(fallback) || 'en';
 }
 
@@ -231,8 +240,7 @@ export class Reader {
   read(text, { key = null, onEnd = () => {} } = {}) {
     this.stop();
     const { rate, chosen, fallback } = this.options();
-    const language = languageOf(text, fallback);
-    const spoken = spokenText(text, language);
+    const { language, spoken } = readingOf(text, { fallback });
     const voice = chooseVoice(this.speaker.voices(), language, chosen);
     const ticket = ++this.ticket;
     this.key = key;

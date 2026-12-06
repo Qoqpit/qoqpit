@@ -73,6 +73,9 @@ def test_an_answer_is_spoken_as_text_with_code_and_tables_named_and_links_by_the
         "Here is what changed in the tests. One test was renamed. See the guide or a link."
         " A code block. A table. Run uv run pytest, done."
     )
+    assert run(
+        page, "return voice.spokenText(arg);", "The build passed.\n\n| Wynik |\n|---|\n| żółw |"
+    ) == ("The build passed. A table.")
 
 
 def test_a_polish_answer_names_what_it_skips_in_polish(page: Page) -> None:
@@ -93,7 +96,10 @@ def test_the_language_of_a_text_and_the_voice_that_reads_it(page: Page) -> None:
             voice.chooseVoice(VOICES, language, chosen)?.name ?? null;
         return {
             polish: voice.languageOf('Czy to się da zrobić?'),
+            polishVerb: voice.languageOf('To jest gotowe.'),
+            polishInitialVerb: voice.languageOf('Jest gotowe.'),
             english: voice.languageOf('Is this done?'),
+            englishName: voice.languageOf('Jest is installed.', 'pl-PL'),
             other: voice.languageOf('Hallo Welt', 'de-DE'),
             pl: pick('pl'), en: pick('en-GB'), chosen: pick('pl-PL', { pl: 'pl-2' }),
             gone: pick('pl', { pl: 'gone' }), none: pick('de'),
@@ -103,7 +109,10 @@ def test_the_language_of_a_text_and_the_voice_that_reads_it(page: Page) -> None:
 
     assert result == {
         "polish": "pl",
+        "polishVerb": "pl",
+        "polishInitialVerb": "pl",
         "english": "en",
+        "englishName": "en",
         "other": "de",
         "pl": "Zosia",
         "en": "Samantha",
