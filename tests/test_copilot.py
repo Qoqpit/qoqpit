@@ -172,6 +172,10 @@ class Input(FakeAttachment):
         super().__init__(driver.place.terminals_by_name[driver.name])
         self.driver = driver
 
+    async def read(self) -> bytes:
+        self.driver.place.captures += 1
+        return await super().read()
+
     async def send(self, data: bytes) -> None:
         self.driver.place.typed[self.driver.name].append(data)
         if data in {STOP, ESC} and self.driver.place.confirms:
@@ -191,6 +195,11 @@ class CopilotPlace(FakePlace):
         self.drivers: dict[str, Driver] = {}
         self.confirms = True
         self.replacement: str | None = None
+        self.captures = self.polls = 0
+
+    async def terminals(self) -> list[TerminalInfo]:
+        self.polls += 1
+        return await super().terminals()
 
     async def start(self, spec: TerminalSpec) -> TerminalInfo:
         info = await super().start(spec)
@@ -345,6 +354,7 @@ async def test_start_up_waits_without_typing_into_a_native_question(
     place = CopilotPlace()
     launch = await copilot_harness.launch(LaunchRequest("one", "/work"), place)
     await place.start(launch.terminal("one"))
+    place.drivers["one"].write("session.start", {})
     place.terminals_by_name["one"].screen[:] = shown.encode()
     async with copilot_harness.open(Running("one", launch, "one"), place) as session:
         await until(session, "waiting", waiting)

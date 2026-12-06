@@ -150,8 +150,8 @@ class InputConfirmation:
         self.attempt: WaitingInput | None = None
         self.text = ""
 
-    def read(self, path: str, line: bytes) -> None:
-        start = self.offsets.get(path, 0)
+    def read(self, path: str, line: bytes, *, offset: int | None = None) -> None:
+        start = self.offsets.get(path, 0) if offset is None else offset
         self.record = InputPosition(path, start)
         self.offsets[path] = start + len(line.removesuffix(b"\n")) + 1
 

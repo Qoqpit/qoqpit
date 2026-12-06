@@ -122,12 +122,15 @@ class CodexSession:
         self.rollout: str | None = None
         self.rollout_opened = False
         self.old_bytes = 0
-        self.taken, self.ids, self.replies = dict[str, int](), dict[str, int](), dict[str, Usage]()
-        self.events_, self.pending = list[ConversationEvent](), list[ConversationEvent]()
-        self.history, self.failed = [AgentState("idle", datetime.now(UTC))], set[object]()
+        self.replies: dict[str, Usage] = {}
+        self.pending: list[ConversationEvent] = []
+        self.failed: set[object] = set()
+        self.history = api.HarnessHistory()
+        self.history.start(datetime.now(UTC))
+        self.reader = api.JsonlReader(place)
         self.base: State = ("idle", None)
         self.screen: WaitingFor | None = None
-        self.started = self.ended = self.finished = False
+        self.started = self.ended = self.draining = False
         self.heard = self.searched = datetime.min.replace(tzinfo=UTC)
         self.drafted = False
         self.input = api.InputConfirmation()
@@ -135,27 +138,15 @@ class CodexSession:
             place, self.terminal, self._composer, timing.read_timeout, running.terminal_input
         )
         self.pid: int | None = None
-        self.typing, self.changed = anyio.Lock(), anyio.Event()
+        self.typing = anyio.Lock()
         self.following = anyio.CancelScope()
-
-    def _wake(self) -> None:
-        self.changed.set()
-        self.changed = anyio.Event()
-
-    async def _until(self, done: Callable[[], bool], seconds: float) -> None:
-        with anyio.move_on_after(seconds):
-            while not done():
-                await self.changed.wait()
 
     def _publish(self, at: datetime, state: State | None = None) -> None:
         self.base = state or self.base
         activity, waiting = ("ended", None) if self.ended else self.base
         if self.screen is not None and not self.ended:
             activity, waiting = "waiting", self.screen
-        last = self.history[-1]
-        if (last.activity, last.waiting_for) != (activity, waiting):
-            self.history.append(AgentState(activity, max(at, last.since), waiting))
-        self._wake()
+        self.history.publish(activity, at, waiting)
 
     async def watch_terminal(self) -> None:
         while not self.ended:
@@ -197,7 +188,7 @@ class CodexSession:
             self.rollout, self.old_bytes = path, earlier
             self.conversation_id = PurePosixPath(path).stem[-36:]
             self.following.cancel()
-            self._wake()
+            self.history.wake()
 
     def _looking(self) -> bool:
         quiet = datetime.now(UTC) - self.heard >= timedelta(seconds=self.timing.quiet)
@@ -223,26 +214,20 @@ class CodexSession:
             self._publish(datetime.now(UTC))
 
     async def follow_rollout(self) -> None:
-        while not self.finished:
+        while not self.draining:
             if (path := self.rollout) is None:
-                await self.changed.wait()
+                await self.history.wait()
                 continue
             with anyio.CancelScope() as self.following:
-                index = 0
-                async for line in self.place.follow(path, from_start=True):
-                    if (index := index + 1) > self.taken.get(path, 0):
-                        self._take(path, [line])
+                await self.reader.follow(path, self._take)
 
-    def _take(self, path: str, lines: list[bytes]) -> None:
+    def _take(self, path: str, index: int, line: api.FileLine) -> None:
         name = PurePosixPath(path).stem[-36:]
-        for line in lines:
-            index = self.taken.get(path, 0)
-            self.taken[path] = index + 1
-            self.input.read(path, line)
-            activity: Activity = "idle" if self.input.offsets[path] <= self.old_bytes else "working"
-            self._entry(f"{name}:{index}", parse(line), activity)
+        self.input.read(path, line.data, offset=line.offset)
+        activity: Activity = "idle" if self.input.offsets[path] <= self.old_bytes else "working"
+        self._entry(f"{name}:{index}", parse(line.data), activity)
         self.heard = datetime.now(UTC)
-        self._wake()
+        self.history.wake()
 
     def _entry(self, id: str, entry: dict[str, Any], activity: Activity) -> None:
         payload = entry.get("payload")
@@ -267,11 +252,8 @@ class CodexSession:
                 self._usage(payload, at)
 
     def _add(self, event: ConversationEvent) -> None:
-        if event.id not in self.ids:
-            self.ids[event.id] = len(self.events_)
-            self.events_.append(event)
-            if event.kind == "person":
-                self.input.observe(event.text)
+        if self.history.add(event) and event.kind == "person":
+            self.input.observe(event.text)
 
     def _flush(self, reply: str | None) -> None:
         """Give the agent's events of a reply, once the reply's usage names it."""
@@ -328,10 +310,11 @@ class CodexSession:
 
     async def _end(self) -> None:
         """Take the rest of the session file, then end the state and the events."""
+        self.draining = True
         self.following.cancel()
         await self.input_history()
         self._flush(None)
-        self.ended = self.finished = True
+        self.ended = True
         self._publish(datetime.now(UTC))
 
     async def input_history(self) -> list[ConversationEvent] | None:
@@ -341,11 +324,8 @@ class CodexSession:
             )
             if self.rollout is None and source is not None and (path := source[0].path) is not None:
                 self._use_rollout(path, source[2], opened=source[1])
-        with suppress(FileNotFoundError):
-            if (path := self.rollout) is not None:
-                lines = (await self.place.read_file(path)).split(b"\n")[:-1]
-                self._take(path, lines[self.taken.get(path, 0) :])
-                return list(self.events_)
+        if (path := self.rollout) is not None and await self.reader.drain(path, self._take):
+            return self.history.snapshot()
         return None
 
     async def _before_paste(self, text: str) -> bool:
@@ -381,7 +361,7 @@ class CodexSession:
                     await self._submit_draft()
                 except api.InputUncertainError:
                     self._add(api.uncertain_input_notice())
-                    self._wake()
+                    self.history.wake()
 
     async def _submit_draft(self) -> bool:
         message = self.input.attempt
@@ -399,29 +379,14 @@ class CodexSession:
         self.input.finish()
         return True
 
-    async def _items[T](
-        self, items: list[T], at: int, done: Callable[[], bool]
-    ) -> AsyncIterator[T]:
-        """Items from `at` on, as they come, until `done` once all were given."""
-        while True:
-            while at < len(items):
-                yield items[at]
-                at += 1
-            if done():
-                return
-            await self.changed.wait()
-
     async def state(self) -> AgentState:
-        return self.history[-1]
+        return self.history.state
 
     def states(self) -> AsyncIterator[AgentState]:
-        return self._items(self.history, len(self.history) - 1, lambda: self.ended)
+        return self.history.states(lambda: self.ended)
 
     def events(self, after: str | None = None) -> AsyncIterator[ConversationEvent]:
-        if after is not None and after not in self.ids:
-            raise ValueError(f"there is no event {after} in this conversation")
-        index = 0 if after is None else self.ids[after] + 1
-        return self._items(self.events_, index, lambda: self.finished)
+        return self.history.events(after, lambda: self.ended)
 
     async def usage(self) -> list[Usage]:
         return list(self.replies.values())
@@ -441,13 +406,13 @@ class CodexSession:
 
     async def try_input(self, message: api.WaitingInput) -> api.Delivery | None:
         if message.changed is None:
-            await self._until(self._begun, self.timing.start)
+            await self.history.until(self._begun, self.timing.start)
         async with self.typing:
             if self.ended:
                 raise api.SessionEndedError("Codex has ended")
             if self.drafted or not await self.input.confirmed(self.place, self.timing.read_timeout):
                 return None
-            working = self.history[-1].activity == "working"
+            working = self.history.state.activity == "working"
             typing = api.TypingText(api.typed_text(message.text), self.timing.paste)
             sent = await self.terminal_typing.type(message, typing, self._prepare_paste, defer=True)
             if sent is not False:
@@ -458,12 +423,12 @@ class CodexSession:
             return "delivered" if sent and not working else "queued"
 
     async def stop(self) -> None:
-        if self.history[-1].activity == "working":
+        if self.history.state.activity == "working":
             async with self.typing:
                 await self._look(STOP)
 
     async def end(self) -> None:
-        await self._until(self._begun, self.timing.start)
+        await self.history.until(self._begun, self.timing.start)
         if self.ended:
             return
         await self.stop()
@@ -479,7 +444,7 @@ class CodexSession:
                 sent = False
             if not sent and not self.ended:
                 raise api.HarnessError("Codex shows no message box for /exit; end its terminal")
-        await self._until(lambda: self.ended, self.timing.end)
+        await self.history.until(lambda: self.ended, self.timing.end)
         if not self.ended:
             raise api.HarnessError(f"Codex did not end within {self.timing.end} seconds")
 

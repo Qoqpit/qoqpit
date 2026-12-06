@@ -16,7 +16,7 @@ The suite knows only the contract.
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -24,6 +24,7 @@ from typing import Protocol
 import pytest
 
 from qoqpit.kernel.agent_kinds import ID
+from qoqpit.kernel.file_lines import FileLine, LineBuffer, line_bytes
 from qoqpit.kernel.input_confirmation import FILE_BOUNDARY
 from qoqpit.kernel.places import (
     Attachment,
@@ -206,21 +207,25 @@ class FakePlace:
             raise FileNotFoundError(path)
         return file.data
 
-    async def follow(self, path: str, *, from_start: bool = False) -> AsyncIterator[bytes]:
+    def follow(self, path: str, *, from_start: bool = False) -> AsyncIterator[bytes]:
+        return line_bytes(self.follow_lines(path, from_start=from_start))
+
+    async def follow_lines(
+        self, path: str, *, from_start: bool = False
+    ) -> AsyncGenerator[FileLine]:
         current = self.files.get(path)
         offset = len(current.data) if current is not None and not from_start else 0
-        pending = b""
+        buffer = LineBuffer()
         while True:
             self._require_reachable()
             file = self.files.get(path)
             if file is not current or (file is not None and len(file.data) < offset):
-                current, offset, pending = file, 0, b""
+                current, offset, buffer = file, 0, LineBuffer()
             if file is not None and len(file.data) > offset:
-                pending += file.data[offset:]
+                start = offset
                 offset = len(file.data)
-                *lines, pending = pending.split(b"\n")
-                for line in lines:
-                    yield line + b"\n"
+                for line in buffer.feed(start, file.data[start:]):
+                    yield line
             await asyncio.sleep(POLL)
 
 

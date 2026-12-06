@@ -2,6 +2,8 @@
 
 from qoqpit.kernel.agent_kinds import AGENT_KINDS, AgentKind
 from qoqpit.kernel.api.table import ApiModel, Caller, NoParams, RpcError
+from qoqpit.kernel.file_lines import FileLine, LineBuffer, line_bytes
+from qoqpit.kernel.harness_logs import HarnessHistory, JsonlReader
 from qoqpit.kernel.harnesses import (
     HARNESSES,
     Activity,
@@ -105,18 +107,22 @@ __all__ = [
     "DraftUnconfirmedError",
     "EventKind",
     "FileBoundary",
+    "FileLine",
     "Harness",
     "HarnessError",
+    "HarnessHistory",
     "HarnessSession",
     "InputConfirmation",
     "InputEventsSession",
     "InputPosition",
     "InputUncertainError",
     "JoinedScreen",
+    "JsonlReader",
     "Launch",
     "LaunchRequest",
     "LifecycleError",
     "LifecycleProvider",
+    "LineBuffer",
     "Login",
     "LoginPlace",
     "LoginTransfer",
@@ -162,6 +168,7 @@ __all__ = [
     "asks",
     "file_boundary",
     "launch_files",
+    "line_bytes",
     "paste_keys",
     "ssh_identity",
     "ssh_worker",

@@ -1,10 +1,12 @@
 """A lost Enter can leave the first message in the terminal's composer."""
 
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
+from contextlib import aclosing
 
 import anyio
 import pytest
 
+from qoqpit.kernel.file_lines import FileLine
 from qoqpit.kernel.harnesses import InputEventsSession, LaunchRequest, Usage
 from qoqpit.kernel.input_confirmation import FILE_BOUNDARY
 from qoqpit.kernel.places import CommandResult, InputUncertainError
@@ -216,16 +218,17 @@ def delay_follow(
     place: FakePlace, monkeypatch: pytest.MonkeyPatch, source: str, matches: Callable[[bytes], bool]
 ) -> tuple[anyio.Event, anyio.Event]:
     stored, release = anyio.Event(), anyio.Event()
-    follow = place.follow
+    follow = place.follow_lines
 
-    async def delayed(path: str, *, from_start: bool = False) -> AsyncIterator[bytes]:
-        async for line in follow(path, from_start=from_start):
-            if path == source and matches(line):
-                stored.set()
-                await release.wait()
-            yield line
+    async def delayed(path: str, *, from_start: bool = False) -> AsyncGenerator[FileLine]:
+        async with aclosing(follow(path, from_start=from_start)) as lines:
+            async for line in lines:
+                if path == source and matches(line.data):
+                    stored.set()
+                    await release.wait()
+                yield line
 
-    monkeypatch.setattr(place, "follow", delayed)
+    monkeypatch.setattr(place, "follow_lines", delayed)
     return stored, release
 
 

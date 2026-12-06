@@ -1,6 +1,7 @@
 """Read Copilot's conversation, activity and usage from its event log."""
 
 import json
+from collections.abc import Callable
 from contextlib import suppress
 from datetime import datetime
 from typing import Any
@@ -37,20 +38,15 @@ def moment(value: object) -> datetime | None:
 
 
 class Log:
-    def __init__(self) -> None:
+    def __init__(self, add: Callable[[ConversationEvent], None]) -> None:
+        self.add = add
         self.seen: set[str] = set()
-        self.events: list[ConversationEvent] = []
-        self.ids: dict[str, int] = {}
         self.replies: dict[str, Usage] = {}
         self.turn, self.last, self.abort = "", "", ""
         self.working = False
         self.permissions: dict[str, tuple[str, str]] = {}
         self.cancelled: set[str] = set()
         self.questions: set[str] = set()
-
-    def add(self, event: ConversationEvent) -> None:
-        self.ids[event.id] = len(self.events)
-        self.events.append(event)
 
     def take(self, raw: bytes) -> datetime | None:
         entry = decode(raw)

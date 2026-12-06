@@ -27,7 +27,7 @@ import shlex
 import shutil
 import signal
 import sys
-from collections.abc import AsyncIterator, Collection, Coroutine, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Collection, Coroutine, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from functools import partial
 from pathlib import Path, PurePosixPath
@@ -40,6 +40,8 @@ from qoqpit.plugin_api import (
     PLACES,
     Attachment,
     CommandResult,
+    FileLine,
+    LineBuffer,
     PlaceState,
     PlaceUnreachableError,
     Plugin,
@@ -50,6 +52,7 @@ from qoqpit.plugin_api import (
     TmuxAttachment,
     TmuxError,
     launch_files,
+    line_bytes,
 )
 
 TMUX = ("tmux", "-u", "-S", "tmux.sock")
@@ -365,29 +368,30 @@ class LocalPlace:
     async def read_file(self, path: str) -> bytes:
         return await anyio.to_thread.run_sync(Path(path).read_bytes)
 
-    async def follow(self, path: str, *, from_start: bool = False) -> AsyncIterator[bytes]:
+    def follow(self, path: str, *, from_start: bool = False) -> AsyncIterator[bytes]:
+        return line_bytes(self.follow_lines(path, from_start=from_start))
+
+    async def follow_lines(
+        self, path: str, *, from_start: bool = False
+    ) -> AsyncGenerator[FileLine]:
         file = Path(path)
         identity: tuple[int, int] | None = None
-        offset, pending = 0, b""
-        first = True
+        offset, buffer, tail = 0, LineBuffer(), not from_start
         while True:
-            stat = await anyio.to_thread.run_sync(_stat, file)
-            if stat is not None:
-                found = (stat.st_dev, stat.st_ino)
-                if identity is None:
-                    offset = 0 if from_start or not first else stat.st_size
-                elif found != identity or stat.st_size < offset:
-                    offset, pending = 0, b""
-                identity = found
-            first = False
-            if stat is not None and stat.st_size > offset:
-                data = await anyio.to_thread.run_sync(_read_from, file, offset)
-                offset += len(data)
-                *lines, pending = (pending + data).split(b"\n")
-                for line in lines:
-                    yield line + b"\n"
-            else:
-                await asyncio.sleep(POLL)
+            part = await anyio.to_thread.run_sync(
+                partial(_read_from, file, identity, offset, tail=tail)
+            )
+            tail = False
+            if part is not None:
+                found, start, data = part
+                if found != identity or start < offset:
+                    buffer = LineBuffer()
+                identity, offset = found, start + len(data)
+                if data:
+                    for line in buffer.feed(start, data):
+                        yield line
+                    continue
+            await asyncio.sleep(POLL)
 
 
 def _write_launch(folder: Path, files: dict[PurePosixPath, tuple[bytes, int]]) -> None:
@@ -424,17 +428,26 @@ def _forget_secrets(folder: Path, name: str) -> None:
             path.unlink(missing_ok=True)
 
 
-def _stat(file: Path) -> os.stat_result | None:
+def _read_from(
+    file: Path, identity: tuple[int, int] | None, offset: int, *, tail: bool
+) -> tuple[tuple[int, int], int, bytes] | None:
     try:
-        return file.stat()
+        stat = file.stat()
+        found = (stat.st_dev, stat.st_ino)
+        if tail:
+            offset = stat.st_size
+        elif found != identity or stat.st_size < offset:
+            offset = 0
+        if stat.st_size == offset:
+            return found, offset, b""
+        with file.open("rb") as opened:
+            stat = os.fstat(opened.fileno())
+            if found != (stat.st_dev, stat.st_ino) or stat.st_size < offset:
+                return None
+            opened.seek(offset)
+            return found, offset, opened.read(READ)
     except FileNotFoundError:
         return None
-
-
-def _read_from(file: Path, offset: int) -> bytes:
-    with file.open("rb") as opened:
-        opened.seek(offset)
-        return opened.read(READ)
 
 
 def setup(plugin: Plugin) -> None:

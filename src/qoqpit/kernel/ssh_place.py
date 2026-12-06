@@ -5,7 +5,15 @@ import base64
 import json
 import re
 import shlex
-from collections.abc import AsyncIterator, Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Callable,
+    Collection,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
@@ -16,6 +24,7 @@ from uuid import uuid4
 import anyio
 
 from qoqpit.kernel.data import KeptFiles
+from qoqpit.kernel.file_lines import FileLine, LineBuffer, line_bytes
 from qoqpit.kernel.places import (
     Attachment,
     CommandResult,
@@ -438,9 +447,14 @@ class SshPlace:
     async def read_file(self, path: str) -> bytes:
         return base64.b64decode(await self.ask("read", path))
 
-    async def follow(self, path: str, *, from_start: bool = False) -> AsyncIterator[bytes]:
+    def follow(self, path: str, *, from_start: bool = False) -> AsyncIterator[bytes]:
+        return line_bytes(self.follow_lines(path, from_start=from_start))
+
+    async def follow_lines(
+        self, path: str, *, from_start: bool = False
+    ) -> AsyncGenerator[FileLine]:
         cursor: tuple[list[int] | None, int, str] = (None, 0, "")
-        pending, tail = b"", not from_start
+        buffer, tail = LineBuffer(), not from_start
         with self._using():
             while not self.closed:
                 try:
@@ -454,11 +468,11 @@ class SshPlace:
                 identity, offset, anchor, reset, encoded = result
                 cursor = identity, offset, anchor
                 if reset:
-                    pending = b""
+                    buffer = LineBuffer()
                 if encoded:
-                    *lines, pending = (pending + base64.b64decode(encoded)).split(b"\n")
-                    for line in lines:
-                        yield line + b"\n"
+                    data = base64.b64decode(encoded)
+                    for line in buffer.feed(offset - len(data), data):
+                        yield line
 
 
 def _machine_id(text: str) -> str | None:

@@ -127,9 +127,10 @@ class ClaudeSession:
         self.state_file = f"{launched}/{STATE}"
         self.conversation_id = running.launch.conversation
         self.transcript: str | None = None
-        self.taken, self.ids, self.replies = dict[str, int](), dict[str, int](), dict[str, Usage]()
+        self.replies: dict[str, Usage] = {}
         self.transcripts, self.collect_usage = set[str](), collect(place, self.replies)
-        self.events_, self.history = list[ConversationEvent](), list[AgentState]()
+        self.history = api.HarnessHistory()
+        self.reader = api.JsonlReader(place)
         self.base: State = ("idle", None)
         self.screen: WaitingFor | None = None
         self.started: datetime | None = None
@@ -138,37 +139,23 @@ class ClaudeSession:
         """When the hooks last reported a state."""
         self.input = api.InputConfirmation()
         self.sending = anyio.Lock()
-        self.typing, self.changed = anyio.Lock(), anyio.Event()
+        self.typing = anyio.Lock()
         self.following = anyio.CancelScope()
 
     async def begin(self, tasks: TaskGroup) -> None:
         self.tasks = tasks
-        for line in (lines := (await read(self.place, self.state_file)).split(b"\n")[:-1]):
-            self._hook(line)
+        await self.reader.drain(self.state_file, self._take_hook)
         await self.input_history()
-        self.history = self.history or [AgentState("idle", datetime.now(UTC))]
-        tasks.start_soon(self._follow_hooks, len(lines))
+        self.history.start(datetime.now(UTC))
+        tasks.start_soon(self.reader.follow, self.state_file, self._take_hook)
         tasks.start_soon(self._follow_transcripts)
         tasks.start_soon(self._check)
-
-    def _wake(self) -> None:
-        self.changed.set()
-        self.changed = anyio.Event()
-
-    async def _until(self, done: Callable[[], bool], seconds: float) -> None:
-        with anyio.move_on_after(seconds):
-            while not done():
-                await self.changed.wait()
 
     def _publish(self, at: datetime) -> None:
         activity, waiting = ("ended", None) if self.ended else self.base
         if self.screen is not None and not self.ended:
             activity, waiting = "waiting", self.screen
-        last = self.history[-1] if self.history else None
-        if last is None or (last.activity, last.waiting_for) != (activity, waiting):
-            since = at if last is None else max(at, last.since)
-            self.history.append(AgentState(activity, since, waiting))
-        self._wake()
+        self.history.publish(activity, at, waiting)
 
     def _set(self, state: State, at: datetime, *, asking: bool) -> None:
         self.base, self.asking = state, asking
@@ -179,14 +166,8 @@ class ClaudeSession:
         if at > self.reported and not self.ended:
             self._set((activity, None), at, asking=False)
 
-    async def _follow_hooks(self, skip: int) -> None:
-        index = 0
-        async for line in self.place.follow(self.state_file, from_start=True):
-            if (index := index + 1) > skip:
-                self._hook(line)
-
-    def _hook(self, raw: bytes) -> None:
-        line = parse(raw)
+    def _take_hook(self, _path: str, _index: int, record: api.FileLine) -> None:
+        line = parse(record.data)
         at, event, path = moment(line.get("at")), line.get("event"), line.get("transcript")
         if isinstance(path, str) and (event in MOVES or self.transcript is None):
             self._move(path, line.get("conversation"))
@@ -208,25 +189,20 @@ class ClaudeSession:
             if isinstance(conversation, str):
                 self.conversation_id = conversation
             self.following.cancel()
-            self._wake()
+            self.history.wake()
 
     async def _follow_transcripts(self) -> None:
-        while not self.finished:
+        while not self.ended:
             if (path := self.transcript) is None:
-                await self.changed.wait()
+                await self.history.wait()
                 continue
             with anyio.CancelScope() as self.following:
-                index = 0
-                async for line in self.place.follow(path, from_start=True):
-                    if (index := index + 1) > self.taken.get(path, 0):
-                        self._take(path, [line])
+                await self.reader.follow(path, self._take)
 
-    def _take(self, path: str, lines: list[bytes]) -> None:
-        for line in lines:
-            self.taken[path] = self.taken.get(path, 0) + 1
-            self.input.read(path, line)
-            self._entry(parse(line))
-        self._wake()
+    def _take(self, path: str, _index: int, line: api.FileLine) -> None:
+        self.input.read(path, line.data, offset=line.offset)
+        self._entry(parse(line.data))
+        self.history.wake()
 
     def _entry(self, entry: dict[str, Any]) -> None:
         message, uuid = entry.get("message"), entry.get("uuid")
@@ -268,11 +244,8 @@ class ClaudeSession:
             )
 
     def _add(self, event: ConversationEvent) -> None:
-        if event.id not in self.ids:
-            self.ids[event.id] = len(self.events_)
-            self.events_.append(event)
-            if event.kind in ("person", "input-accepted"):
-                self.input.observe(event.text)
+        if self.history.add(event) and event.kind in ("person", "input-accepted"):
+            self.input.observe(event.text)
 
     def _reply(self, uuid: str, message: dict[str, Any], at: datetime) -> None:
         if not isinstance(reply := message.get("id"), str):
@@ -314,14 +287,11 @@ class ClaudeSession:
         self.following.cancel()
         await self.input_history()
         self.finished = True
-        self._wake()
+        self.history.wake()
 
     async def input_history(self) -> list[ConversationEvent] | None:
-        with suppress(FileNotFoundError):
-            if (path := self.transcript) is not None:
-                lines = (await self.place.read_file(path)).split(b"\n")[:-1]
-                self._take(path, lines[self.taken.get(path, 0) :])
-                return list(self.events_)
+        if (path := self.transcript) is not None and await self.reader.drain(path, self._take):
+            return self.history.snapshot()
         return None
 
     async def _check(self) -> None:
@@ -391,37 +361,24 @@ class ClaudeSession:
             self.input.finish()
         return typed is True
 
-    async def _items[T](
-        self, items: list[T], at: int, done: Callable[[], bool]
-    ) -> AsyncIterator[T]:
-        """Items from `at` on, as they come, until `done` once all were given."""
-        while True:
-            while at < len(items):
-                yield items[at]
-                at += 1
-            if done():
-                return
-            await self.changed.wait()
-
     async def state(self) -> AgentState:
-        return self.history[-1]
+        return self.history.state
 
     def states(self) -> AsyncIterator[AgentState]:
-        return self._items(self.history, len(self.history) - 1, lambda: self.ended)
+        return self.history.states(lambda: self.ended)
 
     def events(self, after: str | None = None) -> AsyncIterator[ConversationEvent]:
-        if after is not None and after not in self.ids:
-            raise ValueError(f"there is no event {after} in this conversation")
-        index = 0 if after is None else self.ids[after] + 1
-        return self._conversation(index)
+        return self._conversation(self.history.events(after, lambda: self.finished))
 
-    async def _conversation(self, index: int) -> AsyncIterator[ConversationEvent]:
-        async for event in self._items(self.events_, index, lambda: self.finished):
+    async def _conversation(
+        self, events: AsyncIterator[ConversationEvent]
+    ) -> AsyncIterator[ConversationEvent]:
+        async for event in events:
             if event.kind != "input-accepted":
                 yield event
 
     def events_with_input(self) -> AsyncIterator[ConversationEvent]:
-        return self._items(self.events_, 0, lambda: self.finished)
+        return self.history.events(None, lambda: self.finished)
 
     async def usage(self) -> list[Usage]:
         return await self.collect_usage(self.transcripts)
@@ -433,7 +390,7 @@ class ClaudeSession:
         return await self.try_input(api.WaitingInput(text)) or "queued"
 
     async def try_input(self, message: api.WaitingInput) -> api.Delivery | None:
-        await self._until(lambda: self.started is not None or self.ended, self.timing.start)
+        await self.history.until(lambda: self.started is not None or self.ended, self.timing.start)
         async with self.sending:
             if self.ended:
                 raise api.SessionEndedError("Claude Code has ended")
@@ -441,13 +398,13 @@ class ClaudeSession:
                 return None
             if not await self._typable():
                 return None
-            working = self.history[-1].activity == "working"
+            working = self.history.state.activity == "working"
             if await self._type_message(message, working=working):
                 return "queued" if working else "delivered"
             return None
 
     async def stop(self) -> None:
-        if self.history[-1].activity == "working":
+        if self.history.state.activity == "working":
             async with self.typing, self.place.attach(self.terminal) as terminal:
                 await terminal.send(STOP)
 
@@ -464,7 +421,7 @@ class ClaudeSession:
                 )
             if not await self._type_message(api.WaitingInput(EXIT), working=False):
                 raise api.HarnessError("Claude Code's terminal input could not be prepared.")
-        await self._until(lambda: self.ended, self.timing.end)
+        await self.history.until(lambda: self.ended, self.timing.end)
         if not self.ended:
             raise api.HarnessError(f"Claude Code did not end within {self.timing.end} seconds")
 

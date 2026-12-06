@@ -46,8 +46,7 @@ read_screen = cast(
 
 
 class EventLog(Protocol):
-    events: list[ConversationEvent]
-    ids: dict[str, int]
+    seen: set[str]
     replies: dict[str, Usage]
     turn: str
     last: str
@@ -57,11 +56,12 @@ class EventLog(Protocol):
     cancelled: set[str]
     questions: set[str]
 
-    def add(self, event: ConversationEvent) -> None: ...
     def take(self, raw: bytes) -> datetime | None: ...
 
 
-Log: Callable[[], EventLog] = runpy.run_path(str(Path(__file__).with_name("events.py")))["Log"]
+Log: Callable[[Callable[[ConversationEvent], None]], EventLog] = runpy.run_path(
+    str(Path(__file__).with_name("events.py"))
+)["Log"]
 
 
 @dataclass
@@ -144,16 +144,19 @@ class Session:
         self.conversation_id = launch.conversation
         self.metadata = str(PurePosixPath(launch.command[2]).with_name("transcript"))
         self.path: str | None = None
-        self.log = Log()
+        self.history = api.HarnessHistory()
+        self.history.publish("idle", datetime.now(UTC))
+        self.reader = api.JsonlReader(place)
+        self.log = Log(self.add)
         self.screen = Screen()
-        self.history = [AgentState("idle", datetime.now(UTC))]
-        self.changed, self.typing = anyio.Event(), anyio.Lock()
+        self.screen_ready = False
+        self.typing = anyio.Lock()
         self.following = anyio.CancelScope()
         self.ended = False
         self.draft: api.WaitingInput | None = None
         self.draft_visible = False
         self.sent: api.WaitingInput | None = None
-        self.input, self.lines = api.InputConfirmation(), 0
+        self.input = api.InputConfirmation()
         self.attempted: set[str] = set()
 
     def publish(self, at: datetime) -> None:
@@ -163,22 +166,15 @@ class Session:
         elif self.log.questions:
             waiting = "question"
         if self.ended:
-            state = AgentState("ended", at)
+            self.history.publish("ended", at)
         elif waiting:
-            state = AgentState("waiting", at, waiting)
+            self.history.publish("waiting", at, waiting)
         elif self.log.working:
-            state = AgentState("working", at)
+            self.history.publish("working", at)
         elif api.asks(self.log.last):
-            state = AgentState("waiting", at, "question")
+            self.history.publish("waiting", at, "question")
         else:
-            state = AgentState("idle", at)
-        previous = self.history[-1]
-        if (state.activity, state.waiting_for) != (previous.activity, previous.waiting_for):
-            self.history.append(
-                AgentState(state.activity, max(at, previous.since), state.waiting_for)
-            )
-        self.changed.set()
-        self.changed = anyio.Event()
+            self.history.publish("idle", at)
 
     async def locate(self) -> str | None:
         if self.path is None:
@@ -188,22 +184,20 @@ class Session:
                     self.path = value
         return self.path
 
-    def take(self, path: str, index: int, line: bytes) -> None:
-        if index < self.lines:
-            return
-        self.lines += 1
-        self.input.read(path, line)
-        before = len(self.log.events)
-        if (at := self.log.take(line)) is not None:
-            if len(self.log.events) > before and self.log.events[before].kind == "person":
-                event = self.log.events[before]
-                self.log.events[before] = replace(event, position=self.input.record)
-                text = event.text.strip()
-                if self.matches(self.sent, text):
-                    self.sent = None
-                elif self.matches(self.draft, text):
-                    self.release_draft()
+    def take(self, path: str, _index: int, line: api.FileLine) -> None:
+        self.input.read(path, line.data, offset=line.offset)
+        if (at := self.log.take(line.data)) is not None:
             self.publish(at)
+
+    def add(self, event: ConversationEvent) -> None:
+        if event.kind == "person":
+            event = replace(event, position=self.input.record)
+            text = event.text.strip()
+            if self.matches(self.sent, text):
+                self.sent = None
+            elif self.matches(self.draft, text):
+                self.release_draft()
+        self.history.add(event)
 
     def matches(self, message: api.WaitingInput | None, text: str) -> bool:
         return (
@@ -218,10 +212,7 @@ class Session:
             while not self.ended:
                 with suppress(api.PlaceError):
                     if (path := await self.locate()) is not None:
-                        index = 0
-                        async for line in self.place.follow(path, from_start=True):
-                            self.take(path, index, line)
-                            index += 1
+                        await self.reader.follow(path, self.take)
                 await anyio.sleep(self.harness.poll)
 
     async def watch(self) -> None:
@@ -235,17 +226,22 @@ class Session:
                     self.ended = True
                     self.publish(datetime.now(UTC))
                     return
-                async with self.typing, self.place.attach(self.terminal) as terminal:
-                    await self.look(terminal)
+                if self.screen_needed():
+                    async with self.typing, self.place.attach(self.terminal) as terminal:
+                        await self.look(terminal)
             await anyio.sleep(self.harness.poll)
 
+    def screen_needed(self) -> bool:
+        return (
+            not self.screen_ready
+            or self.screen.waiting is not None
+            or self.draft is not None
+            or bool(self.log.permissions or self.log.questions)
+        )
+
     async def input_history(self) -> list[ConversationEvent] | None:
-        with suppress(FileNotFoundError):
-            if (path := await self.locate()) is not None:
-                lines = (await self.place.read_file(path)).split(b"\n")[:-1]
-                for index, line in enumerate(lines):
-                    self.take(path, index, line)
-                return list(self.log.events)
+        if (path := await self.locate()) is not None and await self.reader.drain(path, self.take):
+            return self.history.snapshot()
         return None
 
     async def look(self, terminal: api.Attachment, *, confirm_paste: bool = False) -> Screen:
@@ -253,6 +249,8 @@ class Session:
             self.screen = Screen(*read_screen(await terminal.read_joined(), joined=True))
         else:
             self.screen = Screen(*read_screen(await terminal.read()))
+        if self.log.seen and self.screen.draft is not None and not self.screen.working:
+            self.screen_ready = True
         if self.draft is not None and self.screen.draft:
             self.draft_visible = True
         elif self.draft is not None and self.draft_visible and self.screen.draft == "":
@@ -269,7 +267,7 @@ class Session:
         if screen.working or screen.waiting or self.log.permissions or self.log.questions:
             return None
         working = (
-            self.log.working if expected is not None else self.history[-1].activity == "working"
+            self.log.working if expected is not None else self.history.state.activity == "working"
         )
         if working:
             return None
@@ -314,25 +312,14 @@ class Session:
                 self.sent = message
         return "delivered" if sent else None
 
-    async def items[T](self, items: list[T], index: int) -> AsyncIterator[T]:
-        while True:
-            while index < len(items):
-                yield items[index]
-                index += 1
-            if self.ended:
-                return
-            await self.changed.wait()
-
     async def state(self) -> AgentState:
-        return self.history[-1]
+        return self.history.state
 
     def states(self) -> AsyncIterator[AgentState]:
-        return self.items(self.history, len(self.history) - 1)
+        return self.history.states(lambda: self.ended)
 
     def events(self, after: str | None = None) -> AsyncIterator[ConversationEvent]:
-        if after is not None and after not in self.log.ids:
-            raise ValueError(f"there is no event {after} in this conversation")
-        return self.items(self.log.events, 0 if after is None else self.log.ids[after] + 1)
+        return self.history.events(after, lambda: self.ended)
 
     async def usage(self) -> list[Usage]:
         return list(self.log.replies.values())
@@ -397,7 +384,7 @@ class Session:
         await terminal.send(key)
         with anyio.move_on_after(self.harness.confirm):
             while not self.ended and not self.confirmed(key, id, turn):
-                await self.changed.wait()
+                await self.history.wait()
         if not self.confirmed(key, id, turn):
             raise unconfirmed()
 
@@ -410,7 +397,7 @@ class Session:
                 await self.place.end(self.terminal)
             with anyio.move_on_after(self.harness.confirm):
                 while not self.ended:
-                    await self.changed.wait()
+                    await self.history.wait()
             if not self.ended:
                 raise api.HarnessError("GitHub Copilot's terminal end could not be confirmed")
 
