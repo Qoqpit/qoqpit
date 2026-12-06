@@ -3620,6 +3620,36 @@
         "title": "TerminalResize",
         "type": "object"
       },
+      "TerminalResized": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "name": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "place",
+          "name",
+          "width",
+          "height"
+        ],
+        "title": "TerminalResized",
+        "type": "object"
+      },
       "TerminalSize": {
         "additionalProperties": false,
         "properties": {
@@ -6116,6 +6146,13 @@
           "$ref": "#/components/schemas/TerminalChanged"
         },
         "summary": "A terminal was started or ended through the API, or a watched one is gone; whether a terminal's command still runs is read with kernel.terminals.list."
+      },
+      {
+        "name": "kernel.terminals.resized",
+        "payload": {
+          "$ref": "#/components/schemas/TerminalResized"
+        },
+        "summary": "The confirmed new dimensions of a resized terminal."
       },
       {
         "name": "kernel.usage.changed",

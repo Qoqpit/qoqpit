@@ -23,6 +23,7 @@ from coverage import Coverage
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.places import PLACES, Place
 from qoqpit.kernel.ssh_transport import Transport
+from qoqpit.kernel.tmux import TmuxAttachment
 from tests.kernel import free_listener
 
 ALIAS = "qoqpit-test"
@@ -76,8 +77,12 @@ class Computer:
             )
         )
 
-    def client_pids(self) -> set[int]:
-        return {int(pid) for pid in self.tmux("list-clients", "-F", "#{client_pid}").splitlines()}
+    def client_pids(self, target: str | None = None) -> set[int]:
+        scope = ("-t", target) if target is not None else ()
+        return {
+            int(pid)
+            for pid in self.tmux("list-clients", *scope, "-F", "#{client_pid}").splitlines()
+        }
 
     def tmux(self, *args: str, time_limit: float | None = None) -> str:
         tmux = shutil.which("tmux")
@@ -99,67 +104,70 @@ class Computer:
 
 
 class GatedEnter:
-    """Keep the real control client's queue behind a tmux barrier just before Enter."""
+    """Hold the real Enter in tmux's queue after the draft capture has completed."""
 
     def __init__(
         self, remote: Computer, text: str, monkeypatch: pytest.MonkeyPatch, *, drop: bool = False
     ) -> None:
-        self.remote, self.keys = remote, text.encode().hex(" ")
+        self.remote, self.keys, self.drop = remote, text.encode().hex(" "), drop
         self.handle: str | None = None
-        self.gated = False
+        self.target: str | None = None
+        self.channel: str | None = None
+        self.clients: set[int] = set()
         self.enter_written = False
-        self.released_by: str | None = None
-        original = Transport.ask
+        self.reply_read = False
+        request = Transport.ask
+        command = TmuxAttachment._command  # noqa: SLF001 - inject while the sending lock is held
 
         async def ask(transport: Transport, operation: str, *args: object) -> Any:
-            handle = str(args[0]) if operation in {"input", "output", "detach"} else ""
             if operation == "input":
-                command = base64.b64decode(str(args[1])).decode().strip()
-                await self.before_input(handle, command)
-            if self.gated and handle == self.handle and operation == "output":
-                if drop:
-                    transport.process.kill()
-                    await transport.reader
-                else:
-                    await self.release(operation)
-            result = await original(transport, operation, *args)
-            if self.gated and handle == self.handle and operation == "input":
-                self.enter_written = True
-            if self.gated and handle == self.handle and operation == "detach":
-                await self.release(operation)
+                handle, encoded = args
+                line = base64.b64decode(str(encoded)).decode().strip()
+                keys = line.partition(" -H ")[2]
+                if keys == self.keys:
+                    self.handle, self.target = str(handle), line.split()[2]
+                if (
+                    keys == "0d"
+                    and handle == self.handle
+                    and self.channel
+                    and not self.enter_written
+                ):
+                    result = await request(transport, operation, *args)
+                    self.enter_written = True
+                    if self.drop:
+                        transport.process.kill()
+                        await transport.reader
+                    else:
+                        await self.release()
+                    return result
+            return await request(transport, operation, *args)
+
+        async def hold(client: TmuxAttachment, line: str) -> list[bytes]:
+            if (
+                self.target is None
+                or line != f"send-keys -t {self.target} -H 0d"
+                or self.enter_written
+            ):
+                return await command(client, line)
+            target = self.target.removeprefix("=").removesuffix(":")
+            self.clients = await asyncio.to_thread(self.remote.client_pids, target)
+            assert self.clients
+            self.channel = f"test-enter-{self.handle}"
+            await command(client, f"wait-for {self.channel}")
+            try:
+                result = await command(client, line)
+            finally:
+                if not self.enter_written:
+                    await self.release()
+            self.reply_read = True
             return result
 
         monkeypatch.setattr(Transport, "ask", ask)
+        monkeypatch.setattr(TmuxAttachment, "_command", hold)
 
-    async def before_input(self, handle: str, command: str) -> None:
-        keys = command.partition(" -H ")[2]
-        if keys == self.keys:
-            self.handle = handle
-            target = command.split()[2].removeprefix("=").removesuffix(":")
-            commands = f"wait-for -S ready-{handle}; wait-for enter-{handle}"
-            await asyncio.to_thread(
-                self.remote.tmux,
-                "set-hook",
-                "-t",
-                target,
-                "after-send-keys",
-                commands,
-                time_limit=3,
-            )
-        if handle == self.handle and keys == "0d":
-            target = command.split()[2].removeprefix("=").removesuffix(":")
-            await asyncio.to_thread(self.remote.tmux, "wait-for", f"ready-{handle}", time_limit=3)
-            await asyncio.to_thread(
-                self.remote.tmux, "set-hook", "-u", "-t", target, "after-send-keys", time_limit=3
-            )
-            self.gated = True
-
-    async def release(self, operation: str) -> None:
-        self.gated = False
-        self.released_by = operation
-        await asyncio.to_thread(
-            self.remote.tmux, "wait-for", "-S", f"enter-{self.handle}", time_limit=3
-        )
+    async def release(self) -> None:
+        assert self.channel is not None
+        await asyncio.to_thread(self.remote.tmux, "wait-for", "-S", self.channel, time_limit=3)
 
 
 async def wait_for_screen_tail(
@@ -188,13 +196,15 @@ async def wait_for_warmup_stop(
             await asyncio.sleep(0.02)
 
 
-async def release_lost_client(gate: GatedEnter, remote: Computer, time_limit: float) -> None:
+async def wait_for_lost_client(gate: GatedEnter, remote: Computer, time_limit: float) -> None:
+    assert gate.enter_written
+    assert not gate.reply_read
     async with asyncio.timeout(time_limit):
         while True:
-            if not await asyncio.to_thread(remote.client_pids):
+            if gate.clients.isdisjoint(await asyncio.to_thread(remote.client_pids)):
                 break
             await asyncio.sleep(0.02)
-    await gate.release("connection lost")
+    await gate.release()
 
 
 def config(folder: Path, port: int, forced: Path) -> Path:

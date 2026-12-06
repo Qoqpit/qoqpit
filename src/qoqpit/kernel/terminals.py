@@ -7,7 +7,7 @@ import asyncio
 import json
 import logging
 from collections import defaultdict
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Callable, Sequence
 from weakref import WeakValueDictionary
 
 from qoqpit.kernel.api.events import Connection
@@ -24,7 +24,6 @@ from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.place_lifecycle import ManagedPlace
 from qoqpit.kernel.places import (
     PLACES,
-    Attachment,
     InputUncertainError,
     PassiveListing,
     Place,
@@ -37,6 +36,7 @@ from qoqpit.kernel.places import (
     TerminalSpec,
 )
 from qoqpit.kernel.session_logins import CarryLogin, start_with_login
+from qoqpit.kernel.terminal_input import Typist
 from qoqpit.kernel.terminal_order import TerminalInputOrders
 from qoqpit.kernel.terminal_wire import (
     Key,
@@ -49,6 +49,7 @@ from qoqpit.kernel.terminal_wire import (
     TerminalOutput,
     TerminalRef,
     TerminalResize,
+    TerminalResized,
     TerminalSize,
     place_errors,
 )
@@ -64,6 +65,7 @@ SCREEN_LIMIT = 2 << 20
 CHUNK = 64 << 10
 OUTPUT = "kernel.terminals.output"
 CHANGED = "kernel.terminals.changed"
+RESIZED = "kernel.terminals.resized"
 
 
 class Watcher:
@@ -212,73 +214,16 @@ def notification(output: TerminalOutput) -> str:
     return json.dumps({"jsonrpc": "2.0", "method": OUTPUT, "params": params})
 
 
-class Typist:
-    """Types into one terminal and resizes it, one request at a time, in arrival order."""
-
-    def __init__(self, place: Place, name: str) -> None:
-        self.place, self.name = place, name
-        self.lock = asyncio.Lock()
-        self.retired = False
-        self.task: asyncio.Task[None] | None = None
-        self.attachment: asyncio.Future[Attachment] | None = None
-
-    async def _hold(self, ready: asyncio.Future[Attachment]) -> None:
-        try:
-            async with self.place.attach(self.name) as attachment:
-                ready.set_result(attachment)
-                while await attachment.read():
-                    pass
-        except Exception as failure:  # noqa: BLE001 - the request that waits for it gets it
-            if not ready.done():
-                ready.set_exception(failure)
-
-    async def _attached(self) -> Attachment:
-        if self.retired:
-            raise TerminalNotFoundError(self.name)
-        if self.task is None or self.task.done() or self.attachment is None:
-            self.attachment = asyncio.get_running_loop().create_future()
-            self.task = asyncio.create_task(self._hold(self.attachment))
-        return await self.attachment
-
-    async def do(
-        self, action: Callable[[Attachment], Awaitable[None]], *, repeatable: bool
-    ) -> None:
-        """Run `action` on the attachment. Retry once on a new attachment if this one
-        was already detached or the action is repeatable. Unconfirmed input stays uncertain."""
-        async with self.lock:
-            for attempt in range(2):
-                attachment = await self._attached()
-                try:
-                    await action(attachment)
-                except TerminalNotFoundError:
-                    self.close()
-                    if attempt:
-                        raise
-                except OSError as failure:
-                    self.close()
-                    if not repeatable:
-                        raise InputUncertainError(str(failure)) from None
-                    if attempt:
-                        raise
-                else:
-                    return
-
-    def close(self, *, retire: bool = False) -> None:
-        if retire:
-            self.retired = True
-            if self.attachment is not None and not self.attachment.done():
-                self.attachment.set_exception(TerminalNotFoundError(self.name))
-        if self.task is not None:
-            self.task.cancel()
-        self.task = self.attachment = None
-
-
 class Terminals:
     def __init__(
-        self, contributions: Contributions, changed: Callable[[TerminalChanged], object]
+        self,
+        contributions: Contributions,
+        changed: Callable[[TerminalChanged], object],
+        resized: Callable[[TerminalResized], object],
     ) -> None:
         self.contributions, self.changed = contributions, changed
         self.input_orders = TerminalInputOrders()
+        self.resized = resized
         self.watchers: dict[Connection, dict[Key, Watcher]] = {}
         self._watch_order: defaultdict[Connection, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._lifecycle: WeakValueDictionary[Key, asyncio.Lock] = WeakValueDictionary()
@@ -395,7 +340,13 @@ class Terminals:
     async def resize(self, params: TerminalResize) -> None:
         typist = self._typist(TerminalRef(place=params.place, name=params.name))
         with place_errors(params.place, params.name):
-            await typist.do(lambda a: a.resize(params.width, params.height), repeatable=True)
+            actual = await typist.resize(params.width, params.height)
+        if actual is not None:
+            self.resized(
+                TerminalResized(
+                    place=params.place, name=params.name, width=actual.width, height=actual.height
+                )
+            )
 
     async def watch(self, connection: Connection, ref: TerminalRef) -> None:
         place = self.place(ref.place)
@@ -428,6 +379,11 @@ class Terminals:
             TerminalChanged,
             "A terminal was started or ended through the API, or a watched one is gone; "
             "whether a terminal's command still runs is read with kernel.terminals.list.",
+        )
+        kernel.topic(
+            "terminals.resized",
+            TerminalResized,
+            "The confirmed new dimensions of a resized terminal.",
         )
         kernel.notification(
             "terminals.output",

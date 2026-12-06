@@ -3,7 +3,10 @@
 import asyncio
 from collections import deque
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
+
+import anyio
 
 from qoqpit.kernel.places import (
     InputUncertainError,
@@ -56,19 +59,24 @@ class TmuxAttachment:
         self.target = target
         self.pane = b""
         self.pane_dead = False
-        self.screen: bytes | None = None
+        self.screen: TmuxScreen | None = None
         self.ended = False
         self.reading, self.sending = asyncio.Lock(), asyncio.Lock()
         self.block: ControlBlock | None = None
         self.capture_boundary = False
-        self.response: tuple[bytes, list[bytes]] | None = None
-        self.output: deque[bytes] = deque()
+        self.responses: deque[tuple[bytes, list[bytes]]] = deque()
+        self.output: deque[tuple[int, bytes]] = deque()
+        self.position = self.capture_at = self.screen_at = 0
+
+    def _output(self, data: bytes) -> None:
+        self.position += 1
+        self.output.append((self.position, data))
 
     def _block_line(self, block: ControlBlock, line: bytes) -> None:
         marker, _, header = line.partition(b" ")
         if marker in (b"%end", b"%error") and header == block.header:
             if header.endswith(b" 1"):
-                self.response = marker, block.lines
+                self.responses.append((marker, block.lines))
             self.block = None
         else:
             block.lines.append(line)
@@ -89,21 +97,20 @@ class TmuxAttachment:
             header = line.removeprefix(b"%begin ")
             if self.capture_boundary and header.endswith(b" 1"):
                 # tmux queues this guard after the output included by the first capture.
-                self.output.clear()
+                self.capture_at = self.position
                 self.capture_boundary = False
             self.block = ControlBlock(header)
         elif line.startswith(b"%output ") and (data := unescape(line.split(b" ", 2)[2])):
-            self.output.append(data)
+            self._output(data)
 
     async def _reply(self) -> tuple[bytes, list[bytes]]:
-        while self.response is None and not self.ended:
+        while not self.responses and not self.ended:
             async with self.reading:
-                if self.response is None and not self.ended:
+                if not self.responses and not self.ended:
                     await self._receive()
-        if self.response is None:
+        if not self.responses:
             raise TerminalNotFoundError(self.target)
-        reply, self.response = self.response, None
-        return reply
+        return self.responses.popleft()
 
     async def _commands(self, command: str, *more: str) -> list[list[bytes]]:
         if self.ended:
@@ -130,59 +137,86 @@ class TmuxAttachment:
         (reply,) = await self._commands(command)
         return reply
 
-    async def _capture(self, target: str) -> tuple[bytes, bytes]:
+    async def _capture(self, target: str) -> bytes:
         content = await self._command(f"capture-pane -p -e -t {target}")
         cursor = await self._command(
             f"display-message -p -t {target} '#{{cursor_x}} #{{cursor_y}} #{{pane_id}}'"
         )
-        column, row, pane = cursor[0].split()
+        column, row, _ = cursor[0].split()
         x, y = int(column), int(row)
-        screen = b"\x1b[H\x1b[2J" + b"\r\n".join(content) + f"\x1b[{y + 1};{x + 1}H".encode()
-        return screen, pane
+        return b"\x1b[H\x1b[2J" + b"\r\n".join(content) + f"\x1b[{y + 1};{x + 1}H".encode()
 
-    async def begin(self) -> None:
+    async def _snapshot(self, *after: str) -> tuple[int, TmuxScreen]:
         target = self.target
         self.capture_boundary = True
-        history, visible, saved, state_lines, pending, _ = await self._commands(
+        history, visible, saved, state_lines, pending, *_ = await self._commands(
             f"capture-pane -p -e -S -{HISTORY_LINES} -E -1 -t {target}",
             f"capture-pane -p -e -t {target}",
             f"capture-pane -p -e -a -q -t {target}",
             f"display-message -p -t {target} '{SCREEN_FORMAT}'",
             f"capture-pane -p -C -P -t {target}",
-            # A single-pane subscription stops reporting that pane when its PTY closes.
-            f"refresh-client -B '{PANE_DEAD_SUBSCRIPTION}:%*:#{{pane_dead}}'",
+            *after,
         )
         state = PaneState.parse(state_lines[0])
-        self.pane = state.pane
         # With no history tmux clamps -E -1 to the first visible line.
         capture = history + visible if state.has_history else visible
-        self.screen = TmuxScreen(capture, saved, state, unescape(b"\n".join(pending)))
+        screen = TmuxScreen(capture, saved, state, unescape(b"\n".join(pending)))
+        return self.capture_at, screen
+
+    async def begin(self) -> None:
+        # A single-pane subscription stops reporting that pane when its PTY closes.
+        self.screen_at, self.screen = await self._snapshot(
+            f"refresh-client -B '{PANE_DEAD_SUBSCRIPTION}:%*:#{{pane_dead}}'",
+        )
+        self.pane = self.screen.state.pane
+        while self.output and self.output[0][0] <= self.screen_at:
+            self.output.popleft()
 
     async def _finish_pane(self) -> None:
         async with self.sending:
             if self.ended:
                 return
             try:
-                screen, _ = await self._capture(self.pane.decode())
+                screen = await self._capture(self.pane.decode())
             except (TerminalNotFoundError, TmuxError, TimeoutError):
                 pass
             else:
                 # tmux can omit queued control output after the pane's PTY closes.
-                self.output.append(TerminalRepaint(b"\x1b[?6l\x1b[r\x1b[0m" + screen))
+                self._output(TerminalRepaint(b"\x1b[?6l\x1b[r\x1b[0m" + screen))
             finally:
                 self.ended = True
 
     async def read(self) -> bytes:
+        _, output = await self.read_output()
+        return output
+
+    async def read_output(self) -> tuple[int, bytes]:
         if self.screen is not None:
             screen, self.screen = self.screen, None
-            return screen
+            return self.screen_at, screen
         while not (self.output or self.ended or self.pane_dead):
             async with self.reading:
                 if not (self.output or self.ended or self.pane_dead):
                     await self._receive()
         if not self.output and self.pane_dead and not self.ended:
             await self._finish_pane()
-        return self.output.popleft() if self.output else b""
+        return self.output.popleft() if self.output else (self.position, b"")
+
+    async def capture(self) -> tuple[int, TmuxScreen]:
+        """A fresh screen and its position in the output, without consuming that output."""
+        async with self.sending:
+            snapshot = asyncio.create_task(self._snapshot())
+            try:
+                return await asyncio.shield(snapshot)
+            except asyncio.CancelledError:
+                # Drain the capture replies before another viewer sends its command.
+                with anyio.CancelScope(shield=True):
+                    while not snapshot.done():
+                        with suppress(asyncio.CancelledError):
+                            await asyncio.wait((snapshot,))
+                if not snapshot.cancelled():
+                    snapshot.exception()
+                raise
 
     async def read_joined(self) -> bytes:
         async with self.sending:

@@ -112,6 +112,11 @@ class TerminalSize(ApiModel):
     height: int
 
 
+class TerminalResized(TerminalRef):
+    width: int
+    height: int
+
+
 class TerminalOutput(ApiModel):
     place: str
     name: str

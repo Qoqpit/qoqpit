@@ -45,6 +45,7 @@ from qoqpit.plugin_api import (
     PlaceState,
     PlaceUnreachableError,
     Plugin,
+    SharedTmux,
     TerminalExistsError,
     TerminalInfo,
     TerminalNotFoundError,
@@ -187,6 +188,7 @@ class LocalPlace:
         self.folder = folder
         """The plugin's folder of the data directory: the tmux socket and the launches."""
         self._folder_made = False
+        self.terminal_clients = SharedTmux(self, self._open_control)
 
     @property
     def id(self) -> str:
@@ -281,38 +283,36 @@ class LocalPlace:
         return sorted(terminals, key=lambda terminal: terminal.name)
 
     def attach(self, name: str) -> AbstractAsyncContextManager[Attachment]:
-        @asynccontextmanager
-        async def attached() -> AsyncIterator[Attachment]:
-            if name not in [terminal.name for terminal in await self.terminals()]:
-                raise TerminalNotFoundError(name)
-            process = await start_command(
-                spawn_command(
-                    *TMUX,
-                    *("-C", "attach-session", "-t", f"={name}"),
-                    cwd=await self._folder(),
-                    stdin=asyncio.subprocess.PIPE,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.DEVNULL,
-                    env=environment(),
-                    limit=1 << 24,
-                )
+        return self.terminal_clients.attach(name)
+
+    @asynccontextmanager
+    async def _open_control(self, name: str) -> AsyncIterator[TmuxAttachment]:
+        process = await start_command(
+            spawn_command(
+                *TMUX,
+                *("-C", "attach-session", "-t", f"={name}"),
+                cwd=await self._folder(),
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+                env=environment(),
+                limit=1 << 24,
             )
-            stdin, stdout = process.stdin, process.stdout
-            if stdin is None or stdout is None:
-                raise ValueError("a control client needs its stdin and stdout piped")
+        )
+        stdin, stdout = process.stdin, process.stdout
+        if stdin is None or stdout is None:
+            raise ValueError("a control client needs its stdin and stdout piped")
 
-            async def write(data: bytes) -> None:
-                stdin.write(data)
-                await stdin.drain()
+        async def write(data: bytes) -> None:
+            stdin.write(data)
+            await stdin.drain()
 
-            attachment = TmuxAttachment(stdout.readline, write, f"={name}:")
-            try:
-                await attachment.begin()
-                yield attachment
-            finally:
-                await close_attachment(process)
-
-        return attached()
+        attachment = TmuxAttachment(stdout.readline, write, f"={name}:")
+        try:
+            await attachment.begin()
+            yield attachment
+        finally:
+            await close_attachment(process)
 
     async def end(self, name: str) -> None:
         try:
@@ -451,4 +451,6 @@ def _read_from(
 
 
 def setup(plugin: Plugin) -> None:
-    plugin.contribute(PLACES, LocalPlace(plugin.data))
+    place = LocalPlace(plugin.data)
+    plugin.contribute(PLACES, place)
+    plugin.on_close(place.terminal_clients.close)

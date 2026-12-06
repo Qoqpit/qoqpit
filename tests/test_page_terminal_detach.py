@@ -179,7 +179,7 @@ def test_detaching_tmux_clients_keeps_the_terminal_view_and_input(
     pane = machine.tmux("display-message", "-p", "-t", f"{target}:", "#{pane_pid}")
     assert pane.isdigit()
     clients = machine.tmux("list-clients", "-t", target, "-F", "#{client_pid}").splitlines()
-    assert len(clients) >= 2
+    assert len(clients) == 1
     with websocket.expect_event("framereceived", terminal_lifecycle, timeout=8000) as recovery:
         machine.tmux("detach-client", "-s", target)
     output = json.loads(recovery.value)["params"]

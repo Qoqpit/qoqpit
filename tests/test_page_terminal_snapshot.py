@@ -32,6 +32,8 @@ while keys := os.read(0, 256):
             if received.endswith(b'!'):
                 break
         os.write(1, b'\r\nReplies ' + received[:-1].hex().encode())
+        os.write(1, b'\r\nAfter CPR 01234')
+        os.write(1, b'56789\r\nEnd of output')
     else:
         os.write(1, b'\r\nKey ' + keys.hex().encode())
 """
@@ -96,4 +98,6 @@ def test_a_view_opened_during_a_split_query_keeps_its_suffix_out_of_the_screen(
         second.page.keyboard.type("!")
         for opened in (first, second):
             screen(opened.page).to_contain_text("Replies 1b5b333b37521b5b313b3252")
+            screen(opened.page).to_contain_text("After CPR 0123456789")
+            screen(opened.page).to_contain_text("End of output")
             opened.close()

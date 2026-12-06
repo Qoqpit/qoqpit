@@ -53,7 +53,7 @@ from qoqpit.kernel.sessions import CHANGED as SESSIONS_CHANGED
 from qoqpit.kernel.sessions import REMOVED as SESSION_REMOVED
 from qoqpit.kernel.sessions import Sessions
 from qoqpit.kernel.settings import Device, SettingChanged, SettingInfo, Settings
-from qoqpit.kernel.terminals import CHANGED, Terminals
+from qoqpit.kernel.terminals import CHANGED, RESIZED, Terminals
 from qoqpit.kernel.usage import UsageBook
 from qoqpit.kernel.usage_methods import declare as declare_usage
 from qoqpit.kernel.usage_methods import prices
@@ -178,7 +178,9 @@ class Kernel:
         )
         kinds = SessionKinds(data, self.agent_kinds, self.data_writer)
         self.terminals = Terminals(
-            self.contributions, lambda change: self.events.publish(CHANGED, change)
+            self.contributions,
+            lambda change: self.events.publish(CHANGED, change),
+            lambda size: self.events.publish(RESIZED, size),
         )
         self.sessions = Sessions(
             data,

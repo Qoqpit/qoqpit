@@ -83,6 +83,7 @@ from qoqpit.kernel.terminal_typing import (
     typed_text,
 )
 from qoqpit.kernel.tmux import TmuxAttachment, TmuxError
+from qoqpit.kernel.tmux_shared import SharedTmux
 from qoqpit.remote.agent_text import asks
 
 __all__ = [
@@ -147,6 +148,7 @@ __all__ = [
     "SecretPlace",
     "SessionEndedError",
     "Setting",
+    "SharedTmux",
     "SourceCheck",
     "SourceLaunch",
     "SshEndpoint",

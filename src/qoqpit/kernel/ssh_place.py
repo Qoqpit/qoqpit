@@ -32,12 +32,12 @@ from qoqpit.kernel.places import (
     PlaceState,
     PlaceUnreachableError,
     TerminalInfo,
-    TerminalNotFoundError,
     TerminalSpec,
     launch_files,
 )
 from qoqpit.kernel.ssh_transport import Control, Transport
 from qoqpit.kernel.tmux import TmuxAttachment
+from qoqpit.kernel.tmux_shared import SharedTmux
 
 CONNECT = 4
 RETRY = 0.5
@@ -78,54 +78,6 @@ BOOT = (
 )
 
 
-class SshAttachment:
-    def __init__(self, place: "SshPlace", name: str) -> None:
-        self.place, self.name = place, name
-        self.control: Control | None = None
-        self.client: TmuxAttachment | None = None
-        self.lock = asyncio.Lock()
-
-    async def open(self) -> TmuxAttachment:
-        async with self.lock:
-            active = self.control is not None and self.control.transport.failure is None
-            if active and self.client is not None:
-                return self.client
-            transport = await self.place.connect()
-            control = Control(transport, uuid4().hex)
-            client = TmuxAttachment(control.readline, control.write, f"={self.name}:")
-            try:
-                await transport.ask("attach", control.handle, self.name)
-                await client.begin()
-            except BaseException:
-                await control.close()
-                raise
-            self.control, self.client = control, client
-            return client
-
-    async def read(self) -> bytes:
-        while not self.place.closed:
-            try:
-                return await (await self.open()).read()
-            except PlaceUnreachableError:
-                await asyncio.sleep(RETRY)
-            except TerminalNotFoundError:
-                return b""
-        return b""
-
-    async def read_joined(self) -> bytes:
-        return await (await self.open()).read_joined()
-
-    async def send(self, data: bytes) -> None:
-        await (await self.open()).send(data)
-
-    async def resize(self, width: int, height: int) -> None:
-        await (await self.open()).resize(width, height)
-
-    async def close(self) -> None:
-        if self.control is not None:
-            await self.control.close()
-
-
 @dataclass(frozen=True)
 class SshEndpoint:
     id: str
@@ -162,6 +114,7 @@ class SshPlace:
         self._activity = asyncio.Event()
         self._idle_closing = False
         self._known: dict[str, TerminalInfo] = {}
+        self.terminal_clients = SharedTmux(self, self._open_control)
 
     @property
     def id(self) -> str:
@@ -315,7 +268,10 @@ class SshPlace:
         await asyncio.shield(self._shutdown)
 
     async def _finish_close(self) -> None:
-        await self.disconnect()
+        try:
+            await self.terminal_clients.close()
+        finally:
+            await self.disconnect()
         if self.monitor is not None:
             await self.monitor
 
@@ -403,15 +359,23 @@ class SshPlace:
         return found
 
     @asynccontextmanager
+    async def _open_control(self, name: str) -> AsyncIterator[TmuxAttachment]:
+        transport = await self.connect()
+        control = Control(transport, uuid4().hex)
+        client = TmuxAttachment(control.readline, control.write, f"={name}:")
+        try:
+            await transport.ask("attach", control.handle, name)
+            await client.begin()
+            yield client
+        finally:
+            await control.close()
+
+    @asynccontextmanager
     async def _attach(self, name: str) -> AsyncIterator[Attachment]:
         launch_files(name, {}, ())
-        attachment = SshAttachment(self, name)
         with self._using():
-            try:
-                await attachment.open()
-                yield attachment
-            finally:
-                await attachment.close()
+            async with self.terminal_clients.attach(name) as view:
+                yield view
 
     def attach(self, name: str) -> AbstractAsyncContextManager[Attachment]:
         return self._attach(name)

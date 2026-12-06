@@ -1,7 +1,8 @@
 """Broker messages when the recipient restarts inside the same kernel."""
 
 import json
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,7 +11,13 @@ import anyio
 import pytest
 
 from qoqpit.kernel.message_records import message_launch
-from qoqpit.kernel.places import CommandResult, InputUncertainError, TerminalInfo, TerminalSpec
+from qoqpit.kernel.places import (
+    Attachment,
+    CommandResult,
+    InputUncertainError,
+    TerminalInfo,
+    TerminalSpec,
+)
 from qoqpit.kernel.tmux import TmuxAttachment
 from tests.claude_stand_in import DRAFT_FIXTURE
 from tests.codex_stand_in import PASTE
@@ -430,7 +437,7 @@ async def test_a_deferred_enter_that_loses_its_reply_leaves_one_offer_for_resume
         id, terminal, conversation = await warmed_recipient(host, monkeypatch, "codex")
         keys: list[bytes] = []
         repaint, read_twice, lost = (anyio.Event() for _ in range(3))
-        send, read, hidden = TmuxAttachment.send, TmuxAttachment.read, 0
+        send, attach, hidden = TmuxAttachment.send, host.place.attach, 0
 
         async def watch(client: TmuxAttachment, data: bytes) -> None:
             if client.target == f"={terminal}:":
@@ -440,19 +447,31 @@ async def test_a_deferred_enter_that_loses_its_reply_leaves_one_offer_for_resume
                     raise InputUncertainError("the deferred Enter reply was lost")
             await send(client, data)
 
-        async def missed_redraw(client: TmuxAttachment) -> bytes:
-            nonlocal hidden
-            screen = await read(client)
-            if client.target == f"={terminal}:" and keys and not repaint.is_set():
-                hidden += 1
-                if hidden == 2:
-                    read_twice.set()
-                return b""
-            return screen
-
         with monkeypatch.context() as transport:
+
+            @asynccontextmanager
+            async def attach_with_missed_redraw(name: str) -> AsyncIterator[Attachment]:
+                async with attach(name) as client:
+                    read = client.read
+
+                    async def missed_redraw() -> bytes:
+                        nonlocal hidden
+                        screen = await read()
+                        if name == terminal and keys and not repaint.is_set():
+                            if hidden < 2:
+                                hidden += 1
+                                if hidden == 2:
+                                    read_twice.set()
+                                return b""
+                            await repaint.wait()
+                        return screen
+
+                    with transport.context() as view:
+                        view.setattr(client, "read", missed_redraw)
+                        yield client
+
             transport.setattr(TmuxAttachment, "send", watch)
-            transport.setattr(TmuxAttachment, "read", missed_redraw)
+            transport.setattr(host.place, "attach", attach_with_missed_redraw)
             await call(
                 kernel,
                 "kernel.messages.send",

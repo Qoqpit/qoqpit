@@ -37,8 +37,8 @@ from tests.ssh_place import (
     computer,
     connected,
     force_shell,
-    release_lost_client,
     script,
+    wait_for_lost_client,
     wait_for_screen_tail,
     wait_for_warmup_stop,
 )
@@ -215,7 +215,7 @@ async def test_three_terminals_two_conversations_share_one_connection_across_a_d
             await view.send("terminal to zachował\r".encode())
             await read_until(view, "terminal to zachował")
         await exercise_reconnect(kernel, place, remote, sessions)
-    assert gate.released_by == "output"
+    assert gate.reply_read
     assert remote.connections() == 0
     assert remote.client_pids() == set()
 
@@ -282,7 +282,7 @@ async def test_a_deferred_enter_without_confirmation_reports_one_notice(
                             break
                         await asyncio.sleep(0.02)
                 assert gate.enter_written
-                await release_lost_client(gate, remote, WAIT)
+                await wait_for_lost_client(gate, remote, WAIT)
         assert [event["text"] for event in chat["waiting"]] == [first, second, third]
         [notice] = notices
         assert notice["sender"] == {"kind": "kernel", "session": None}
@@ -307,7 +307,7 @@ async def lose_enter(
             await kernel.call("kernel.sessions.send", {"id": id, "text": text})
         assert uncertain.value.code == INPUT_UNCERTAIN
         assert gate.enter_written
-        await release_lost_client(gate, remote, WAIT)
+        await wait_for_lost_client(gate, remote, WAIT)
 
 
 async def drop_during_drain(
