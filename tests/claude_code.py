@@ -15,6 +15,7 @@ import anyio
 
 from qoqpit.kernel.harnesses import Harness, Running, Usage
 from qoqpit.kernel.plugins import BUILT_IN
+from qoqpit.plugin_api import asks
 from qoqpit.testing.fake_harness import (
     Asks,
     AsksPermission,
@@ -98,7 +99,7 @@ class ClaudeDriver:
             "hook_event_name": name,
             **fields,
         }
-        line = json.dumps(HOOK.line(event)).encode() + b"\n"
+        line = json.dumps(HOOK.line(event, asks)).encode() + b"\n"
         self.place.append_file(state_file(self.running), line)
 
     def entry(self, kind: str, **fields: Any) -> None:

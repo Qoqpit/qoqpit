@@ -3,13 +3,17 @@
 import json
 import shlex
 from contextlib import suppress
+from inspect import getfile
 from pathlib import Path
 from typing import Any
 
-from qoqpit.plugin_api import Place
+from qoqpit.plugin_api import Place, asks
 
 HOOK, SETTINGS, STATE = "hook.py", "settings.json", "state.jsonl"
-HOOK_SOURCE = (Path(__file__).parent / HOOK).read_bytes()
+HOOK_SOURCES = {
+    HOOK: Path(__file__).with_name(HOOK).read_bytes(),
+    "agent_text.py": Path(getfile(asks)).read_bytes(),
+}
 HOOKED = "SessionStart UserPromptSubmit PreToolUse PermissionRequest Stop StopFailure SessionEnd"
 
 

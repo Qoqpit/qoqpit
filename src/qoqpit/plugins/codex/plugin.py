@@ -36,7 +36,6 @@ TOOLS: dict[str, str] = ROLLOUT["TOOLS"]
 parse: Callable[[bytes], dict[str, Any]] = ROLLOUT["parse"]
 moment: Callable[[object], datetime] = ROLLOUT["moment"]
 words: Callable[[object], str] = ROLLOUT["words"]
-asks: Callable[[object], bool] = ROLLOUT["asks"]
 tool_input: Callable[[str, dict[str, Any]], str] = ROLLOUT["tool_input"]
 output_of: Callable[[object], str] = ROLLOUT["output_of"]
 State = tuple[Activity, WaitingFor | None]
@@ -127,6 +126,7 @@ class CodexSession:
         self.place, self.terminal, self.timing = place, running.terminal, timing
         self.conversation_id = running.launch.conversation
         self.rollout: str | None = None
+        self.old_bytes = 0
         self.taken, self.ids, self.replies = dict[str, int](), dict[str, int](), dict[str, Usage]()
         self.events_, self.pending = list[ConversationEvent](), list[ConversationEvent]()
         self.history, self.failed = [AgentState("idle", datetime.now(UTC))], set[object]()
@@ -190,13 +190,13 @@ class CodexSession:
         found = await self.place.run(["python3", "-I", "-c", FIND, str(self.pid)], self.timing.find)
         if found.exit_code != 0 or found.timed_out:
             return
-        paths = found.stdout.decode(errors="replace").splitlines()
-        if len(paths) == 1:
-            self._use_rollout(paths[0])
+        with suppress(ValueError, TypeError):
+            path, earlier = json.loads(found.stdout)
+            self._use_rollout(path, earlier)
 
-    def _use_rollout(self, path: str) -> None:
+    def _use_rollout(self, path: str, earlier: int) -> None:
         if path != self.rollout:
-            self.rollout = path
+            self.rollout, self.old_bytes = path, earlier
             self.conversation_id = PurePosixPath(path).stem[-36:]
             self.following.cancel()
             self._wake()
@@ -243,25 +243,26 @@ class CodexSession:
             index = self.taken.get(path, 0)
             self.taken[path] = index + 1
             self.input.read(path, line)
-            self._entry(f"{name}:{index}", parse(line))
+            activity: Activity = "idle" if self.input.offsets[path] <= self.old_bytes else "working"
+            self._entry(f"{name}:{index}", parse(line), activity)
         self.heard = datetime.now(UTC)
         self._wake()
 
-    def _entry(self, id: str, entry: dict[str, Any]) -> None:
+    def _entry(self, id: str, entry: dict[str, Any], activity: Activity) -> None:
         payload = entry.get("payload")
         if not isinstance(payload, dict):
             return
         at, kind = moment(entry.get("timestamp")), payload.get("type")
         match entry.get("type"), kind:
             case "event_msg", "task_started":
-                self._publish(at, ("working", None))
+                self._publish(at, (activity, None))
             case "event_msg", "task_complete":
                 self._finish(id, payload, at)
             case "event_msg", "turn_aborted":
                 self._flush(None)
                 self._publish(at, ("idle", None))
             case "event_msg", "item_completed" if isinstance(payload.get("item"), dict):
-                self._item(id, payload["item"], at)
+                self._item(id, payload["item"], at, activity)
             case "response_item", str() if kind in TOOLS:
                 self._call(id, kind, payload, at)
             case "response_item", str() if kind in RESULTS:
@@ -282,13 +283,13 @@ class CodexSession:
             self._add(replace(event, reply=reply))
         self.pending.clear()
 
-    def _item(self, id: str, item: dict[str, Any], at: datetime) -> None:
+    def _item(self, id: str, item: dict[str, Any], at: datetime, activity: Activity) -> None:
         if item.get("status") == "failed":
             self.failed.add(item.get("id"))
         if item.get("type") == "UserMessage" and (text := words(item.get("content")).strip()):
             self._flush(None)
             self._add(ConversationEvent(id, "person", at, text, position=self.input.record))
-            self._publish(at, ("working", None))
+            self._publish(at, (activity, None))
         elif item.get("type") == "AgentMessage" and (text := words(item.get("content"))):
             self.pending.append(ConversationEvent(id, "assistant", at, text))
 
@@ -326,7 +327,7 @@ class CodexSession:
         reason = str(error.get("message") or "").strip() if isinstance(error, dict) else ""
         if reason:
             self._add(ConversationEvent(id, "assistant", at, reason))
-        waiting = reason or asks(payload.get("last_agent_message"))
+        waiting = reason or api.asks(payload.get("last_agent_message"))
         self._publish(at, ("waiting", "question") if waiting else ("idle", None))
 
     async def _end(self) -> None:
@@ -354,9 +355,9 @@ class CodexSession:
                     return self.conversation_id is None and self.input.mark(
                         api.FileBoundary(None), typed_text(text).strip()
                     )
-                path, device, inode, size, opened = source
+                path, device, inode, size, opened, earlier = source
                 if opened:
-                    self._use_rollout(path)
+                    self._use_rollout(path, earlier)
                 return self.input.mark(
                     api.FileBoundary(path, (device, inode), size), typed_text(text).strip()
                 )

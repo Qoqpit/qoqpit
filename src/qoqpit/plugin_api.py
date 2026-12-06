@@ -68,6 +68,7 @@ from qoqpit.kernel.screens import SCREENS, Screen
 from qoqpit.kernel.settings import Setting
 from qoqpit.kernel.ssh_place import SSH_OPTIONS, SshEndpoint, SshPlace, ssh_identity, ssh_worker
 from qoqpit.kernel.tmux import TmuxAttachment, TmuxError
+from qoqpit.remote.agent_text import asks
 
 __all__ = [
     "AGENT_KINDS",
@@ -137,6 +138,7 @@ __all__ = [
     "WaitingFor",
     "WaitingInput",
     "WaitingInputSession",
+    "asks",
     "file_boundary",
     "launch_files",
     "ssh_identity",

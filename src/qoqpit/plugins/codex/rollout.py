@@ -26,11 +26,6 @@ def words(content: object) -> str:
     return "\n".join(texts)
 
 
-def asks(last: object) -> bool:
-    """Whether the agent's last words are a question to the person."""
-    return isinstance(last, str) and last.rstrip().rstrip("*_`)\"'»").endswith("?")
-
-
 def tool_input(kind: str, payload: dict[str, Any]) -> str:
     value = payload.get(TOOLS[kind])
     if isinstance(value, str):

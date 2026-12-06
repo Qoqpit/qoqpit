@@ -158,6 +158,29 @@ async def test_a_timed_out_read_holds_the_message_until_it_can_be_typed_once(
     await place.end("s1")
 
 
+async def test_a_resumed_process_does_not_keep_the_turn_that_was_cut_short(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("QOQPIT_FIXTURE_OPEN_ON_RESUME", "1")
+    harness, place = codex(check=0.1, find=FIND_TIMEOUT), await kernel_place(machine.data)
+    running = await started(harness, place, LaunchRequest("s1", str(machine.work)))
+    async with harness.open(running, place) as session:
+        assert await session.send("work on the report") == "delivered"
+        await until(session, "working")
+        conversation = await session.conversation()
+        assert conversation is not None
+        await place.end("s1")
+
+    request = LaunchRequest("s2", str(machine.work), resume=conversation)
+    resumed = await started(harness, place, request)
+    async with harness.open(resumed, place) as session:
+        assert [event.text for event in await take(session.events(), 1)] == ["work on the report"]
+        assert (await session.state()).activity == "idle"
+        assert await session.send("work on the next report") == "delivered"
+        await until(session, "working")
+    await place.end("s2")
+
+
 @pytest.mark.parametrize("question", ["trust", "sign-in"])
 async def test_a_start_up_question_waits_for_the_person_and_nothing_answers_it(
     machine: Machine, question: str

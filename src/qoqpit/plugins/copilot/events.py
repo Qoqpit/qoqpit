@@ -8,6 +8,7 @@ from typing import Any
 from qoqpit.plugin_api import ConversationEvent, Usage
 
 FORM_TOOLS = {"ask_user", "exit_plan_mode"}
+MAIN = ("", "")
 
 
 def obj(value: object) -> dict[str, Any]:
@@ -43,7 +44,7 @@ class Log:
         self.replies: dict[str, Usage] = {}
         self.turn, self.last, self.abort = "", "", ""
         self.working = False
-        self.permissions: set[str] = set()
+        self.permissions: dict[str, tuple[str, str]] = {}
         self.cancelled: set[str] = set()
         self.questions: set[str] = set()
 
@@ -60,6 +61,8 @@ class Log:
         data = obj(entry.get("data"))
         if kind == "session.usage_record":
             self.usage(id, at, obj(data.get("usage")))
+        owner = (string(entry.get("agentId")), string(data.get("parentToolCallId")))
+        self.permission(kind, data, owner)
         if entry.get("agentId") or data.get("parentToolCallId"):
             return at
         self.activity(id, kind, data)
@@ -76,26 +79,34 @@ class Log:
                 id, model, max(0, total - read - written), written, read, output, at
             )
 
+    def permission(self, kind: object, data: dict[str, Any], owner: tuple[str, str]) -> None:
+        match kind:
+            case "permission.requested" if request := string(data.get("requestId")):
+                self.permissions[request] = owner
+            case "permission.completed" if request := string(data.get("requestId")):
+                self.permissions.pop(request, None)
+                if obj(data.get("result")).get("kind") == "cancelled":
+                    self.cancelled.add(request)
+            case "subagent.completed" | "subagent.failed":
+                agent, call = owner[0], string(data.get("toolCallId"))
+                for request, (child, parent) in list(self.permissions.items()):
+                    if (child and child == agent) or (parent and parent == call):
+                        del self.permissions[request]
+
     def activity(self, id: str, kind: object, data: dict[str, Any]) -> None:
         match kind:
             case "assistant.turn_start" | "user.message":
                 self.turn, self.last, self.working = id, "", True
-            case (
-                "assistant.turn_end"
-                | "assistant.idle"
-                | "session.idle"
-                | "session.resume"
-                | "session.shutdown"
-            ):
+            case "session.resume" | "session.shutdown":
                 self.working = False
                 self.questions.clear()
                 self.permissions.clear()
-            case "permission.requested" if request := string(data.get("requestId")):
-                self.permissions.add(request)
-            case "permission.completed" if request := string(data.get("requestId")):
-                self.permissions.discard(request)
-                if obj(data.get("result")).get("kind") == "cancelled":
-                    self.cancelled.add(request)
+            case "assistant.turn_end" | "assistant.idle" | "session.idle":
+                self.working = False
+                self.questions.clear()
+                self.permissions = {
+                    id: owner for id, owner in self.permissions.items() if owner != MAIN
+                }
             case "abort" if data.get("reason") == "user_initiated":
                 self.abort = self.turn
             case "human_response.recorded" | "tool.execution_complete":

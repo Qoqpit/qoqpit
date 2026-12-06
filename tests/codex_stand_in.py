@@ -226,6 +226,8 @@ class StandIn:
             show("  enter continue · esc back · ^c quit")
             os.read(0, 1)
             return
+        if self.resumed and os.environ.get("QOQPIT_FIXTURE_OPEN_ON_RESUME"):
+            self.file = self.open()
         self.composer(f"  >_ Codex stand-in ({self.model})")
         for text in self.keys():
             if text is None:

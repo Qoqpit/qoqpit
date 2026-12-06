@@ -3,12 +3,12 @@ events and its transcript, and what only Claude Code does."""
 
 import json
 import re
-import subprocess
 import sys
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
+import anyio
 import pytest
 
 from qoqpit.kernel.core import Kernel
@@ -23,13 +23,14 @@ from qoqpit.kernel.harnesses import (
     Usage,
 )
 from qoqpit.kernel.places import CommandResult, Place
+from qoqpit.plugin_api import asks
 from qoqpit.testing.fake_harness import AsksPermission, Calls, Ends, Finishes, Returns, Says, Takes
-from qoqpit.testing.harnesses import Drive, HarnessContract, take, to_the_end, until
+from qoqpit.testing.harnesses import Drive, take, to_the_end, until
 from qoqpit.testing.places import FakePlace
 from tests import claude_stand_in as claude_fixture
+from tests.builtin_harnesses import BuiltInHarnessContract
 from tests.claude_code import (
     CONFIGURATION,
-    FOLDER,
     HOOK,
     ClaudeDriver,
     claude_code,
@@ -53,7 +54,7 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
-class TestClaudeCode(HarnessContract):
+class TestClaudeCode(BuiltInHarnessContract):
     @pytest.fixture
     def harness(self) -> Harness:
         return claude_code()
@@ -396,18 +397,21 @@ async def test_a_session_it_did_not_launch_is_refused() -> None:
 def test_the_hook_reports_the_state_of_each_event(
     event: dict[str, str], state: list[str | None] | None
 ) -> None:
-    assert HOOK.line(event | {"session_id": "c1"})["state"] == state
+    assert HOOK.line(event | {"session_id": "c1"}, asks)["state"] == state
 
 
-def test_the_hook_writes_one_line_beside_itself_and_prints_nothing(tmp_path: Path) -> None:
-    hook = tmp_path / "hook.py"
-    hook.write_bytes((FOLDER / "hook.py").read_bytes())
+async def test_the_hook_writes_one_line_beside_itself_and_prints_nothing(tmp_path: Path) -> None:
+    place = FakePlace()
+    await claude_code().launch(LaunchRequest("one", "/work"), place)
+    for name in ("hook.py", "agent_text.py"):
+        (tmp_path / name).write_bytes(await place.read_file(f"{FakePlace.LAUNCHES}/one/{name}"))
     event = {"hook_event_name": "Stop", "session_id": "c1", "transcript_path": "/t.jsonl"}
-    event["last_assistant_message"] = "Done."
+    event["last_assistant_message"] = "„Który test?”"
 
     runs = [
-        subprocess.run(
-            [sys.executable, "-I", str(hook)], input=data, capture_output=True, check=True
+        await anyio.run_process(
+            [sys.executable, "-I", str(tmp_path / "hook.py")],
+            input=data,
         )
         for data in (json.dumps(event).encode(), b"not json", b"[]")
     ]
@@ -419,7 +423,7 @@ def test_the_hook_writes_one_line_beside_itself_and_prints_nothing(tmp_path: Pat
         "event": "Stop",
         "conversation": "c1",
         "transcript": "/t.jsonl",
-        "state": ["idle", None],
+        "state": ["waiting", "question"],
     }
 
 

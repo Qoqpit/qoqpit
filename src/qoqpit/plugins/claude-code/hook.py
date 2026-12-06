@@ -7,8 +7,10 @@ nothing, since Claude Code gives the agent what some hooks print.
 """
 
 import json
+import runpy
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -18,12 +20,7 @@ GOING_ON = frozenset({"clear", "resume"})
 """Why a conversation ends while the program goes on with another (`/clear`, `/resume`)."""
 
 
-def asks(last: object) -> bool:
-    """Whether the agent's last words are a question to the person."""
-    return isinstance(last, str) and last.rstrip().rstrip("*_`)\"'»").endswith("?")
-
-
-def reported(event: dict[str, Any]) -> list[str | None] | None:
+def reported(event: dict[str, Any], asks: Callable[[object], bool]) -> list[str | None] | None:
     """The state an event reports, as its activity and what it waits for, if any."""
     asking = event.get("tool_name") in ASKING
     question: list[str | None] = ["waiting", "question"]
@@ -39,22 +36,23 @@ def reported(event: dict[str, Any]) -> list[str | None] | None:
     return states.get(event.get("hook_event_name", ""))
 
 
-def line(event: dict[str, Any]) -> dict[str, Any]:
+def line(event: dict[str, Any], asks: Callable[[object], bool]) -> dict[str, Any]:
     """What the plugin reads of an event."""
     return {
         "at": time.time(),
         "event": event.get("hook_event_name"),
         "conversation": event.get("session_id"),
         "transcript": event.get("transcript_path"),
-        "state": reported(event),
+        "state": reported(event, asks),
     }
 
 
 def main() -> None:
     try:
+        asks = runpy.run_path(str(Path(__file__).with_name("agent_text.py")))["asks"]
         event = json.load(sys.stdin)
         with (Path(__file__).parent / "state.jsonl").open("a", encoding="utf-8") as state:
-            state.write(json.dumps(line(event)) + "\n")
+            state.write(json.dumps(line(event, asks)) + "\n")
     except (ValueError, AttributeError, OSError):
         return
 

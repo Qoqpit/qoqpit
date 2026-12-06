@@ -27,10 +27,6 @@ WRAPPER_COMMAND = ("python3", "-I")
 PASTE_WAIT = 0.3
 
 
-def asks(text: str) -> bool:
-    return text.rstrip().rstrip("*_`)\"'»").endswith("?")
-
-
 class Screen(NamedTuple):
     draft: str | None = None
     working: bool = False
@@ -52,7 +48,7 @@ class EventLog(Protocol):
     last: str
     abort: str
     working: bool
-    permissions: set[str]
+    permissions: dict[str, tuple[str, str]]
     cancelled: set[str]
     questions: set[str]
 
@@ -167,7 +163,7 @@ class Session:
             state = AgentState("waiting", at, waiting)
         elif self.log.working:
             state = AgentState("working", at)
-        elif asks(self.log.last):
+        elif api.asks(self.log.last):
             state = AgentState("waiting", at, "question")
         else:
             state = AgentState("idle", at)

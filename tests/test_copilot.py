@@ -33,9 +33,10 @@ from qoqpit.testing.fake_harness import (
     Step,
     Takes,
 )
-from qoqpit.testing.harnesses import Drive, HarnessContract, take, until
+from qoqpit.testing.harnesses import Drive, take, until
 from qoqpit.testing.places import FakeAttachment, FakePlace
 from tests import copilot_stand_in as copilot_fixture
+from tests.builtin_harnesses import BuiltInHarnessContract
 from tests.copilot_stand_in import IDLE, PERMISSION, PROMPT, RULE, WORKING, event
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("copilot_cli")]
@@ -47,6 +48,7 @@ ESC = b"\x1b"
 class Driver:
     def __init__(self, place: "CopilotPlace", name: str, command: Sequence[str]) -> None:
         self.place, self.name, self.command = place, name, command
+        self.permission_agent: str | None = None
 
     async def instructions(self) -> str:
         if "--agent" not in self.command:
@@ -65,8 +67,10 @@ class Driver:
     async def stops(self) -> int:
         return self.place.typed[self.name].count(STOP)
 
-    def write(self, kind: str, data: dict[str, object], id: str | None = None) -> None:
-        self.place.append_file(self.place.logs[self.name], event(kind, data, id))
+    def write(
+        self, kind: str, data: dict[str, object], id: str | None = None, *, agent: str | None = None
+    ) -> None:
+        self.place.append_file(self.place.logs[self.name], event(kind, data, id, agent=agent))
 
     def screen(self, footer: str = IDLE, draft: str = "") -> None:
         body = "\n  ".join(draft.split("\n"))
@@ -155,7 +159,9 @@ class Driver:
         self.write("abort", {"reason": "user_initiated"})
         if key == ESC:
             self.write(
-                "permission.completed", {"requestId": "permission", "result": {"kind": "cancelled"}}
+                "permission.completed",
+                {"requestId": "permission", "result": {"kind": "cancelled"}},
+                agent=self.permission_agent,
             )
         self.finish()
 
@@ -223,7 +229,7 @@ def fixture_harness() -> Harness:
     return anyio.run(load_harness)
 
 
-class TestCopilot(HarnessContract):
+class TestCopilot(BuiltInHarnessContract):
     @pytest.fixture
     def harness(self, copilot_harness: Harness) -> Harness:
         return copilot_harness
@@ -271,6 +277,35 @@ async def test_permission_stop_sends_one_escape_and_requires_the_cancel_record(
                     await session.stop()
                 assert error.value.code == REFUSED
             assert place.typed["one"] == [ESC]
+
+
+async def test_a_background_permission_survives_the_main_turn_and_can_be_stopped(
+    copilot_harness: Harness,
+) -> None:
+    place = CopilotPlace()
+    launch = await copilot_harness.launch(LaunchRequest("one", "/work"), place)
+    await place.start(launch.terminal("one"))
+    driver = place.drivers["one"]
+    driver.permission_agent = "background"
+    async with copilot_harness.open(Running("one", launch, "one"), place) as session:
+        await driver.play(Takes("open"))
+        driver.write("permission.requested", {"requestId": "main"})
+        driver.write("permission.requested", {"requestId": "discard", "parentToolCallId": "parent"})
+        driver.write("permission.requested", {"requestId": "failed"}, agent="failed-agent")
+        driver.write("permission.requested", {"requestId": "permission"}, agent="background")
+        driver.write("subagent.completed", {"toolCallId": "parent"})
+        driver.write("subagent.failed", {}, agent="failed-agent")
+        driver.finish()
+        driver.write("session.task_complete", {"summary": "Main turn finished."})
+
+        assert [e.text for e in await take(session.events(), 2)] == ["open", "Main turn finished."]
+        state = await session.state()
+        assert (state.activity, state.waiting_for) == ("waiting", "permission")
+
+        driver.screen(PERMISSION)
+        await session.stop()
+        await until(session, "idle")
+        assert place.typed["one"] == [ESC]
 
 
 async def test_usage_keeps_the_native_id_once_when_the_log_repeats_a_copied_reply(

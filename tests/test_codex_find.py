@@ -89,6 +89,7 @@ def test_resume_position_locates_only_the_named_file_without_following_it(
         info.st_ino,
         info.st_size,
         False,
+        0,
     ]
     assert FIND.find(process) is None
     (process / "environ").write_bytes(f"HOME={root.parent}\0".encode())

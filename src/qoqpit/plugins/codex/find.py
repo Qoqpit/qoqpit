@@ -5,6 +5,7 @@ import os
 import re
 import stat
 import sys
+import time
 from collections.abc import Iterator
 from contextlib import suppress
 from datetime import datetime
@@ -90,6 +91,17 @@ def newest(paths: set[Path]) -> Path | None:
     return None
 
 
+def earlier_bytes(process: Path, info: os.stat_result) -> int:
+    """The rollout prefix already there when this process began, if known."""
+    with suppress(OSError, ValueError, IndexError):
+        ticks = int((process / "stat").read_text().rsplit(")", 1)[1].split()[19])
+        boot = time.time_ns() - time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+        began = boot + ticks * 1_000_000_000 // os.sysconf("SC_CLK_TCK")
+        if info.st_mtime_ns < began:
+            return info.st_size
+    return 0
+
+
 def resume_file(process: Path, thread: str) -> Path:
     if str(UUID(thread)) != thread:
         sys.exit("Invalid Codex conversation id")
@@ -142,7 +154,14 @@ def report_position(process: Path, path: Path, *, opened: bool) -> None:
     info = path.lstat()
     if not os.path.samestat(before, info) or (opened and path not in set(written(process))):
         sys.exit("The Codex rollout changed during discovery")
-    report = [str(path), info.st_dev, info.st_ino, info.st_size, opened]
+    report = [
+        str(path),
+        info.st_dev,
+        info.st_ino,
+        info.st_size,
+        opened,
+        earlier_bytes(process, info),
+    ]
     sys.stdout.write(json.dumps(report) + "\n")
 
 
@@ -155,4 +174,7 @@ if __name__ == "__main__":
             if sys.argv[2:3] == ["--input-source"]:
                 input_source(process, next(iter(sys.argv[3:]), None))
             elif (path := find(process)) is not None:
-                sys.stdout.write(f"{path}\n")
+                with suppress(FileNotFoundError):
+                    sys.stdout.write(
+                        json.dumps([str(path), earlier_bytes(process, path.stat())]) + "\n"
+                    )

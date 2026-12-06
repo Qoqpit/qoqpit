@@ -6,12 +6,13 @@ import pytest
 
 from qoqpit.kernel.harnesses import Harness, LoginTransfer
 from qoqpit.kernel.places import Place
-from qoqpit.testing.harnesses import Drive, HarnessContract
+from qoqpit.testing.harnesses import Drive
+from tests.builtin_harnesses import BuiltInHarnessContract
 from tests.codex import CodexDriver, CodexPlace, codex
 from tests.codex_login import LOCAL_TOKENS, auth, write_auth
 
 
-class TestCodex(HarnessContract):
+class TestCodex(BuiltInHarnessContract):
     @pytest.fixture
     def harness(self) -> Harness:
         return codex()

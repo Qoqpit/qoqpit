@@ -300,16 +300,19 @@ class HarnessContract(HarnessLoginContract):
         async with harness.open(running, place) as again:
             assert await take(again.events(), 2) == first
 
+    @pytest.fixture(params=[pytest.param("Which test: the first or the second?", id="plain")])
+    def final_question(self, request: pytest.FixtureRequest) -> str:
+        return str(request.param)
+
     @pytest.mark.anyio
     async def test_a_turn_that_ends_with_a_question_waits_for_the_person(
-        self, harness: Harness, place: Place, drive: Drive
+        self, harness: Harness, place: Place, drive: Drive, final_question: str
     ) -> None:
-        question = "Which test: the first or the second?"
         async with self.started(harness, place, drive) as (session, driver):
-            await driver.play(Takes(FIX), Asks(question, usage("r1")), Finishes())
+            await driver.play(Takes(FIX), Asks(final_question, usage("r1")), Finishes())
 
             await until(session, "waiting", "question")
-            assert any(question in event.text for event in await take(session.events(), 2))
+            assert any(final_question in event.text for event in await take(session.events(), 2))
             assert await session.send("The first.") == "delivered"
 
     @pytest.mark.anyio

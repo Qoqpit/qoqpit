@@ -71,7 +71,9 @@ def server() -> None:
     sys.stdout.buffer.flush()
 
 
-def event(kind: str, data: dict[str, object], id: str | None = None) -> bytes:
+def event(
+    kind: str, data: dict[str, object], id: str | None = None, *, agent: str | None = None
+) -> bytes:
     return (
         json.dumps(
             {
@@ -79,6 +81,7 @@ def event(kind: str, data: dict[str, object], id: str | None = None) -> bytes:
                 "type": kind,
                 "data": data,
                 "timestamp": datetime.now(UTC).isoformat(),
+                **({"agentId": agent} if agent else {}),
             }
         )
         + "\n"

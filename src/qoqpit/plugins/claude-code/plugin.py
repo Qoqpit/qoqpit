@@ -22,8 +22,8 @@ from qoqpit.plugin_api import Activity, AgentState, ConversationEvent, Place, Us
 
 NAMESPACE = UUID("0f8b4c52-9d7e-4a43-8a8e-5be1a4f0c1d7")
 FILES = runpy.run_path(str(Path(__file__).with_name("launch_files.py")))
-HOOK, SETTINGS, STATE = FILES["HOOK"], FILES["SETTINGS"], FILES["STATE"]
-HOOK_SOURCE: bytes = FILES["HOOK_SOURCE"]
+SETTINGS, STATE = FILES["SETTINGS"], FILES["STATE"]
+HOOK_SOURCES: dict[str, bytes] = FILES["HOOK_SOURCES"]
 settings: Callable[[str, str | None], bytes] = FILES["settings"]
 read: Callable[[Place, str], Awaitable[bytes]] = FILES["read"]
 State = tuple[Activity, WaitingFor | None]
@@ -91,7 +91,7 @@ class ClaudeCode:
         earlier = self.folders.get((place.id, request.session))
         kept = b"" if earlier is None else followed(await read(place, f"{earlier}/{STATE}"))
         folder = await place.prepare(request.session, {STATE: kept})
-        files = {HOOK: HOOK_SOURCE, SETTINGS: settings(folder, reference), STATE: kept}
+        files = {**HOOK_SOURCES, SETTINGS: settings(folder, reference), STATE: kept}
         folder = await place.prepare(request.session, files)
         self.folders[place.id, request.session] = folder
         start = "--session-id" if request.resume is None else "--resume"
