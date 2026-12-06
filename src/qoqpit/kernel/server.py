@@ -1,14 +1,17 @@
-"""Running the kernel: one process, listening on the loopback interface only."""
+"""Running the kernel: one process, listening on loopback by default."""
 
 import signal
 import sys
+from collections.abc import Callable
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from types import FrameType
 
 import uvicorn
+from starlette.applications import Starlette
 
-from qoqpit.kernel.api.web import create_app
+from qoqpit.kernel.api.web import LOOPBACK, create_app
 from qoqpit.kernel.copy_destinations import COPY_DESTINATIONS, CopyDestination, CopyError
 from qoqpit.kernel.copy_encryption import CopyPassphrase
 from qoqpit.kernel.copy_restore import restore_data
@@ -16,16 +19,35 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.data_format import startup_data
 from qoqpit.kernel.plugins import BUILT_IN, Plugins
 
-HOST = "127.0.0.1"
+HOST = LOOPBACK
+
+
+@dataclass(frozen=True)
+class ServeAddress:
+    port: int
+    host: str = HOST
+    browser_origin: str | None = None
 
 
 def _exit_cleanly(_signum: int, _frame: FrameType | None) -> None:
     sys.exit(0)
 
 
-def kernel_server(kernel: Kernel, port: int) -> uvicorn.Server:
-    """The server of `kernel` on `port`, not yet started."""
-    return uvicorn.Server(uvicorn.Config(create_app(kernel, port), host=HOST, port=port))
+def kernel_server(
+    kernel: Kernel | Callable[[], Kernel],
+    port: int,
+    *,
+    host: str = HOST,
+    browser_origin: str | None = None,
+) -> uvicorn.Server:
+    """The server of `kernel` on `port`, building the app at startup."""
+
+    def app() -> Starlette:
+        instance = kernel() if callable(kernel) else kernel
+        return create_app(instance, port, host=host, browser_origin=browser_origin)
+
+    config = uvicorn.Config(app, host=host, port=port, proxy_headers=False, factory=True)
+    return uvicorn.Server(config)
 
 
 async def _restore_destination() -> CopyDestination:
@@ -39,7 +61,7 @@ async def _restore_destination() -> CopyDestination:
 
 
 def serve(
-    port: int,
+    address: ServeAddress,
     data: Path,
     *,
     restore_from: str | None = None,
@@ -48,15 +70,24 @@ def serve(
     """Serve the kernel until Ctrl+C or SIGTERM, keeping its data in `data`."""
     password = passphrase or CopyPassphrase()
     before_migration = partial(restore_data, data, restore_from, _restore_destination, password)
-    with startup_data(data, before_migration=before_migration):
+
+    def open_kernel() -> Kernel:
         kernel = Kernel(data)
         kernel.copies.passphrase = password.value
-        server = kernel_server(kernel, port)
+        return kernel
+
+    server = kernel_server(
+        open_kernel, address.port, host=address.host, browser_origin=address.browser_origin
+    )
+    with (
+        server.config.bind_socket() as listener,
+        startup_data(data, before_migration=before_migration),
+    ):
         # Uvicorn shuts down gracefully, then raises the signal again; this handler turns
         # that SIGTERM into a normal exit instead of the default kill.
         previous = signal.signal(signal.SIGTERM, _exit_cleanly)
         try:
-            server.run()
+            server.run(sockets=[listener])
         except KeyboardInterrupt:
             pass
         finally:

@@ -50,7 +50,9 @@ def _found(plugins: Plugins, plugin: str, path: str) -> tuple[Path, list[str]] |
     return None if file is None else (file, sites)
 
 
-def screen_files(plugins: Plugins) -> Callable[[Request], Awaitable[Response]]:
+def screen_files(
+    plugins: Plugins, local_origins: frozenset[str], browser_origin: str | None
+) -> Callable[[Request], Awaitable[Response]]:
     """The endpoint of `/plugins/{plugin}/{path:path}`: an enabled plugin's static file."""
 
     async def serve(request: Request) -> Response:
@@ -63,6 +65,8 @@ def screen_files(plugins: Plugins) -> Callable[[Request], Awaitable[Response]]:
             return PlainTextResponse("Not Found", status_code=404)
         file, sites = found
         origin = f"{request.url.scheme}://{host}"
+        if browser_origin is not None and origin not in local_origins:
+            origin = browser_origin
         headers = {
             "content-security-policy": screen_policy(origin, plugin, sites),
             "x-content-type-options": "nosniff",

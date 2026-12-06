@@ -4,11 +4,15 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
 import warnings
 from collections.abc import Sequence
 from getpass import GetPassWarning, getpass
 from importlib.metadata import version
+from ipaddress import ip_address
+
+from pydantic import AnyHttpUrl
 
 from qoqpit.kernel.api.schema import openrpc
 from qoqpit.kernel.copy_destinations import CopyError
@@ -17,11 +21,17 @@ from qoqpit.kernel.core import NAME, Kernel
 from qoqpit.kernel.data import data_dir
 from qoqpit.kernel.data_format import DataFormatError
 from qoqpit.kernel.data_lock import DataFolderInUseError
-from qoqpit.kernel.server import serve
+from qoqpit.kernel.server import HOST, ServeAddress, serve
 
 PORT_VARIABLE = "QOQPIT_PORT"
+HOST_VARIABLE = "QOQPIT_HOST"
+BROWSER_ORIGIN_VARIABLE = "QOQPIT_BROWSER_ORIGIN"
 DEFAULT_PORT = 7800
 MAX_PORT = 65535
+HTTPS_ORIGIN = re.compile(
+    r"https://(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])(?::[0-9]{1,5})?/?",
+    re.IGNORECASE | re.ASCII,
+)
 
 
 def _port(text: str) -> int:
@@ -34,11 +44,31 @@ def _port(text: str) -> int:
     return port
 
 
+def _host(text: str) -> str:
+    try:
+        if "%" not in text:
+            return str(ip_address(text))
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError("expected an IP address (IPv4 or IPv6)")
+
+
+def _browser_origin(text: str) -> str:
+    try:
+        if HTTPS_ORIGIN.fullmatch(text):
+            url = AnyHttpUrl(text)
+            if url.port:
+                return str(url).removesuffix("/")
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError("expected an HTTPS origin (https://host[:port])")
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="qoqpit", description=__doc__)
     parser.add_argument("--version", action="version", version=version(NAME))
     commands = parser.add_subparsers(dest="command", required=True)
-    serve_command = commands.add_parser("serve", help="start the kernel on 127.0.0.1")
+    serve_command = commands.add_parser("serve", help="start the kernel")
     serve_command.add_argument(
         "--port",
         type=_port,
@@ -51,6 +81,18 @@ def _parser() -> argparse.ArgumentParser:
         "--copy-passphrase-stdin",
         action="store_true",
         help="read the copy passphrase from standard input with terminal echo disabled",
+    )
+    serve_command.add_argument(
+        "--host",
+        type=_host,
+        default=os.environ.get(HOST_VARIABLE) or HOST,
+        help=f"IP address to listen on (default: ${HOST_VARIABLE}, else {HOST})",
+    )
+    serve_command.add_argument(
+        "--browser-origin",
+        type=_browser_origin,
+        default=os.environ.get(BROWSER_ORIGIN_VARIABLE) or None,
+        help=f"external HTTPS origin (default: ${BROWSER_ORIGIN_VARIABLE}, if set)",
     )
     commands.add_parser("schema", help="print the API's OpenRPC description")
     return parser
@@ -104,7 +146,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             parser.error(f"{PORT_VARIABLE}: {error}")
     try:
         serve(
-            port,
+            ServeAddress(port, host=arguments.host, browser_origin=arguments.browser_origin),
             data_dir(),
             restore_from=arguments.restore_from,
             passphrase=_passphrase(read_now=arguments.copy_passphrase_stdin),

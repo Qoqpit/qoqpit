@@ -190,6 +190,25 @@ def test_a_plugins_file_is_served_at_its_own_address_with_the_screen_policy(
     assert "access-control-allow-origin" not in answer.headers
 
 
+def test_screen_policy_uses_the_external_https_origin_behind_the_gateway(tmp_path: Path) -> None:
+    origin = "https://preview.example.test"
+    plugin_with_screens(tmp_path / "plugins", "board", screen())
+    with TestClient(create_app(Kernel(tmp_path), PORT, browser_origin=origin)) as client:
+        screen_path = "/plugins/board/fake.html"
+        exterior = client.get(
+            screen_path,
+            headers={"Host": "preview.example.test", "X-Forwarded-Host": "other.example.test"},
+        )
+        local = client.get(screen_path, headers={"Host": f"127.0.0.1:{PORT}"})
+
+    assert exterior.status_code == local.status_code == 200
+    for answer, address in [(exterior, origin), (local, OWN_PAGE)]:
+        policy = answer.headers["content-security-policy"].split("; ")
+        assert f"script-src {address}/plugins/board/ {address}/screen-client.js" in policy
+        assert f"frame-ancestors {address}" in policy
+        assert "sandbox allow-scripts" in policy
+
+
 def test_the_screen_policy_keeps_a_screen_to_its_own_files_and_the_client() -> None:
     policy = dict(
         part.split(" ", 1)

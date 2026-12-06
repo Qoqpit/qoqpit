@@ -1,4 +1,4 @@
-"""The API over HTTP and the WebSocket, for the kernel's own page and local clients."""
+"""The API over HTTP and the WebSocket, for the kernel's page and other clients."""
 
 import contextlib
 import json
@@ -6,6 +6,7 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from functools import partial
 from importlib.resources import files
+from ipaddress import IPv4Address, IPv6Address, ip_address
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -31,6 +32,8 @@ from qoqpit.kernel.screens import CLIENT, FILES
 
 log = logging.getLogger(__name__)
 
+LOOPBACK = "127.0.0.1"
+HTTP_PORT = 80
 HTTP_PATH = f"/api/{API_VERSION}"
 WEBSOCKET_PATH = f"/api/{API_VERSION}/ws"
 POLICY_VIOLATION = 1008
@@ -57,8 +60,11 @@ OPAQUE = "null"
 PAGE_SUFFIXES = frozenset({".html", ".css", ".js", ".svg"})
 
 
-def page_origins(port: int) -> frozenset[str]:
-    return frozenset({f"http://127.0.0.1:{port}", f"http://localhost:{port}"})
+def _native_address(host: str) -> IPv4Address | IPv6Address:
+    address = ip_address(host)
+    if address.is_unspecified:
+        return IPv6Address("::1") if isinstance(address, IPv6Address) else IPv4Address(LOOPBACK)
+    return address
 
 
 def _screen_read(scope: Scope) -> bool:
@@ -236,8 +242,18 @@ async def _connect(kernel: Kernel, websocket: WebSocket) -> None:
                     await websocket.close(POLICY_VIOLATION, connection.reason)
 
 
-def create_app(kernel: Kernel, port: int) -> Starlette:
-    kernel.messages.address = f"http://127.0.0.1:{port}{HTTP_PATH}"
+def create_app(
+    kernel: Kernel, port: int, *, host: str = LOOPBACK, browser_origin: str | None = None
+) -> Starlette:
+    address = _native_address(host)
+    authority = f"[{address}]" if isinstance(address, IPv6Address) else str(address)
+    kernel.messages.address = f"http://{authority}:{port}{HTTP_PATH}"
+    suffix = "" if port == HTTP_PORT else f":{port}"
+    native_origin = f"http://{authority}{suffix}"
+    local_origins = frozenset({native_origin}) if address.is_loopback else frozenset()
+    if authority in (LOOPBACK, "[::1]"):
+        local_origins |= {f"http://localhost{suffix}"}
+    origins = local_origins if browser_origin is None else local_origins | {browser_origin}
 
     async def call(request: Request) -> Response:
         reply = await answer_text(kernel.table, await request.body(), Caller())
@@ -258,10 +274,10 @@ def create_app(kernel: Kernel, port: int) -> Starlette:
             WebSocketRoute(WEBSOCKET_PATH, connect),
             Route(
                 FILES + "{plugin}/{path:path}",
-                screen_files(kernel.plugins),
+                screen_files(kernel.plugins, local_origins, browser_origin),
                 methods=["GET", "HEAD"],
             ),
             Mount("/", PageFiles(PAGE)),
         ],
-        middleware=[Middleware(SameOrigin, origins=page_origins(port))],
+        middleware=[Middleware(SameOrigin, origins=origins)],
     )

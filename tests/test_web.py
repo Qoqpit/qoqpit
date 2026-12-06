@@ -246,3 +246,30 @@ def test_the_own_page_and_programs_are_let_in(client: TestClient, headers: dict[
     with client.websocket_connect("/api/v1/ws", headers=headers) as websocket:
         websocket.send_json(request("kernel.info"))
         assert "result" in websocket.receive_json()
+
+
+def test_only_the_configured_https_origin_is_added_to_the_browser_allowlist() -> None:
+    origin = "https://preview.example.test:8443"
+    forwarded = {
+        "Forwarded": "host=preview.example.test:8443;proto=https",
+        "X-Forwarded-Host": "preview.example.test:8443",
+        "X-Forwarded-Proto": "https",
+    }
+    body = request("kernel.info")
+    with TestClient(create_app(Kernel(), PORT, browser_origin=origin)) as client:
+        headers = {"Origin": origin}
+        answer = client.post("/api/v1", json=body, headers=headers)
+        assert answer.json()["result"]["name"] == "qoqpit"
+        with client.websocket_connect("/api/v1/ws", headers=headers) as websocket:
+            websocket.send_json(body)
+            assert websocket.receive_json()["result"]["name"] == "qoqpit"
+
+        for foreign in ("http://preview.example.test:8443", "https://preview.example.test"):
+            headers = forwarded | {"Origin": foreign}
+            assert client.post("/api/v1", json=body, headers=headers).status_code == 403
+            with (
+                pytest.raises(WebSocketDisconnect) as refused,
+                client.websocket_connect("/api/v1/ws", headers=headers),
+            ):
+                pass
+            assert refused.value.code == 1008

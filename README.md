@@ -11,13 +11,33 @@ uv tool install .
 qoqpit serve
 ```
 
-The kernel listens on `127.0.0.1` only, on port 7800, or the one given by `--port` or `QOQPIT_PORT`. Ctrl+C or SIGTERM stops it. Its data lives in `~/.qoqpit`, or in the directory named by `QOQPIT_HOME`.
+The kernel listens on `127.0.0.1:7800` by default. Set the IP address with `--host` or `QOQPIT_HOST` and the port with `--port` or `QOQPIT_PORT`. Command-line options take precedence over environment variables. Ctrl+C or SIGTERM stops it. Its data lives in `~/.qoqpit`, or in the directory named by `QOQPIT_HOME`.
 
 Open `http://127.0.0.1:7800/` for the page: the sessions on the left, where a session is created and ended, and the chosen session on the right. It follows the system's light or dark theme, or the one chosen at the bottom of the sidebar, and connects again by itself when the kernel restarts.
 
 To run sessions on another Linux computer, [configure an SSH place](docs/ssh-places.md).
 
 To keep Qoqpit data outside this computer, [configure and restore a Git backup](docs/data-copy.md).
+
+### Open Qoqpit through a private Ona port
+
+Choose a port free both in the environment and in Ona's Ports view. Set `ONA_BIND_IP` to an environment IP address reachable by the Ona gateway. Keep direct access to the listener restricted to the gateway and the environment. The gateway connects from outside loopback and terminates HTTPS.
+
+```sh
+port=17800
+ona environment port open "$port" --admission creator_only --protocol http --name qoqpit
+```
+
+The explicit `creator_only` admission makes the port open fail if the runner cannot enforce private access. Once the port is open, copy its HTTPS origin from the environment's Ports view. Use the scheme, host and any port shown, and omit any path, query or fragment.
+
+```sh
+origin='https://your-qoqpit-port.example'
+qoqpit serve --host "$ONA_BIND_IP" --port "$port" --browser-origin "$origin"
+```
+
+Open the HTTPS URL as the environment creator. Ona authenticates clients to the shared port. Qoqpit uses the exact HTTPS origin for browser API requests, the WebSocket and plugin screens, independently of forwarded headers. You can also set the origin with `QOQPIT_BROWSER_ORIGIN`. Close the shared port with `ona environment port close "$port"` when you finish or if Qoqpit fails to start.
+
+See [Ona port sharing](https://ona.com/docs/ona/integrations/ports) for runner and network requirements.
 
 ## The API
 
