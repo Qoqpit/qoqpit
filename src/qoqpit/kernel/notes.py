@@ -20,9 +20,10 @@ import anyio.to_thread
 
 from qoqpit.kernel import note_records
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
-from qoqpit.kernel.messages import COMMAND as MESSAGE_COMMAND
-from qoqpit.kernel.messages import FOLDER_VARIABLE, Messages
-from qoqpit.kernel.messages import INSTRUCTIONS as MESSAGE_INSTRUCTIONS
+from qoqpit.kernel.message_envelopes import COMMAND as MESSAGE_COMMAND
+from qoqpit.kernel.message_envelopes import FOLDER_VARIABLE
+from qoqpit.kernel.message_envelopes import INSTRUCTIONS as MESSAGE_INSTRUCTIONS
+from qoqpit.kernel.messages import Messages
 from qoqpit.kernel.note_content import problems
 from qoqpit.kernel.note_records import (
     KEPT_VERSIONS,

@@ -244,6 +244,17 @@ def taken(kept: Kept, waiting: ChatEvent, event: str) -> Kept:
     return kept.model_copy(update=update)
 
 
+def without_receipts(kept: Kept, ids: set[str]) -> Kept:
+    """Discard confirmed receipts whose conversation events are already in the log."""
+    events = {kept.taken[id] for id in ids}
+    return kept.model_copy(
+        update={
+            "taken": {id: event for id, event in kept.taken.items() if id not in ids},
+            "senders": {id: sender for id, sender in kept.senders.items() if id not in events},
+        }
+    )
+
+
 def consume(kept: Kept, event: ConversationEvent, text: str) -> Kept | None:
     """Set aside one turn a removed message could own. Remember it on transcript replay."""
     for index, item in enumerate(kept.abandoned):

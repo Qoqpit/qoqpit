@@ -30,7 +30,7 @@ import anyio
 import anyio.to_thread
 
 from qoqpit.kernel import chat_records
-from qoqpit.kernel.api.table import INPUT_UNCERTAIN, INVALID_PARAMS, ApiModel, RpcError
+from qoqpit.kernel.api.table import INPUT_UNCERTAIN, ApiModel, RpcError
 from qoqpit.kernel.chat_records import (
     AGENT,
     KERNEL,
@@ -48,6 +48,7 @@ from qoqpit.kernel.chat_records import (
     taken,
     without,
 )
+from qoqpit.kernel.chat_state import Chat
 from qoqpit.kernel.harnesses import (
     INPUT_RECOVERY,
     ConversationEvent,
@@ -57,10 +58,10 @@ from qoqpit.kernel.harnesses import (
 )
 from qoqpit.kernel.input_confirmation import (
     FileBoundary,
-    InputPosition,
     WaitingInput,
     file_boundary,
 )
+from qoqpit.kernel.message_records import CHAT_EVENT, attempt_of
 from qoqpit.kernel.places import InputUncertainError, Place
 from qoqpit.kernel.session_records import now, refused
 
@@ -76,63 +77,6 @@ class Outgoing(NamedTuple):
 
     text: str
     instruction: str | None = None
-
-
-@dataclass
-class Chat:
-    """One session's conversation as the kernel keeps it."""
-
-    kept: Kept
-    events: list[ChatEvent] = field(default_factory=list)
-    index: dict[str, int] = field(default_factory=dict)
-    calls: dict[str, str] = field(default_factory=dict)
-    """By a tool call's id: the event that shows it."""
-    taken: list[str] = field(default_factory=list)
-    """The messages the agent took, in order."""
-    inputs: dict[str, WaitingInput] = field(default_factory=dict)
-    readonly: bool = False
-    lock: anyio.Lock = field(default_factory=anyio.Lock)
-
-    def add(self, event: ChatEvent) -> None:
-        self.index[event.id] = len(self.events)
-        self.events.append(event)
-        if event.kind == "tool" and event.call is not None:
-            self.calls.setdefault(event.call, event.id)
-        if event.kind == "message" and event.sender.kind in ("person", "session"):
-            self.taken.append(event.id)
-
-    def update(self, event: ChatEvent) -> None:
-        self.events[self.index[event.id]] = event
-
-    def page(self, limit: int, before: str | None) -> ChatPage:
-        end = len(self.events) if before is None else self.index.get(before)
-        if end is None:
-            raise RpcError(INVALID_PARAMS, "Unknown event", {"before": before})
-        start = max(0, end - limit)
-        events = self.events[start:end]
-        return ChatPage(events=events, more=start > 0, waiting=list(self.kept.waiting))
-
-    def twins(self, text: str) -> list[ChatEvent]:
-        """The messages the agent took last, one after another, with this text."""
-        run: list[ChatEvent] = []
-        for id in reversed(self.taken):
-            event = self.events[self.index[id]]
-            if line_endings(self.kept.given(event)).strip() != text:
-                break
-            run.append(event)
-        return run[::-1]
-
-    def match(self, text: str, position: InputPosition | None) -> ChatEvent | None:
-        for waiting in (*self.kept.waiting, *self.kept.expected):
-            pending = self.inputs.get(waiting.id)
-            if pending is not None and pending.state == "waiting":
-                continue
-            boundary = self.kept.checking.get(waiting.id)
-            if boundary is not None and not boundary.contains(position):
-                continue
-            if line_endings(self.kept.given(waiting)).strip() == text:
-                return waiting
-        return None
 
 
 @dataclass
@@ -281,7 +225,7 @@ class Chats:
             if (pending := chat.inputs.pop(waiting.id, None)) is not None:
                 pending.recorded = True
         twins = [] if sender is not None else chat.twins(text)
-        uncertain = any(twin.id in kept.senders for twin in twins)
+        uncertain = any(twin.sender.kind == "session" or twin.id in kept.senders for twin in twins)
         changes: list[Change] = []
         if uncertain:
             for twin in twins:
@@ -447,6 +391,40 @@ class Chats:
         async with chat.lock:
             moved = [w for w in chat.kept.waiting if w.id in copies]
             await self._drop(id, chat, copies, expected=[*chat.kept.expected, *moved])
+
+    async def prune_receipts(self, id: str, messages: set[str]) -> None:
+        """Forget settled offer receipts, keeping the log and copies the harness may take."""
+        chat = await self.open(id)
+        async with chat.lock:
+            receipts = {
+                offer: event
+                for offer, event in chat.kept.taken.items()
+                if offer.startswith(CHAT_EVENT) and attempt_of(offer)[0] in messages
+            }
+            if not receipts or chat.readonly:
+                return
+            if self.data is None:
+                recorded = set(chat.index)
+            else:
+                path = chat_records.path(self.data, id, chat_records.EVENTS)
+                log = await anyio.to_thread.run_sync(chat_records.events, path)
+                recorded = {event.id for event in log}
+            settled = {offer for offer, event in receipts.items() if event in recorded}
+            if settled:
+                completed = {attempt_of(offer)[0] for offer in settled}
+                waiting = [
+                    event
+                    for event in chat.kept.waiting
+                    if event.id.startswith(CHAT_EVENT) and attempt_of(event.id)[0] in completed
+                ]
+                if waiting:
+                    await self._drop(
+                        id,
+                        chat,
+                        {event.id for event in waiting},
+                        expected=[*chat.kept.expected, *waiting],
+                    )
+                await self._keep(id, chat, chat_records.without_receipts(chat.kept, settled))
 
     async def _gone(self, id: str, chat: Chat, only: set[str] | None = None) -> None:
         async with chat.lock:

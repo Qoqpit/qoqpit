@@ -72,6 +72,8 @@ class Message(Record):
     """When it was last given to the recipient's harness."""
     delivered: datetime | None = None
     read: datetime | None = None
+    refused_at: datetime | None = None
+    """When the kernel refused delivery, if recorded."""
     offers: int = 0
     """How many times it was given to the recipient's harness, one message all the same:
     again only after the harness gave it back untaken, or after a restart cut its giving
@@ -131,6 +133,8 @@ class Peer(ApiModel):
     kind: str | None
     state: str
     folder: str
+    can_reply: bool = False
+    """Whether the session has the command to reply to a message from its machine."""
 
 
 class PeerList(ApiModel):

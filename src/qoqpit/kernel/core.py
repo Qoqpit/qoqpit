@@ -49,6 +49,7 @@ from qoqpit.kernel.session_records import now
 from qoqpit.kernel.session_sources import SessionSources
 from qoqpit.kernel.session_sources import declare as declare_sources
 from qoqpit.kernel.sessions import CHANGED as SESSIONS_CHANGED
+from qoqpit.kernel.sessions import REMOVED as SESSION_REMOVED
 from qoqpit.kernel.sessions import Sessions
 from qoqpit.kernel.settings import Device, SettingChanged, SettingInfo, Settings
 from qoqpit.kernel.terminals import CHANGED, Terminals
@@ -172,8 +173,9 @@ class Kernel:
         self.sessions = Sessions(
             data, self.contributions, self.events.publish, kinds, self.usage.counting, self.sources
         )
-        self.messages = Messages(data, self.sessions, self.events.publish)
+        self.messages = Messages(data, self.sessions, self.events.publish, self.settings)
         self.events.listen(SESSIONS_CHANGED, self.messages.session_changed)
+        self.events.listen(SESSION_REMOVED, self.messages.session_removed)
         self.events.listen(CHAT_CHANGED, self.messages.chat_changed)
         self.messages.commands[NOTE_COMMAND] = "note_command.py"
         self.notes = Notes(data, self.sessions, self.messages, self.events.publish)

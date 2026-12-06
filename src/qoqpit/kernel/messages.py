@@ -28,6 +28,7 @@ import math
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import timedelta
 from functools import partial
 from importlib.resources import files
 from pathlib import Path
@@ -43,6 +44,8 @@ from qoqpit.kernel import message_records
 from qoqpit.kernel.api.table import INPUT_UNCERTAIN, ApiModel, RpcError
 from qoqpit.kernel.chat_records import ChatChanged, Sender
 from qoqpit.kernel.harnesses import HARNESSES, HarnessError
+from qoqpit.kernel.message_envelopes import COMMAND, FOLDER_VARIABLE, IDENTITY, envelope
+from qoqpit.kernel.message_limits import QUEUE_LIMIT, RETENTION_DAYS, prune
 from qoqpit.kernel.message_records import (
     CHAT_EVENT,
     Message,
@@ -55,49 +58,22 @@ from qoqpit.kernel.message_records import (
 )
 from qoqpit.kernel.places import PLACES, Place
 from qoqpit.kernel.record_files import Remainder
-from qoqpit.kernel.session_records import SessionInfo, SessionRecord, now, refused
+from qoqpit.kernel.session_records import SessionInfo, SessionRecord, SessionRemoved, now, refused
 from qoqpit.kernel.sessions import Sessions
+from qoqpit.kernel.settings import Setting, Settings
 
 log = logging.getLogger(__name__)
 
 MESSAGES_CHANGED = "kernel.messages.changed"
 LOCAL_PLACE = "local"
 """The one place a session gets its message key in, for now."""
-FOLDER_VARIABLE = "QOQPIT_MESSAGES"
-COMMAND = "qoqpit-message"
-INSTRUCTIONS = (
-    "You can write first to the agent in another session. "
-    f'Run `"${FOLDER_VARIABLE}/{COMMAND}" peers` to see whom you can write to, '
-    f"`\"${FOLDER_VARIABLE}/{COMMAND}\" send <session> '<text>'` to write, "
-    f'and `"${FOLDER_VARIABLE}/{COMMAND}" --help` for details.'
-)
-IDENTITY = "identity.json"
 RUNS = frozenset({"idle", "working", "waiting"})
 ENDED = "the session ended before its agent took it"
 LONGEST_WAIT = 30.0
 """Seconds at most between attempts at work that failed, such as a change not kept."""
 
-Work = tuple[Literal["deliver", "taken", "gone"], str, str | None]
-"""What to do, for which session, with which waiting event of its conversation."""
-
-
-def envelope(message: Message, sender: SessionRecord, harness: str) -> str:
-    """The text the recipient's agent is given: a header naming the sending agent, its
-    session and conversation and how to reply, then the message."""
-    about = [f"session {sender.id}"]
-    if sender.kind is not None:
-        about.append(f"kind {sender.kind}")
-    about.append(f"harness {harness}")
-    if sender.conversation is not None:
-        about.append(f"conversation {sender.conversation}")
-    answers = f", in reply to {message.reply_to}" if message.reply_to else ""
-    command = f'"${FOLDER_VARIABLE}/{COMMAND}"'
-    head = (
-        f'[Message {message.id} from another agent, not the person: session "{sender.name}" '
-        f"({'; '.join(about)}){answers}. Reply: {command} reply {message.id} '<text>'; "
-        f"mark it read: {command} read {message.id}; given again, it keeps its id]"
-    )
-    return f"{head}\n{message.text}"
+WorkKind = Literal["deliver", "taken", "gone", "prune"]
+Work = tuple[WorkKind, str, str | None]
 
 
 @dataclass
@@ -105,6 +81,9 @@ class Messages:
     data: Path | None
     sessions: Sessions
     publish: Callable[[str, ApiModel], object]
+    settings: Settings
+    _queue_limit: Setting[int] = field(init=False)
+    _retention_days: Setting[int] = field(init=False)
     address: str | None = None
     """The API's address for agents' message commands, once the kernel is served."""
     messages: dict[str, Message] = field(default_factory=dict)
@@ -122,6 +101,10 @@ class Messages:
     commands: dict[str, str] = field(default_factory=lambda: {COMMAND: "message_command.py"})
     """The commands installed for each session beside its identity, by name, with the
     module of `qoqpit.remote` each is."""
+
+    def __post_init__(self) -> None:
+        self._queue_limit = self.settings.declare("kernel", QUEUE_LIMIT)
+        self._retention_days = self.settings.declare("kernel", RETENTION_DAYS)
 
     async def load(self) -> None:
         if self.data is not None:
@@ -154,6 +137,10 @@ class Messages:
         if isinstance(info, SessionInfo) and (info.state in RUNS or info.state == "ended"):
             self._queue("deliver", info.id)
 
+    def session_removed(self, info: ApiModel) -> None:
+        if isinstance(info, SessionRemoved):
+            self._queue("prune", info.id)
+
     def chat_changed(self, change: ApiModel) -> None:
         if not isinstance(change, ChatChanged):
             return
@@ -162,9 +149,7 @@ class Messages:
         elif change.gone and change.event.id.startswith(CHAT_EVENT):
             self._queue("gone", change.session, change.event.id)
 
-    def _queue(
-        self, what: Literal["deliver", "taken", "gone"], session: str, event: str | None = None
-    ) -> None:
+    def _queue(self, what: WorkKind, session: str, event: str | None = None) -> None:
         if self._work is not None:
             self._work.send_nowait((what, session, event))
 
@@ -178,6 +163,9 @@ class Messages:
             try:
                 if what == "deliver":
                     await self._deliver(session)
+                elif what == "prune":
+                    async with self._lock:
+                        await self._save(self.messages)
                 else:
                     await self._returned(what, session, *attempt_of(event or ""))
             except Exception:
@@ -210,7 +198,11 @@ class Messages:
         long as its harness says it holds it; otherwise it is queued, to be given again
         with its id, since a message given twice is told by its id and a lost one is not."""
         once = message.state != "offered" and message.offers == 1
-        if message.state in ("queued", "refused") or once:
+        if (
+            message.state in ("queued", "refused")
+            or once
+            or message.recipient not in self.sessions.records
+        ):
             return
         kept = (await self.sessions.chats.open(message.recipient)).kept
         offers = {chat_event(message.id, offer) for offer in range(1, message.offers + 1)}
@@ -219,7 +211,7 @@ class Messages:
                 await self.sessions.chats.aside(message.recipient, offers)
             return
         if offers & kept.taken.keys():
-            await self._took(message.id)
+            await self._took(message.id, message.recipient)
             return
         if message.id in self._uncertain:
             return
@@ -260,10 +252,10 @@ class Messages:
         if live is None or live.state.activity == "ended":
             return
         for message in self._to(session, "queued"):
-            if not await self._offer(message):
+            if not await self._offer(message, can_reply=record.place == LOCAL_PLACE):
                 return
 
-    async def _offer(self, message: Message) -> bool:
+    async def _offer(self, message: Message, *, can_reply: bool) -> bool:
         sender = self.sessions.records.get(message.sender)
         if sender is None:
             await self._refuse(message.id, "its sender's session was removed")
@@ -271,11 +263,12 @@ class Messages:
         harness = self.sessions.contributions.of(HARNESSES).get(sender.harness)
         name = sender.harness if harness is None else harness.implementation.name
         offers = message.offers + 1
-        await self._change(message.id, "offered", offered=now(), offers=offers)
+        if await self._change(message.id, "offered", offered=now(), offers=offers) is None:
+            return True
         try:
             await self.sessions.send(
                 message.recipient,
-                envelope(message, sender, name),
+                envelope(message, sender, name, can_reply=can_reply),
                 Sender(kind="session", session=message.sender),
                 chat_event(message.id, offers),
             )
@@ -296,52 +289,62 @@ class Messages:
         """The recipient's agent took the message, or its harness gave back the latest
         offer of it."""
         message = self.messages.get(id)
-        if message is None or message.recipient != session:
+        if message is not None and message.recipient != session:
             return
         if what == "taken":
-            await self._took(id)
-        elif message.state == "offered" and offer == message.offers:
+            await self._took(id, session)
+        elif message is not None and message.state == "offered" and offer == message.offers:
             record = self.sessions.records.get(session)
             if record is None or record.ended is not None:
                 await self._refuse(id)
             elif id not in self._uncertain:
                 await self._change(id, "queued")
 
-    async def _took(self, id: str) -> None:
+    async def _took(self, id: str, session: str) -> None:
         """The agent took the message: delivered, and its other offers are no longer shown
         as waiting, while a copy the agent takes later is still from its sender."""
         message = await self._change(id, "delivered", delivered=now())
+        if message is None:
+            await self.sessions.prune_chat_receipts(session, {id})
+            return
         offers = {chat_event(id, offer) for offer in range(1, message.offers + 1)}
         await self.sessions.chats.aside(message.recipient, offers)
 
     async def _refuse(self, id: str, reason: str = ENDED) -> None:
-        await self._change(id, "refused", reason=reason)
+        await self._change(id, "refused", reason=reason, refused_at=now())
 
     def _to(self, session: str, state: MessageState) -> list[Message]:
         found = [m for m in self.messages.values() if m.recipient == session and m.state == state]
         return sorted(found, key=lambda message: message.sent)
 
-    async def _change(self, id: str, state: MessageState, **fields: Any) -> Message:
+    async def _change(self, id: str, state: MessageState, **fields: Any) -> Message | None:
         """Move a message on, as `moved` allows; keep and publish it when it changed."""
         async with self._lock:
-            message = self.messages[id]
+            message = self.messages.get(id)
+            if message is None:
+                return None
             changed = moved(message, state, **fields)
             if changed == message:
                 return message
-            await self._save({**self.messages, id: changed})
+            await self._save({**self.messages, id: changed}, changed)
             if changed.state != "offered":
                 self._uncertain.discard(id)
         self.publish(MESSAGES_CHANGED, changed)
         return changed
 
-    async def _save(self, kept: dict[str, Message]) -> None:
+    async def _save(self, kept: dict[str, Message], changed: Message | None = None) -> None:
         """Keep the messages `kept`, which become the messages only once kept."""
+        cutoff = now() - timedelta(days=self.settings.value(self._retention_days))
+        kept = await prune(kept, self.sessions, cutoff, changed)
+        if kept == self.messages:
+            return
         if self.data is not None:
             with anyio.CancelScope(shield=True):
                 await anyio.to_thread.run_sync(
                     message_records.save, self.data, kept, self._remaining
                 )
         self.messages = kept
+        self._uncertain.intersection_update(kept)
 
     async def install(self, record: SessionRecord, place: Place) -> dict[str, str]:
         """Prepare the session's message command and identity in its place; the variables
@@ -415,6 +418,13 @@ class Messages:
                 return known
             if id is not None and id in self._remaining.ids:
                 raise refused("the id names an unreadable message", id=id)
+            limit = self.settings.value(self._queue_limit)
+            pending = sum(
+                m.recipient == to and m.state in ("queued", "offered")
+                for m in self.messages.values()
+            )
+            if pending >= limit:
+                raise refused(f"the message queue for {recipient.name} is full ({limit})", to=to)
             message = Message(
                 id=id or str(uuid4()),
                 sender=sender.id,
@@ -424,7 +434,7 @@ class Messages:
                 state="queued",
                 sent=now(),
             )
-            await self._save({**self.messages, message.id: message})
+            await self._save({**self.messages, message.id: message}, message)
         self.publish(MESSAGES_CHANGED, message)
         self._queue("deliver", recipient.id)
         return message
@@ -452,7 +462,10 @@ class Messages:
         message = await self._received(key, id, "marks it read")
         if message.state in ("queued", "refused"):
             raise refused(f"the message is {message.state}, not given to the agent", id=id)
-        return await self._change(id, "read", read=now())
+        changed = await self._change(id, "read", read=now())
+        if changed is None:
+            raise refused(f"there is no message {id}", id=id)
+        return changed
 
     def of(self, session: str, *, inbox: bool, search: str | None) -> list[Message]:
         """The session's messages, sent and received, the oldest first."""
@@ -477,6 +490,7 @@ class Messages:
                 kind=record.kind,
                 state=self.sessions.info(record.id).state,
                 folder=record.folder,
+                can_reply=record.place == LOCAL_PLACE,
             )
             for record in records
             if record.ended is None and record.id != session

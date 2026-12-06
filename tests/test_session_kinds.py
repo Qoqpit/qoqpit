@@ -7,7 +7,7 @@ from typing import Any
 import anyio
 import pytest
 
-from qoqpit.kernel import messages, notes
+from qoqpit.kernel import message_envelopes, notes
 from qoqpit.kernel.agent_kind_list import OWN_FOLDER
 from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED
 from qoqpit.kernel.core import Kernel
@@ -112,7 +112,7 @@ async def test_a_session_with_commands_gets_their_instructions(
     if kind == "analyst":
         assert files["reference/checklist.md"] == b"1. Read the logs."
     assert any(path.endswith(f"/{notes.COMMAND}") for path in place.files)
-    assert any(path.endswith(f"/{messages.COMMAND}") for path in place.files)
+    assert any(path.endswith(f"/{message_envelopes.COMMAND}") for path in place.files)
 
 
 @pytest.mark.parametrize("kind", ["analyst", None])

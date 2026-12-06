@@ -18,8 +18,8 @@ from qoqpit.kernel.input_confirmation import (
     WaitingInput,
     file_boundary,
 )
+from qoqpit.kernel.message_envelopes import envelope
 from qoqpit.kernel.message_records import Message
-from qoqpit.kernel.messages import envelope
 from qoqpit.kernel.places import InputUncertainError
 from qoqpit.kernel.session_records import now
 from qoqpit.testing.fake_harness import FakeHarness, Takes
@@ -179,7 +179,7 @@ async def test_an_abandoned_turn_does_not_confirm_the_broker_offer(
         queued = Message(
             id="test-message", sender=sender, recipient=id, text=BODY, state="queued", sent=now()
         )
-        given = envelope(queued, kernel.sessions.record(sender), harness.name)
+        given = envelope(queued, kernel.sessions.record(sender), harness.name, can_reply=True)
         agent = harness.session(id)
         monkeypatch.setattr(agent, "send_waiting", lose_one_enter(local, []), raising=False)
         abandoned = given if literal else BODY

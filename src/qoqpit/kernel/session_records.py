@@ -3,6 +3,7 @@ API shows it."""
 
 import re
 from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
@@ -12,8 +13,9 @@ import anyio.to_thread
 from pydantic import Field, StringConstraints
 
 from qoqpit.kernel.api.table import REFUSED, ApiModel, RpcError
-from qoqpit.kernel.harnesses import Launch, WaitingFor
+from qoqpit.kernel.harnesses import Harness, Launch, WaitingFor
 from qoqpit.kernel.model_sources import OWN_LOGIN
+from qoqpit.kernel.places import Place
 from qoqpit.kernel.record_files import Record, Remainder, load_records, save_records
 
 SESSIONS_FILE = "sessions.json"
@@ -94,6 +96,15 @@ class SessionRecord(Record):
     ended: datetime | None = None
 
 
+@dataclass
+class Opening:
+    record: SessionRecord
+    harness: Harness
+    place: Place
+    launch: Launch | None = None
+    """What was launched, secrets too; without it, what the record keeps of it."""
+
+
 class SessionInfo(ApiModel):
     id: str
     name: str
@@ -170,7 +181,15 @@ def load(data: Path) -> tuple[dict[str, SessionRecord], Remainder]:
     return load_records(data / SESSIONS_FILE, "sessions", SessionRecord)
 
 
-async def save(data: Path, records: dict[str, SessionRecord], remaining: Remainder) -> None:
+async def save(
+    data: Path,
+    records: dict[str, SessionRecord],
+    remaining: Remainder,
+    *,
+    removed: str | None = None,
+) -> None:
+    if removed is not None:
+        records = {id: record for id, record in records.items() if id != removed}
     with anyio.CancelScope(shield=True):
         await anyio.to_thread.run_sync(
             save_records, data / SESSIONS_FILE, "sessions", records, remaining

@@ -18,8 +18,8 @@ from unittest import mock
 import pytest
 
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.message_envelopes import FOLDER_VARIABLE, IDENTITY
 from qoqpit.kernel.message_records import message_launch
-from qoqpit.kernel.messages import FOLDER_VARIABLE, IDENTITY
 from qoqpit.kernel.notes import COMMAND
 from qoqpit.remote import note_command as command
 from qoqpit.testing.places import FakePlace

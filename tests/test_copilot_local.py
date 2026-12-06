@@ -8,7 +8,7 @@ import pytest
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES, Capabilities, Launch, LaunchRequest
-from qoqpit.kernel.messages import INSTRUCTIONS as MESSAGE_INSTRUCTIONS
+from qoqpit.kernel.message_envelopes import INSTRUCTIONS as MESSAGE_INSTRUCTIONS
 from qoqpit.kernel.notes import INSTRUCTIONS as NOTE_INSTRUCTIONS
 from qoqpit.kernel.places import PLACES, Place
 from qoqpit.testing.fake_harness import FakeHarness

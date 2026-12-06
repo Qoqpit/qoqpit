@@ -13,8 +13,8 @@ import pytest
 from playwright.sync_api import Browser, FrameLocator, Page, Route, expect
 
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.message_envelopes import FOLDER_VARIABLE, IDENTITY
 from qoqpit.kernel.message_records import message_launch
-from qoqpit.kernel.messages import FOLDER_VARIABLE, IDENTITY
 from qoqpit.kernel.note_records import Note, NoteChanged, info
 from qoqpit.kernel.notes import NOTES_CHANGED
 from qoqpit.kernel.session_records import now

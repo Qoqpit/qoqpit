@@ -6,9 +6,9 @@ import pytest
 
 from qoqpit.kernel.api.schema import openrpc
 from qoqpit.kernel.api.table import REFUSED
+from qoqpit.kernel.message_envelopes import FOLDER_VARIABLE
 from qoqpit.kernel.message_records import message_launch
-from qoqpit.kernel.messages import FOLDER_VARIABLE
-from qoqpit.kernel.places import InputUncertainError
+from qoqpit.kernel.places import PLACES, InputUncertainError
 from qoqpit.testing.fake_harness import Ends, FakeHarness, Finishes, Takes
 from qoqpit.testing.places import FakePlace
 from tests.chats import chat, texts
@@ -345,6 +345,29 @@ async def test_peers_are_the_sessions_not_ended_but_the_one_asking() -> None:
 
     assert [(p["id"], p["name"], p["state"]) for p in peers] == [(worker["id"], "Worker", "idle")]
     assert [p["name"] for p in everyone] == ["Planner", "Worker"]
+    assert peers[0]["canReply"] is True
+
+
+async def test_a_remote_agent_receives_a_message_without_a_reply_command() -> None:
+    harness, local = answering(), place()
+    async with running(None, harness, local) as kernel:
+        kernel.contributions.add(PLACES, "test", FakePlace("ssh-test", "Remote through SSH"))
+        sender = await create(kernel, place="local", name="Planner")
+        worker = await create(kernel, place="ssh-test", name="Remote Worker")
+
+        await message(
+            kernel, "send", key=key(local, sender["id"]), to=worker["id"], text="Run the tests."
+        )
+        (peer,) = (await message(kernel, "peers", session=sender["id"]))["peers"]
+        (event,) = (await chat(kernel, worker["id"]))["events"]
+
+    head, body = event["text"].split("\n", 1)
+    assert "You cannot reply from this machine." in head
+    assert "qoqpit-message" not in head
+    assert body == "Run the tests."
+    assert event["sender"] == {"kind": "session", "session": sender["id"]}
+    assert peer["id"] == worker["id"]
+    assert peer["canReply"] is False
 
 
 async def test_a_message_text_is_cleaned_as_a_terminal_gives_it_back_and_searched() -> None:

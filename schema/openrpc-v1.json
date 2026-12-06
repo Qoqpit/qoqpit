@@ -707,6 +707,19 @@
             "title": "Recipient",
             "type": "string"
           },
+          "refusedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Refusedat"
+          },
           "replyTo": {
             "anyOf": [
               {
@@ -1632,6 +1645,11 @@
       "Peer": {
         "additionalProperties": false,
         "properties": {
+          "canReply": {
+            "default": false,
+            "title": "Canreply",
+            "type": "boolean"
+          },
           "folder": {
             "title": "Folder",
             "type": "string"

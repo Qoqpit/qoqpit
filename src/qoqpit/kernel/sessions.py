@@ -21,7 +21,6 @@ from qoqpit.kernel.harnesses import (
     AgentState,
     Harness,
     HarnessSession,
-    Launch,
     Running,
     SourceLaunch,
 )
@@ -35,6 +34,7 @@ from qoqpit.kernel.session_logins import start_with_login
 from qoqpit.kernel.session_records import (
     Name,
     NewSession,
+    Opening,
     SessionInfo,
     SessionRecord,
     SessionRemoved,
@@ -59,15 +59,6 @@ class Live:
     session: HarnessSession
     state: AgentState
     scope: anyio.CancelScope
-
-
-@dataclass
-class Opening:
-    record: SessionRecord
-    harness: Harness
-    place: Place
-    launch: Launch | None = None
-    """What was launched, secrets too; without it, what the record keeps of it."""
 
 
 @dataclass
@@ -493,8 +484,17 @@ class Sessions:
             record = self.record(id)
             if record.ended is None:
                 raise refused("only an ended session is removed", id=id)
+            if self.data is not None:
+                await session_records.save(self.data, self.records, self._remaining, removed=id)
             del self.records[id]
-            await self._save()
         await self.kinds.forget(record.kind_version, self.records)
         await self.chats.remove(id)
         self.publish(REMOVED, SessionRemoved(id=id))
+
+    def keeps(self, id: str) -> bool:
+        return id in self.records or id in self._remaining.ids
+
+    async def prune_chat_receipts(self, id: str, messages: set[str]) -> None:
+        async with self._lock:
+            if id in self.records:
+                await self.chats.prune_receipts(id, messages)

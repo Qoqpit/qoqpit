@@ -23,8 +23,8 @@ from unittest import mock
 import pytest
 
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.message_envelopes import COMMAND, FOLDER_VARIABLE, IDENTITY
 from qoqpit.kernel.message_records import message_launch
-from qoqpit.kernel.messages import COMMAND, FOLDER_VARIABLE, IDENTITY
 from qoqpit.remote import message_command as command
 from qoqpit.testing.places import FakePlace
 from tests.kernel import free_port
