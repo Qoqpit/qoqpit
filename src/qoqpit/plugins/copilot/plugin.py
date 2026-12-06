@@ -65,7 +65,13 @@ Log: Callable[[Callable[[ConversationEvent], None]], EventLog] = runpy.run_path(
 
 
 @dataclass
-class Copilot:
+class Copilot(api.NativeFileHistory):
+    native_layout = api.NativeFileLayout(
+        "COPILOT_HOME",
+        ".copilot",
+        "session-state/{id}/events.jsonl",
+        ("session-state/{id}/workspace.yaml", "session-state/{id}/checkpoints/*.md"),
+    )
     models: tuple[api.Model, ...] = ()
     poll: float = 0.5
     confirm: float = 5

@@ -5,6 +5,7 @@ import { KernelClient, Submissions, apiAddress, deviceId, pageStorage } from './
 import { followAppearance } from './appearance.js';
 import { ChatView } from './chat.js';
 import { CHAT_TOPICS } from './chat-model.js';
+import { COPY_TOPICS, CopySettings } from './copy-settings.js';
 import { MainArea } from './main-area.js';
 import { NOTE_TOPICS } from './note-model.js';
 import { NotesView } from './notes.js';
@@ -25,7 +26,7 @@ const storage = pageStorage();
 const device = deviceId(storage);
 const kernel = new KernelClient({
   url: apiAddress(location),
-  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS],
+  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS, ...COPY_TOPICS],
   device,
 });
 const submissions = new Submissions(kernel, pageStorage(() => window.sessionStorage));
@@ -37,6 +38,7 @@ const speaker = new BrowserSpeaker();
 const voice = new VoiceView({ store, listener, speaker, send: (id, text, instruction) => chat.say(id, text, instruction) });
 const voiceSettings = new VoiceSettings({ store, window: settings, listener, speaker, reader: voice.reader });
 settings.addPage(voiceSettings.page());
+settings.addPage(new CopySettings({ kernel, settings }).page());
 settings.addPage(new PluginList({ kernel, refresh: () => settings.refresh('plugins') }).page());
 const chat = new ChatView({
   kernel,

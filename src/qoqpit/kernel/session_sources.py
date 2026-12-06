@@ -10,6 +10,7 @@ from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, Namespace, RpcErro
 from qoqpit.kernel.harnesses import FILES, HARNESSES, Harness, SourceLaunch
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.model_sources import MODEL_SOURCES, OWN_LOGIN, ModelSource, SourceCheck
+from qoqpit.kernel.native_archives import NativeArchives
 from qoqpit.kernel.place_lifecycle import OFFLINE, ManagedPlace, machine_state
 from qoqpit.kernel.places import PLACES, Place, PlaceState, SecretPlace
 from qoqpit.kernel.prices import PriceSource, Table
@@ -77,6 +78,7 @@ class SessionSources:
     changing: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
+        self.histories = NativeArchives(self.settings.data, self.contributions)
         self.default_source = self.settings.declare("kernel", SOURCE)
         self.default_model = self.settings.declare("kernel", MODEL)
         self.carry_credentials = self.settings.declare("kernel", CARRY_CREDENTIALS)
@@ -187,6 +189,9 @@ class SessionSources:
         check = await self.check(source, record.harness, record.place)
         if not check.usable:
             raise ValueError(f"{source.name} cannot be used: {check.reason}")
+        await self.histories.prepare_resume(
+            record, self.harness(record.harness), self.place(record.place)
+        )
         return Choice(source, record.model)
 
     async def usable(self, source: ModelSource, harness: str, place: str) -> None:

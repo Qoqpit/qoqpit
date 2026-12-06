@@ -103,6 +103,7 @@ PAGE_FILES = (
     "appearance.js",
     "settings-store.js",
     "settings-window.js",
+    "copy-settings.js",
     "icons.js",
     "icon.svg",
     "terminal.js",

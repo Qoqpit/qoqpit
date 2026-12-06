@@ -57,7 +57,14 @@ class TaskQueue:
         self.read = anyio.Event()
 
     async def load(self) -> None:
-        self.state = State.model_validate(await self.plugin.store.read(FILE))
+        stored = await self.plugin.store.read(FILE, copy=True)
+        if stored:
+            self.state = State.model_validate(stored)
+            return
+        legacy = await self.plugin.store.read(FILE)
+        self.state = State.model_validate(legacy)
+        if legacy:
+            await self.plugin.store.write(FILE, self.state.model_dump(mode="json"), copy=True)
 
     def defaults(self) -> Defaults:
         read = self.plugin.value
@@ -113,7 +120,7 @@ class TaskQueue:
         state = State(requests=requests, queue=queue)
         if state != self.state:
             with anyio.CancelScope(shield=True):
-                await self.plugin.store.write(FILE, state.model_dump(mode="json"))
+                await self.plugin.store.write(FILE, state.model_dump(mode="json"), copy=True)
                 self.state = state
                 self.changed()
 

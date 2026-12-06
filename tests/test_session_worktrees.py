@@ -161,7 +161,9 @@ async def test_a_failed_start_cleans_up_its_untouched_worktree(tmp_path: Path) -
         assert await git(repo, "branch", "--format=%(refname:short)") == "main"
 
 
-@pytest.mark.parametrize("change", ["clean", "tracked", "untracked", "ignored", "hidden", "commit"])
+@pytest.mark.parametrize(
+    "change", ["clean", "tracked", "untracked", "ignored", "hidden", "commit", "detached"]
+)
 async def test_end_removes_an_untouched_worktree_and_keeps_work(
     tmp_path: Path, change: str
 ) -> None:
@@ -177,6 +179,7 @@ async def test_end_removes_an_untouched_worktree_and_keeps_work(
             "ignored": "ignored.txt",
             "hidden": "sample.txt",
             "commit": "sample.txt",
+            "detached": "sample.txt",
         }.get(change)
         if name is not None:
             (checkout / name).write_text("work from this session\n")
@@ -185,6 +188,8 @@ async def test_end_removes_an_untouched_worktree_and_keeps_work(
             await commit(checkout, "Session work")
         if change == "hidden":
             await git(checkout, "update-index", "--assume-unchanged", "sample.txt")
+        if change == "detached":
+            await git(checkout, "switch", "--detach")
 
         ended = await kernel.call("kernel.sessions.end", {"id": session["id"]})
         assert ended["state"] == "ended"
@@ -204,6 +209,7 @@ async def test_end_removes_an_untouched_worktree_and_keeps_work(
         expected = {
             "commit": "its branch has commits of its own",
             "hidden": "the Git index hides changes to some files",
+            "detached": "the checkout is no longer on the session's branch",
         }
         assert retained["reason"] == expected.get(change, "it contains changed or new files")
         assert (checkout / name).read_text() == "work from this session\n"

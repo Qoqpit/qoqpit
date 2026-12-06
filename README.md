@@ -17,6 +17,8 @@ Open `http://127.0.0.1:7800/` for the page: the sessions on the left, where a se
 
 To run sessions on another Linux computer, [configure an SSH place](docs/ssh-places.md).
 
+To keep Qoqpit data outside this computer, [configure and restore a Git backup](docs/data-copy.md).
+
 ## The API
 
 One API serves the page, other programs and plugins: JSON-RPC 2.0 over `POST /api/v1`, and over the WebSocket `/api/v1/ws`, which also carries events.

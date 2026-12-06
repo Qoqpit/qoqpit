@@ -242,8 +242,7 @@ class Worker:
 
     async def start(self, spec: dict[str, Any]) -> int:
         command, env = spec["command"], spec["environment"]
-        folder = self.workdir(spec["folder"])
-        if not folder.is_dir():
+        if not (folder := self.workdir(spec["folder"])).is_dir():
             raise FileNotFoundError(str(folder))
         executable = command[0]
         if "/" in executable:
@@ -303,7 +302,8 @@ class Worker:
         try:
             await self.tmux("kill-session", "-t", f"={name}")
         except WorkerError as error:
-            if "session" in error.reason or "server" in error.reason:
+            missing = error.reason == "error connecting to tmux.sock (No such file or directory)"
+            if missing or "session" in error.reason or "server" in error.reason:
                 raise WorkerError("terminal", name) from None
             raise
 
@@ -440,7 +440,7 @@ class Channel:
         except WorkerError as error:
             await self.send(id, error.kind, error.reason)
         except FileNotFoundError as error:
-            await self.send(id, "file", error.filename or str(error))
+            await self.send(id, "file", str(error.filename or error))
         except (OSError, ValueError) as error:
             await self.send(id, "place", str(error))
         else:

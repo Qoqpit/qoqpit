@@ -59,10 +59,12 @@ class Timing:
 
 
 @dataclass
-class Codex:
+class Codex(api.NativeFileHistory):
+    native_layout = api.NativeFileLayout(
+        "CODEX_HOME", ".codex", "sessions/*/*/*/rollout-*-{id}.jsonl"
+    )
     timing: Timing = field(default_factory=Timing)
     catalog: Sequence[api.Model] = ()
-    """The models Codex lists (`read_models`)."""
     id: str = "codex"
     name: str = "Codex"
 
@@ -298,8 +300,7 @@ class CodexSession:
         self._flush(reply)
 
     def _finish(self, id: str, payload: dict[str, Any], at: datetime) -> None:
-        """A turn's end: idle, or waiting for the person after a question or a failure,
-        whose reason is shown as the agent's words."""
+        """End the turn, showing any failure as an agent message."""
         self._flush(None)
         error = payload.get("error")
         reason = str(error.get("message") or "").strip() if isinstance(error, dict) else ""

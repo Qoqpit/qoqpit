@@ -4,12 +4,16 @@ restart, followed live from other clients, and the theme and text size applied."
 
 import shutil
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import anyio
 import pytest
 from playwright.sync_api import Browser, Locator, Page, WebSocket, expect
 
+from qoqpit.kernel.core import Kernel
 from qoqpit.testing.fake_harness import FakeHarness
+from tests.copy_support import repository
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.test_page import SECOND, Scheme
@@ -47,6 +51,41 @@ def row(page: Page, key: str) -> Locator:
 
 def stored(kernel: Served, key: str) -> object:
     return kernel.call("kernel.settings.get", {"key": key})["value"]
+
+
+def test_backup_settings_show_the_result_of_automatic_copies(
+    browser: Browser, tmp_path: Path
+) -> None:
+    def create_repository() -> Path:
+        return anyio.run(repository, tmp_path)
+
+    with ThreadPoolExecutor(max_workers=1) as setup:
+        remote = setup.submit(create_repository).result()
+    hook = remote / "hooks" / "pre-receive"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o700)
+
+    async def short_wait(kernel: Kernel) -> None:
+        kernel.copies.delay = 0.1
+        kernel.copies.retry = 0.1
+
+    with served(tmp_path / "data", free_port(), FakeHarness(), short_wait) as serving:
+        opened = open_page(browser, serving.address)
+        try:
+            page = opened.page
+            show(page, "Backups")
+            expect(page.get_by_text("Backup destination not set")).to_be_visible()
+            repository_input = row(page, "git-copy.repository").get_by_role("textbox")
+            repository_input.fill(str(remote))
+            repository_input.press("Tab")
+            expect(page.get_by_text("Git refused the copy", exact=False)).to_be_visible()
+            hook.unlink()
+            expect(page.get_by_text("Last successful copy", exact=True)).to_be_visible()
+            expect(page.get_by_text("Omitted from the last copy", exact=True)).to_be_visible()
+            expect(page.get_by_text("Git refused the copy", exact=False)).to_have_count(0)
+        finally:
+            opened.close()
 
 
 def test_a_plugin_gets_a_page_with_a_working_control_for_every_type(

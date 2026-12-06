@@ -27,7 +27,10 @@ from qoqpit.kernel.api.table import (
 from qoqpit.kernel.appearance import TEXT_SIZE, THEME
 from qoqpit.kernel.chat_methods import declare as declare_chats
 from qoqpit.kernel.chats import CHAT_CHANGED
+from qoqpit.kernel.copy_destinations import CopySnapshot
 from qoqpit.kernel.data import DataWriter
+from qoqpit.kernel.data_copy import COPY_CHANGED, DataCopy
+from qoqpit.kernel.data_copy import declare as declare_copies
 from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.message_methods import declare as declare_messages
@@ -165,6 +168,8 @@ class Kernel:
         )
         self.info = KernelInfo(name=NAME, version=version(NAME), api_version=API_VERSION)
         self.contributions = Contributions()
+        self.copies = DataCopy(data, self.contributions, self.data_writer)
+        self.copies.publish = lambda: self.events.publish(COPY_CHANGED, NoParams())
         self.agent_kinds = AgentKinds(data, self.contributions, self.events.publish)
         self.contributions.add(MODEL_SOURCES, "kernel", OwnLogin())
         self.sources = SessionSources(self.contributions, self.settings)
@@ -192,6 +197,7 @@ class Kernel:
             self.terminals,
             self.data_writer,
         )
+        self.copies.capture_native = self._copy_native
         self.messages = Messages(
             data, self.sessions, self.events.publish, self.settings, self.data_writer
         )
@@ -208,6 +214,9 @@ class Kernel:
         self.plugins = Plugins(self, folders)
         self._started = False
         self._declare()
+
+    async def _copy_native(self, snapshot: CopySnapshot) -> CopySnapshot:
+        return await self.sources.histories.capture(self.sessions.records.values(), snapshot)
 
     async def _answered(self, id: str, model: str) -> None:
         await self.sessions.answered(id, model)
@@ -234,6 +243,7 @@ class Kernel:
         await self.notes.load()
         async with (
             self._plugin_lifetime(),
+            self.copies.running(),
             self.sessions.running(),
             self.messages.running(),
             self.usage.running(self.sessions),
@@ -278,6 +288,7 @@ class Kernel:
         self._declare_own()
         self._declare_plugins()
         self._declare_settings()
+        declare_copies(self.table.namespace("kernel"), self.copies)
         declare_agent_kinds(self.table.namespace("kernel"), self.agent_kinds)
         self._declare_harnesses()
         declare_places(self.table.namespace("kernel"), self.contributions, self.sessions)

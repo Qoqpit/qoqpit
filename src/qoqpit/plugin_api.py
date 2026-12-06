@@ -2,6 +2,17 @@
 
 from qoqpit.kernel.agent_kinds import AGENT_KINDS, AgentKind
 from qoqpit.kernel.api.table import ApiModel, Caller, NoParams, RpcError
+from qoqpit.kernel.copy_destinations import (
+    COPY_DESTINATIONS,
+    MAX_COPY_FILE_BYTES,
+    BeforeKeep,
+    CopyChangedError,
+    CopyDestination,
+    CopyError,
+    CopyFile,
+    CopyHead,
+    CopySnapshot,
+)
 from qoqpit.kernel.file_lines import FileLine, LineBuffer, line_bytes
 from qoqpit.kernel.harness_logs import HarnessHistory, JsonlReader
 from qoqpit.kernel.harnesses import (
@@ -39,6 +50,12 @@ from qoqpit.kernel.input_confirmation import (
     terminal_snapshot,
 )
 from qoqpit.kernel.model_sources import MODEL_SOURCES, ModelSource, SourceCheck
+from qoqpit.kernel.native_history import (
+    NativeConversation,
+    NativeFileHistory,
+    NativeFileLayout,
+    NativeHistory,
+)
 from qoqpit.kernel.place_lifecycle import (
     LIFECYCLE_PROVIDERS,
     Action,
@@ -88,8 +105,10 @@ from qoqpit.remote.agent_text import asks
 
 __all__ = [
     "AGENT_KINDS",
+    "COPY_DESTINATIONS",
     "HARNESSES",
     "LIFECYCLE_PROVIDERS",
+    "MAX_COPY_FILE_BYTES",
     "MODEL_SOURCES",
     "PLACES",
     "SCREENS",
@@ -100,10 +119,17 @@ __all__ = [
     "AgentState",
     "ApiModel",
     "Attachment",
+    "BeforeKeep",
     "Caller",
     "Capabilities",
     "CommandResult",
     "ConversationEvent",
+    "CopyChangedError",
+    "CopyDestination",
+    "CopyError",
+    "CopyFile",
+    "CopyHead",
+    "CopySnapshot",
     "Delivery",
     "DraftUnconfirmedError",
     "EventKind",
@@ -132,6 +158,10 @@ __all__ = [
     "ManagedPlace",
     "Model",
     "ModelSource",
+    "NativeConversation",
+    "NativeFileHistory",
+    "NativeFileLayout",
+    "NativeHistory",
     "NoParams",
     "Phase",
     "Place",

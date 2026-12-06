@@ -68,7 +68,8 @@ class Timing:
 
 
 @dataclass
-class ClaudeCode:
+class ClaudeCode(api.NativeFileHistory):
+    native_layout = api.NativeFileLayout("CLAUDE_CONFIG_DIR", ".claude", "projects/*/{id}.jsonl")
     timing: Timing = field(default_factory=Timing)
     id: str = "claude-code"
     name: str = "Claude Code"

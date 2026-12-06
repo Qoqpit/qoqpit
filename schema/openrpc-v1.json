@@ -498,6 +498,65 @@
         "title": "ChatRead",
         "type": "object"
       },
+      "CopyStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "lastFailure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastfailure"
+          },
+          "lastSuccess": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastsuccess"
+          },
+          "omitted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Omitted",
+            "type": "array"
+          },
+          "secretsIncluded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secretsincluded"
+          }
+        },
+        "required": [
+          "configured",
+          "lastSuccess",
+          "secretsIncluded",
+          "lastFailure",
+          "omitted"
+        ],
+        "title": "CopyStatus",
+        "type": "object"
+      },
       "CreatePlace": {
         "additionalProperties": false,
         "properties": {
@@ -3898,6 +3957,18 @@
       "summary": "Every kind of agent, the plugins' and the person's own, failed ones with why."
     },
     {
+      "name": "kernel.copies.status",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/CopyStatus"
+        }
+      },
+      "summary": "Whether a destination is set, the last success and failure, and omitted files."
+    },
+    {
       "name": "kernel.harnesses.list",
       "paramStructure": "by-name",
       "params": [],
@@ -6069,6 +6140,13 @@
           "$ref": "#/components/schemas/AgentKindList"
         },
         "summary": "The kinds of agents changed: a plugin gave or withdrew one, or a file of the person's own kinds was added, changed or removed. Carries the whole list."
+      },
+      {
+        "name": "kernel.copies.changed",
+        "payload": {
+          "$ref": "#/components/schemas/NoParams"
+        },
+        "summary": "The outcome of an automatic data copy changed."
       },
       {
         "name": "kernel.messages.changed",

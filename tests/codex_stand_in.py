@@ -13,6 +13,7 @@ message that begins with `work on` until Esc, refuses every message for the mode
 import ctypes
 import json
 import os
+import runpy
 import sys
 import termios
 import tomllib
@@ -166,14 +167,24 @@ class StandIn:
             )
             self.working = False
         elif not text.startswith("work on"):
-            self.answer(f"Echo: {text}")
+            helper = os.environ.get("QOQPIT_NATIVE_FIXTURE")
+            remembered = (
+                runpy.run_path(helper)["answer"](Path(self.file.name), text)
+                if helper and self.file
+                else None
+            )
+            self.answer(remembered or f"Echo: {text}", fresh_id=bool(remembered))
 
-    def answer(self, words: str) -> None:
+    def answer(self, words: str, *, fresh_id: bool = False) -> None:
         self.replies += 1
         content = [{"type": "Text", "text": words}]
         self.event(
             "item_completed",
-            item={"type": "AgentMessage", "id": f"msg_{self.replies}", "content": content},
+            item={
+                "type": "AgentMessage",
+                "id": uuid4().hex if fresh_id else f"msg_{self.replies}",
+                "content": content,
+            },
         )
         usage = {
             "input_tokens": 60,
@@ -227,6 +238,7 @@ class StandIn:
             (HOME / "auth.json").exists()
             or (HOME / "keyring.fixture").exists()
             or custom_provider()
+            or os.environ.get("QOQPIT_NATIVE_FIXTURE")
         ):
             show("  Welcome to Codex", "> 1. Sign in with ChatGPT", "  Press enter to continue")
             os.read(0, 1)

@@ -1,12 +1,17 @@
-"""Give shipped launchers their checkout filenames in the local integration tests."""
+"""Give shipped Python commands their checkout filenames in local integration tests."""
 
 import os
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-PLUGINS = Path(__file__).resolve().parents[1] / "src" / "qoqpit" / "plugins"
-INLINE = (PLUGINS / "codex" / "find.py", PLUGINS / "claude-code" / "usage_source.py")
+QOQPIT = Path(__file__).resolve().parents[1] / "src" / "qoqpit"
+PLUGINS = QOQPIT / "plugins"
+INLINE = (
+    PLUGINS / "codex" / "find.py",
+    PLUGINS / "claude-code" / "usage_source.py",
+    QOQPIT / "remote" / "native_files.py",
+)
 COPIES = {
     "hook.py": PLUGINS / "claude-code" / "hook.py",
     "launch.py": PLUGINS / "copilot" / "launch.py",

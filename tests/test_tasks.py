@@ -141,9 +141,17 @@ async def test_tasks_keep_fifo_across_restart_and_remove_waiting(
         )
         assert session["worktree"]["repository"] == str(repo)
 
+    storage = data / "plugin-data" / "tasks"
+    kept = storage / "kept" / "tasks.json"
+    legacy = storage / "private" / kept.name
+    original = json.loads(kept.read_bytes())
+    legacy.parent.mkdir(exist_ok=True)
+    kept.replace(legacy)
+
     async with running_fake(data, harness, place) as kernel:
         await wait_for_task(kernel, 3, "waiting")
         assert (await wait_for_task(kernel, 1, "working"))["session"] == first["session"]
+        assert json.loads(kept.read_bytes()) == original
         await kernel.call("tasks.remove", {"repository": REPO, "number": 5})
         await wait_for_task(kernel, 5, "notStarted")
 

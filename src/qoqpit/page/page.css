@@ -346,5 +346,10 @@ button.ghost { background: transparent; }
 .set-secret-form { display: flex; flex: 1; gap: var(--space-3); min-width: 0; }
 .set-error { flex: 0 0 100%; margin: 0; color: var(--danger); font-size: var(--text-sm); }
 
+.set-card + .copy-status { margin-top: var(--space-7); }
+.copy-status .copy-failure { color: var(--danger); }
+.copy-status .set-text { overflow-wrap: anywhere; }
+.copy-omitted { margin: 0; padding-inline-start: var(--space-6); color: var(--text-muted); font-size: var(--text-sm); }
+
 /* The list of plugins, a page of the settings window. */
 .plugin .set-text p.plugin-reason, .plugin[data-state="failed"] .plugin-state { color: var(--danger); overflow-wrap: anywhere; }

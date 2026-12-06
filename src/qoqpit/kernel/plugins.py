@@ -17,18 +17,16 @@ from typing import TYPE_CHECKING, Any, Literal
 import anyio
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from qoqpit.kernel.agent_kinds import AGENT_KINDS
 from qoqpit.kernel.api.table import API_VERSION, NAMESPACE, ApiModel, H, Topic
-from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Kind
-from qoqpit.kernel.model_sources import MODEL_SOURCES
-from qoqpit.kernel.place_lifecycle import LIFECYCLE_PROVIDERS, ManagedPlace
-from qoqpit.kernel.places import PLACES, PlaceState
+from qoqpit.kernel.place_lifecycle import ManagedPlace
+from qoqpit.kernel.places import PlaceState
 from qoqpit.kernel.plugin_cleanup import close_callbacks
 from qoqpit.kernel.plugin_jobs import Job, PluginJobs
+from qoqpit.kernel.plugin_kinds import KINDS
 from qoqpit.kernel.plugin_package import PluginPackage
 from qoqpit.kernel.plugin_store import PluginStore
-from qoqpit.kernel.screens import SCREENS, SITE
+from qoqpit.kernel.screens import SITE
 from qoqpit.kernel.settings import Setting
 
 if TYPE_CHECKING:
@@ -40,11 +38,6 @@ MANIFEST = "plugin.toml"
 BUILT_IN = Path(__file__).parents[1] / "plugins"
 RESERVED = {"kernel", "rpc"}
 ENABLED = "enabled"
-KINDS: dict[str, Kind[Any]] = {
-    kind.name: kind
-    for kind in (AGENT_KINDS, PLACES, LIFECYCLE_PROVIDERS, HARNESSES, MODEL_SOURCES, SCREENS)
-}
-
 State = Literal["enabled", "disabled", "failed"]
 
 
@@ -338,9 +331,16 @@ class Record:
 class Plugins:
     """The plugins found in the built-in folder and the person's own folder."""
 
-    def __init__(self, kernel: "Kernel", folders: Iterable[tuple[Path, bool]]) -> None:
+    def __init__(
+        self,
+        kernel: "Kernel",
+        folders: Iterable[tuple[Path, bool]],
+        *,
+        only: set[str] | None = None,
+    ) -> None:
         self._kernel = kernel
         self._folders = list(folders)
+        self._only = only
         self.records: dict[str, Record] = {}
         self.jobs = PluginJobs()
         self._lock = anyio.Lock()
@@ -364,7 +364,7 @@ class Plugins:
             for root, built_in in self._folders
             if root.is_dir()
             for folder in sorted(root.iterdir())
-            if (folder / MANIFEST).is_file()
+            if (self._only is None or folder.name in self._only) and (folder / MANIFEST).is_file()
         ]
 
     def static(self, id: str) -> tuple[Path, list[str]] | None:

@@ -1,5 +1,6 @@
 import json
 import os
+import runpy
 import sys
 import tty
 from datetime import UTC, datetime
@@ -136,7 +137,9 @@ class Fixture:
             elif text == "show profile":
                 text = self.profile.partition("\n---\n")[2].strip()
             self.write("session.usage_record", {"usage": USAGE})
-            self.write("assistant.message", {"content": f"Echo: {text}"})
+            helper = os.environ.get("QOQPIT_NATIVE_FIXTURE")
+            remembered = runpy.run_path(helper)["answer"](self.log, text) if helper else None
+            self.write("assistant.message", {"content": remembered or f"Echo: {text}"})
             self.write("assistant.turn_end", {})
         draw(self.mode)
 

@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import time
@@ -163,9 +164,15 @@ class StandIn:
             "cache_read_input_tokens": 30,
             "output_tokens": 5,
         }
-        words = f"Echo: {text}"
+        helper = os.environ.get("QOQPIT_NATIVE_FIXTURE")
+        remembered = runpy.run_path(helper)["answer"](self.transcript, text) if helper else None
+        words = remembered or f"Echo: {text}"
         content = [{"type": "text", "text": words}]
-        message = {"id": f"msg_{number}", "model": "claude-stand-in", "role": "assistant"}
+        message = {
+            "id": uuid4().hex if remembered else f"msg_{number}",
+            "model": "claude-stand-in",
+            "role": "assistant",
+        }
         self.entry("assistant", message=message | {"content": content, "usage": usage})
         hold = Path.home() / HOLD_FIRST_REDRAW
         delayed = show_reply and number == 0 and hold.exists()

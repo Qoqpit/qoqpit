@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from qoqpit.kernel.data import read_object, write_json
+from qoqpit.kernel.data import read_object, sync_directory, write_json
 from qoqpit.kernel.data_lock import LOCK_FILE, own_data_folder, report_owner
 
 FORMAT_FILE = "data-format.json"
@@ -88,14 +88,6 @@ class MigrationFiles:
 MIGRATIONS: tuple[Callable[[MigrationFiles], None], ...] = ()
 
 
-def _sync_directory(path: Path) -> None:
-    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
-
-
 def _replace_record(path: Path, content: bytes | None, work: Path) -> None:
     if content is None:
         path.unlink(missing_ok=True)
@@ -108,7 +100,7 @@ def _replace_record(path: Path, content: bytes | None, work: Path) -> None:
             file.flush()
             os.fsync(file.fileno())
         temporary.replace(path)
-    _sync_directory(path.parent)
+    sync_directory(path.parent)
 
 
 def _save_journal(data: Path, changes: dict[Path, bytes | None], target: int) -> None:
@@ -125,7 +117,7 @@ def _save_journal(data: Path, changes: dict[Path, bytes | None], target: int) ->
             files[relative] = slot
     manifest = json.dumps({"target": target, "files": files}).encode()
     _replace_record(work / JOURNAL_FILE, manifest, work)
-    _sync_directory(data)
+    sync_directory(data)
 
 
 def _journal_records(data: Path, files: dict[str, object]) -> dict[Path, Path | None]:
@@ -160,7 +152,7 @@ def _restore(data: Path, files: dict[str, object]) -> None:
             temporary.unlink(missing_ok=True)
             temporary.hardlink_to(saved)
             temporary.replace(path)
-        _sync_directory(path.parent)
+        sync_directory(path.parent)
 
 
 def _read_journal(work: Path) -> tuple[int, dict[str, object]] | None:
@@ -185,11 +177,11 @@ def _discard_staging(work: Path) -> None:
             raise ValueError(f"unexpected file in the migration directory ({path.name})")
     # Once the journal is gone, leftover staging can be removed after another interruption.
     journal.unlink(missing_ok=True)
-    _sync_directory(work)
+    sync_directory(work)
     for path in staging:
         path.unlink()
     work.rmdir()
-    _sync_directory(work.parent)
+    sync_directory(work.parent)
 
 
 def _recover(data: Path, version: int | None) -> None:
@@ -224,13 +216,12 @@ def _apply(data: Path, changes: dict[Path, bytes | None], source: int | None, ta
 
 
 def _prepare(data: Path, version: int | None) -> None:
-    _recover(data, version)
     current = FIRST_VERSION if version is None else version
     target = FIRST_VERSION + len(MIGRATIONS)
     if current == target:
         if version is None:
             write_json(data / FORMAT_FILE, {"version": current})
-            _sync_directory(data)
+            sync_directory(data)
         return
     files = MigrationFiles(data)
     for step in range(current, target):
@@ -244,15 +235,25 @@ def _prepare(data: Path, version: int | None) -> None:
 
 
 @contextmanager
-def startup_data(data: Path) -> Iterator[None]:
+def startup_data(
+    data: Path, *, before_migration: Callable[[], None] | None = None
+) -> Iterator[None]:
     """Hold ownership from before preparing the data to the end of service."""
     supported = FIRST_VERSION + len(MIGRATIONS)
     _read_version(data, supported)
     with own_data_folder(data) as lock:
         version = _read_version(data, supported)
         try:
+            _recover(data, version)
+            if before_migration is not None:
+                before_migration()
+                version = _read_version(data, supported)
             _prepare(data, version)
         except OSError as error:
             raise DataFormatError(f"Cannot prepare Qoqpit data in {data} ({error}).") from error
         report_owner(lock)
         yield
+
+
+def validate_data_format(data: Path) -> None:
+    _read_version(data, FIRST_VERSION + len(MIGRATIONS))

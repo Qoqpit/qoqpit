@@ -78,26 +78,38 @@ class DataWriter:
     """Keep data before replacing its in-memory state, under the caller's lock."""
 
     def __init__(self, changed: Callable[[Path], None] | None = None) -> None:
-        self.changed = changed
+        self._listeners = [] if changed is None else [changed]
+        self._generation = 0
+        self._writing = 0
+
+    def listen(self, changed: Callable[[Path], None]) -> None:
+        self._listeners.append(changed)
+
+    def generation(self) -> int | None:
+        """The current generation while no store is in the middle of a write."""
+        return None if self._writing else self._generation
 
     async def commit[T](
         self, write: Callable[[KeptFiles], T], *, accept: Callable[[T], None] | None = None
     ) -> T:
         files = KeptFiles()
+        self._writing += 1
+        self._generation += 1
         with anyio.CancelScope(shield=True):
             try:
                 result = await anyio.to_thread.run_sync(write, files)
                 if accept is not None:
                     accept(result)
             finally:
+                self._writing -= 1
                 self._notify(files.changed)
         return result
 
     def _notify(self, paths: list[Path]) -> None:
-        if self.changed is not None:
-            for path in paths:
+        for path in paths:
+            for changed in self._listeners:
                 try:
-                    self.changed(path)
+                    changed(path)
                 except Exception:
                     log.exception("could not notify a change to kept data at %s", path)
 
@@ -186,3 +198,11 @@ def write_json(path: Path, content: dict[str, Any]) -> None:
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
+
+
+def sync_directory(path: Path) -> None:
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)

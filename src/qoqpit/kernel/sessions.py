@@ -154,7 +154,6 @@ class Sessions:
         self, opening: Opening, snapshot: KindSnapshot | None, source: SourceLaunch | None
     ) -> None:
         record, harness, place = opening.record, opening.harness, opening.place
-        await worktrees.check_resume(place, record.worktree, record.conversation)
         login = await self.sources.login_for(record, harness, place)
         request, environment, instructions = await self.kinds.request(place, record, snapshot)
         if record.conversation is not None and record.terminal is not None:
@@ -349,6 +348,7 @@ class Sessions:
         self.changed(id)
         needs = None
         try:
+            await worktrees.check_resume(place, record.worktree, record.conversation)
             snapshot = await self.kinds.started_with(record)
             choice = await self.sources.resumed(record)
             needs = await self.sources.needs(choice, record.harness, place, id)

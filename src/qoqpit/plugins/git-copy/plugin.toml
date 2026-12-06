@@ -1,0 +1,8 @@
+id = "git-copy"
+name = "Git copies"
+version = "0.1.0"
+api = "v1"
+description = "Keep a history of Qoqpit's data in a private Git repository."
+module = "plugin.py"
+
+[contributes.copy-destinations]
