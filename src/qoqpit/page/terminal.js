@@ -174,6 +174,8 @@ export class TerminalView {
     this.phase = 'watching';
     this.detail = null;
     this.term = null;
+    this.tmuxReplies = false;
+    this.painting = 0;
     this.feed = new TerminalFeed();
     this.sizes = new SizeKeeper();
     this.generation = 0;
@@ -232,6 +234,11 @@ export class TerminalView {
     this.fitter = new FitAddon();
     this.term.loadAddon(this.fitter);
     this.term.open(this.screen);
+    const handled = (accept) => (params) => this.tmuxReplies && accept(params[0]);
+    this.term.parser.registerCsiHandler({ final: 'n' }, handled((mode) => mode === 5 || mode === 6));
+    const attributes = handled((mode) => mode === 0);
+    this.term.parser.registerCsiHandler({ final: 'c' }, attributes);
+    this.term.parser.registerCsiHandler({ prefix: '>', final: 'c' }, attributes);
     this.term.onData((text) => this.type(typedText(text)));
     this.term.onBinary((text) => this.type(typedBinary(text)));
     this.term.attachCustomKeyEventHandler((event) => this.key(event));
@@ -274,8 +281,22 @@ export class TerminalView {
     const { reset, text, ended } = this.feed.take(output);
     if (output.screenTooLarge) this.setPhase('partial');
     else if (reset) this.setPhase('live');
-    this.term.write(reset ? `\x1bc${text}` : text);
+    if (reset) this.paint(text, output.tmux);
+    else this.term.write(text);
     if (ended) this.setPhase('ended');
+  }
+
+  paint(text, tmux) {
+    this.painting += 1;
+    // The parser must see the geometry and reply policy of this snapshot before its bytes.
+    this.term.write('', () => {
+      this.tmuxReplies = tmux != null;
+      if (tmux != null) this.term.resize(tmux.width, tmux.height);
+    });
+    this.term.write(`\x18\x1bc${text}`, () => {
+      this.painting -= 1;
+      if (!this.painting) this.fit(false);
+    });
   }
 
   changed(change) {
@@ -313,7 +334,9 @@ export class TerminalView {
     if (!this.visible || this.term === null || document.hidden || this.ended()) return;
     const size = this.fitter.proposeDimensions();
     if (size === undefined || !(size.cols > 0 && size.rows > 0)) return;
-    if (size.cols !== this.term.cols || size.rows !== this.term.rows) this.term.resize(size.cols, size.rows);
+    if (!this.painting && (size.cols !== this.term.cols || size.rows !== this.term.rows)) {
+      this.term.resize(size.cols, size.rows);
+    }
     const sent = this.sizes.next({ width: size.cols, height: size.rows }, again);
     if (sent === null) return;
     const { generation } = this;

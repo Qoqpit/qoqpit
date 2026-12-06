@@ -3279,6 +3279,17 @@
             "default": false,
             "title": "Screentoolarge",
             "type": "boolean"
+          },
+          "tmux": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TerminalSize"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
@@ -3341,6 +3352,25 @@
           "height"
         ],
         "title": "TerminalResize",
+        "type": "object"
+      },
+      "TerminalSize": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width",
+          "height"
+        ],
+        "title": "TerminalSize",
         "type": "object"
       },
       "Tokens": {

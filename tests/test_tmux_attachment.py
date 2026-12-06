@@ -6,6 +6,7 @@ import pytest
 
 from qoqpit.kernel.places import InputUncertainError, TerminalNotFoundError, TerminalRepaint
 from qoqpit.kernel.tmux import TmuxAttachment, TmuxError
+from qoqpit.kernel.tmux_screen import FIELDS, TmuxScreen
 
 pytestmark = pytest.mark.anyio
 
@@ -72,26 +73,46 @@ async def test_resize_does_not_write_to_an_attachment_that_has_ended() -> None:
     assert written.empty()
 
 
+def pane_state() -> bytes:
+    values = {"pane_id": b"%1", "pane_width": b"80", "pane_height": b"24"}
+    return b"|".join(values.get(field, b"0") for field in FIELDS)
+
+
 async def test_a_control_client_drains_output_before_reporting_its_panes_death() -> None:
     stream: asyncio.Queue[bytes] = asyncio.Queue()
     written: asyncio.Queue[bytes] = asyncio.Queue()
     client = TmuxAttachment(stream.get, written.put, "=chat:")
     for line in (
+        b"%output %1 already in the capture\n",
         b"%begin 17 10 1\n",
         b"first screen\n",
         b"%end 17 10 1\n",
         b"%begin 17 11 1\n",
-        b"0 0 %1\n",
+        b"first screen\n",
         b"%end 17 11 1\n",
         b"%begin 17 12 1\n",
         b"%end 17 12 1\n",
+        b"%begin 17 13 1\n",
+        pane_state() + b"\n",
+        b"%end 17 13 1\n",
+        b"%begin 17 14 1\n",
+        b"\\033[6\n",
+        b"%end 17 14 1\n",
+        b"%output %1 nfirst live data\n",
+        b"%begin 17 15 1\n",
+        b"%end 17 15 1\n",
     ):
         stream.put_nowait(line)
     await client.begin()
-    assert b"first screen" in await client.read()
-    assert [written.get_nowait() for _ in range(3)][-1] == (
-        b"refresh-client -B 'qoqpit-pane-dead:%*:#{pane_dead}'\n"
-    )
+    captured = await client.read()
+    assert isinstance(captured, TmuxScreen)
+    assert b"first screen" in bytes(captured)
+    assert captured.replay(1024).endswith(b"\x1b[6")
+    assert await client.read() == b"nfirst live data"
+    command = written.get_nowait()
+    assert command.startswith(b"capture-pane -p -e -S -")
+    assert command.endswith(b" ; refresh-client -B 'qoqpit-pane-dead:%*:#{pane_dead}'\n")
+    assert written.empty()
 
     for line in (
         b"%subscription-changed qoqpit-pane-dead $0 @0 0 %2 : 1\n",

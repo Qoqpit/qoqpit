@@ -10,8 +10,8 @@ from qoqpit.kernel.places import (
     PlaceError,
     TerminalNotFoundError,
     TerminalRepaint,
-    TerminalScreen,
 )
+from qoqpit.kernel.tmux_screen import HISTORY_LINES, SCREEN_FORMAT, PaneState, TmuxScreen
 
 SEND = 256
 COMMAND_WAIT = 3
@@ -60,6 +60,7 @@ class TmuxAttachment:
         self.ended = False
         self.reading, self.sending = asyncio.Lock(), asyncio.Lock()
         self.block: ControlBlock | None = None
+        self.capture_boundary = False
         self.response: tuple[bytes, list[bytes]] | None = None
         self.output: deque[bytes] = deque()
 
@@ -85,31 +86,49 @@ class TmuxAttachment:
         elif line.startswith(PANE_DEAD_NOTICE) and line.endswith(b" " + self.pane + b" : 1"):
             self.pane_dead = True
         elif line.startswith(b"%begin "):
-            self.block = ControlBlock(line.removeprefix(b"%begin "))
+            header = line.removeprefix(b"%begin ")
+            if self.capture_boundary and header.endswith(b" 1"):
+                # tmux queues this guard after the output included by the first capture.
+                self.output.clear()
+                self.capture_boundary = False
+            self.block = ControlBlock(header)
         elif line.startswith(b"%output ") and (data := unescape(line.split(b" ", 2)[2])):
             self.output.append(data)
 
-    async def _command(self, command: str) -> list[bytes]:
+    async def _reply(self) -> tuple[bytes, list[bytes]]:
+        while self.response is None and not self.ended:
+            async with self.reading:
+                if self.response is None and not self.ended:
+                    await self._receive()
+        if self.response is None:
+            raise TerminalNotFoundError(self.target)
+        reply, self.response = self.response, None
+        return reply
+
+    async def _commands(self, command: str, *more: str) -> list[list[bytes]]:
         if self.ended:
             raise TerminalNotFoundError(self.target)
-        self.response = None
+        commands = (command, *more)
+        replies = []
         try:
             async with asyncio.timeout(COMMAND_WAIT):
-                await self.write(command.encode() + b"\n")
-                while self.response is None and not self.ended:
-                    async with self.reading:
-                        if self.response is None and not self.ended:
-                            await self._receive()
+                await self.write(" ; ".join(commands).encode() + b"\n")
+                for _ in commands:
+                    marker, lines = await self._reply()
+                    if marker == b"%error":
+                        break
+                    replies.append(lines)
         except BaseException:
             # A later reply cannot be assigned to another command after this one was interrupted.
             self.ended = True
             raise
-        if self.response is None:
-            raise TerminalNotFoundError(self.target)
-        marker, lines = self.response
         if marker == b"%error":
             raise TmuxError(b"\n".join(lines).decode(errors="replace"))
-        return lines
+        return replies
+
+    async def _command(self, command: str) -> list[bytes]:
+        (reply,) = await self._commands(command)
+        return reply
 
     async def _capture(self, target: str) -> tuple[bytes, bytes]:
         content = await self._command(f"capture-pane -p -e -t {target}")
@@ -122,11 +141,22 @@ class TmuxAttachment:
         return screen, pane
 
     async def begin(self) -> None:
-        screen, self.pane = await self._capture(self.target)
-        self.screen = TerminalScreen(screen)
-        self.output.clear()
-        # A single-pane subscription stops reporting that pane when its PTY closes.
-        await self._command(f"refresh-client -B '{PANE_DEAD_SUBSCRIPTION}:%*:#{{pane_dead}}'")
+        target = self.target
+        self.capture_boundary = True
+        history, visible, saved, state_lines, pending, _ = await self._commands(
+            f"capture-pane -p -e -S -{HISTORY_LINES} -E -1 -t {target}",
+            f"capture-pane -p -e -t {target}",
+            f"capture-pane -p -e -a -q -t {target}",
+            f"display-message -p -t {target} '{SCREEN_FORMAT}'",
+            f"capture-pane -p -C -P -t {target}",
+            # A single-pane subscription stops reporting that pane when its PTY closes.
+            f"refresh-client -B '{PANE_DEAD_SUBSCRIPTION}:%*:#{{pane_dead}}'",
+        )
+        state = PaneState.parse(state_lines[0])
+        self.pane = state.pane
+        # With no history tmux clamps -E -1 to the first visible line.
+        capture = history + visible if state.has_history else visible
+        self.screen = TmuxScreen(capture, saved, state, unescape(b"\n".join(pending)))
 
     async def _finish_pane(self) -> None:
         async with self.sending:

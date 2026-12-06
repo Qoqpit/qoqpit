@@ -49,8 +49,10 @@ from qoqpit.kernel.terminal_wire import (
     TerminalOutput,
     TerminalRef,
     TerminalResize,
+    TerminalSize,
     place_errors,
 )
+from qoqpit.kernel.tmux_screen import TmuxScreen
 
 log = logging.getLogger(__name__)
 
@@ -59,32 +61,27 @@ PLACE_WAIT = 5.0
 OUTPUT_LIMIT = 1 << 20
 """Bytes of output one watcher keeps for its connection, at most."""
 SCREEN_LIMIT = 2 << 20
-"""Bytes of one screen, at most; a larger screen is not sent."""
 CHUNK = 64 << 10
-"""Bytes of output in one notification, at most; a screen is always sent whole."""
 OUTPUT = "kernel.terminals.output"
 CHANGED = "kernel.terminals.changed"
 
 
 class Watcher:
-    """One connection's view of one terminal, its output waiting within its budgets."""
-
     def __init__(self, terminals: "Terminals", connection: Connection, key: Key) -> None:
         self.terminals, self.connection, self.key = terminals, connection, key
         self.screen: bytes | None = None
         self.screen_too_large = False
+        self.tmux: TerminalSize | None = None
         self.output = bytearray()
         self.stale = False
         """Output was dropped; the next take attaches again for the current screen."""
         self.ended = False
         self.armed = False
         self.closed = False
-        """Unwatched: its marker still in the queue gives nothing, and it never attaches."""
         self.task: asyncio.Task[None] | None = None
 
     @property
     def held(self) -> int:
-        """Bytes kept for the connection."""
         return len(self.screen or b"") + len(self.output)
 
     def start(self) -> None:
@@ -142,6 +139,10 @@ class Watcher:
 
     def _keep_screen(self, screen: bytes) -> None:
         self.output.clear()
+        self.tmux = None
+        if isinstance(screen, TmuxScreen):
+            self.tmux = TerminalSize(width=screen.state.width, height=screen.state.height)
+            screen = screen.replay(SCREEN_LIMIT)
         self.screen_too_large = len(screen) > SCREEN_LIMIT
         self.screen = None if self.screen_too_large else screen
         self._arm()
@@ -183,8 +184,9 @@ class Watcher:
                 data=self.screen or b"",
                 screen=self.screen is not None,
                 screen_too_large=self.screen_too_large,
+                tmux=self.tmux,
             )
-            self.screen, self.screen_too_large = None, False
+            self.screen, self.screen_too_large, self.tmux = None, False, None
         elif self.output:
             data = bytes(self.output[:CHUNK])
             del self.output[:CHUNK]

@@ -107,6 +107,11 @@ class TerminalChanged(ApiModel):
     change: Literal["started", "ended"]
 
 
+class TerminalSize(ApiModel):
+    width: int
+    height: int
+
+
 class TerminalOutput(ApiModel):
     place: str
     name: str
@@ -117,6 +122,8 @@ class TerminalOutput(ApiModel):
     """The current screen is larger than the kernel sends; output follows from here."""
     ended: bool = False
     """The terminal is gone; this is the watch's last notification."""
+    tmux: TerminalSize | None = Field(default=None, exclude_if=lambda size: size is None)
+    """Capture dimensions. tmux answers standard DSR 5/6 and DA1/DA2 for this watch."""
 
 
 Key = tuple[str, str]
