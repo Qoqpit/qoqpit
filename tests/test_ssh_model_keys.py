@@ -23,6 +23,7 @@ from qoqpit.kernel.api.table import RpcError
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.places import Place, PlaceError, TerminalExistsError, TerminalSpec
 from qoqpit.testing.places import read_until
+from tests import copilot_stand_in
 from tests.model_sources import KEY, configure_endpoint
 from tests.sessions import CHANGED, received
 from tests.ssh_place import Computer, computer, connected, force_shell, script
@@ -44,9 +45,12 @@ class Remote:
 
 @pytest.fixture
 def remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Remote]:
+    ssh = shutil.which("ssh", path=os.defpath)
+    assert ssh is not None, "the SSH key fixture requires the system OpenSSH client"
+    assert not Path(ssh).stat().st_mode & (stat.S_ISUID | stat.S_ISGID)
     with (
         TemporaryDirectory(prefix="qoqpit-task35-") as short,
-        computer(tmp_path, monkeypatch) as machine,
+        computer(tmp_path, monkeypatch, ssh_client=ssh) as machine,
     ):
         scratch = Path(short)
         force_shell(
@@ -89,9 +93,27 @@ async def verify_private(place: Place, remote: Remote, session: str, pid: int) -
     await asyncio.to_thread(assert_private, remote, session, pid, transport_pids)
 
 
+async def verify_other_harness(kernel: Kernel, place: Place, phase: str) -> None:
+    other = await kernel.call(
+        "kernel.sessions.create", PARAMS | {"harness": "copilot", "source": "own"}
+    )
+    assert other["source"] == "own"
+    name = other["terminal"]
+    assert isinstance(name, str)
+    async with place.attach(name) as view:
+        await read_until(view, copilot_stand_in.IDLE)
+    terminal = next(term for term in await place.terminals() if term.name == name)
+    assert terminal.pid is not None
+    environment = Path(f"/proc/{terminal.pid}/environ")
+    received_key = KEY.encode() in await asyncio.to_thread(environment.read_bytes)
+    assert not received_key, f"the endpoint key reached the other harness during {phase}"
+    await kernel.call("kernel.sessions.end", {"id": other["id"]})
+
+
 async def test_the_endpoint_key_reaches_only_its_harness_at_start_and_resume(
     remote: Remote, caplog: pytest.LogCaptureFixture
 ) -> None:
+    copilot_stand_in.stand_in(remote.machine.bin)
     async with connected(remote.data, remote.machine) as (kernel, place):
         connection = Connection()
         kernel.events.subscribe(connection, [CHANGED, "kernel.settings.changed"], None)
@@ -106,6 +128,7 @@ async def test_the_endpoint_key_reaches_only_its_harness_at_start_and_resume(
         assert first.pid is not None
         assert (remote.machine.home / "model-key-started").read_text() == KEY_DIGEST
         await verify_private(place, remote, session, first.pid)
+        await verify_other_harness(kernel, place, "start")
 
         os.kill(await worker_pid(place), signal.SIGTERM)
         await wait_for_place(place, reachable=False)
@@ -121,6 +144,7 @@ async def test_the_endpoint_key_reaches_only_its_harness_at_start_and_resume(
         assert resumed["conversation"] == started["conversation"]
         assert (remote.machine.home / "model-key-resumed").read_text() == KEY_DIGEST
         await verify_private(place, remote, session, second.pid)
+        await verify_other_harness(kernel, place, "resume")
         settings = await kernel.call("kernel.settings.list")
         chat = await kernel.call("kernel.sessions.chat", {"id": session})
         ended = await kernel.call("kernel.sessions.end", {"id": session})

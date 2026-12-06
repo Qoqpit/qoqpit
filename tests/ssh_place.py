@@ -234,9 +234,11 @@ def ready(daemon: subprocess.Popen[bytes], log: Path) -> None:
 
 
 @contextmanager
-def computer(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Computer]:
+def computer(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, *, ssh_client: str | None = None
+) -> Iterator[Computer]:
     sshd = os.environ.get("QOQPIT_TEST_SSHD") or shutil.which("sshd")
-    ssh = shutil.which("ssh")
+    ssh = ssh_client or shutil.which("ssh")
     if sshd is None or ssh is None:
         pytest.skip("OpenSSH client and server are required for the SSH tests")
     home, remote_bin = folder / "home", folder / "remote-bin"
