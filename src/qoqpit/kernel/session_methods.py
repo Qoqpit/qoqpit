@@ -1,5 +1,6 @@
 """The public API of sessions: `kernel.sessions.*` and their events."""
 
+from qoqpit.kernel import worktrees
 from qoqpit.kernel.api.table import ApiModel, Namespace, NoParams
 from qoqpit.kernel.session_records import (
     Name,
@@ -22,11 +23,30 @@ class SessionName(ApiModel):
     name: Name
 
 
+class SessionFolder(ApiModel):
+    place: str
+    folder: str
+
+
+class WorkspaceOptions(ApiModel):
+    worktree: bool
+
+
 class SessionList(ApiModel):
     sessions: list[SessionInfo]
 
 
+def declare_workspace(kernel: Namespace, sessions: Sessions) -> None:
+    @kernel.method("sessions.workspaceOptions")
+    async def workspace_options(params: SessionFolder) -> WorkspaceOptions:
+        """Whether the folder in this place can be used to start a Git worktree."""
+        place = sessions.sources.place(params.place)
+        sessions.sources.require_place_running(place.id)
+        return WorkspaceOptions(worktree=await worktrees.available(place, params.folder))
+
+
 def declare(kernel: Namespace, sessions: Sessions, usage: UsageBook) -> None:
+    declare_workspace(kernel, sessions)
     kernel.topic(
         "sessions.changed",
         SessionInfo,
@@ -40,7 +60,8 @@ def declare(kernel: Namespace, sessions: Sessions, usage: UsageBook) -> None:
 
         With `kind`, the agent starts with the kind's instructions, and the kind's files
         are handed to the place; without `harness`, the kind's own harness is used. With
-        `message`, the agent is given it once it runs.
+        `message`, the agent is given it once it runs. The workspace defaults to the named
+        folder. Choose `worktree` for a new Git checkout and branch of the folder's repository.
         """
         return await sessions.create(params)
 

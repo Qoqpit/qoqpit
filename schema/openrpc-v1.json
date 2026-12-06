@@ -1195,6 +1195,15 @@
             ],
             "default": null,
             "title": "Source"
+          },
+          "workspace": {
+            "default": "folder",
+            "enum": [
+              "folder",
+              "worktree"
+            ],
+            "title": "Workspace",
+            "type": "string"
           }
         },
         "required": [
@@ -2253,6 +2262,25 @@
         "title": "Sent",
         "type": "object"
       },
+      "SessionFolder": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place",
+          "folder"
+        ],
+        "title": "SessionFolder",
+        "type": "object"
+      },
       "SessionId": {
         "additionalProperties": false,
         "properties": {
@@ -2426,6 +2454,17 @@
               }
             ],
             "title": "Warning"
+          },
+          "worktree": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Worktree"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
@@ -3409,6 +3448,66 @@
           "outcome"
         ],
         "title": "WaitingRemoved",
+        "type": "object"
+      },
+      "WorkspaceOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "worktree": {
+            "title": "Worktree",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "worktree"
+        ],
+        "title": "WorkspaceOptions",
+        "type": "object"
+      },
+      "Worktree": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "title": "Base",
+            "type": "string"
+          },
+          "branch": {
+            "title": "Branch",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "removed": {
+            "default": false,
+            "title": "Removed",
+            "type": "boolean"
+          },
+          "repository": {
+            "title": "Repository",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "branch",
+          "repository",
+          "base"
+        ],
+        "title": "Worktree",
         "type": "object"
       }
     }
@@ -4483,6 +4582,19 @@
           }
         },
         {
+          "name": "workspace",
+          "required": false,
+          "schema": {
+            "default": "folder",
+            "enum": [
+              "folder",
+              "worktree"
+            ],
+            "title": "Workspace",
+            "type": "string"
+          }
+        },
+        {
           "name": "name",
           "required": false,
           "schema": {
@@ -4821,6 +4933,35 @@
         }
       },
       "summary": "Stop the current turn of a session's agent; nothing when it is not working."
+    },
+    {
+      "name": "kernel.sessions.workspaceOptions",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "place",
+          "required": true,
+          "schema": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        {
+          "name": "folder",
+          "required": true,
+          "schema": {
+            "title": "Folder",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/WorkspaceOptions"
+        }
+      },
+      "summary": "Whether the folder in this place can be used to start a Git worktree."
     },
     {
       "name": "kernel.settings.get",

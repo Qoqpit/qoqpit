@@ -172,6 +172,13 @@ class PassiveListing(Protocol):
 
 
 @runtime_checkable
+class WorktreePlace(Protocol):
+    async def worktree_root(self) -> str:
+        """The place's private root for Git worktrees, created if needed."""
+        ...
+
+
+@runtime_checkable
 class Place(Protocol):
     """A place of work.
 

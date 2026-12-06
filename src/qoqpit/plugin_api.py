@@ -64,6 +64,7 @@ from qoqpit.kernel.places import (
     TerminalInfo,
     TerminalNotFoundError,
     TerminalSpec,
+    WorktreePlace,
     launch_files,
 )
 from qoqpit.kernel.plugin_store import PluginStore
@@ -157,6 +158,7 @@ __all__ = [
     "WaitingFor",
     "WaitingInput",
     "WaitingInputSession",
+    "WorktreePlace",
     "asks",
     "file_boundary",
     "launch_files",

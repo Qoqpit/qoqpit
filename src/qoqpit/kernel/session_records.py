@@ -11,12 +11,14 @@ from typing import Annotated, Literal
 import anyio
 from pydantic import Field, StringConstraints
 
+from qoqpit.kernel import worktrees
 from qoqpit.kernel.api.table import REFUSED, ApiModel, RpcError
 from qoqpit.kernel.data import KeptFiles
 from qoqpit.kernel.harnesses import AgentState, Harness, HarnessSession, Launch, WaitingFor
 from qoqpit.kernel.model_sources import OWN_LOGIN
-from qoqpit.kernel.places import Place
+from qoqpit.kernel.places import Place, PlaceError
 from qoqpit.kernel.record_files import Record, Remainder, load_records, save_records
+from qoqpit.kernel.worktrees import Worktree
 
 SESSIONS_FILE = "sessions.json"
 
@@ -94,6 +96,18 @@ class SessionRecord(Record):
     active: datetime
     """When the session last changed or was given a message."""
     ended: datetime | None = None
+    worktree: Worktree | None = None
+
+
+def sharing(record: SessionRecord, records: Collection[SessionRecord]) -> list[SessionRecord]:
+    """The other sessions in the same conversation of the same harness."""
+    return [
+        other
+        for other in records
+        if other.id != record.id
+        and record.conversation is not None
+        and (other.harness, other.conversation) == (record.harness, record.conversation)
+    ]
 
 
 @dataclass
@@ -140,6 +154,7 @@ class SessionInfo(ApiModel):
     """When the state began."""
     reason: str | None = None
     """Why the session is interrupted, or why its state is unknown."""
+    worktree: Worktree | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 DATED = r"(?:-\d{8}|-\d{4}-\d{2}-\d{2})?"
@@ -159,6 +174,18 @@ def warning(record: SessionRecord) -> str | None:
     return f"{record.model} was asked for, but the newest reply came from {record.answered}"
 
 
+def session_info(
+    record: SessionRecord,
+    state: SessionState,
+    since: datetime,
+    waiting_for: WaitingFor | None,
+    reason: str | None,
+) -> SessionInfo:
+    fields = record.model_dump(include=set(SessionInfo.model_fields))
+    fields["warning"] = warning(record)
+    return SessionInfo(**fields, state=state, since=since, waiting_for=waiting_for, reason=reason)
+
+
 class SessionRemoved(ApiModel):
     id: str
 
@@ -168,6 +195,8 @@ class NewSession(ApiModel):
     """The harness; without it, the kind's own."""
     place: str
     folder: str
+    workspace: Literal["folder", "worktree"] = "folder"
+    """Use the named folder directly or start in a new Git worktree."""
     name: Name | None = None
     kind: str | None = None
     """A kind of agent, whose instructions the session starts with."""
@@ -187,6 +216,15 @@ class SessionInstructions(ApiModel):
     """The instructions the session started with; None without a kind."""
     files: list[str]
     """The paths of the kind's reference material it started with."""
+
+
+async def plan_worktree(params: NewSession, place: Place, id: str) -> Worktree | None:
+    if params.workspace == "folder":
+        return None
+    try:
+        return await worktrees.plan(place, params.folder, id)
+    except (OSError, PlaceError, worktrees.WorktreeError) as error:
+        raise refused(str(error)) from error
 
 
 def load(data: Path) -> tuple[dict[str, SessionRecord], Remainder]:

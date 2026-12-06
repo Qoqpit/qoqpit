@@ -229,6 +229,11 @@ class Worker:
     def workdir(self, folder: str | None) -> Path:
         return self.folder / Path(folder or ".").expanduser()
 
+    def worktree_root(self) -> str:
+        folder = self.root / "worktrees"
+        folder.mkdir(mode=0o700, exist_ok=True)
+        return str(folder.resolve())
+
     async def tmux(self, *args: str) -> str:
         code, stdout, stderr, _ = await run([*TMUX, *args], self.root, 3)
         if code != 0:
@@ -270,19 +275,14 @@ class Worker:
 
     async def start_terminal(self, spec: dict[str, Any], folder: Path, launch: str) -> int:
         name = spec["name"]
-        target = ("set-option", "-w", "-t", f"={name}:")
+        set_option = (";", "set-option", "-w", "-t", f"={name}:")
         try:
             pid = await self.tmux(
                 *("new-session", "-d", "-P", "-F", "#{pane_pid}", "-s", name),
                 *("-x", str(spec["width"]), "-y", str(spec["height"]), "-c", str(folder)),
                 launch,
-                ";",
-                *target,
-                *("remain-on-exit", "on", ";"),
-                *target,
-                *("remain-on-exit-format", "", ";"),
-                *target,
-                *("window-size", "manual"),
+                *(*set_option, "remain-on-exit", "on", *set_option, "remain-on-exit-format", ""),
+                *(*set_option, "window-size", "manual"),
             )
         except WorkerError as error:
             if "duplicate session" in error.reason:
@@ -420,7 +420,7 @@ class Worker:
             return b64(await asyncio.to_thread(Path(args[0]).read_bytes))
         if operation == "follow":
             return await self.follow(args[0], args[1], tail=args[2])
-        if operation in {"prepare", "discard"}:
+        if operation in {"prepare", "discard", "worktree_root"}:
             return await asyncio.to_thread(getattr(self, operation), *args)
         return await getattr(self, operation)(*args)
 

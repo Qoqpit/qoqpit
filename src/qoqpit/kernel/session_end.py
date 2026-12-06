@@ -1,17 +1,21 @@
 """Ending a session's agent, confirming that it ended, and removing its launches."""
 
 import logging
+from collections.abc import Collection
 from contextlib import suppress
 
 import anyio
 
-from qoqpit.kernel.harnesses import Harness, HarnessSession, Running
+from qoqpit.kernel.api.table import RpcError
+from qoqpit.kernel.harnesses import Harness, HarnessSession, Running, SourceLaunch
 from qoqpit.kernel.message_records import message_launch
 from qoqpit.kernel.places import Place, PlaceError, TerminalNotFoundError
 from qoqpit.kernel.session_kinds import kind_launch
 from qoqpit.kernel.session_logins import login_folder
 from qoqpit.kernel.session_records import SessionRecord, refused
-from qoqpit.kernel.session_sources import launch_folder
+from qoqpit.kernel.session_sources import launch_folder, scrub
+from qoqpit.kernel.worktrees import Worktree, WorktreeError, physical_folder
+from qoqpit.kernel.worktrees import finish as finish_worktree
 
 log = logging.getLogger(__name__)
 
@@ -22,6 +26,19 @@ END_TIME = 30
 async def remove_terminal(place: Place, name: str) -> None:
     with suppress(TerminalNotFoundError):
         await place.end(name)
+
+
+async def terminal_alive(record: SessionRecord, place: Place) -> bool:
+    return any(t.name == record.terminal and t.alive for t in await place.terminals())
+
+
+def start_refusal(
+    error: Exception, retained: Worktree | None, needs: SourceLaunch | None
+) -> RpcError:
+    why = str(error) if isinstance(error, WorktreeError) else f"the agent did not start: {error}"
+    if retained is None:
+        return refused(scrub(why, needs))
+    return refused(scrub(f"{why}. The worktree remains at {retained.path}", needs))
 
 
 async def end_agent(
@@ -42,6 +59,26 @@ async def end_agent(
                     await session.end()
     except Exception as error:
         raise refused(f"the agent did not end: {error}", id=record.id) from error
+
+
+async def end_workspace(
+    place: Place, worktree: Worktree, record: SessionRecord, records: Collection[SessionRecord]
+) -> Worktree:
+    folders = dict.fromkeys(
+        other.folder
+        for other in records
+        if other.id != record.id and other.place == record.place and other.ended is None
+    )
+    for folder in folders:
+        try:
+            path = await physical_folder(place, folder)
+        except (OSError, PlaceError, UnicodeError, WorktreeError):
+            return worktree.model_copy(
+                update={"reason": "the folders of other sessions could not be verified"}
+            )
+        if path.is_relative_to(worktree.path):
+            return worktree.model_copy(update={"reason": "another session uses this checkout"})
+    return await finish_worktree(place, worktree)
 
 
 async def discard(place: Place, id: str) -> None:

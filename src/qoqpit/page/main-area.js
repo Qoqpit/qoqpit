@@ -13,6 +13,15 @@ export function heading(session) {
   return session === null ? 'Choose a session' : session.name;
 }
 
+function worktreeDetails(session) {
+  const tree = session?.worktree;
+  if (!tree) return '';
+  const branch = `Branch ${tree.branch}`;
+  if (session.state !== 'ended' || !tree.reason) return branch;
+  if (tree.removed) return `${branch} · ${tree.reason}`;
+  return `${branch} · Worktree kept at ${tree.path} because ${tree.reason}`;
+}
+
 // The view chosen for each session in this browser, by the session's id.
 export function readViews(storage) {
   try {
@@ -37,6 +46,7 @@ export function viewOf(views, session, available) {
 export class MainArea {
   constructor({ root, storage, chat, terminal }) {
     this.title = root.querySelector('#title');
+    this.worktree = root.querySelector('#worktree-details');
     this.chatRoom = root.querySelector('#chat');
     this.workspace = root.querySelector('#workspace');
     this.switch = root.querySelector('#views');
@@ -91,6 +101,8 @@ export class MainArea {
   draw() {
     const tab = this.tab !== null;
     this.title.textContent = tab ? this.tab.title : heading(this.session);
+    this.worktree.textContent = tab ? '' : worktreeDetails(this.session);
+    this.worktree.hidden = !this.worktree.textContent;
     this.screen.hidden = !tab;
     this.workspace.hidden = tab;
     const available = this.views.filter((view) => view.available(this.session, this.harnesses));

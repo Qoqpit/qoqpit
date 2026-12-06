@@ -14,7 +14,7 @@ from qoqpit.kernel.place_lifecycle import OFFLINE, ManagedPlace, machine_state
 from qoqpit.kernel.places import PLACES, Place, PlaceState, SecretPlace
 from qoqpit.kernel.prices import PriceSource, Table
 from qoqpit.kernel.session_logins import CarryLogin, select_login
-from qoqpit.kernel.session_records import SessionRecord, refused
+from qoqpit.kernel.session_records import NewSession, SessionRecord, refused
 from qoqpit.kernel.settings import Setting, Settings
 
 SOURCE = Setting(
@@ -134,6 +134,17 @@ class SessionSources:
         if contribution is None or not contribution.implementation.serves(harness):
             return None
         return Table(contribution.implementation.prices(harness), f"model source {source}")
+
+    async def for_creation(
+        self, params: NewSession, kind_harness: str | None
+    ) -> tuple[Harness, Place, Choice]:
+        harness_id = params.harness or kind_harness
+        if harness_id is None:
+            raise RpcError(INVALID_PARAMS, "No harness: name one, or a kind that names one")
+        harness, place = self.harness(harness_id), self.place(params.place)
+        self.require_place_running(place.id)
+        choice = await self.choose(harness, place.id, params.source, params.model)
+        return harness, place, choice
 
     async def choose(
         self, harness: Harness, place: str, source: str | None, model: str | None

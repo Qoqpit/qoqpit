@@ -88,10 +88,11 @@ export function chosen(stored, list) {
 
 // The params of kernel.sessions.create from the form's values; an empty name is left
 // for the kernel to choose, and so are the source and model when none was offered.
-export function newSession({ harness, place, folder, name, model = '' }) {
+export function newSession({ harness, place, folder, name, model = '', workspace }) {
   const params = { harness, place, folder: folder.trim() };
   if (name.trim() !== '') params.name = name.trim();
   if (model !== '') Object.assign(params, JSON.parse(model));
+  if (workspace === 'worktree') params.workspace = workspace;
   return params;
 }
 
@@ -269,11 +270,27 @@ export class Sidebar {
     for (const name of ['harness', 'place']) {
       form.elements[name].addEventListener('change', () => this.loadModels(form));
     }
+    const readWorkspace = () => {
+      clearTimeout(this.workspaceTimer);
+      this.workspaceReading = null;
+      this.workspaceTimer = setTimeout(() => this.loadWorkspace(form), 200);
+    };
+    form.elements.folder.addEventListener('input', readWorkspace);
+    form.elements.place.addEventListener('change', readWorkspace);
+    form.elements.workspace.addEventListener('change', () => { this.workspaceChosen = true; });
+    dialog.addEventListener('close', () => clearTimeout(this.workspaceTimer));
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      clearTimeout(this.workspaceTimer);
+      const opening = this.opening;
       const values = Object.fromEntries(new FormData(form));
-      await this.submit(dialog, form, () => this.kernel.call('kernel.sessions.create', newSession(values)),
-        (session) => this.choose(session.id));
+      await this.submit(dialog, form, async () => {
+        if (!this.workspaceChosen) {
+          values.workspace = await this.workspaceFor(values) ? 'worktree' : 'folder';
+        }
+        if (!dialog.open || opening !== this.opening) return null;
+        return this.kernel.call('kernel.sessions.create', newSession(values));
+      }, (session) => { if (session) this.choose(session.id); });
     });
   }
 
@@ -281,6 +298,9 @@ export class Sidebar {
     const select = form.elements.place;
     const opening = (this.opening ?? 0) + 1;
     this.opening = opening;
+    this.workspaceChosen = false;
+    this.workspaceReading = null;
+    form.elements.workspace.value = 'folder';
     fill(form.elements.harness, (this.harnesses ?? []).map((h) => ({ value: h.id, label: h.name })));
     fill(select, placeChoices(this.places ?? []));
     showError(form, null);
@@ -296,6 +316,30 @@ export class Sidebar {
     fill(select, choices);
     if (choices.some((choice) => choice.value === current && !choice.disabled)) select.value = current;
     if (select.value !== current) this.loadModels(form);
+    this.loadWorkspace(form);
+  }
+
+  async loadWorkspace(form) {
+    const { workspace, place, folder } = form.elements;
+    if (this.workspaceChosen) return;
+    const request = this.workspaceFor({ place: place.value, folder: folder.value });
+    const reading = this.workspaceReading;
+    const worktree = await request;
+    if (!this.workspaceChosen && this.workspaceReading === reading) {
+      workspace.value = worktree ? 'worktree' : 'folder';
+    }
+  }
+
+  workspaceFor({ place, folder }) {
+    const params = { place, folder: folder.trim() };
+    if (!place || !params.folder) return Promise.resolve(false);
+    const key = JSON.stringify(params);
+    if (this.workspaceReading?.key !== key) {
+      const request = this.kernel.call('kernel.sessions.workspaceOptions', params)
+        .then(({ worktree }) => worktree, () => false);
+      this.workspaceReading = { key, request };
+    }
+    return this.workspaceReading.request;
   }
 
   // Read the model sources of the chosen harness in the chosen place. A reading that
@@ -342,7 +386,7 @@ export class Sidebar {
     button.disabled = true;
     try {
       const result = await request();
-      dialog.close();
+      if (result !== null) dialog.close();
       done(result);
     } catch (error) {
       showError(form, errorText(error));

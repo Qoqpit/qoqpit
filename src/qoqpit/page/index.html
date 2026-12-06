@@ -31,7 +31,10 @@
 </aside>
 <main class="main" data-slot="main">
   <header class="bar" data-slot="main-bar">
-    <h1 id="title">Choose a session</h1>
+    <div class="session-heading">
+      <h1 id="title">Choose a session</h1>
+      <p class="worktree-details" id="worktree-details" hidden></p>
+    </div>
     <nav class="note-bar" id="notes" data-slot="notes" aria-label="Notes" hidden>
       <div class="note-tabs" id="note-tabs"></div>
       <button type="button" class="small ghost" id="attach-note" aria-haspopup="dialog">Attach a note</button>
@@ -53,6 +56,10 @@
     <label class="field">Place <select name="place" required></select></label>
     <label class="field">Model <select name="model"></select></label>
     <label class="field">Folder <input name="folder" required autofocus autocomplete="off" spellcheck="false" placeholder="/path/to/the/work"></label>
+    <label class="field">Work in <select name="workspace">
+      <option value="folder">This folder</option>
+      <option value="worktree">A separate Git worktree</option>
+    </select></label>
     <label class="field">Name <input name="name" autocomplete="off" placeholder="Optional"></label>
     <p class="error" role="alert" hidden></p>
     <div class="actions">

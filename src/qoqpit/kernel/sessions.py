@@ -13,7 +13,7 @@ import anyio
 import anyio.to_thread
 from anyio.abc import TaskGroup, TaskStatus
 
-from qoqpit.kernel import session_records
+from qoqpit.kernel import session_records, worktrees
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
 from qoqpit.kernel.chat_records import PERSON, Sender, Sent
 from qoqpit.kernel.chats import Chats, Outgoing
@@ -23,7 +23,14 @@ from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.place_lifecycle import OFFLINE, machine_state
 from qoqpit.kernel.places import Place, PlaceError
 from qoqpit.kernel.record_files import Remainder
-from qoqpit.kernel.session_end import discard, end_agent, remove_terminal
+from qoqpit.kernel.session_end import (
+    discard,
+    end_agent,
+    end_workspace,
+    remove_terminal,
+    start_refusal,
+    terminal_alive,
+)
 from qoqpit.kernel.session_kinds import KindSnapshot, SessionKinds
 from qoqpit.kernel.session_records import (
     Live,
@@ -37,7 +44,6 @@ from qoqpit.kernel.session_records import (
     StoredLaunch,
     now,
     refused,
-    warning,
 )
 from qoqpit.kernel.session_sources import SessionSources, scrub
 from qoqpit.kernel.terminals import Terminals
@@ -131,11 +137,7 @@ class Sessions:
             state, since, waiting_for = astuple(live.state)
         elif id in self.reasons:
             reason, since = self.reasons[id]
-        fields = record.model_dump(include=set(SessionInfo.model_fields))
-        fields["warning"] = warning(record)
-        return SessionInfo(
-            **fields, state=state, since=since, waiting_for=waiting_for, reason=reason
-        )
+        return session_records.session_info(record, state, since, waiting_for, reason)
 
     def record(self, id: str) -> SessionRecord:
         record = self.records.get(id)
@@ -149,24 +151,23 @@ class Sessions:
 
     async def create(self, params: NewSession) -> SessionInfo:
         snapshot = None if params.kind is None else await self.kinds.take(params.kind)
-        harness_id = params.harness or (snapshot.harness if snapshot else None)
-        if harness_id is None:
-            raise RpcError(INVALID_PARAMS, "No harness: name one, or a kind that names one")
-        harness, place = self.sources.harness(harness_id), self.sources.place(params.place)
-        self.sources.require_place_running(place.id)
-        choice = await self.sources.choose(harness, place.id, params.source, params.model)
+        kind_harness = snapshot.harness if snapshot else None
+        harness, place, choice = await self.sources.for_creation(params, kind_harness)
+        id = uuid4().hex
+        worktree = await session_records.plan_worktree(params, place, id)
         async with self._lock:
             self.sources.require_place_running(place.id)
             moment = now()
             taken = {session.name for session in self.records.values()}
             record = SessionRecord(
-                id=uuid4().hex,
+                id=id,
                 name=params.name or session_records.default_name(harness.name, taken),
-                harness=harness_id,
+                harness=harness.id,
                 place=params.place,
                 kind=params.kind,
                 kind_version=snapshot.version if snapshot else None,
-                folder=params.folder,
+                folder=worktree.path if worktree is not None else params.folder,
+                worktree=worktree,
                 source=choice.source.id,
                 model=choice.model,
                 created=moment,
@@ -175,20 +176,25 @@ class Sessions:
             await self._keep({**self.records, record.id: record})
             self.starting.add(record.id)
         needs = None
+        added = False
         try:
+            added = await worktrees.add(place, worktree)
             self._changed(record.id)
             needs = await self.sources.needs(choice, harness.id, place, record.id)
             await self._launch(Opening(record, harness, place), snapshot, needs)
         except (Exception, anyio.get_cancelled_exc_class()) as error:
             with anyio.CancelScope(shield=True):
                 await discard(place, record.id)
+                retained = await worktrees.rollback(
+                    place, worktree if added else None, launched=self.record(id).launch is not None
+                )
                 async with self._lock:
                     await self._forget_record(record.id)
                     await self.kinds.forget(record.kind_version, self.records)
             self.publish(REMOVED, SessionRemoved(id=record.id))
             if not isinstance(error, Exception):
                 raise
-            raise refused(scrub(f"the agent did not start: {error}", needs)) from error
+            raise start_refusal(error, retained, needs) from error
         finally:
             self.starting.discard(record.id)
         if params.message is not None:
@@ -200,6 +206,7 @@ class Sessions:
         self, opening: Opening, snapshot: KindSnapshot | None, source: SourceLaunch | None
     ) -> None:
         record, harness, place = opening.record, opening.harness, opening.place
+        await worktrees.check_resume(place, record.worktree, record.conversation)
         login = await self.sources.login_for(record, harness, place)
         request, environment, instructions = await self.kinds.request(place, record, snapshot)
         if record.conversation is not None and record.terminal is not None:
@@ -326,7 +333,7 @@ class Sessions:
             self.stopped.add(record.id)
             return
         try:
-            if harness.capabilities.terminal and not await self._terminal_alive(record, place):
+            if harness.capabilities.terminal and not await terminal_alive(record, place):
                 self.reasons[record.id] = ("the agent stopped", record.active)
                 self.stopped.add(record.id)
                 return
@@ -336,9 +343,6 @@ class Sessions:
         except Exception as error:  # noqa: BLE001 - a session that cannot be opened again leaves the others to be recovered
             log.warning("session %s could not be opened again: %s", record.id, error)
             self.reasons[record.id] = (f"the harness could not open it: {error}", now())
-
-    async def _terminal_alive(self, record: SessionRecord, place: Place) -> bool:
-        return any(t.name == record.terminal and t.alive for t in await place.terminals())
 
     def _running(self, id: str) -> Live:
         self.sources.require_place_running(self.record(id).place)
@@ -369,21 +373,11 @@ class Sessions:
         known = self.live.keys() | self.starting | self.ending | self.stopped
         return record.ended is None and record.id not in known
 
-    def _sharing(self, record: SessionRecord) -> list[SessionRecord]:
-        """The other sessions in the same conversation of the same harness."""
-        return [
-            other
-            for other in self.records.values()
-            if other.id != record.id
-            and record.conversation is not None
-            and (other.harness, other.conversation) == (record.harness, record.conversation)
-        ]
-
     async def _look_again(self, record: SessionRecord) -> bool:
         """Look again for the agents of the session and of those sharing its conversation
         that may run unfollowed; true when the session's own is followed again."""
         lost = self._unknown(record)
-        for other in [record, *self._sharing(record)]:
+        for other in [record, *session_records.sharing(record, self.records.values())]:
             if self._unknown(other):
                 await self._recover(other)
                 self._changed(other.id)
@@ -437,7 +431,7 @@ class Sessions:
             raise refused(f"{harness.name} cannot resume a conversation", id=record.id)
         if record.conversation is None:
             raise refused("the session has no conversation to resume yet", id=record.id)
-        for other in self._sharing(record):
+        for other in session_records.sharing(record, self.records.values()):
             if self._runs(other.id):
                 raise refused(f"{other.name} runs this conversation", id=record.id, other=other.id)
             if self._unknown(other):
@@ -467,6 +461,9 @@ class Sessions:
             if live is not None:
                 live.scope.cancel()
             await self._update(id, ended=now(), active=now())
+            if record.worktree is not None:
+                tree = await end_workspace(place, record.worktree, record, self.records.values())
+                await self._update(id, worktree=tree)
             await self.chats.ended(id)
             self.reasons.pop(id, None)
             await discard(place, id)

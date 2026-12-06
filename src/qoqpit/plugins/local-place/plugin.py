@@ -352,6 +352,11 @@ class LocalPlace:
         await anyio.to_thread.run_sync(_write_launch, folder, checked)
         return str(folder)
 
+    async def worktree_root(self) -> str:
+        folder = anyio.Path(await self._folder() / "worktrees")
+        await folder.mkdir(mode=0o700, exist_ok=True)
+        return str(await folder.resolve())
+
     async def discard(self, launch: str) -> None:
         launch_files(launch, {}, ())
         folder = await self._folder() / "launches" / launch

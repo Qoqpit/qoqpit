@@ -142,7 +142,9 @@ button.icon.danger:hover:not(:disabled) { color: var(--danger); }
 /* The main area: a bar naming the session, and the room for the chat (chat.css) and its note. */
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100vh; height: 100dvh; }
 .bar { display: flex; align-items: center; gap: var(--space-4); min-height: 49px; padding: var(--space-5) var(--space-7); border-bottom: 1px solid var(--line); }
-.bar h1 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-lg); text-overflow: ellipsis; white-space: nowrap; }
+.session-heading { flex: 1; min-width: 0; }
+.bar h1 { margin: 0; overflow: hidden; font-size: var(--text-lg); text-overflow: ellipsis; white-space: nowrap; }
+.worktree-details { margin: var(--space-2) 0 0; color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .bar .segmented { align-self: center; }
 /* The chosen session's notes in the bar; one opens in the view "note". */
 .note-bar, .note-tabs { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }

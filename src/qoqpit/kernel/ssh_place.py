@@ -432,6 +432,9 @@ class SshPlace:
         launch_files(launch, {}, ())
         await self.ask("discard", launch)
 
+    async def worktree_root(self) -> str:
+        return str(await self.ask("worktree_root"))
+
     async def read_file(self, path: str) -> bytes:
         return base64.b64decode(await self.ask("read", path))
 
