@@ -224,11 +224,23 @@ class Usage:
     output: int = 0
     at: datetime | None = None
     """When the reply was written, when the harness knows it."""
+    cache_write_1h: int = 0
+    """The part of `cache_write` known to have a one-hour lifetime."""
+    is_subagent: bool = False
+    """A subagent's model does not name the model answering in the main conversation."""
 
     @property
     def input(self) -> int:
         """The input as the person sees it: fresh input, cache writes and cache reads."""
         return self.fresh_input + self.cache_write + self.cache_read
+
+
+@runtime_checkable
+class BackgroundUsage(Protocol):
+    @property
+    def background_usage_interval(self) -> float:
+        """Seconds between usage readings even while the main conversation waits or idles."""
+        ...
 
 
 @dataclass(frozen=True)

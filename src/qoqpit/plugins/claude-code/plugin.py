@@ -28,10 +28,11 @@ settings: Callable[[str, str | None], bytes] = FILES["settings"]
 read: Callable[[Place, str], Awaitable[bytes]] = FILES["read"]
 State = tuple[Activity, WaitingFor | None]
 KNOWN = (("idle", None), ("working", None), ("waiting", "question"), ("waiting", "permission"))
-TOKENS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
-"""A reply's usage, as `Usage` counts it: fresh input, cache writes, cache reads, output."""
-SYNTHETIC = "<synthetic>"
-"""The model of the replies Claude Code writes itself, with no tokens used."""
+USAGE = runpy.run_path(str(Path(__file__).with_name("accounting.py")))
+main_reply: Callable[[dict[str, Usage], dict[str, Any], datetime], None] = USAGE["main_reply"]
+collect: Callable[[Place, dict[str, Usage]], Callable[[set[str]], Awaitable[list[Usage]]]] = USAGE[
+    "collector"
+]
 STOP, EXIT = b"\x1b", "/exit"
 LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 TEXT = runpy.run_path(str(Path(__file__).with_name("text.py")))
@@ -118,6 +119,8 @@ class ClaudeCode:
 
 
 class ClaudeSession:
+    background_usage_interval = 2.0
+
     def __init__(self, place: Place, running: api.Running, timing: Timing) -> None:
         command = list(running.launch.command)
         if running.terminal is None or "--settings" not in command:
@@ -128,6 +131,7 @@ class ClaudeSession:
         self.conversation_id = running.launch.conversation
         self.transcript: str | None = None
         self.taken, self.ids, self.replies = dict[str, int](), dict[str, int](), dict[str, Usage]()
+        self.transcripts, self.collect_usage = set[str](), collect(place, self.replies)
         self.events_, self.history = list[ConversationEvent](), list[AgentState]()
         self.base: State = ("idle", None)
         self.screen: WaitingFor | None = None
@@ -207,6 +211,7 @@ class ClaudeSession:
         """Follow the transcript the hooks name, as Claude Code begins another on `/clear`."""
         if path != self.transcript:
             self.transcript = path
+            self.transcripts.add(path)
             if isinstance(conversation, str):
                 self.conversation_id = conversation
             self.following.cancel()
@@ -267,13 +272,9 @@ class ClaudeSession:
                 self.input.observe(event.text)
 
     def _reply(self, uuid: str, message: dict[str, Any], at: datetime) -> None:
-        reply, model, usage = message.get("id"), message.get("model"), message.get("usage")
-        if not isinstance(reply, str):
+        if not isinstance(reply := message.get("id"), str):
             return
-        if isinstance(model, str) and model != SYNTHETIC and isinstance(usage, dict):
-            counts = [value if isinstance(value := usage.get(name), int) else 0 for name in TOKENS]
-            fresh, written, cached, output = counts
-            self.replies[reply] = Usage(reply, model, fresh, written, cached, output, at)
+        main_reply(self.replies, message, at)
         for index, block in enumerate(blocks(message.get("content"))):
             id = f"{uuid}:{index}"
             if block.get("type") == "text" and isinstance(block.get("text"), str):
@@ -440,7 +441,7 @@ class ClaudeSession:
         return self._items(self.events_, index, lambda: self.finished)
 
     async def usage(self) -> list[Usage]:
-        return list(self.replies.values())
+        return await self.collect_usage(self.transcripts)
 
     async def conversation(self) -> str | None:
         return self.conversation_id

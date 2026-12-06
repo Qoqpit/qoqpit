@@ -19,8 +19,9 @@ def test_the_shipped_table_says_when_it_was_taken_and_from_which_version_of_its_
     assert table["source"].startswith("https://")
     assert len(table["source"].split("/")[-2]) == 40, "the source names a commit, not a branch"
     assert table["unit"] == "USD per million tokens"
+    required = {"fresh_input", "cache_write", "cache_read", "output"}
     assert all(
-        set(rates) == {"fresh_input", "cache_write", "cache_read", "output"}
+        required <= set(rates) <= required | {"cache_write_1h"}
         for rates in table["prices"].values()
     )
 

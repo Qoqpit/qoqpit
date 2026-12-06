@@ -211,13 +211,20 @@ async def test_usage_keeps_unreadable_replies_and_new_fields_after_counting(
     broken = {"model": "private value"}
     keep(path, {"replies": {"r1": future, "bad": broken}, "metadata": 7})
     async with counting(tmp_path, harness) as (kernel, _):
-        harness.session(id).play(Says("A new reply", Usage("r2", "fake", output=3)))
-        usage = await usage_of(kernel, id, lambda value: value["tokens"]["output"] == 4)
+        harness.session(id).play(
+            Says(
+                "An updated reply", Usage("r1", "fake", cache_write=2, cache_write_1h=1, output=2)
+            ),
+            Says("A new reply", Usage("r2", "fake", output=3)),
+        )
+        usage = await usage_of(kernel, id, lambda value: value["tokens"]["output"] == 5)
         assert usage["models"][0]["replies"] == 2
+        assert usage["tokens"]["cacheWrite1h"] == 1
     saved = json.loads(path.read_text())
     assert saved["metadata"] == 7
     assert saved["replies"]["bad"] == broken
     assert saved["replies"]["r1"]["additional"] == future["additional"]
+    assert saved["replies"]["r1"]["cacheWrite1h"] == 1
 
 
 async def test_settings_keep_new_sections_and_unreadable_entries(tmp_path: Path) -> None:

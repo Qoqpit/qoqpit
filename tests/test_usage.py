@@ -143,6 +143,31 @@ async def test_a_reply_the_harness_delivers_twice_is_counted_once_with_its_newes
     }
 
 
+async def test_cache_writes_are_priced_by_lifetime_with_a_fallback() -> None:
+    model = "claude-opus-5-5"
+    async with running() as (kernel, harness):
+        session = await create(kernel)
+        id = session["id"]
+        harness.session(id).play(
+            Takes("Go"),
+            Says("One.", Usage("r1", model, cache_write=1_000_000)),
+            Says("Two.", Usage("r2", model, cache_write=1_500_000, cache_write_1h=1_000_000)),
+            Finishes(),
+        )
+        shipped = await usage_of(kernel, id, replies(2))
+        override = {"freshInput": 0, "cacheWrite": 3, "cacheRead": 0, "output": 0}
+        await set_prices(kernel, {model: override})
+        legacy = await kernel.call("kernel.usage.get", {"id": id})
+        await set_prices(kernel, {model: override | {"cacheWrite1h": 0}})
+        explicit = await kernel.call("kernel.usage.get", {"id": id})
+
+    assert shipped["tokens"]["cacheWrite"] == shipped["tokens"]["input"] == 2_500_000
+    assert shipped["tokens"]["cacheWrite1h"] == 1_000_000
+    assert shipped["cost"] == 15.5
+    assert legacy["cost"] == 7.5
+    assert explicit["cost"] == 4.5
+
+
 async def test_after_a_restart_the_figures_are_unchanged_and_a_reply_made_meanwhile_is_added_once(
     tmp_path: Path,
 ) -> None:

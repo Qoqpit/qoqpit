@@ -22,7 +22,7 @@ from pydantic import Field, ValidationError
 
 from qoqpit.kernel.api.table import ApiModel
 from qoqpit.kernel.data import keep_unreadable, read_json, stored_fields, write_json
-from qoqpit.kernel.harnesses import AgentState, HarnessSession, Usage
+from qoqpit.kernel.harnesses import AgentState, BackgroundUsage, HarnessSession, Usage
 from qoqpit.kernel.prices import KINDS, Prices, PriceSource, Rates
 from qoqpit.kernel.session_records import now
 from qoqpit.kernel.sessions import Live, Sessions
@@ -48,6 +48,10 @@ class Reply(ApiModel):
     output: int
     at: datetime
     """When it was written, or when the kernel first saw it if the harness does not say."""
+    cache_write_1h: int = Field(
+        default=0, alias="cacheWrite1h", exclude_if=lambda count: count == 0
+    )
+    is_subagent: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class Tokens(ApiModel):
@@ -57,6 +61,12 @@ class Tokens(ApiModel):
     output: int = 0
     input: int = 0
     """The input as people see it: fresh input, cache writes and cache reads."""
+    cache_write_1h: int = Field(
+        default=0,
+        alias="cacheWrite1h",
+        exclude_if=lambda count: count == 0,
+        description="The tokens in cacheWrite known to have a one-hour lifetime.",
+    )
 
 
 class PriceInfo(ApiModel):
@@ -104,7 +114,9 @@ class SessionUsage(ApiModel):
 def tokens(replies: list[Reply]) -> Tokens:
     counts = {kind: sum(getattr(reply, kind) for reply in replies) for kind in KINDS}
     return Tokens(
-        **counts, input=counts["fresh_input"] + counts["cache_write"] + counts["cache_read"]
+        **counts,
+        input=counts["fresh_input"] + counts["cache_write"] + counts["cache_read"],
+        cache_write_1h=sum(reply.cache_write_1h for reply in replies),
     )
 
 
@@ -112,8 +124,9 @@ class UsageBook:
     """Every session's replies, kept in the data directory, or only in memory without one.
 
     While it runs, it reads the usage of each session the kernel follows when the session
-    is opened, on each change of its state and every `interval` while its agent works, and
-    once more as the session closes. The readings of one session are taken one at a time,
+    is opened, on each change of its state and every `interval` while its agent works.
+    It also reads background usage while the agent is idle and reads once more as the
+    session closes. The readings of one session are taken one at a time,
     in order, and none is kept once the session is removed.
     """
 
@@ -135,7 +148,7 @@ class UsageBook:
         self.publish = publish
         self.interval = INTERVAL
         self.replies: dict[str, dict[str, Reply]] = {}
-        self._seen: dict[str, AgentState] = {}
+        self._seen: dict[str, tuple[AgentState, float]] = {}
         self._reading: set[str] = set()
         self._locks: dict[str, anyio.Lock] = {}
         self._gone: set[str] = set()
@@ -167,16 +180,25 @@ class UsageBook:
             await anyio.sleep(self.interval)
 
     def _look(self, live: Mapping[str, Live], tasks: TaskGroup) -> None:
-        """Start a reading of each open session that is new, changed its state or works."""
+        """Read new sessions, changes of state and ongoing work, including in the background."""
+        at = time.monotonic()
         for id in self._seen.keys() - live.keys():
             del self._seen[id]
         for id, session in live.items():
-            state = session.state
-            fresh = self._seen.get(id) != state or state.activity == "working"
+            state, harness = session.state, session.session
+            previous, read_at = self._seen.get(id, (None, -math.inf))
+            fresh = (
+                previous != state
+                or state.activity == "working"
+                or (
+                    isinstance(harness, BackgroundUsage)
+                    and at - read_at >= harness.background_usage_interval
+                )
+            )
             if fresh and id not in self._reading:
-                self._seen[id] = state
+                self._seen[id] = (state, at)
                 self._reading.add(id)
-                tasks.start_soon(self._take, id, session.session)
+                tasks.start_soon(self._take, id, harness)
 
     @asynccontextmanager
     async def counting(self, id: str, session: HarnessSession) -> AsyncIterator[None]:
@@ -207,11 +229,15 @@ class UsageBook:
         for usage in usages:
             known = kept.get(usage.reply)
             at = usage.at or (known.at if known is not None else now())
-            counts = {kind: getattr(usage, kind) for kind in KINDS}
+            fields = {
+                "model": usage.model,
+                "at": at,
+                "cache_write_1h": usage.cache_write_1h,
+                "is_subagent": usage.is_subagent,
+                **{kind: getattr(usage, kind) for kind in KINDS},
+            }
             replies[usage.reply] = (
-                Reply(model=usage.model, at=at, **counts)
-                if known is None
-                else known.model_copy(update={"model": usage.model, "at": at, **counts})
+                Reply.model_validate(fields) if known is None else known.model_copy(update=fields)
             )
         if replies == kept:
             return
@@ -220,8 +246,10 @@ class UsageBook:
                 await anyio.to_thread.run_sync(save, self.data / USAGE_DIR, id, replies)
         self.replies[id] = replies
         self.announce(id)
-        if self.answered is not None and usages:
-            await self.answered(id, usages[-1].model)
+        if self.answered is not None:
+            main = next((usage for usage in reversed(usages) if not usage.is_subagent), None)
+            if main is not None:
+                await self.answered(id, main.model)
 
     def announce(self, id: str) -> None:
         """Publish the session's usage now, or once `interval` has passed since its last
@@ -270,14 +298,14 @@ class UsageBook:
 
     def _model(self, model: str, replies: list[Reply], source: PriceSource | None) -> ModelUsage:
         counted, price = tokens(replies), self.prices.price(model, source)
+        counts = {kind: getattr(counted, kind) for kind in KINDS}
+        counts["cache_write_1h"] = counted.cache_write_1h
         return ModelUsage(
             model=model,
             replies=len(replies),
             tokens=counted,
             price=None if price is None else PriceInfo(rates=price.rates, source=price.source),
-            cost=None
-            if price is None
-            else price.cost({kind: getattr(counted, kind) for kind in KINDS}),
+            cost=None if price is None else price.cost(counts),
         )
 
     async def forget(self, id: str) -> None:

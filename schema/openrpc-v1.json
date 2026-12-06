@@ -2036,6 +2036,20 @@
             "title": "Cachewrite",
             "type": "number"
           },
+          "cacheWrite1h": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The one-hour cache-write rate. When omitted, cacheWrite applies.",
+            "title": "Cachewrite1H"
+          },
           "freshInput": {
             "minimum": 0,
             "title": "Freshinput",
@@ -3259,6 +3273,12 @@
           "cacheWrite": {
             "default": 0,
             "title": "Cachewrite",
+            "type": "integer"
+          },
+          "cacheWrite1h": {
+            "default": 0,
+            "description": "The tokens in cacheWrite known to have a one-hour lifetime.",
+            "title": "Cachewrite1H",
             "type": "integer"
           },
           "freshInput": {

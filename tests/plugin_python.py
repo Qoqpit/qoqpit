@@ -6,20 +6,21 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 PLUGINS = Path(__file__).resolve().parents[1] / "src" / "qoqpit" / "plugins"
-FINDER = PLUGINS / "codex" / "find.py"
+INLINE = (PLUGINS / "codex" / "find.py", PLUGINS / "claude-code" / "usage_source.py")
 COPIES = {
     "hook.py": PLUGINS / "claude-code" / "hook.py",
     "launch.py": PLUGINS / "copilot" / "launch.py",
 }
 
 
-def run_finder(source: str, arguments: list[str]) -> bool:
+def run_inline(source: str, arguments: list[str]) -> bool:
     code = source.encode("utf-8")
-    if code != FINDER.read_bytes():
-        return False
-    sys.argv = ["-c", *arguments]
-    exec(compile(code, str(FINDER), "exec"), {"__name__": "__main__"})  # noqa: S102 - the test runs the shipped finder in its child process
-    return True
+    for path in INLINE:
+        if code == path.read_bytes():
+            sys.argv = ["-c", *arguments]
+            exec(compile(code, str(path), "exec"), {"__name__": "__main__"})  # noqa: S102 - the test runs the known shipped source in its child process
+            return True
+    return False
 
 
 def link_copy(path: Path) -> None:
@@ -41,7 +42,7 @@ def main() -> None:
     if len(arguments) >= 2 and arguments[0] == "-I":
         entry, *rest = arguments[1:]
         if entry == "-c":
-            if rest and run_finder(rest[0], rest[1:]):
+            if rest and run_inline(rest[0], rest[1:]):
                 return
         else:
             link_copy(Path(entry))

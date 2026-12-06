@@ -26,7 +26,7 @@ pytestmark = pytest.mark.anyio
 
 MILLION = 1_000_000
 CHEAP = Rates(fresh_input=1, cache_write=1, cache_read=1, output=2)
-DEAR = Rates(fresh_input=10, cache_write=10, cache_read=10, output=20)
+DEAR = Rates(fresh_input=10, cache_write=10, cache_read=10, output=20, cache_write_1h=15)
 
 
 def price_and_cost(usage: dict[str, Any]) -> tuple[str, float]:
@@ -50,7 +50,14 @@ async def test_each_session_is_priced_by_its_own_source_after_the_person_s_price
         }
         for name, session in sessions.items():
             model = "claude-haiku-4-5" if name == "own" else "gateway-small"
-            reply = Usage(f"r-{name}", model, fresh_input=MILLION, output=MILLION)
+            reply = Usage(
+                f"r-{name}",
+                model,
+                fresh_input=MILLION,
+                cache_write=MILLION,
+                cache_write_1h=MILLION,
+                output=MILLION,
+            )
             harness.session(session["id"]).play(Takes("Go"), Says("Done.", reply), Finishes())
         by_source = {
             name: price_and_cost(await usage_of(kernel, session["id"], replies(1)))
@@ -67,10 +74,11 @@ async def test_each_session_is_priced_by_its_own_source_after_the_person_s_price
             for name in ("cheap", "dear")
         ]
 
-    assert by_source["cheap"] == ("model source cheap", 3)
-    assert by_source["dear"] == ("model source dear", 30)
+    assert by_source["cheap"] == ("model source cheap", 4)
+    assert by_source["dear"] == ("model source dear", 45)
     assert by_source["own"][0].startswith("the table of ")
     assert listed["price"]["source"] == "model source dear"
+    assert listed["price"]["rates"]["cacheWrite1h"] == 15
     assert overridden == [("your prices in settings", 5)] * 2
 
 

@@ -32,6 +32,13 @@ class Rates(ApiModel):
     cache_write: float = Field(ge=0)
     cache_read: float = Field(ge=0)
     output: float = Field(ge=0)
+    cache_write_1h: float | None = Field(
+        default=None,
+        alias="cacheWrite1h",
+        ge=0,
+        exclude_if=lambda rate: rate is None,
+        description="The one-hour cache-write rate. When omitted, cacheWrite applies.",
+    )
 
 
 OWN = TypeAdapter(dict[str, Rates])
@@ -46,9 +53,12 @@ class Price:
     def cost(self, tokens: Mapping[str, int]) -> float:
         """The cost of `tokens` by kind, in US dollars."""
         rates = self.rates
+        one_hour = tokens.get("cache_write_1h", 0)
+        one_hour_rate = rates.cache_write if rates.cache_write_1h is None else rates.cache_write_1h
         return (
             tokens["fresh_input"] * rates.fresh_input
-            + tokens["cache_write"] * rates.cache_write
+            + (tokens["cache_write"] - one_hour) * rates.cache_write
+            + one_hour * one_hour_rate
             + tokens["cache_read"] * rates.cache_read
             + tokens["output"] * rates.output
         ) / 1_000_000
