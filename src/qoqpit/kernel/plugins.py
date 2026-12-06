@@ -229,9 +229,9 @@ class Plugin:
         self.contributions: list[tuple[Kind[Any], str]] = []
         self.closers: list[Callable[[], Awaitable[None]]] = []
 
-    def method(self, name: str) -> Callable[[H], H]:
+    def method(self, name: str, *, finish_on_disconnect: bool = False) -> Callable[[H], H]:
         def declare(handler: H) -> H:
-            self._namespace.method(name)(handler)
+            self._namespace.method(name, finish_on_disconnect=finish_on_disconnect)(handler)
             self.methods.append(f"{self.id}.{name}")
             return handler
 

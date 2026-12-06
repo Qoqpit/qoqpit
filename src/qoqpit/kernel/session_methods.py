@@ -34,7 +34,7 @@ def declare(kernel: Namespace, sessions: Sessions, usage: UsageBook) -> None:
     )
     kernel.topic("sessions.removed", SessionRemoved, "An ended session's record was removed.")
 
-    @kernel.method("sessions.create")
+    @kernel.method("sessions.create", finish_on_disconnect=True)
     async def create(params: NewSession) -> SessionInfo:
         """Start a session: launch the harness's agent in the place and open it.
 
@@ -64,12 +64,12 @@ def declare(kernel: Namespace, sessions: Sessions, usage: UsageBook) -> None:
         except LookupError as error:
             raise refused(str(error), id=params.id) from error
 
-    @kernel.method("sessions.rename")
+    @kernel.method("sessions.rename", finish_on_disconnect=True)
     async def rename(params: SessionName) -> SessionInfo:
         """Give a session the person's name for it."""
         return await sessions.rename(params.id, params.name)
 
-    @kernel.method("sessions.resume")
+    @kernel.method("sessions.resume", finish_on_disconnect=True)
     async def resume(params: SessionId) -> SessionInfo:
         """Start an interrupted session's agent again, in its own conversation, or
         follow it again when it is found to run after all.
@@ -79,12 +79,12 @@ def declare(kernel: Namespace, sessions: Sessions, usage: UsageBook) -> None:
         """
         return await sessions.resume(params.id)
 
-    @kernel.method("sessions.end")
+    @kernel.method("sessions.end", finish_on_disconnect=True)
     async def end(params: SessionId) -> SessionInfo:
         """Stop a session's agent and keep its record, as ended."""
         return await sessions.end(params.id)
 
-    @kernel.method("sessions.remove")
+    @kernel.method("sessions.remove", finish_on_disconnect=True)
     async def remove(params: SessionId) -> None:
         """Remove an ended session's record and its token use."""
         await sessions.remove(params.id)

@@ -33,7 +33,7 @@ def declare(kernel: Namespace, sessions: Sessions) -> None:
         sessions.record(params.id)
         return await sessions.chats.page(params.id, params.limit, params.before)
 
-    @kernel.method("sessions.send")
+    @kernel.method("sessions.send", finish_on_disconnect=True)
     async def send(params: NewMessage) -> Sent:
         """Give a session's agent a message from the person.
 
@@ -44,7 +44,7 @@ def declare(kernel: Namespace, sessions: Sessions) -> None:
         """
         return await sessions.send(params.id, Outgoing(params.text, params.instruction))
 
-    @kernel.method("sessions.removeWaiting")
+    @kernel.method("sessions.removeWaiting", finish_on_disconnect=True)
     async def remove_waiting(params: RemoveWaiting) -> WaitingRemoved:
         """Remove one of the person's waiting messages or report that the agent took it.
 
@@ -54,7 +54,7 @@ def declare(kernel: Namespace, sessions: Sessions) -> None:
         sessions.record(params.id)
         return await sessions.chats.remove_waiting(params.id, params.event)
 
-    @kernel.method("sessions.stop")
+    @kernel.method("sessions.stop", finish_on_disconnect=True)
     async def stop(params: SessionId) -> SessionInfo:
         """Stop the current turn of a session's agent; nothing when it is not working."""
         return await sessions.stop(params.id)

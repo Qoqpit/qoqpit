@@ -46,7 +46,7 @@ def declare(kernel: Namespace, notes: Notes) -> None:
         found = [NoteVersionInfo.model_validate(v.model_dump(exclude={"content"})) for v in kept]
         return NoteVersions(versions=found)
 
-    @kernel.method("notes.create")
+    @kernel.method("notes.create", finish_on_disconnect=True)
     async def create(params: NoteCreate) -> Note:
         """Create a note at version 1, held by the session the key names and by `session`.
 
@@ -58,7 +58,7 @@ def declare(kernel: Namespace, notes: Notes) -> None:
             params.title, params.content, params.key, params.session, params.id
         )
 
-    @kernel.method("notes.write")
+    @kernel.method("notes.write", finish_on_disconnect=True)
     async def write(params: NoteWrite) -> Note:
         """Write a new version of a note, based on version `base`.
 
@@ -68,22 +68,22 @@ def declare(kernel: Namespace, notes: Notes) -> None:
         """
         return await notes.write(params.id, params.content, params.base, params.title, params.key)
 
-    @kernel.method("notes.rename")
+    @kernel.method("notes.rename", finish_on_disconnect=True)
     async def rename(params: NoteRename) -> Note:
         """Give a note another title; its content and version stay."""
         return await notes.rename(params.id, params.title)
 
-    @kernel.method("notes.attach")
+    @kernel.method("notes.attach", finish_on_disconnect=True)
     async def attach(params: NoteHolding) -> Note:
         """Let one more session hold a note: it is listed for that session too."""
         return await notes.attach(params.id, params.session)
 
-    @kernel.method("notes.detach")
+    @kernel.method("notes.detach", finish_on_disconnect=True)
     async def detach(params: NoteHolding) -> Note:
         """Take a note from a session; the other sessions that hold it keep it."""
         return await notes.detach(params.id, params.session)
 
-    @kernel.method("notes.delete")
+    @kernel.method("notes.delete", finish_on_disconnect=True)
     async def delete(params: NoteRef) -> None:
         """Delete a note with its versions."""
         await notes.delete(params.id)

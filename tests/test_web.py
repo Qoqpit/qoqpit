@@ -82,6 +82,9 @@ def test_text_that_is_not_json_is_a_parse_error(client: TestClient) -> None:
         "id": None,
         "error": {"code": PARSE_ERROR, "message": "Parse error"},
     }
+    with client.websocket_connect("/api/v1/ws") as websocket:
+        websocket.send_bytes(b"{not json")
+        assert websocket.receive_json() == answer
 
 
 def test_a_batch_answers_each_request_and_no_notification(client: TestClient) -> None:

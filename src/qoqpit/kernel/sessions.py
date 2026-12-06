@@ -109,9 +109,12 @@ class Sessions:
                 self._tasks = None
                 tasks.cancel_scope.cancel()
 
-    async def _save(self) -> None:
+    async def _save(self, *, new: SessionRecord | None = None) -> None:
         if self.data is not None:
-            await session_records.save(self.data, dict(self.records), self._remaining)
+            records = dict(self.records)
+            if new is not None:
+                records[new.id] = new
+            await session_records.save(self.data, records, self._remaining)
 
     async def _update(self, id: str, **fields: Any) -> SessionRecord:
         """Change fields of the newest record, under the lock, and keep it."""
@@ -158,13 +161,6 @@ class Sessions:
         if id in self.records:
             self.publish(CHANGED, self.info(id))
 
-    def _default_name(self, harness: Harness) -> str:
-        taken = {record.name for record in self.records.values()}
-        number = 1
-        while f"{harness.name} {number}" in taken:
-            number += 1
-        return f"{harness.name} {number}"
-
     async def create(self, params: NewSession) -> SessionInfo:
         snapshot = None if params.kind is None else await self.kinds.take(params.kind)
         harness_id = params.harness or (snapshot.harness if snapshot else None)
@@ -176,9 +172,10 @@ class Sessions:
         async with self._lock:
             self.sources.require_place_running(place.id)
             moment = now()
+            taken = {session.name for session in self.records.values()}
             record = SessionRecord(
                 id=uuid4().hex,
-                name=params.name or self._default_name(harness),
+                name=params.name or session_records.default_name(harness.name, taken),
                 harness=harness_id,
                 place=params.place,
                 kind=params.kind,
@@ -189,21 +186,24 @@ class Sessions:
                 created=moment,
                 active=moment,
             )
+            await self._save(new=record)
             self.records[record.id] = record
             self.starting.add(record.id)
-            await self._save()
-        self._changed(record.id)
         needs = None
         try:
+            self._changed(record.id)
             needs = await self.sources.needs(choice, harness.id, place, record.id)
             await self._launch(Opening(record, harness, place), snapshot, needs)
-        except Exception as error:
-            await discard(place, record.id)
-            async with self._lock:
-                del self.records[record.id]
-                await self._save()
-            await self.kinds.forget(record.kind_version, self.records)
+        except (Exception, anyio.get_cancelled_exc_class()) as error:
+            with anyio.CancelScope(shield=True):
+                await discard(place, record.id)
+                async with self._lock:
+                    del self.records[record.id]
+                    await self._save()
+                await self.kinds.forget(record.kind_version, self.records)
             self.publish(REMOVED, SessionRemoved(id=record.id))
+            if not isinstance(error, Exception):
+                raise
             raise refused(scrub(f"the agent did not start: {error}", needs)) from error
         finally:
             self.starting.discard(record.id)
@@ -226,10 +226,11 @@ class Sessions:
         terminal = None
         if secret := () if source is None else source.secrets.keys():
             self.sources.allow_secrets(place)
-        if harness.capabilities.terminal:
-            spec = launch.terminal(record.id, secret=secret)
-            terminal = (await start_with_login(place, spec, login)).name
         try:
+            if harness.capabilities.terminal:
+                spec = launch.terminal(record.id, secret=secret)
+                with anyio.CancelScope(shield=True):
+                    terminal = (await start_with_login(place, spec, login)).name
             fields: dict[str, Any] = {
                 "launch": StoredLaunch.of(launch, secret, record.launch),
                 "command_instructions": instructions,

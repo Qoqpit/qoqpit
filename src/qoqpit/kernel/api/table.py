@@ -6,6 +6,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, TypeVar, get_type_hints
 
+import anyio
+from anyio.lowlevel import checkpoint_if_cancelled
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 from pydantic.alias_generators import to_camel
 
@@ -76,11 +78,16 @@ class Method:
     result: TypeAdapter[Any]
     handler: Handler
     wants_caller: bool
+    finish_on_disconnect: bool
 
     async def run(self, params: ApiModel, caller: Caller) -> Any:
-        if self.wants_caller:
-            return await self.handler(params, caller)
-        return await self.handler(params)
+        arguments = (params, caller) if self.wants_caller else (params,)
+        if self.finish_on_disconnect and caller.connection is not None:
+            with anyio.CancelScope(shield=True):
+                return await self.handler(*arguments)
+        if caller.connection is not None:
+            await checkpoint_if_cancelled()
+        return await self.handler(*arguments)
 
 
 @dataclass(frozen=True)
@@ -127,11 +134,13 @@ class Namespace:
             raise ValueError(f"{full} is declared twice")
         return full
 
-    def method(self, name: str) -> Callable[[H], H]:
+    def method(self, name: str, *, finish_on_disconnect: bool = False) -> Callable[[H], H]:
         """Declare `handler` as the method `<owner>.<name>`.
 
         The handler is `async def f(params: SomeParams) -> Result`, optionally with a
         second parameter `caller: Caller`. Its type hints are the method's types.
+        By default a WebSocket disconnect cancels the handler; opt in for a write
+        that must finish once accepted.
         """
 
         def declare(handler: H) -> H:
@@ -154,6 +163,7 @@ class Namespace:
                 TypeAdapter(hints["return"]),
                 handler,
                 wants_caller,
+                finish_on_disconnect,
             )
             return handler
 

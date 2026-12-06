@@ -69,7 +69,7 @@ async def _run(table: MethodTable, name: str, params: Any, caller: Caller) -> An
     return method.result.dump_python(await method.run(arguments, caller), mode="json")
 
 
-async def _answer(table: MethodTable, request: Any, caller: Caller) -> Response | None:
+async def answer_request(table: MethodTable, request: Any, caller: Caller) -> Response | None:
     if not isinstance(request, dict) or not _valid_id(request.get("id")):
         return error_response(None, RpcError(INVALID_REQUEST, "Invalid Request"))
     is_notification = "id" not in request
@@ -91,16 +91,26 @@ async def _answer(table: MethodTable, request: Any, caller: Caller) -> Response 
 async def answer(table: MethodTable, message: Any, caller: Caller) -> Any:
     """The response to a parsed message, or None when nothing is to be sent back."""
     if not isinstance(message, list):
-        return await _answer(table, message, caller)
+        return await answer_request(table, message, caller)
     if not message:
         return error_response(None, RpcError(INVALID_REQUEST, "Invalid Request"))
-    responses = [await _answer(table, request, caller) for request in message]
+    responses = [await answer_request(table, request, caller) for request in message]
     return [response for response in responses if response is not None] or None
+
+
+def parse_text(text: str | bytes) -> Any:
+    try:
+        message = json.loads(text)
+    except ValueError:
+        raise RpcError(PARSE_ERROR, "Parse error") from None
+    if isinstance(message, list) and not message:
+        raise RpcError(INVALID_REQUEST, "Invalid Request")
+    return message
 
 
 async def answer_text(table: MethodTable, text: str | bytes, caller: Caller) -> Any:
     try:
-        message = json.loads(text)
-    except ValueError:
-        return error_response(None, RpcError(PARSE_ERROR, "Parse error"))
+        message = parse_text(text)
+    except RpcError as error:
+        return error_response(None, error)
     return await answer(table, message, caller)

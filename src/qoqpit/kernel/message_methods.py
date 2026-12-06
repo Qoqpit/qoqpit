@@ -21,7 +21,7 @@ def declare(kernel: Namespace, messages: Messages) -> None:
         "A message between agents was sent, or it was offered, delivered, read or refused.",
     )
 
-    @kernel.method("messages.send")
+    @kernel.method("messages.send", finish_on_disconnect=True)
     async def send(params: MessageSend) -> Message:
         """Send a message from the agent of the session the key names to another session's.
 
@@ -31,7 +31,7 @@ def declare(kernel: Namespace, messages: Messages) -> None:
         """
         return await messages.send(params.key, params.to, params.text, params.id)
 
-    @kernel.method("messages.reply")
+    @kernel.method("messages.reply", finish_on_disconnect=True)
     async def reply(params: MessageReply) -> Message:
         """Reply to a message, as its recipient: to its sender, linked to it.
 
@@ -39,7 +39,7 @@ def declare(kernel: Namespace, messages: Messages) -> None:
         """
         return await messages.reply(params.key, params.to, params.text, params.id)
 
-    @kernel.method("messages.read")
+    @kernel.method("messages.read", finish_on_disconnect=True)
     async def read(params: MessageRead) -> Message:
         """Mark a message read, as its recipient; nothing is sent back."""
         return await messages.read(params.key, params.id)

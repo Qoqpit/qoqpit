@@ -325,13 +325,13 @@ class Kernel:
             """Every plugin found, enabled, disabled or failed and why."""
             return PluginList(plugins=[record.info() for record in self.plugins.records.values()])
 
-        @kernel.method("plugins.enable")
+        @kernel.method("plugins.enable", finish_on_disconnect=True)
         async def enable_plugin(params: PluginId) -> PluginInfo:
             """Enable a plugin, reading it from its folder again."""
             known_plugin(params.id)
             return await self.plugins.enable(params.id)
 
-        @kernel.method("plugins.disable")
+        @kernel.method("plugins.disable", finish_on_disconnect=True)
         async def disable_plugin(params: PluginId) -> PluginInfo:
             """Disable a plugin, withdrawing its contributions and methods."""
             known_plugin(params.id)
@@ -369,7 +369,7 @@ class Kernel:
             """One setting with its description and current value."""
             return self.settings.info(self.settings.setting(params.key), params.device)
 
-        @kernel.method("settings.set")
+        @kernel.method("settings.set", finish_on_disconnect=True)
         async def set_setting(params: SettingWrite) -> SettingInfo:
             """Store a setting's value; a value that does not fit its type is refused.
 
@@ -377,7 +377,7 @@ class Kernel:
             """
             return await self.settings.write(params.key, params.value, params.device)
 
-        @kernel.method("settings.reset")
+        @kernel.method("settings.reset", finish_on_disconnect=True)
         async def reset_setting(params: SettingKey) -> SettingInfo:
             """Return a setting to its default."""
             return await self.settings.reset(params.key, params.device)

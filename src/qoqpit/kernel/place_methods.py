@@ -107,7 +107,7 @@ def declare(kernel: Namespace, contributions: Contributions, sessions: "Sessions
             ]
         )
 
-    @kernel.method("places.create")
+    @kernel.method("places.create", finish_on_disconnect=True)
     async def create(params: CreatePlace) -> PlacePhase:
         """Create a machine using a lifecycle provider."""
         item = contributions.of(LIFECYCLE_PROVIDERS).get(params.provider)
@@ -124,17 +124,17 @@ def declare(kernel: Namespace, contributions: Contributions, sessions: "Sessions
         """Read a machine's lifecycle phase without connecting to it."""
         return phase_of(managed(params))
 
-    @kernel.method("places.start")
+    @kernel.method("places.start", finish_on_disconnect=True)
     async def start(params: PlaceID) -> PlacePhase:
         """Request that a machine start. The SSH connection may take longer."""
         return await change(sessions, managed(params), "start", end=False)
 
-    @kernel.method("places.stop")
+    @kernel.method("places.stop", finish_on_disconnect=True)
     async def stop(params: PlaceID) -> PlacePhase:
         """Request that a machine stop, keeping its sessions for explicit resumption."""
         return await change(sessions, managed(params), "stop", end=False)
 
-    @kernel.method("places.delete")
+    @kernel.method("places.delete", finish_on_disconnect=True)
     async def delete(params: DeletePlace) -> PlacePhase:
         """Request deletion of a machine, ending active sessions only if requested."""
         return await change(sessions, managed(params), "delete", end=params.end_sessions)

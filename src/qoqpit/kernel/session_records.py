@@ -32,6 +32,13 @@ def refused(reason: str, **data: str) -> RpcError:
     return RpcError(REFUSED, "Refused", {"reason": reason, **data})
 
 
+def default_name(label: str, taken: Collection[str]) -> str:
+    number = 1
+    while f"{label} {number}" in taken:
+        number += 1
+    return f"{label} {number}"
+
+
 class StoredLaunch(ApiModel):
     command: list[str]
     folder: str

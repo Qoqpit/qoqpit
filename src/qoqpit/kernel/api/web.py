@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from functools import partial
 from importlib.resources import files
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 import anyio
 from anyio.abc import TaskGroup
@@ -21,9 +22,10 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocket, WebSocketClose
 
 from qoqpit.kernel.api.events import Connection
-from qoqpit.kernel.api.rpc import answer_text
+from qoqpit.kernel.api.rpc import Response as RpcResponse
+from qoqpit.kernel.api.rpc import answer_request, answer_text, error_response, parse_text
 from qoqpit.kernel.api.screen_files import screen_files
-from qoqpit.kernel.api.table import API_VERSION, Caller
+from qoqpit.kernel.api.table import API_VERSION, Caller, MethodTable, RpcError
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.screens import CLIENT, FILES
 
@@ -34,6 +36,8 @@ WEBSOCKET_PATH = f"/api/{API_VERSION}/ws"
 POLICY_VIOLATION = 1008
 CLOSE_WAIT = 5
 """Seconds a client cut off for being slow has to take the close frame with the reason."""
+MAX_IN_FLIGHT = 32
+"""Requests one WebSocket can run at once, counting each request in a batch."""
 
 PAGE = Path(str(files("qoqpit") / "page"))
 """The page's static files; the kernel serves them and imports nothing of the page."""
@@ -126,15 +130,63 @@ class PageFiles:
         await self.files(scope, receive, send_with_policy)
 
 
-async def _read(kernel: Kernel, websocket: WebSocket, connection: Connection) -> None:
+class Batch:
+    """Keep member replies in request order and send the batch once all are ready."""
+
+    def __init__(self, count: int, send: Callable[[object], None]) -> None:
+        self.pending = count
+        self.replies: list[RpcResponse | None] = [None] * count
+        self.send = send
+
+    def replied(self, index: int, reply: RpcResponse | None) -> None:
+        self.replies[index] = reply
+        self.pending -= 1
+        if not self.pending:
+            self.send([reply for reply in self.replies if reply is not None] or None)
+
+
+class Requests:
+    """Dispatch in receive order without waiting for any handler to finish."""
+
+    def __init__(self, table: MethodTable, connection: Connection, tasks: TaskGroup) -> None:
+        self.table, self.connection, self.tasks = table, connection, tasks
+        self.active = 0
+
+    def send(self, reply: object) -> None:
+        if reply is not None and not self.connection.closed.is_set():
+            self.connection.send(json.dumps(reply))
+
+    def receive(self, text: str | bytes) -> None:
+        try:
+            message = parse_text(text)
+        except RpcError as error:
+            self.send(error_response(None, error))
+            return
+        count = len(message) if isinstance(message, list) else 1
+        if self.active + count > MAX_IN_FLIGHT:
+            self.connection.close(f"too many requests in flight (limit {MAX_IN_FLIGHT})")
+            return
+        self.active += count
+        if isinstance(message, list):
+            batch = Batch(count, self.send)
+            for index, request in enumerate(message):
+                self.tasks.start_soon(self.run, request, partial(batch.replied, index))
+        else:
+            self.tasks.start_soon(self.run, message, self.send)
+
+    async def run(self, request: Any, replied: Callable[[RpcResponse | None], None]) -> None:
+        try:
+            replied(await answer_request(self.table, request, Caller(self.connection)))
+        finally:
+            self.active -= 1
+
+
+async def _read(websocket: WebSocket, requests: Requests) -> None:
     while True:
         message = await websocket.receive()
-        if message["type"] == "websocket.disconnect":
+        if message["type"] == "websocket.disconnect" or requests.connection.closed.is_set():
             return
-        text = message.get("text") or message.get("bytes") or ""
-        reply = await answer_text(kernel.table, text, Caller(connection))
-        if reply is not None:
-            connection.send(json.dumps(reply))
+        requests.receive(message.get("text") or message.get("bytes") or "")
 
 
 async def _write(websocket: WebSocket, connection: Connection) -> None:
@@ -163,21 +215,25 @@ async def _until_done(part: Callable[[], Awaitable[None]], tasks: TaskGroup) -> 
 async def _connect(kernel: Kernel, websocket: WebSocket) -> None:
     await websocket.accept()
     connection = Connection()
-    parts: tuple[Callable[[], Awaitable[None]], ...] = (
-        partial(_read, kernel, websocket, connection),
-        partial(_write, websocket, connection),
-        connection.wait_closed,
-    )
-    try:
-        async with anyio.create_task_group() as tasks:
-            for part in parts:
-                tasks.start_soon(_until_done, part, tasks)
-    finally:
-        kernel.events.unsubscribe(connection)
-        kernel.terminals.disconnect(connection)
-    if connection.reason:
-        with anyio.move_on_after(CLOSE_WAIT), contextlib.suppress(Exception):
-            await websocket.close(POLICY_VIOLATION, connection.reason)
+    async with anyio.create_task_group() as calls:
+        requests = Requests(kernel.table, connection, calls)
+        parts: tuple[Callable[[], Awaitable[None]], ...] = (
+            partial(_read, websocket, requests),
+            partial(_write, websocket, connection),
+            connection.wait_closed,
+        )
+        try:
+            async with anyio.create_task_group() as socket:
+                for part in parts:
+                    socket.start_soon(_until_done, part, socket)
+        finally:
+            connection.close(connection.reason)
+            calls.cancel_scope.cancel()
+            kernel.events.unsubscribe(connection)
+            kernel.terminals.disconnect(connection)
+            if connection.reason:
+                with anyio.move_on_after(CLOSE_WAIT, shield=True), contextlib.suppress(Exception):
+                    await websocket.close(POLICY_VIOLATION, connection.reason)
 
 
 def create_app(kernel: Kernel, port: int) -> Starlette:

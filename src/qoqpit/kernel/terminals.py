@@ -11,6 +11,7 @@ and the watcher is sent the current screen again once its connection can write.
 import asyncio
 import json
 import logging
+from collections import defaultdict
 from collections.abc import Awaitable, Callable
 
 from qoqpit.kernel.api.events import Connection
@@ -240,6 +241,7 @@ class Terminals:
         self.contributions = contributions
         self.changed = changed
         self.watchers: dict[Connection, dict[Key, Watcher]] = {}
+        self._watch_order: defaultdict[Connection, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.typists: dict[Key, Typist] = {}
         self._ended: set[Key] = set()
         """Terminals whose end was published, until one of the name is started again."""
@@ -361,6 +363,8 @@ class Terminals:
         with place_errors(ref.place, ref.name):
             if ref.name not in [terminal.name for terminal in await place.terminals()]:
                 raise TerminalNotFoundError(ref.name)
+        if connection.closed.is_set():
+            return
         key = (ref.place, ref.name)
         watchers = self.watchers.setdefault(connection, {})
         if key not in watchers:
@@ -375,6 +379,7 @@ class Terminals:
             del self.watchers[connection]
 
     def disconnect(self, connection: Connection) -> None:
+        self._watch_order.pop(connection, None)
         for watcher in self.watchers.pop(connection, {}).values():
             watcher.close()
 
@@ -404,17 +409,17 @@ class Terminals:
             """
             return await self.listing()
 
-        @kernel.method("terminals.start")
+        @kernel.method("terminals.start", finish_on_disconnect=True)
         async def start_terminal(params: StartTerminal) -> TerminalEntry:
             """Start a terminal running a command, a program and its arguments."""
             return await self.start(params)
 
-        @kernel.method("terminals.end")
+        @kernel.method("terminals.end", finish_on_disconnect=True)
         async def end_terminal(params: TerminalRef) -> None:
             """End a terminal and its command."""
             await self.end(params)
 
-        @kernel.method("terminals.send")
+        @kernel.method("terminals.send", finish_on_disconnect=True)
         async def send_input(params: TerminalInput) -> None:
             """Type bytes into a terminal; input from several clients is applied in the
             order it arrives.
@@ -424,7 +429,7 @@ class Terminals:
             """
             await self.send(params)
 
-        @kernel.method("terminals.resize")
+        @kernel.method("terminals.resize", finish_on_disconnect=True)
         async def resize_terminal(params: TerminalResize) -> None:
             """Resize a terminal; it has the size of the most recent resize, from any client."""
             await self.resize(params)
@@ -435,13 +440,15 @@ class Terminals:
             notifications (WebSocket only). Watching it again sends the screen again."""
             if caller.connection is None:
                 raise RpcError(NEEDS_WEBSOCKET, "Watching a terminal needs the WebSocket")
-            await self.watch(caller.connection, params)
+            async with self._watch_order[caller.connection]:
+                await self.watch(caller.connection, params)
 
         @kernel.method("terminals.unwatch")
         async def unwatch_terminal(params: TerminalRef, caller: Caller) -> None:
             """Stop watching a terminal."""
             if caller.connection is not None:
-                self.unwatch(caller.connection, (params.place, params.name))
+                async with self._watch_order[caller.connection]:
+                    self.unwatch(caller.connection, (params.place, params.name))
 
     def holdings(self) -> dict[Connection, dict[Key, int]]:
         """Bytes each watcher keeps, by connection and terminal."""

@@ -336,6 +336,8 @@ button {
 
 `plugin.method(name)` declares the method `<plugin id>.<name>` in the public API, here `standup.questions`. The handler takes one parameter, an `ApiModel` with the named params (`NoParams` for none, named `_params` since it is unused), and returns the result type; its type hints are the method's types and its docstring's first paragraph is the method's summary. Add a second parameter `caller: Caller` when the method needs to know its caller. Raise `RpcError(code, message)` for an error the caller should see.
 
+WebSocket calls run concurrently. Closing the socket cancels its pending handlers by default. Declare a write with `plugin.method(name, finish_on_disconnect=True)` if it must finish after the socket closes.
+
 `plugin.topic(name, Payload, summary)` declares the event topic `<plugin id>.<name>`, and `plugin.publish(name, payload)` publishes on it. `await plugin.call(method, params)` calls any method of the public API, the kernel's or another plugin's; a plugin reaches others only that way.
 
 Methods and events appear in the published schema (`rpc.discover`) under the plugin's id while it is enabled. The schema committed in the repository holds only the kernel's and the built-in plugins' methods.
