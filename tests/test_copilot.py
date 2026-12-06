@@ -1,4 +1,6 @@
 import json
+import os
+import sys
 from collections.abc import AsyncIterator, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path, PurePosixPath
@@ -232,6 +234,35 @@ async def load_harness() -> Harness:
     assert harness.capabilities.models == (Model("fixture-native", "Fixture native"),)
     result: Harness = harness
     return result
+
+
+@pytest.mark.parametrize("cooperative", [True, False], ids=["normal-exit", "ignores-eof"])
+async def test_the_catalog_process_is_reaped_after_stdin_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, cooperative: bool
+) -> None:
+    program = tmp_path / "copilot"
+    started = tmp_path / "catalog-pid"
+    finished = tmp_path / "catalog-finished"
+    fixture = Path(copilot_fixture.__file__)
+    pause = 0.05 if cooperative else 3
+    program.write_text(
+        f"#!{sys.executable}\n"
+        "import os, runpy, sys, time\n"
+        "from pathlib import Path\n"
+        f"Path({str(started)!r}).write_text(str(os.getpid()))\n"
+        f"runpy.run_path({str(fixture)!r})['server']()\n"
+        "assert sys.stdin.buffer.read() == b''\n"
+        f"time.sleep({pause})\n"
+        f"Path({str(finished)!r}).touch()\n"
+    )
+    program.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+
+    with anyio.fail_after(2):
+        await load_harness()
+    assert finished.exists() is cooperative
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(started.read_text()), 0)
 
 
 @pytest.fixture(name="copilot_harness")

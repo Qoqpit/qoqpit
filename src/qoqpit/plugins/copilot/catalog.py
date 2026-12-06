@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 MAX_FRAME = 4 * 1024 * 1024
+EXIT_GRACE_SECONDS = 0.5
 
 
 def listed(result: dict[str, Any]) -> tuple[tuple[str, str], ...]:
@@ -55,9 +56,14 @@ async def request(program: str, environment: Mapping[str, str], method: str) -> 
     finally:
         if process.stdin is not None:
             process.stdin.close()
-        with suppress(ProcessLookupError):
-            process.kill()
-        await process.wait()
+        try:
+            with suppress(TimeoutError):
+                await asyncio.wait_for(process.wait(), EXIT_GRACE_SECONDS)
+        finally:
+            if process.returncode is None:
+                with suppress(ProcessLookupError):
+                    process.kill()
+                await process.wait()
 
 
 async def read_models(program: str, environment: Mapping[str, str]) -> tuple[tuple[str, str], ...]:
