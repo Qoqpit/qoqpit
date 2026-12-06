@@ -2,10 +2,12 @@
 // creating and ending a session. The functions above `Sidebar` hold its logic and know
 // nothing of the page; `Sidebar` draws them.
 
+import { Submissions, pageStorage } from './api.js';
 import { icon } from './icons.js';
 
 export const TOPICS = ['kernel.sessions.changed', 'kernel.sessions.removed'];
 const CHOSEN = 'qoqpit.session';
+const START = 'kernel.sessions.create';
 
 const STATES = {
   starting: 'Starting',
@@ -135,8 +137,9 @@ export function errorText(error) {
 export class Sidebar {
   // `onChoose` learns of the session to show on every drawing; `onPick` only when the
   // person, or a screen on their behalf, picks one.
-  constructor({ kernel, root, storage, onChoose, onPick = () => {} }) {
+  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), onChoose, onPick = () => {} }) {
     this.kernel = kernel;
+    this.submissions = submissions;
     this.root = root;
     this.storage = storage;
     this.onChoose = onChoose;
@@ -267,6 +270,10 @@ export class Sidebar {
     button.append(icon('plus'));
     button.addEventListener('click', () => this.openCreating(dialog, form));
     form.querySelector('.cancel').addEventListener('click', () => dialog.close());
+    form.querySelector('.dismiss-retry').addEventListener('click', () => {
+      this.submissions.dismiss(START);
+      this.drawCreating(form);
+    });
     for (const name of ['harness', 'place']) {
       form.elements[name].addEventListener('change', () => this.loadModels(form));
     }
@@ -281,16 +288,19 @@ export class Sidebar {
     dialog.addEventListener('close', () => clearTimeout(this.workspaceTimer));
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (this.submissions.active(START)) return;
       clearTimeout(this.workspaceTimer);
       const opening = this.opening;
-      const values = Object.fromEntries(new FormData(form));
+      const retry = this.submissions.pending(START) !== null;
+      const values = retry ? null : Object.fromEntries(new FormData(form));
       await this.submit(dialog, form, async () => {
-        if (!this.workspaceChosen) {
+        if (values !== null && !this.workspaceChosen) {
           values.workspace = await this.workspaceFor(values) ? 'worktree' : 'folder';
         }
         if (!dialog.open || opening !== this.opening) return null;
-        return this.kernel.call('kernel.sessions.create', newSession(values));
+        return this.submissions.run(START, START, values === null ? null : newSession(values));
       }, (session) => { if (session) this.choose(session.id); });
+      this.drawCreating(form);
     });
   }
 
@@ -303,7 +313,9 @@ export class Sidebar {
     form.elements.workspace.value = 'folder';
     fill(form.elements.harness, (this.harnesses ?? []).map((h) => ({ value: h.id, label: h.name })));
     fill(select, placeChoices(this.places ?? []));
-    showError(form, null);
+    const pending = this.submissions.pending(START);
+    showError(form, pending ? 'The previous start is awaiting a result. Retry with its original settings.' : null);
+    this.drawCreating(form);
     dialog.showModal();
     this.loadModels(form);
     select.setAttribute('aria-busy', 'true');
@@ -340,6 +352,15 @@ export class Sidebar {
       this.workspaceReading = { key, request };
     }
     return this.workspaceReading.request;
+  }
+
+  drawCreating(form) {
+    const pending = this.submissions.pending(START) !== null;
+    for (const field of form.querySelectorAll('input, select')) field.disabled = pending;
+    const button = form.querySelector('[type="submit"]');
+    button.textContent = pending ? 'Retry start' : 'Start';
+    button.disabled = this.submissions.active(START);
+    form.querySelector('.dismiss-retry').hidden = !this.submissions.uncertain(START);
   }
 
   // Read the model sources of the chosen harness in the chosen place. A reading that

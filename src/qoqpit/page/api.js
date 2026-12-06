@@ -4,6 +4,7 @@
 
 export const UNREACHABLE = -1;
 export const INPUT_UNCERTAIN = -32005;
+const INTERNAL_ERROR = -32603;
 const DELAYS = [250, 500, 1000, 2000];
 const DEVICE = 'qoqpit.device';
 
@@ -52,11 +53,100 @@ export function pageStorage(open = () => window.localStorage) {
   };
 }
 
+// A confirmed action keeps its parameters and key in this tab while its reply may be
+// missing. A retry sends that same action, even if a form or draft has since changed.
+export class Submissions {
+  constructor(kernel, storage) {
+    this.kernel = kernel;
+    this.storage = storage;
+    this.running = new Map();
+  }
+
+  saved(scope) {
+    try {
+      const saved = JSON.parse(this.storage.getItem(`qoqpit.submission.${scope}`) ?? 'null');
+      return Array.isArray(saved) ? saved : saved === null ? [] : [saved];
+    } catch {
+      return [];
+    }
+  }
+
+  pending(scope) {
+    return this.saved(scope)[0]?.params ?? null;
+  }
+
+  next(scope) {
+    const [saved] = this.saved(scope);
+    return saved?.unstarted ? saved.params : null;
+  }
+
+  active(scope) {
+    return this.running.has(scope);
+  }
+
+  uncertain(scope) {
+    return this.saved(scope)[0]?.uncertain ?? false;
+  }
+
+  dismiss(scope) {
+    if (!this.active(scope) && this.uncertain(scope)) this.updateHead(scope, null);
+  }
+
+  append(scope, params) {
+    const submission = { params, key: randomId(), unstarted: true };
+    this.keep(scope, [...this.saved(scope), submission]);
+  }
+
+  keep(scope, saved) {
+    const key = `qoqpit.submission.${scope}`;
+    if (saved.length === 0) this.storage.removeItem(key);
+    else this.storage.setItem(key, JSON.stringify(saved.length === 1 ? saved[0] : saved));
+  }
+
+  // A reply settles only the first submission. Keep any sends made while it was in flight.
+  updateHead(scope, submission) {
+    const [, ...rest] = this.saved(scope);
+    this.keep(scope, submission === null ? rest : [submission, ...rest]);
+  }
+
+  async run(scope, method, params) {
+    const [saved, ...rest] = this.saved(scope);
+    if (saved && params !== null && JSON.stringify(saved.params) !== JSON.stringify(params)) {
+      throw new Error('Retry the previous submission before making another one.');
+    }
+    if (this.active(scope)) return this.running.get(scope);
+    const submission = { ...(saved ?? { params, key: randomId() }), unstarted: false };
+    this.keep(scope, [submission, ...rest]);
+    const reply = this.call(scope, method, submission).finally(() => this.running.delete(scope));
+    this.running.set(scope, reply);
+    return reply;
+  }
+
+  async call(scope, method, submission) {
+    try {
+      const result = await this.kernel.call(method, { ...submission.params, operationKey: submission.key });
+      if (method === 'kernel.sessions.create' && result.state === 'starting') {
+        throw new RpcError(UNREACHABLE, 'The session is still starting. Try the same start again shortly.');
+      }
+      this.updateHead(scope, null);
+      return result;
+    } catch (error) {
+      if (error.data?.operation === 'uncertain') this.updateHead(scope, { ...submission, uncertain: true });
+      else if (error.code !== UNREACHABLE && error.code !== INTERNAL_ERROR) this.updateHead(scope, null);
+      throw error;
+    }
+  }
+}
+
+function randomId(length = 16) {
+  return [...crypto.getRandomValues(new Uint8Array(length))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 // This browser's id for its device settings, made once and kept in `storage`.
 export function deviceId(storage) {
   let id = storage.getItem(DEVICE);
   if (id === null) {
-    id = [...crypto.getRandomValues(new Uint8Array(12))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    id = randomId(12);
     storage.setItem(DEVICE, id);
   }
   return id;
@@ -139,7 +229,13 @@ export class KernelClient {
     }
     const id = this.nextId++;
     const reply = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
-    this.socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }));
+    try {
+      this.socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }));
+    } catch {
+      const pending = this.pending.get(id);
+      this.pending.delete(id);
+      pending.reject(new RpcError(UNREACHABLE, 'The kernel cannot be reached'));
+    }
     return reply;
   }
 

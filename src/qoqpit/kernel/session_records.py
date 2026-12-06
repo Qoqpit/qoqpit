@@ -16,6 +16,7 @@ from qoqpit.kernel.api.table import REFUSED, ApiModel, RpcError
 from qoqpit.kernel.data import KeptFiles
 from qoqpit.kernel.harnesses import AgentState, Harness, HarnessSession, Launch, WaitingFor
 from qoqpit.kernel.model_sources import OWN_LOGIN
+from qoqpit.kernel.operation_keys import OperationKey, fingerprint
 from qoqpit.kernel.places import Place, PlaceError
 from qoqpit.kernel.record_files import Record, Remainder, load_records, save_records
 from qoqpit.kernel.worktrees import Worktree
@@ -68,6 +69,12 @@ class StoredLaunch(ApiModel):
         return Launch(self.command, self.folder, self.environment, self.conversation)
 
 
+class StartOperation(ApiModel):
+    key: OperationKey
+    intent: str
+    finished: bool = False
+
+
 class SessionRecord(Record):
     """What is kept of a session."""
 
@@ -97,6 +104,28 @@ class SessionRecord(Record):
     """When the session last changed or was given a message."""
     ended: datetime | None = None
     worktree: Worktree | None = None
+    start_operation: StartOperation | None = None
+
+
+def repeated_start(
+    records: Collection[SessionRecord], operation: StartOperation | None, starting: set[str]
+) -> str | None:
+    if operation is None:
+        return None
+    for record in records:
+        previous = record.start_operation
+        if previous is None or previous.key != operation.key:
+            continue
+        if previous.intent != operation.intent:
+            raise refused("the operation key was already used with different input", id=record.id)
+        if not previous.finished and record.id not in starting and record.ended is None:
+            raise refused(
+                "the result of starting the session is uncertain",
+                id=record.id,
+                operation="uncertain",
+            )
+        return record.id
+    return None
 
 
 def sharing(record: SessionRecord, records: Collection[SessionRecord]) -> list[SessionRecord]:
@@ -207,6 +236,16 @@ class NewSession(ApiModel):
     kernel.sessions.model when the source gives that model, else the harness's default."""
     message: str | None = None
     """A first message for the agent, sent once it runs."""
+    operation_key: OperationKey | None = None
+    """Reuse this key to recover the same start if the result is lost."""
+
+    def operation(self) -> StartOperation | None:
+        if self.operation_key is None:
+            return None
+        intent = fingerprint(
+            self.model_dump(mode="json", exclude_defaults=True, exclude={"operation_key"})
+        )
+        return StartOperation(key=self.operation_key, intent=intent)
 
 
 class SessionInstructions(ApiModel):

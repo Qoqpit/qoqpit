@@ -42,7 +42,9 @@ def declare(kernel: Namespace, sessions: Sessions) -> None:
         follows the message for the agent only; the conversation shows the message without
         it.
         """
-        return await sessions.send(params.id, Outgoing(params.text, params.instruction))
+        return await sessions.send(
+            params.id, Outgoing(params.text, params.instruction, operation_key=params.operation_key)
+        )
 
     @kernel.method("sessions.removeWaiting", finish_on_disconnect=True)
     async def remove_waiting(params: RemoveWaiting) -> WaitingRemoved:

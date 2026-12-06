@@ -259,7 +259,7 @@ async def test_a_rename_while_the_agent_changes_state_is_kept(tmp_path: Path) ->
     harness = FakeHarness()
     async with running(tmp_path, harness, FakePlace()) as kernel:
         session = await create(kernel)
-        lock = kernel.sessions._lock  # noqa: SLF001 - the test holds the store's lock to make the calls overlap
+        lock = kernel.sessions.record_lock
         async with anyio.create_task_group() as tasks, lock:
             params = {"id": session["id"], "name": "Renamed"}
             tasks.start_soon(kernel.call, "kernel.sessions.rename", params)

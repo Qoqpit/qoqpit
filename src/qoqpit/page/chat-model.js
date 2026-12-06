@@ -4,6 +4,8 @@
 
 import { stateLabel } from './sidebar.js';
 
+import { INPUT_UNCERTAIN } from './api.js';
+
 export const CHAT_TOPICS = ['kernel.sessions.chat.changed'];
 export const PAGE_SIZE = 100;
 const DRAFTS = 'qoqpit.drafts';
@@ -259,6 +261,20 @@ export class Drafts {
 // The draft after a message failed to go: the message, ahead of whatever was typed since.
 export function restoredDraft(failed, typed) {
   return typed.trim() === '' ? failed : `${failed}\n\n${typed}`;
+}
+
+export const SEND = 'kernel.sessions.send';
+
+export function sendScope(id) {
+  return `${SEND}.${id}`;
+}
+
+export function applySendFailure(error, { pending, warn, restore }) {
+  if (error.code === INPUT_UNCERTAIN) return warn(error.data?.event, error.message) ? null : error.message;
+  const reason = error.reason ? `${error.message}: ${error.reason}` : error.message;
+  if (pending) return `Send result unavailable: ${reason}`;
+  restore();
+  return `Not sent: ${reason}`;
 }
 
 // What a key pressed in the message box does, by the physical key (`code`), never by

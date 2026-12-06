@@ -1,7 +1,7 @@
 // The page: the API client, the sidebar, the main area with its chat, terminal and note
 // views, the voice, the plugins' screens and the settings, put together.
 
-import { KernelClient, apiAddress, deviceId, pageStorage } from './api.js';
+import { KernelClient, Submissions, apiAddress, deviceId, pageStorage } from './api.js';
 import { followAppearance } from './appearance.js';
 import { ChatView } from './chat.js';
 import { CHAT_TOPICS } from './chat-model.js';
@@ -28,6 +28,7 @@ const kernel = new KernelClient({
   topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS],
   device,
 });
+const submissions = new Submissions(kernel, pageStorage(() => window.sessionStorage));
 const store = new SettingStore({ kernel, device });
 followAppearance(store, storage);
 const settings = new SettingsWindow({ store, root: document.body, opener: document.getElementById('open-settings') });
@@ -39,6 +40,7 @@ settings.addPage(voiceSettings.page());
 settings.addPage(new PluginList({ kernel, refresh: () => settings.refresh('plugins') }).page());
 const chat = new ChatView({
   kernel,
+  submissions,
   root: document.getElementById('chat'),
   storage,
   nameOf: (id) => sidebar.list.get(id)?.name ?? null,
@@ -84,6 +86,7 @@ const host = new ScreenHost({
 const screens = new Screens({ kernel, host, main, root: document.body, storage });
 const sidebar = new Sidebar({
   kernel,
+  submissions,
   root: document.body,
   storage,
   onChoose: (session) => {

@@ -1096,6 +1096,21 @@
             "default": null,
             "title": "Instruction"
           },
+          "operationKey": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operationkey"
+          },
           "text": {
             "minLength": 1,
             "pattern": "\\S",
@@ -1179,6 +1194,21 @@
             ],
             "default": null,
             "title": "Name"
+          },
+          "operationKey": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operationkey"
           },
           "place": {
             "title": "Place",
@@ -4706,6 +4736,25 @@
             "default": null,
             "title": "Message"
           }
+        },
+        {
+          "name": "operationKey",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operationkey"
+          }
         }
       ],
       "result": {
@@ -4932,6 +4981,25 @@
             ],
             "default": null,
             "title": "Instruction"
+          }
+        },
+        {
+          "name": "operationKey",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operationkey"
           }
         }
       ],

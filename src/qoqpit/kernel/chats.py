@@ -164,7 +164,8 @@ class Chats:
         elif event.id in chat.index:
             changes = []
         elif event.kind == "person":
-            changes = await self._message(id, chat, event, place)
+            await self._message(id, chat, event, place)
+            return
         else:
             changes = [(self._shown(event), None)]
         await self.store.record(id, chat, changes)
@@ -199,12 +200,11 @@ class Chats:
             return []
         return [(result, None)]
 
-    async def _message(
-        self, id: str, chat: Chat, event: ConversationEvent, place: Place
-    ) -> list[Change]:
+    async def _message(self, id: str, chat: Chat, event: ConversationEvent, place: Place) -> None:
         async with chat.lock:
             event = await observed_position(chat.kept, event, place)
-            return await self._receive_message(id, chat, event)
+            changes = await self._receive_message(id, chat, event)
+            await self.store.record(id, chat, changes)
 
     async def _native(self, id: str, chat: Chat, event: ConversationEvent, place: Place) -> None:
         async with chat.lock:
@@ -268,6 +268,11 @@ class Chats:
         )
         await self.store.record(id, chat, [(event, None)])
 
+    async def retried(self, id: str, outgoing: Outgoing) -> Sent | None:
+        chat = await self.open(id)
+        async with chat.lock:
+            return chat.repeated_send(id, outgoing)
+
     async def send(
         self,
         id: str,
@@ -277,14 +282,13 @@ class Chats:
         event: str | None = None,
     ) -> Sent:
         outgoing = Outgoing(message) if isinstance(message, str) else message
-        text, instruction, at = outgoing
         chat = await self.open(id)
         waiting = ChatEvent(
             id=event or f"sent-{uuid4().hex}",
             kind="message",
-            at=at or now(),
+            at=outgoing.at or now(),
             sender=sender,
-            text=text,
+            text=outgoing.text,
             waiting=True,
         )
         managed = isinstance(session, TerminalInputSession)
@@ -292,7 +296,9 @@ class Chats:
             if managed and isinstance(session, InputValidationSession):
                 session.check_chat_input(outgoing.given)
             async with chat.dispatch if managed else nullcontext():
-                await self._enqueue(id, chat, waiting, instruction, managed=managed)
+                previous = await self.store.enqueue(id, chat, waiting, outgoing, managed=managed)
+                if previous is not None:
+                    return previous
                 if managed and isinstance(session, TerminalInputSession):
                     delivery = "queued"
                     if (
@@ -318,24 +324,6 @@ class Chats:
             raise refused(f"the agent took no message: {error}", id=id) from error
         visible = next((row for row in chat.kept.waiting if row.id == waiting.id), waiting)
         return Sent(delivery=delivery, event=visible)
-
-    async def _enqueue(
-        self, id: str, chat: Chat, waiting: ChatEvent, instruction: str | None, *, managed: bool
-    ) -> None:
-        async with chat.lock:
-            instructions = dict(chat.kept.instructions)
-            if instruction is not None:
-                instructions[waiting.id] = instruction
-            phase = dict(chat.kept.input_phase)
-            if managed:
-                phase[waiting.id] = "held"
-            update = {
-                "waiting": sorted([*chat.kept.waiting, waiting], key=lambda event: event.at),
-                "instructions": instructions,
-                "input_phase": phase,
-            }
-            await self.store.keep(id, chat, chat.kept.model_copy(update=update))
-            self.publish(CHAT_CHANGED, ChatChanged(session=id, event=waiting))
 
     def _pending(self, id: str, chat: Chat, waiting: ChatEvent) -> WaitingInput:
         changed = partial(self.store.input_changed, id, chat, waiting.id)

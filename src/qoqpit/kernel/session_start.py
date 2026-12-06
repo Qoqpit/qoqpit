@@ -1,0 +1,122 @@
+"""Reserve and open a newly created session and, when requested, its Git worktree."""
+
+from typing import TYPE_CHECKING
+from uuid import uuid4
+
+import anyio
+
+from qoqpit.kernel import session_records, worktrees
+from qoqpit.kernel.session_end import discard, start_refusal
+from qoqpit.kernel.session_kinds import KindSnapshot
+from qoqpit.kernel.session_records import (
+    NewSession,
+    Opening,
+    SessionInfo,
+    SessionRecord,
+    StartOperation,
+    now,
+    refused,
+)
+from qoqpit.kernel.session_sources import Choice, scrub
+
+if TYPE_CHECKING:
+    from qoqpit.kernel.sessions import Sessions
+
+
+async def create(sessions: "Sessions", params: NewSession) -> SessionInfo:
+    operation = params.operation()
+    if previous := repeated(sessions, operation):
+        return previous
+    snapshot = None if params.kind is None else await sessions.kinds.take(params.kind)
+    kind_harness = snapshot.harness if snapshot else None
+    harness, place, choice = await sessions.sources.for_creation(params, kind_harness)
+    id = uuid4().hex
+    worktree = await session_records.plan_worktree(params, place, id)
+    async with sessions.record_lock:
+        if previous := repeated(sessions, operation):
+            return previous
+        sessions.sources.require_place_running(place.id)
+        moment = now()
+        taken = {session.name for session in sessions.records.values()}
+        record = SessionRecord(
+            id=id,
+            name=params.name or session_records.default_name(harness.name, taken),
+            harness=harness.id,
+            place=place.id,
+            kind=params.kind,
+            kind_version=snapshot.version if snapshot else None,
+            folder=worktree.path if worktree is not None else params.folder,
+            worktree=worktree,
+            source=choice.source.id,
+            model=choice.model,
+            created=moment,
+            active=moment,
+            start_operation=operation,
+        )
+        await sessions.keep_records({**sessions.records, id: record})
+        sessions.starting.add(id)
+    await start(sessions, Opening(record, harness, place), snapshot, choice, params.message)
+    return sessions.info(id)
+
+
+def repeated(sessions: "Sessions", operation: StartOperation | None) -> SessionInfo | None:
+    id = session_records.repeated_start(sessions.records.values(), operation, sessions.starting)
+    return None if id is None else sessions.info(id)
+
+
+async def start(
+    sessions: "Sessions",
+    opening: Opening,
+    snapshot: KindSnapshot | None,
+    choice: Choice,
+    message: str | None,
+) -> None:
+    record, harness, place = opening.record, opening.harness, opening.place
+    worktree = record.worktree
+    needs = None
+    added = False
+    try:
+        added = await worktrees.add(place, worktree)
+        sessions.changed(record.id)
+        needs = await sessions.sources.needs(choice, harness.id, place, record.id)
+        await sessions.launch(opening, snapshot, needs)
+        if record.start_operation is not None:
+            await finish(sessions, record, message)
+    except (Exception, anyio.get_cancelled_exc_class()) as error:
+        if record.start_operation is not None:
+            reason = scrub(f"the result of starting the session is uncertain: {error}", needs)
+            sessions.reasons[record.id] = (reason, now())
+            sessions.starting.discard(record.id)
+            sessions.changed(record.id)
+            if not isinstance(error, Exception):
+                raise
+            raise refused(reason, id=record.id, operation="uncertain") from error
+        with anyio.CancelScope(shield=True):
+            await discard(place, record.id)
+            retained = await worktrees.rollback(
+                place,
+                worktree if added else None,
+                launched=sessions.record(record.id).launch is not None,
+            )
+            async with sessions.record_lock:
+                await sessions.forget_record(record.id)
+                await sessions.kinds.forget(record.kind_version, sessions.records)
+        sessions.removed(record.id)
+        if not isinstance(error, Exception):
+            raise
+        raise start_refusal(error, retained, needs) from error
+    finally:
+        sessions.starting.discard(record.id)
+    if record.start_operation is None and message is not None:
+        await sessions.send(record.id, message)
+    sessions.changed(record.id)
+
+
+async def finish(sessions: "Sessions", record: SessionRecord, message: str | None) -> None:
+    if message is not None:
+        await sessions.send(record.id, message)
+    operation = record.start_operation
+    if operation is not None:
+        await sessions.update(
+            record.id, start_operation=operation.model_copy(update={"finished": True})
+        )

@@ -18,6 +18,7 @@ from qoqpit.kernel.api.table import ApiModel
 from qoqpit.kernel.data import KeptFiles, read_object, stored_fields
 from qoqpit.kernel.harnesses import ConversationEvent, Delivery
 from qoqpit.kernel.input_confirmation import FileBoundary, InputPosition
+from qoqpit.kernel.operation_keys import OperationKey
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +34,7 @@ class Outgoing(NamedTuple):
     text: str
     instruction: str | None = None
     at: datetime | None = None
+    operation_key: OperationKey | None = None
 
     @property
     def given(self) -> str:
@@ -127,6 +129,8 @@ class NewMessage(ApiModel):
     instruction: Text | None = None
     """Words for the agent only, given after the message, such as to answer briefly; the
     conversation shows the message as written, without them."""
+    operation_key: OperationKey | None = None
+    """Reuse this key within this session to recover the same send if the result is lost."""
 
 
 class Sent(ApiModel):
@@ -153,7 +157,13 @@ class AbandonedInput(ApiModel):
     instruction: str | None = None
 
 
+class SendOperation(ApiModel):
+    intent: str
+    event: str
+
+
 class Kept(ApiModel):
+    send_operations: dict[str, SendOperation] = Field(default_factory=dict)
     senders: dict[str, Sender] = Field(default_factory=dict)
     """By the harness's event id: who sent each message given through the API."""
     waiting: list[ChatEvent] = Field(default_factory=list)

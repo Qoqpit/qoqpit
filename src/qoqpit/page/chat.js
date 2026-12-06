@@ -2,23 +2,26 @@
 // `kernel.sessions.chat` and followed through `kernel.sessions.chat.changed`, the line
 // naming its state, and the box that sends it messages. The logic is in chat-model.js.
 
-import { INPUT_UNCERTAIN } from './api.js';
+import { Submissions, pageStorage } from './api.js';
 import {
   Conversation,
   Drafts,
   InputWarnings,
   OUTCOMES,
   PAGE_SIZE,
+  SEND,
+  applySendFailure,
   atEnd,
   blocks,
   chatKey,
   restoredDraft,
   runLine,
+  sendScope,
   senderLabel,
   stateLine,
   toolLine,
 } from './chat-model.js';
-import { icon } from './icons.js';
+import { chatCompose, clock, toolDetail, element, iconButton, sendAlert, stopButton } from './chat-elements.js';
 import { markdown } from './markdown.js';
 import { errorText } from './sidebar.js';
 
@@ -28,8 +31,9 @@ const NO_SESSION = 'Choose a session on the left, or start a new one with +.';
 export class ChatView {
   // `nameOf` gives a session's name by its id, for messages from other sessions' agents;
   // `voice`, when given, is the voice's view (voice-view.js), told what the chat shows.
-  constructor({ kernel, root, storage, nameOf = () => null, voice = null }) {
+  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), nameOf = () => null, voice = null }) {
     this.kernel = kernel;
+    this.submissions = submissions;
     this.voice = voice;
     this.root = root;
     this.drafts = new Drafts(storage);
@@ -72,37 +76,20 @@ export class ChatView {
     this.dot = element('span', 'dot');
     this.label = element('span', 'chat-state');
     this.note = element('span', 'chat-state-note');
-    this.stop = element('button', 'chat-stop', 'Stop');
-    this.stop.type = 'button';
-    this.stop.prepend(icon('stop'));
-    this.stop.addEventListener('click', () => this.stopTurn());
+    this.stop = stopButton(() => this.stopTurn());
     this.status.append(this.dot, this.label, this.note, this.stop);
-    this.unsent = element('p', 'chat-unsent');
-    this.unsent.setAttribute('role', 'alert');
-    this.compose = this.buildCompose();
+    ({ root: this.unsent, show: this.showSendAlert } =
+      sendAlert(() => this.retryMessage(), () => this.dismissMessage()));
+    ({ compose: this.compose, box: this.box, send: this.send } = chatCompose(
+      (text) => this.session && this.drafts.set(this.session.id, text),
+      (event) => this.key(event),
+      () => this.sendMessage(),
+    ));
     const foot = element('div', 'chat-foot');
     foot.append(this.latest, this.status, this.unsent, this.compose);
     this.voice?.attach({ compose: this.compose, box: this.box, foot, before: this.send });
     this.view.append(this.list, foot);
     this.empty = element('p', 'placeholder', NO_SESSION);
-  }
-
-  buildCompose() {
-    const compose = element('form', 'chat-compose');
-    this.box = element('textarea', 'chat-text');
-    this.box.rows = 1;
-    this.box.setAttribute('aria-label', 'Message');
-    this.box.addEventListener('input', () => this.session && this.drafts.set(this.session.id, this.box.value));
-    this.box.addEventListener('keydown', (event) => this.key(event));
-    this.send = iconButton('send', 'Send', () => {});
-    this.send.type = 'submit';
-    this.send.classList.add('chat-send');
-    compose.append(this.box, this.send);
-    compose.addEventListener('submit', (event) => {
-      event.preventDefault();
-      this.sendMessage();
-    });
-    return compose;
   }
 
   // Show `session`, or none, `visible` or hidden behind another view. Shown again, it keeps
@@ -377,16 +364,20 @@ export class ChatView {
     this.status.dataset.state = line.state;
     this.stop.hidden = !line.canStop;
     this.box.disabled = !line.canSend;
-    this.send.disabled = !line.canSend;
+    this.send.disabled = this.box.disabled;
     this.box.placeholder = line.canSend ? `Message ${this.session.name}` : 'This session has ended';
     this.voice?.stateChanged(this.session);
     this.drawError();
   }
 
   drawError() {
-    const error = this.inputWarnings.forWaiting(this.conversation.waiting) ?? this.errors.get(this.session.id) ?? null;
-    this.unsent.hidden = error === null;
-    this.unsent.textContent = error ?? '';
+    const { id } = this.session;
+    const scope = sendScope(id);
+    const pending = this.submissions.pending(scope) !== null;
+    const active = this.submissions.active(scope);
+    const error = this.inputWarnings.forWaiting(this.conversation.waiting) ?? this.errors.get(id);
+    const message = error ?? (pending && !active ? 'The previous message is awaiting a result.' : null);
+    this.showSendAlert(message, pending && !active, this.submissions.uncertain(scope) && !active);
   }
 
   key(event) {
@@ -398,43 +389,81 @@ export class ChatView {
     else this.toNewest();
   }
 
-  // Send what the box holds. Restore a refused message to its session's draft.
   async sendMessage() {
     const { id } = this.session ?? {};
     const text = this.box.value;
-    if (id === undefined || text.trim() === '' || this.box.disabled) return;
+    if (id === undefined || text.trim() === '' || this.send.disabled) return;
+    this.submissions.append(sendScope(id), { id, text });
     this.box.value = '';
     this.drafts.set(id, '');
-    this.errors.delete(id);
-    this.drawState();
-    try {
-      await this.say(id, text);
-    } catch (error) {
-      const shown = id === this.session?.id;
-      if (error.code === INPUT_UNCERTAIN) {
-        const tracked = this.inputWarnings.note(id, error.data?.event, error.message, shown ? this.conversation : null);
-        if (!tracked) this.errors.set(id, error.message);
-        if (shown) this.drawError();
-        return;
-      }
-      const draft = restoredDraft(text, shown ? this.box.value : this.drafts.get(id));
-      this.drafts.set(id, draft);
-      this.errors.set(id, `Not sent: ${errorText(error)}`);
-      if (shown) {
-        this.box.value = draft;
-        this.drawState();
-      }
+    await this.sendNext(id);
+  }
+
+  async sendNext(id) {
+    const next = this.submissions.next(sendScope(id));
+    if (next !== null) await this.submitMessage(id, next.text, next.instruction);
+  }
+
+  async retryMessage() {
+    const { id } = this.session;
+    const pending = this.submissions.pending(sendScope(id));
+    if (pending && !this.submissions.active(sendScope(id))) {
+      await this.submitMessage(id, pending.text, pending.instruction);
     }
   }
 
-  // Send `text` to the session `id` as the person's message, with an instruction for the
-  // agent alone when given, and show it once; the kernel's answer, or its refusal.
-  async say(id, text, instruction = null) {
-    if (id === this.session?.id) this.following = true;
+  dismissMessage() {
+    const { id } = this.session;
+    this.submissions.dismiss(sendScope(id));
+    this.drawError();
+    this.sendNext(id);
+  }
+
+  async submitMessage(id, text, instruction) {
+    const scope = sendScope(id);
+    this.errors.delete(id);
+    try {
+      await this.sendToSession(id, text, instruction);
+    } catch (failure) {
+      const shown = id === this.session?.id;
+      const error = applySendFailure(failure, {
+        pending: this.submissions.pending(scope) !== null && this.submissions.next(scope) === null,
+        warn: (event, text) => this.inputWarnings.note(id, event, text, shown ? this.conversation : null),
+        restore: () => {
+          const draft = restoredDraft(text, shown ? this.box.value : this.drafts.get(id));
+          this.drafts.set(id, draft);
+          if (shown) this.box.value = draft;
+        },
+      });
+      if (error !== null) this.errors.set(id, error);
+    } finally {
+      if (id === this.session?.id) this.drawError();
+    }
+    this.sendNext(id);
+  }
+
+  async say(id, text, instruction) {
+    try {
+      return await this.sendToSession(id, text, instruction);
+    } finally {
+      this.sendNext(id);
+    }
+  }
+
+  async sendToSession(id, text, instruction = null) {
     const params = instruction === null ? { id, text } : { id, text, instruction };
-    const sent = await this.kernel.call('kernel.sessions.send', params);
-    if (id === this.session?.id && this.conversation.sent(sent.event)) this.redraw();
-    return sent;
+    const reply = this.submissions.run(sendScope(id), SEND, params);
+    if (id === this.session?.id) {
+      this.following = true;
+      this.drawError();
+    }
+    try {
+      const sent = await reply;
+      if (id === this.session?.id && this.conversation.sent(sent.event)) this.redraw();
+      return sent;
+    } finally {
+      if (id === this.session?.id) this.drawError();
+    }
   }
 
   async stopTurn() {
@@ -468,33 +497,4 @@ export class ChatView {
     if (this.following) this.list.scrollTop = this.list.scrollHeight;
     else if (this.list.scrollTop !== this.position) this.list.scrollTop = this.position;
   }
-}
-
-function toolDetail(event) {
-  const parts = [element('pre', 'tool-input', event.text)];
-  if (event.result !== null && event.result !== undefined) {
-    parts.push(element('pre', `tool-result${event.error ? ' failed' : ''}`, event.result));
-  }
-  return parts;
-}
-
-function clock(at) {
-  return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function iconButton(name, label, onClick) {
-  const button = element('button', 'icon');
-  button.type = 'button';
-  button.title = label;
-  button.setAttribute('aria-label', label);
-  button.append(icon(name));
-  button.addEventListener('click', onClick);
-  return button;
 }

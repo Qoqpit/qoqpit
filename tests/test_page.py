@@ -96,6 +96,7 @@ PAGE_FILES = (
     "main-area.js",
     "chat.css",
     "chat.js",
+    "chat-elements.js",
     "chat-model.js",
     "markdown.js",
     "vendor/marked.js",

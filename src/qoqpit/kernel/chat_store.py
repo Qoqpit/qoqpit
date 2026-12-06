@@ -16,6 +16,9 @@ from qoqpit.kernel.chat_records import (
     ChatChanged,
     ChatEvent,
     Kept,
+    Outgoing,
+    SendOperation,
+    Sent,
     line_endings,
 )
 from qoqpit.kernel.chat_state import Chat
@@ -23,6 +26,7 @@ from qoqpit.kernel.data import DataWriter, KeptFiles
 from qoqpit.kernel.harnesses import HarnessError
 from qoqpit.kernel.input_confirmation import WaitingInput
 from qoqpit.kernel.message_records import CHAT_EVENT, attempt_of
+from qoqpit.kernel.operation_keys import fingerprint
 from qoqpit.kernel.session_records import refused
 
 CHAT_CHANGED = "kernel.sessions.chat.changed"
@@ -58,6 +62,33 @@ class ChatStore:
         with anyio.CancelScope(shield=True):
             async with self.lock:
                 await self.writer.commit(write, accept=accept)
+
+    async def enqueue(
+        self, id: str, chat: Chat, waiting: ChatEvent, outgoing: Outgoing, *, managed: bool
+    ) -> Sent | None:
+        async with chat.lock:
+            if previous := chat.repeated_send(id, outgoing):
+                return previous
+            kept = chat.kept
+            instructions = dict(kept.instructions)
+            if outgoing.instruction is not None:
+                instructions[waiting.id] = outgoing.instruction
+            phase = dict(kept.input_phase)
+            if managed:
+                phase[waiting.id] = "held"
+            operations = dict(kept.send_operations)
+            if outgoing.operation_key is not None:
+                intent = fingerprint((outgoing.text, outgoing.instruction))
+                operations[outgoing.operation_key] = SendOperation(intent=intent, event=waiting.id)
+            update = {
+                "waiting": sorted([*kept.waiting, waiting], key=lambda event: event.at),
+                "instructions": instructions,
+                "input_phase": phase,
+                "send_operations": operations,
+            }
+            await self.keep(id, chat, kept.model_copy(update=update))
+            self.publish(CHAT_CHANGED, ChatChanged(session=id, event=waiting))
+        return None
 
     async def restore(self, id: str, chat: Chat, *, stopped: bool = False) -> None:
         if chat.readonly:

@@ -7,13 +7,12 @@ from dataclasses import astuple, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 import anyio
 import anyio.to_thread
 from anyio.abc import TaskGroup, TaskStatus
 
-from qoqpit.kernel import session_records, worktrees
+from qoqpit.kernel import session_records, session_start, worktrees
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
 from qoqpit.kernel.chat_records import PERSON, Sender, Sent
 from qoqpit.kernel.chats import Chats, Outgoing
@@ -28,7 +27,6 @@ from qoqpit.kernel.session_end import (
     end_agent,
     end_workspace,
     remove_terminal,
-    start_refusal,
     terminal_alive,
 )
 from qoqpit.kernel.session_kinds import KindSnapshot, SessionKinds
@@ -72,7 +70,7 @@ class Sessions:
     stopped: set[str] = field(default_factory=set)
     reasons: dict[str, tuple[str, datetime]] = field(default_factory=dict)
     chats: Chats = field(init=False)
-    _lock: anyio.Lock = field(default_factory=anyio.Lock)
+    record_lock: anyio.Lock = field(default_factory=anyio.Lock)
     _tasks: TaskGroup | None = None
 
     def __post_init__(self) -> None:
@@ -95,7 +93,7 @@ class Sessions:
                 self._tasks = None
                 tasks.cancel_scope.cancel()
 
-    async def _keep(self, records: dict[str, SessionRecord]) -> None:
+    async def keep_records(self, records: dict[str, SessionRecord]) -> None:
         if (data := self.data) is None:
             self.records = records
             return
@@ -108,11 +106,11 @@ class Sessions:
 
         await self.writer.commit(save, accept=accept)
 
-    async def _update(self, id: str, **fields: Any) -> SessionRecord:
+    async def update(self, id: str, **fields: Any) -> SessionRecord:
         """Change fields of the newest record, under the lock, and keep it."""
-        async with self._lock:
+        async with self.record_lock:
             record = self.record(id).model_copy(update=fields)
-            await self._keep({**self.records, id: record})
+            await self.keep_records({**self.records, id: record})
             return record
 
     def info(self, id: str) -> SessionInfo:
@@ -145,64 +143,14 @@ class Sessions:
             raise RpcError(INVALID_PARAMS, "Unknown session", {"id": id})
         return record
 
-    def _changed(self, id: str) -> None:
+    def changed(self, id: str) -> None:
         if id in self.records:
             self.publish(CHANGED, self.info(id))
 
     async def create(self, params: NewSession) -> SessionInfo:
-        snapshot = None if params.kind is None else await self.kinds.take(params.kind)
-        kind_harness = snapshot.harness if snapshot else None
-        harness, place, choice = await self.sources.for_creation(params, kind_harness)
-        id = uuid4().hex
-        worktree = await session_records.plan_worktree(params, place, id)
-        async with self._lock:
-            self.sources.require_place_running(place.id)
-            moment = now()
-            taken = {session.name for session in self.records.values()}
-            record = SessionRecord(
-                id=id,
-                name=params.name or session_records.default_name(harness.name, taken),
-                harness=harness.id,
-                place=params.place,
-                kind=params.kind,
-                kind_version=snapshot.version if snapshot else None,
-                folder=worktree.path if worktree is not None else params.folder,
-                worktree=worktree,
-                source=choice.source.id,
-                model=choice.model,
-                created=moment,
-                active=moment,
-            )
-            await self._keep({**self.records, record.id: record})
-            self.starting.add(record.id)
-        needs = None
-        added = False
-        try:
-            added = await worktrees.add(place, worktree)
-            self._changed(record.id)
-            needs = await self.sources.needs(choice, harness.id, place, record.id)
-            await self._launch(Opening(record, harness, place), snapshot, needs)
-        except (Exception, anyio.get_cancelled_exc_class()) as error:
-            with anyio.CancelScope(shield=True):
-                await discard(place, record.id)
-                retained = await worktrees.rollback(
-                    place, worktree if added else None, launched=self.record(id).launch is not None
-                )
-                async with self._lock:
-                    await self._forget_record(record.id)
-                    await self.kinds.forget(record.kind_version, self.records)
-            self.publish(REMOVED, SessionRemoved(id=record.id))
-            if not isinstance(error, Exception):
-                raise
-            raise start_refusal(error, retained, needs) from error
-        finally:
-            self.starting.discard(record.id)
-        if params.message is not None:
-            await self.send(record.id, params.message)
-        self._changed(record.id)
-        return self.info(record.id)
+        return await session_start.create(self, params)
 
-    async def _launch(
+    async def launch(
         self, opening: Opening, snapshot: KindSnapshot | None, source: SourceLaunch | None
     ) -> None:
         record, harness, place = opening.record, opening.harness, opening.place
@@ -229,7 +177,7 @@ class Sessions:
             }
             if launch.conversation is not None:
                 fields["conversation"] = launch.conversation
-            updated = await self._update(record.id, **fields)
+            updated = await self.update(record.id, **fields)
             await self._open(Opening(updated, harness, place, launch, record.launch is not None))
         except BaseException:
             if terminal is not None:
@@ -287,7 +235,7 @@ class Sessions:
             if ended:
                 self.stopped.add(record.id)
             self.reasons[record.id] = (reason, now())
-            self._changed(record.id)
+            self.changed(record.id)
 
     async def _follow(self, id: str, session: HarnessSession) -> None:
         async for state in session.states():
@@ -298,7 +246,7 @@ class Sessions:
                 continue
             live.state = state
             await self._touch(id)
-            self._changed(id)
+            self.changed(id)
 
     async def _touch(self, id: str) -> None:
         """Note that the session is active, and its conversation once the harness knows it."""
@@ -308,14 +256,14 @@ class Sessions:
         if conversation is not None:
             fields["conversation"] = conversation
         with suppress(RpcError):
-            await self._update(id, **fields)
+            await self.update(id, **fields)
 
     async def answered(self, id: str, model: str) -> None:
         """Keep the model that wrote the session's newest reply, as the usage counts it."""
         if id in self.records and self.records[id].answered != model:
             with suppress(RpcError):
-                await self._update(id, answered=model)
-            self._changed(id)
+                await self.update(id, answered=model)
+            self.changed(id)
 
     async def _recover(self, record: SessionRecord) -> None:
         """After a restart, or when the kernel lost it: open a session again when its
@@ -353,6 +301,10 @@ class Sessions:
     async def send(
         self, id: str, text: str | Outgoing, sender: Sender = PERSON, event: str | None = None
     ) -> Sent:
+        if isinstance(text, Outgoing) and text.operation_key is not None:
+            self.record(id)
+            if previous := await self.chats.retried(id, text):
+                return previous
         sent = await self.chats.send(id, self._running(id).session, text, sender, event)
         await self._touch(id)
         return sent
@@ -364,8 +316,8 @@ class Sessions:
 
     async def rename(self, id: str, name: Name) -> SessionInfo:
         self.record(id)
-        await self._update(id, name=name)
-        self._changed(id)
+        await self.update(id, name=name)
+        self.changed(id)
         return self.info(id)
 
     def _unknown(self, record: SessionRecord) -> bool:
@@ -380,7 +332,7 @@ class Sessions:
         for other in [record, *session_records.sharing(record, self.records.values())]:
             if self._unknown(other):
                 await self._recover(other)
-                self._changed(other.id)
+                self.changed(other.id)
         return lost and record.id in self.live
 
     async def resume(self, id: str) -> SessionInfo:
@@ -389,25 +341,25 @@ class Sessions:
         self.sources.require_place_running(self.record(id).place)
         if await self._look_again(self.record(id)):
             return self.info(id)
-        async with self._lock:
+        async with self.record_lock:
             record = self.record(id)
             self.sources.require_place_running(record.place)
             harness, place = self._resumable(record)
             self.starting.add(id)
-        self._changed(id)
+        self.changed(id)
         needs = None
         try:
             snapshot = await self.kinds.started_with(record)
             choice = await self.sources.resumed(record)
             needs = await self.sources.needs(choice, record.harness, place, id)
-            await self._launch(Opening(record, harness, place), snapshot, needs)
+            await self.launch(Opening(record, harness, place), snapshot, needs)
         except Exception as error:
             reason = scrub(f"the agent did not start: {error}", needs)
             self.reasons[id] = (reason, now())
             raise refused(reason, id=id) from error
         finally:
             self.starting.discard(id)
-            self._changed(id)
+            self.changed(id)
         await self.chats.notice(id, "The agent was started again in this conversation.")
         return self.info(id)
 
@@ -443,7 +395,7 @@ class Sessions:
     async def end(self, id: str) -> SessionInfo:
         """End the session's agent and keep its record as ended, once the end is
         confirmed; otherwise refuse with the reason and keep the record as it was."""
-        async with self._lock:
+        async with self.record_lock:
             record = self.record(id)
             if record.ended is not None:
                 return self.info(id)
@@ -460,37 +412,40 @@ class Sessions:
             live = self.live.pop(id, None)
             if live is not None:
                 live.scope.cancel()
-            await self._update(id, ended=now(), active=now())
+            await self.update(id, ended=now(), active=now())
             if record.worktree is not None:
                 tree = await end_workspace(place, record.worktree, record, self.records.values())
-                await self._update(id, worktree=tree)
+                await self.update(id, worktree=tree)
             await self.chats.ended(id)
             self.reasons.pop(id, None)
             await discard(place, id)
         finally:
             self.ending.discard(id)
-        self._changed(id)
+        self.changed(id)
         return self.info(id)
 
     async def remove(self, id: str) -> None:
-        async with self._lock:
+        async with self.record_lock:
             record = self.record(id)
             if record.ended is None:
                 raise refused("only an ended session is removed", id=id)
-            await self._forget_record(id)
+            await self.forget_record(id)
             await self.kinds.forget(record.kind_version, self.records)
         await self.chats.remove(id)
+        self.removed(id)
+
+    def removed(self, id: str) -> None:
         self.publish(REMOVED, SessionRemoved(id=id))
 
-    async def _forget_record(self, id: str) -> None:
+    async def forget_record(self, id: str) -> None:
         records = dict(self.records)
         del records[id]
-        await self._keep(records)
+        await self.keep_records(records)
 
     def keeps(self, id: str) -> bool:
         return id in self.records or id in self._remaining.ids
 
     async def prune_chat_receipts(self, id: str, messages: set[str]) -> None:
-        async with self._lock:
+        async with self.record_lock:
             if id in self.records:
                 await self.chats.prune_receipts(id, messages)

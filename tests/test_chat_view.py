@@ -135,6 +135,7 @@ def test_a_failed_send_goes_back_to_its_own_session_with_the_reason(page: Page) 
         """,
     )
 
+    assert len(result["params"].pop("operationKey")) == 32
     assert result == {
         "params": {"id": "a", "text": "to a"},
         "cleared": "",

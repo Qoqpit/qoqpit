@@ -5,10 +5,12 @@ from dataclasses import dataclass, field, replace
 import anyio
 
 from qoqpit.kernel.api.table import INVALID_PARAMS, RpcError
-from qoqpit.kernel.chat_records import ChatEvent, ChatPage, Kept, line_endings
+from qoqpit.kernel.chat_records import ChatEvent, ChatPage, Kept, Outgoing, Sent, line_endings
 from qoqpit.kernel.harnesses import ConversationEvent
 from qoqpit.kernel.input_confirmation import InputPosition, WaitingInput, file_boundary
+from qoqpit.kernel.operation_keys import fingerprint
 from qoqpit.kernel.places import Place
+from qoqpit.kernel.session_records import refused
 
 
 @dataclass
@@ -30,6 +32,24 @@ class Chat:
     reading: anyio.Lock = field(default_factory=anyio.Lock)
     dispatch: anyio.Lock = field(default_factory=anyio.Lock)
     input_ready: anyio.Event = field(default_factory=anyio.Event)
+
+    def repeated_send(self, id: str, outgoing: Outgoing) -> Sent | None:
+        key = outgoing.operation_key
+        if key is None or (previous := self.kept.send_operations.get(key)) is None:
+            return None
+        if previous.intent != fingerprint((outgoing.text, outgoing.instruction)):
+            raise refused("the operation key was already used with different input", id=id)
+        if waiting := next((row for row in self.kept.waiting if row.id == previous.event), None):
+            return Sent(delivery="queued", event=waiting)
+        taken = self.kept.taken.get(previous.event)
+        if taken is not None and taken in self.index:
+            return Sent(delivery="delivered", event=self.events[self.index[taken]])
+        raise refused(
+            "the result of sending the message is uncertain",
+            id=id,
+            event=previous.event,
+            operation="uncertain",
+        )
 
     def wake_input(self) -> None:
         self.input_ready.set()

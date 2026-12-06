@@ -380,9 +380,11 @@ async def test_create_refuses_an_existing_branch(
 ) -> None:
     repo = await sample_repo(tmp_path)
     id = UUID("a7a7a7a7-a7a7-a7a7-a7a7-a7a7a7a7a7a7")
-    monkeypatch.setattr("qoqpit.kernel.sessions.uuid4", lambda: id)
+    monkeypatch.setattr("qoqpit.kernel.session_start.uuid4", lambda: id)
     branch = f"session/{id.hex}"
     await git(repo, "branch", branch)
+    ref = f"refs/heads/{branch}"
+    before = await git(repo, "rev-parse", "--verify", ref)
     harness = FakeHarness()
     async with running(tmp_path / "data", harness) as (kernel, _place):
         error = await refusal(
@@ -400,7 +402,8 @@ async def test_create_refuses_an_existing_branch(
             f"The branch {branch} already exists",
         )
         assert await listed(kernel) == []
-        assert await git(repo, "branch", "--list", branch) == branch
+        assert not harness.launches
+        assert await git(repo, "rev-parse", "--verify", ref) == before
 
 
 def test_the_page_offers_a_worktree_and_explains_why_it_was_kept(
