@@ -17,4 +17,4 @@ uv run --locked playwright install --only-shell chromium
 uv run --locked coverage erase
 uv run --locked coverage run -m pytest
 uv run --locked coverage combine --quiet
-uv run --locked coverage report
+uv run --locked python scripts/check_coverage.py
