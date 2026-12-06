@@ -4,8 +4,8 @@ import json
 import os
 import shlex
 import sys
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -47,30 +47,52 @@ class Machine:
     remote: Computer | None = None
 
 
-@asynccontextmanager
-async def machine(
+@dataclass(frozen=True)
+class ConfiguredMachine:
+    data: Path
+    folder: Path
+    remote: Computer | None = None
+
+    @asynccontextmanager
+    async def running(self) -> AsyncIterator[Machine]:
+        if self.remote is not None:
+            async with connected(self.data, self.remote) as (kernel, place):
+                yield Machine(kernel, place, self.folder, self.folder, self.remote)
+        else:
+            kernel = Kernel(self.data)
+            async with kernel.running():
+                place = kernel.contributions.of(PLACES)["local"].implementation
+                yield Machine(kernel, place, self.folder, self.data)
+
+
+@contextmanager
+def configured_machine(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, ssh: bool
-) -> AsyncIterator[Machine]:
+) -> Iterator[ConfiguredMachine]:
     data = tmp_path / "data"
     if ssh:
         with computer(tmp_path, monkeypatch) as remote:
             programs(remote.bin, remote.home)
             keys = f"QOQPIT_FIXTURE_UNFRAMED_KEYS={remote.home / 'keys.hex'}"
             force_shell(tmp_path / "forced", remote.home, f"{remote.bin}:{os.defpath}", keys)
-            async with connected(data, remote) as (kernel, place):
-                yield Machine(kernel, place, remote.home, remote.home, remote)
+            yield ConfiguredMachine(data, remote.home, remote)
     else:
         folder, program_bin = Path.home(), tmp_path / "bin"
         program_bin.mkdir()
         programs(program_bin, folder)
         monkeypatch.setenv("PATH", f"{program_bin}{os.pathsep}{os.environ['PATH']}")
         monkeypatch.setenv("QOQPIT_FIXTURE_UNFRAMED_KEYS", str(folder / "keys.hex"))
-        kernel = Kernel(data)
         with own_tmux(data):
-            async with kernel.running():
-                yield Machine(
-                    kernel, kernel.contributions.of(PLACES)["local"].implementation, folder, data
-                )
+            yield ConfiguredMachine(data, folder)
+
+
+@asynccontextmanager
+async def machine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, ssh: bool
+) -> AsyncIterator[Machine]:
+    with configured_machine(tmp_path, monkeypatch, ssh=ssh) as prepared:
+        async with prepared.running() as host:
+            yield host
 
 
 async def press(machine: Machine, terminal: str, data: bytes) -> None:

@@ -95,7 +95,9 @@ class StandIn:
         self.replies = 0
 
     def composer(self, *above: str) -> None:
-        show(*above, RULE, "\u203a Ask Codex to do anything", RULE, "  ? for shortcuts")
+        show(
+            *above, RULE, "\u203a \x1b[2mAsk Codex to do anything\x1b[0m", RULE, "  ? for shortcuts"
+        )
 
     def write(self, kind: str, payload: dict[str, Any]) -> None:
         if self.file is None:
@@ -250,7 +252,12 @@ class UnframedStandIn(StandIn):
 
     def composer(self, *_above: str, draft: str | None = None) -> None:
         prompt = "Ask Codex to do anything" if draft is None else draft
-        prompt_rows = prompt.split("\n")
+        width = max(1, os.get_terminal_size(0).columns - 3)
+        prompt_rows = [
+            row[start : start + width]
+            for row in prompt.split("\n")
+            for start in range(0, max(1, len(row)), width)
+        ]
         footer = "  ← for agents · ? for shortcuts" if draft is None else ""
         column = 3 if draft is None else 3 + len(prompt_rows[-1])
         rows = [f"\u203a {prompt_rows[0]}", *(f"  {row}" for row in prompt_rows[1:])]

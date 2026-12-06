@@ -9,9 +9,10 @@ import pytest
 
 from qoqpit.kernel import chat_records, message_records
 from qoqpit.kernel.api.table import INTERNAL_ERROR
+from qoqpit.kernel.input_confirmation import InputPosition
 from qoqpit.kernel.record_files import Remainder
-from qoqpit.testing.fake_harness import Takes
-from tests.chats import chat
+from qoqpit.testing.fake_harness import Says, Takes
+from tests.chats import chat, usage
 from tests.messages import (
     answering,
     copies,
@@ -166,12 +167,15 @@ async def test_a_restart_after_marking_delivered_but_before_its_other_offer_was_
     harness, local = answering(), place()
     worker = await offered_when_stopped(tmp_path, harness, local)
     agent = harness.session(worker)
-    agent.knows = False
+    first_position = InputPosition(agent.transcript, len(agent.history))
+    agent.play(Says("The earlier turn is still settling.", usage("earlier")))
     with monkeypatch.context() as stopped:
-        failed = chat_failing(stopped, lambda kept: bool(kept.expected), 100)
+        failed = chat_failing(
+            stopped, lambda kept: any(row.id.endswith(".2") for row in kept.expected), 100
+        )
         async with running(tmp_path, harness, local) as kernel:
             await reached(kernel, worker, "offered", 2)
-            agent.play(Takes(agent.queue[0]))
+            agent.play(Takes(agent.queue[0], first_position))
             (delivered,) = await reached(kernel, worker, offers=2)
             await shown(kernel, worker, 1)
 

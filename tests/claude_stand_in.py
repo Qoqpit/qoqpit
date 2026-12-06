@@ -14,6 +14,8 @@ import re
 import subprocess
 import sys
 import time
+import tty
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -25,6 +27,8 @@ LOGIN_VARIABLE = "CLAUDE_CODE_OAUTH_TOKEN"
 LOGIN_SIGNAL = "invented-claude-setup-login"
 LOGIN_FILE = ".claude/.credentials.json"
 SAVED_LOGIN = b'{"test":"remote-claude-login"}\n'
+DRAFT_FIXTURE = ".fixture-claude-composer"
+RULE = "─" * 24
 
 
 def login() -> str:
@@ -56,6 +60,44 @@ def show(*lines: str) -> None:
 def option(name: str) -> str | None:
     arguments = sys.argv[1:]
     return arguments[arguments.index(name) + 1] if name in arguments else None
+
+
+def composer(draft: str) -> None:
+    height = os.get_terminal_size(0).lines
+    lines = draft.split("\n")
+    if len(lines) > 3:
+        lines = [f"[Pasted text #1 +{len(lines) - 1} lines]"]
+    rows = [f"\u276f\xa0{lines[0]}", *(f"  {line}" for line in lines[1:])]
+    rows = [row.rstrip(" ") for row in rows[:-1]] + rows[-1:]
+    top = height - len(rows) - 2
+    contents = "\r\n".join([RULE, *rows, RULE, "  Fixture status"])
+    caret = f"\x1b[{top + len(rows)};{len(rows[-1]) + 1}H"
+    sys.stdout.write(f"\x1b[2J\x1b[{top};1H{contents}{caret}")
+    sys.stdout.flush()
+
+
+def show_prompt(*status: str) -> None:
+    show(RULE, "\u276f", RULE, *status, ">")
+
+
+def composer_messages() -> Iterator[str]:
+    tty.setraw(0)
+    composer("")
+    paste, end = (mark.encode() for mark in PASTE)
+    pending = b""
+    while key := os.read(0, 1):
+        if key == b"\x15":
+            pending = b""
+            composer("")
+        elif key == b"\r":
+            message, pending = pending, b""
+            yield message.replace(paste, b"").replace(end, b"").decode()
+            composer("")
+        else:
+            pending += key
+            paste_started = paste.startswith(pending) or pending.count(paste) > pending.count(end)
+            if not paste_started:
+                composer(pending.replace(paste, b"").replace(end, b"").decode(errors="replace"))
 
 
 class StandIn:
@@ -117,6 +159,9 @@ class StandIn:
         self.state("idle")
 
     def messages(self) -> Any:
+        if (Path.home() / DRAFT_FIXTURE).exists():
+            yield from composer_messages()
+            return
         message = ""
         for line in sys.stdin:
             message += line
@@ -124,6 +169,26 @@ class StandIn:
                 continue
             yield message.replace(PASTE[0], "").replace(PASTE[1], "").strip()
             message = ""
+
+    def native_queue(self) -> None:
+        queued: list[str] = []
+        for number, message in enumerate(self.messages()):
+            if message == "/exit":
+                return
+            if message == "Hold the fixture turn":
+                self.hook("UserPromptSubmit", prompt=message)
+                self.state("busy")
+                self.entry("user", message={"role": "user", "content": message})
+            elif message == "Release the fixture queue":
+                for index, text in enumerate(reversed(queued)):
+                    self.entry("queue-operation", operation="dequeue")
+                    self.answer(text, number + index)
+                queued.clear()
+            else:
+                queued.append(message)
+                self.entry("queue-operation", operation="enqueue", content=message)
+            if not (Path.home() / DRAFT_FIXTURE).exists():
+                show_prompt()
 
     def run(self) -> None:
         if not self.trusted():
@@ -144,14 +209,22 @@ class StandIn:
             )
         self.hook("SessionStart", source="resume" if option("--resume") else "startup")
         self.state("idle")
-        show(">")
+        if not (Path.home() / DRAFT_FIXTURE).exists():
+            show_prompt()
+        if (Path.home() / ".fixture-native-queue").exists():
+            self.native_queue()
+        else:
+            self.echo()
+        self.hook("SessionEnd", reason="prompt_input_exit")
+        self.status.unlink(missing_ok=True)
+
+    def echo(self) -> None:
         for number, message in enumerate(self.messages()):
             if message == "/exit":
                 break
             self.answer(message, number)
-            show(f"Echo: {message}", ">")
-        self.hook("SessionEnd", reason="prompt_input_exit")
-        self.status.unlink(missing_ok=True)
+            if not (Path.home() / DRAFT_FIXTURE).exists():
+                show_prompt(f"Echo: {message}")
 
 
 if __name__ == "__main__":

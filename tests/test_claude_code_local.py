@@ -16,12 +16,14 @@ import pytest
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import Harness, LaunchRequest, Running
-from qoqpit.kernel.places import Place
+from qoqpit.kernel.places import PLACES, Place
 from qoqpit.testing.harnesses import take, until
 from tests.chats import chat, send, texts
 from tests.claude_code import claude_code, load
 from tests.places import kernel_place, own_tmux
 from tests.sessions import create, listed
+from tests.test_codex_local import call, state
+from tests.test_codex_local import chat as wait_for_chat
 from tests.test_usage import replies, usage_of
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("measure_plugin_launchers")]
@@ -94,6 +96,71 @@ async def test_a_session_runs_answers_and_is_followed_again_leaving_the_settings
         assert (await again.state()).activity == "ended"
     assert machine.digest() == before
     await place.end("s1")
+
+
+async def test_native_queued_messages_remain_accepted_across_a_kernel_restart(
+    machine: Machine,
+) -> None:
+    (machine.home / ".fixture-native-queue").touch()
+    first = Kernel(machine.data)
+    async with first.running():
+        session = await create(
+            first, harness="claude-code", place="local", folder=str(machine.work)
+        )
+        id, terminal = session["id"], session["terminal"]
+        await send(first, id, "Hold the fixture turn")
+        await state(first, id, "working")
+        await wait_for_chat(first, id, 1, messages_only=True)
+        texts_queued = ["Second fixture turn", "Third fixture turn"]
+        for text in texts_queued:
+            assert (await send(first, id, text))["delivery"] == "queued"
+        [transcript] = (machine.home / ".claude" / "projects").rglob("*.jsonl")
+        place = first.contributions.of(PLACES)["local"].implementation
+        assert await native_admissions(place, transcript) == texts_queued
+        pending = (await chat(first, id))["waiting"]
+        assert texts(pending) == texts_queued
+
+    path = machine.data / "chats" / f"{id}.json"
+    kept = json.loads(path.read_text())
+    kept.pop("nativeQueue", None)
+    path.write_text(json.dumps(kept))
+
+    restarted = Kernel(machine.data)
+    async with restarted.running():
+        for event in pending:
+            result = await call(
+                restarted, "kernel.sessions.removeWaiting", id=id, event=event["id"]
+            )
+            assert result["outcome"] == "alreadyTaken"
+        place = restarted.contributions.of(PLACES)["local"].implementation
+        async with place.attach(terminal) as client:
+            await client.send(b"\x1b[200~Release the fixture queue\x1b[201~\r")
+        actual = await wait_for_chat(restarted, id, 5, messages_only=True)
+        assert [text for kind, text in actual if kind == "person"] == [
+            "Hold the fixture turn",
+            "Third fixture turn",
+            "Second fixture turn",
+        ]
+        assert enqueues(transcript) == texts_queued
+        assert (await chat(restarted, id))["waiting"] == []
+        await call(restarted, "kernel.sessions.end", id=id)
+
+
+def enqueues(transcript: Path) -> list[str]:
+    rows = (json.loads(line) for line in transcript.read_text().splitlines())
+    return [entry["content"] for entry in rows if entry.get("operation") == "enqueue"]
+
+
+async def native_admissions(place: Place, transcript: Path) -> list[str]:
+    admitted = []
+    with anyio.fail_after(10):
+        async for record in place.follow(str(transcript), from_start=True):
+            entry = json.loads(record)
+            if entry.get("operation") == "enqueue":
+                admitted.append(entry["content"])
+                if len(admitted) == 2:
+                    return admitted
+    raise AssertionError("the transcript ended before the two native admissions")
 
 
 def subagent_reply(reply: str, output: int) -> str:

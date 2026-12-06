@@ -145,8 +145,8 @@ class Session:
         self.changed, self.typing = anyio.Event(), anyio.Lock()
         self.following = anyio.CancelScope()
         self.ended = False
-        self.held: list[api.WaitingInput] = []
-        self.drafted = self.draft_visible = False
+        self.draft: api.WaitingInput | None = None
+        self.draft_visible = False
         self.sent: api.WaitingInput | None = None
         self.input, self.lines = api.InputConfirmation(), 0
         self.attempted: set[str] = set()
@@ -194,19 +194,19 @@ class Session:
                 event = self.log.events[before]
                 self.log.events[before] = replace(event, position=self.input.record)
                 text = event.text.strip()
-                if (
-                    self.sent is not None
-                    and text == self.sent.text.strip()
-                    and not self.sent.ambiguous
-                ):
+                if self.matches(self.sent, text):
                     self.sent = None
-                elif (
-                    self.drafted
-                    and not self.held[0].ambiguous
-                    and text == self.held[0].text.strip()
-                ):
+                elif self.matches(self.draft, text):
                     self.release_draft()
             self.publish(at)
+
+    def matches(self, message: api.WaitingInput | None, text: str) -> bool:
+        return (
+            message is not None
+            and not message.ambiguous
+            and text == message.text.strip()
+            and (message.boundary is None or message.boundary.after_paste(self.input.record))
+        )
 
     async def follow(self) -> None:
         with self.following:
@@ -226,44 +226,42 @@ class Session:
                     t.name == self.terminal and t.alive for t in await self.place.terminals()
                 ):
                     self.following.cancel()
-                    with suppress(FileNotFoundError):
-                        if (path := await self.locate()) is not None:
-                            lines = (await self.place.read_file(path)).split(b"\n")[:-1]
-                            for index, line in enumerate(lines):
-                                self.take(path, index, line)
+                    await self.input_history()
                     self.ended = True
                     self.publish(datetime.now(UTC))
                     return
                 async with self.typing, self.place.attach(self.terminal) as terminal:
                     await self.look(terminal)
-                    try:
-                        await self.flush(terminal)
-                    except api.InputUncertainError:
-                        self.log.add(api.uncertain_input_notice())
-                        self.publish(datetime.now(UTC))
             await anyio.sleep(self.harness.poll)
+
+    async def input_history(self) -> list[ConversationEvent]:
+        with suppress(FileNotFoundError):
+            if (path := await self.locate()) is not None:
+                lines = (await self.place.read_file(path)).split(b"\n")[:-1]
+                for index, line in enumerate(lines):
+                    self.take(path, index, line)
+        return list(self.log.events)
 
     async def look(self, terminal: api.Attachment) -> Screen:
         self.screen = Screen(*read_screen(await terminal.read()))
-        if self.drafted and self.screen.draft:
+        if self.draft is not None and self.screen.draft:
             self.draft_visible = True
-        elif self.drafted and self.draft_visible and self.screen.draft == "":
+        elif self.draft is not None and self.draft_visible and self.screen.draft == "":
             self.release_draft()
         self.publish(datetime.now(UTC))
         return self.screen
 
-    def release_draft(self) -> api.WaitingInput:
-        self.drafted = self.draft_visible = False
-        return self.held.pop(0)
+    def release_draft(self) -> None:
+        self.draft = None
+        self.draft_visible = False
 
-    async def flush(self, terminal: api.Attachment) -> bool:
+    async def flush(self, terminal: api.Attachment, message: api.WaitingInput) -> bool:
         if self.sent is not None and (self.sent.recorded or self.sent.state == "removed"):
             self.sent = None
-        while self.held and self.held[0].state == "removed":
-            self.held.pop(0)
+        if message.changed is not None and self.screen.draft:
+            await message.report_draft()
         if (
-            not self.held
-            or self.drafted
+            self.draft is not None
             or self.sent is not None
             or self.screen.draft != ""
             or self.screen.working
@@ -271,33 +269,37 @@ class Session:
             return False
         if self.log.permissions or self.log.questions or self.history[-1].activity == "working":
             return False
-        message = self.held[0]
-        boundary = None
-        if message.changed is not None:
-            boundary = await api.file_boundary(
-                self.place, await self.locate(), self.harness.confirm
-            )
-            if boundary is None:
-                return False
-        if not await message.begin_paste(boundary):
+        if not await self._prepare_keys(message):
             return False
-        self.drafted = True
+        self.draft = message
         try:
             await terminal.send(b"\x1b[200~" + message.text.encode() + b"\x1b[201~")
+            await anyio.sleep(PASTE_WAIT)
+            async with self.place.attach(self.terminal) as fresh:
+                await self.look(fresh)
+                return await self.submit(fresh)
         except api.InputUncertainError:
             if message.changed is not None:
-                self.sent = self.release_draft()
+                self.release_draft()
+                self.sent = message
                 await message.unconfirmed()
             raise
-        await anyio.sleep(PASTE_WAIT)
-        async with self.place.attach(self.terminal) as fresh:
-            await self.look(fresh)
-            return await self.submit(fresh)
+
+    async def _prepare_keys(self, message: api.WaitingInput) -> bool:
+        if message.changed is None:
+            return await message.begin_paste(None)
+        boundary = await api.file_boundary(self.place, await self.locate(), self.harness.confirm)
+        if boundary is None or not await message.begin_paste(boundary):
+            return False
+        screen = await api.terminal_snapshot(self.place, self.terminal, self.harness.confirm)
+        found = Screen(*read_screen(screen))
+        empty = None if found.draft is None or found.working else found.draft == ""
+        return await message.before_first_key(empty=empty)
 
     async def submit(self, terminal: api.Attachment) -> bool:
-        draft = self.screen.draft
+        draft, message = self.screen.draft, self.draft
         if (
-            not self.drafted
+            message is None
             or not draft
             or self.screen.working
             or self.log.working
@@ -305,9 +307,9 @@ class Session:
             or self.log.questions
         ):
             return False
-        if draft != self.held[0].text or COMPACT_PASTE.search(draft):
+        if draft != message.text or COMPACT_PASTE.search(draft):
             return False
-        message = self.release_draft()
+        self.release_draft()
         self.sent = message
         try:
             await terminal.send(b"\r")
@@ -346,33 +348,33 @@ class Session:
         return self.conversation_id
 
     async def send(self, text: str) -> api.Delivery:
-        return await self.send_waiting(api.WaitingInput(text))
+        return await self.try_input(api.WaitingInput(text)) or "queued"
 
-    async def send_waiting(self, message: api.WaitingInput) -> api.Delivery:
+    def check_chat_input(self, text: str) -> str:
+        text = CONTROL.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+        if not text.strip() or text.lstrip().startswith(("/", "!")) or text.strip() == "$":
+            raise api.HarnessError("Use the Copilot terminal for commands.")
+        return text
+
+    async def try_input(self, message: api.WaitingInput) -> api.Delivery | None:
         async with self.typing:
             if self.ended:
                 raise api.SessionEndedError("GitHub Copilot has ended")
-            text = CONTROL.sub("", message.text.replace("\r\n", "\n").replace("\r", "\n"))
-            if not text.strip() or text.lstrip().startswith(("/", "!")) or text.strip() == "$":
-                raise api.HarnessError("Use the Copilot terminal for commands.")
-            message.text = text
-            self.held.append(message)
-            if len(self.held) == 1:
-                with suppress(api.PlaceError):
-                    async with self.place.attach(self.terminal) as terminal:
-                        await self.look(terminal)
-                        if await self.flush(terminal):
-                            return "delivered"
-                        if self.drafted:
-                            raise api.HarnessError(
-                                "Review or clear the unconfirmed Copilot draft in its terminal."
-                            )
-            return "queued"
-
-    async def holds(self, text: str) -> bool | None:
-        if any(message.text == text and message.state != "removed" for message in self.held):
-            return True
-        return None
+            message.text = self.check_chat_input(message.text)
+            with suppress(api.PlaceError):
+                async with self.place.attach(self.terminal) as terminal:
+                    await self.look(terminal)
+                    if await self.flush(terminal, message):
+                        return "delivered"
+            if message.state == "starting":
+                reason = "Review or clear the unconfirmed Copilot draft in its terminal."
+                if message.changed is None:
+                    raise api.HarnessError(reason)
+                self.release_draft()
+                self.sent = message
+                await message.unconfirmed()
+                raise api.InputUncertainError(reason)
+            return None
 
     async def stop(self) -> None:
         try:

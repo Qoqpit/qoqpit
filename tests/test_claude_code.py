@@ -5,7 +5,6 @@ import json
 import re
 import sys
 from collections.abc import Sequence
-from datetime import datetime
 from pathlib import Path
 
 import anyio
@@ -16,6 +15,7 @@ from qoqpit.kernel.harnesses import (
     HARNESSES,
     Harness,
     HarnessError,
+    InputEventsSession,
     LaunchRequest,
     LoginTransfer,
     Running,
@@ -25,7 +25,8 @@ from qoqpit.kernel.harnesses import (
 from qoqpit.kernel.places import CommandResult, Place
 from qoqpit.plugin_api import asks
 from qoqpit.testing.fake_harness import AsksPermission, Calls, Ends, Finishes, Returns, Says, Takes
-from qoqpit.testing.harnesses import Drive, take, to_the_end, until
+from qoqpit.testing.harness_events import offer, take, to_the_end, until
+from qoqpit.testing.harnesses import Drive
 from qoqpit.testing.places import FakePlace
 from tests import claude_stand_in as claude_fixture
 from tests.builtin_harnesses import BuiltInHarnessContract
@@ -159,41 +160,21 @@ async def test_a_kind_s_reference_is_named_and_may_be_read_without_a_question(
     assert not any(option.startswith("--add-dir") for option in launch.command)
 
 
-async def holding(lines: int, started: str, text: str) -> bool | None:
-    """What Claude Code, started at `started`, holds of `text` by the first `lines` of the
-    recorded transcript."""
+async def test_native_admission_uses_the_enqueue_record_and_its_position() -> None:
     place, harness = FakePlace(), claude_code()
     request = LaunchRequest("s1", "/work/fixture")
-    running, driver = await launched(harness, place, request, start=False)
-    driver.hook("SessionStart", source="startup")
-    (line,) = place.files[state_file(running)].data.splitlines()
-    at = datetime.fromisoformat(started).timestamp()
-    place.write_file(
-        state_file(running), json.dumps({**json.loads(line), "at": at}).encode() + b"\n"
-    )
-    place.write_file(
-        driver.transcript, b"".join(recorded("transcript.jsonl").splitlines(keepends=True)[:lines])
-    )
+    running, driver = await launched(harness, place, request)
+    rows = recorded("transcript.jsonl").splitlines(keepends=True)
+    place.write_file(driver.transcript, b"".join(rows))
     async with harness.open(running, place) as session:
-        return await session.holds(text)
-
-
-@pytest.mark.parametrize(
-    ("lines", "started", "text", "held"),
-    [
-        (4, "2026-12-04T20:00:01Z", "Also a vegetable, please.", True),
-        (7, "2026-12-04T20:00:01Z", "Also a vegetable, please.", None),
-        (13, "2026-12-04T20:00:01Z", "midturn note", True),
-        (14, "2026-12-04T20:00:01Z", "midturn note", None),
-        (4, "2026-12-04T20:00:05Z", "Also a vegetable, please.", None),
-        (4, "2026-12-04T20:00:01Z", "Plums.", None),
-    ],
-    ids=["queued", "dequeued", "queued-again", "removed", "started-since", "never-queued"],
-)
-async def test_a_recorded_transcript_tells_only_what_claude_code_holds_now(
-    lines: int, started: str, text: str, *, held: bool | None
-) -> None:
-    assert await holding(lines, started, text) is held
+        assert isinstance(session, InputEventsSession)
+        events = await take(session.events_with_input(), 19)
+        queued = [event for event in events if event.kind == "input-accepted"]
+        assert [event.text for event in queued] == ["Also a vegetable, please.", "midturn note"]
+        assert [event.position.offset for event in queued if event.position is not None] == [
+            len(b"".join(rows[:3])),
+            len(b"".join(rows[:12])),
+        ]
 
 
 async def test_a_recorded_transcript_reads_as_its_note_says() -> None:
@@ -261,11 +242,12 @@ async def test_a_question_in_the_terminal_holds_messages_until_it_is_answered() 
         driver.hook("PermissionRequest", tool_name="AskUserQuestion")
         await until(session, "waiting", "question")
 
-        assert await session.send("Tea.") == "queued"
+        assert await offer(session, "Tea.") is None
         assert await driver.received() == ["Ask me."]
 
         await driver.play(Returns("c1", "Tea"))
         await until(session, "working")
+        assert await offer(session, "Tea.") == "queued"
         await typed(place, "s1", "Tea.")
         assert await driver.received() == ["Ask me.", "Tea."]
 
@@ -278,13 +260,14 @@ async def test_a_start_up_question_waits_for_the_person_and_holds_messages() -> 
     async with harness.open(running, place) as session:
         await until(session, "waiting", "permission")
 
-        assert await session.send("Hello.") == "queued"
+        assert await offer(session, "Hello.") is None
         assert bytes(terminal.screen) == TRUST
         assert place.files[state_file(running)].data == b""
 
         terminal.screen.clear()
         driver.hook("SessionStart", source="startup")
         await until(session, "idle")
+        assert await offer(session, "Hello.") == "delivered"
         await typed(place, "s1", "Hello.")
 
 
@@ -336,10 +319,11 @@ async def test_a_permission_question_holds_messages_and_end_waits_for_the_end() 
     async with harness.open(running, place) as session:
         await driver.play(Takes("Build."), AsksPermission("Bash", "{}", "c1", Usage("r1", "m")))
         await until(session, "waiting", "permission")
-        assert await session.send("Also this.") == "queued"
+        assert await offer(session, "Also this.") is None
 
         await driver.play(Returns("c1", "built"), Says("Built.", Usage("r2", "m")), Finishes())
         await until(session, "idle")
+        assert await offer(session, "Also this.") == "delivered"
         with pytest.raises(HarnessError, match="did not end"):
             await session.end()
         assert await driver.received() == ["Also this.", "/exit"]

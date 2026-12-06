@@ -11,7 +11,7 @@ import logging
 import os
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NamedTuple
 
 from pydantic import Field, StringConstraints, ValidationError
 
@@ -24,6 +24,21 @@ log = logging.getLogger(__name__)
 
 CHATS_FOLDER = "chats"
 EVENTS = ".jsonl"
+DRAFT_MAY_REMAIN = "Your message may still be in the agent's input box."
+BOX_HAS_TEXT = "The agent's input box holds text."
+
+
+class Outgoing(NamedTuple):
+    """Text to show, a private instruction, and the original send time when known."""
+
+    text: str
+    instruction: str | None = None
+    at: datetime | None = None
+
+    @property
+    def given(self) -> str:
+        return self.text if self.instruction is None else f"{self.text}\n\n{self.instruction}"
+
 
 SenderKind = Literal["person", "agent", "session", "kernel"]
 ChatKind = Literal["message", "tool", "notice"]
@@ -71,6 +86,10 @@ class ChatEvent(ApiModel):
     uncertain: bool = False
     """For a waiting message: receipt is uncertain. For a turn: identical text nearby
     leaves its sender uncertain."""
+    waiting_reason: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    """Why the kernel still waits for the terminal or the person."""
+    not_delivered_reason: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    """For a retained message the kernel cannot safely send after a restart."""
 
 
 class ChatPage(ApiModel):
@@ -150,22 +169,70 @@ class Kept(ApiModel):
     the instruction the agent was given after it."""
     checking: dict[str, FileBoundary] = Field(default_factory=dict)
     """By waiting id: a transcript boundary that still leaves its receipt uncertain."""
+    input_phase: dict[str, Literal["held"] | FileBoundary] = Field(default_factory=dict)
+    """By waiting id: keys have not been sent, or typing began at this transcript boundary."""
+    native_queue: dict[str, str] = Field(default_factory=dict)
+    """By waiting id: the transcript record accepting it into the harness's native queue."""
+    not_delivered: list[ChatEvent] = Field(default_factory=list)
+    """The person's old waiting messages that have no proof of their delivery phase."""
     abandoned: list[AbandonedInput] = Field(default_factory=list)
     """Messages removed while a turn from them could still arrive, one turn each."""
 
     def given(self, message: ChatEvent) -> str:
         """The text the agent was given for a message: as shown, then its instruction."""
-        instruction = self.instructions.get(message.id)
-        return message.text if instruction is None else f"{message.text}\n\n{instruction}"
+        return Outgoing(message.text, self.instructions.get(message.id)).given
+
+    def boundary(self, id: str) -> FileBoundary | None:
+        phase = self.input_phase.get(id)
+        return phase if isinstance(phase, FileBoundary) else self.checking.get(id)
+
+    def restore_person_input(self) -> tuple["Kept", set[str]]:
+        """Keep old, unprovable rows at their original time and await begun rows' evidence."""
+        kept, old, started = list[ChatEvent](), list[ChatEvent](), set[str]()
+        checking, instructions = dict(self.checking), dict(self.instructions)
+        for event in self.waiting:
+            if (
+                event.sender != PERSON
+                or self.input_phase.get(event.id) == "held"
+                or event.id in self.native_queue
+            ):
+                kept.append(event)
+            elif (boundary := self.boundary(event.id)) is not None:
+                started.add(event.id)
+                checking[event.id] = boundary
+                kept.append(
+                    event.model_copy(update={"uncertain": True, "waiting_reason": DRAFT_MAY_REMAIN})
+                )
+            else:
+                reason = "Qoqpit cannot tell whether typing had begun before it stopped."
+                old.append(
+                    event.model_copy(
+                        update={
+                            "waiting": False,
+                            "uncertain": False,
+                            "not_delivered_reason": reason,
+                        }
+                    )
+                )
+                instructions.pop(event.id, None)
+        return self.model_copy(
+            update={
+                "waiting": kept,
+                "checking": checking,
+                "instructions": instructions,
+                "not_delivered": [*self.not_delivered, *old],
+            }
+        ), started
 
     def check_identity(self, text: str, position: InputPosition) -> bool:
-        if not (self.checking or self.abandoned):
+        if not (self.checking or self.input_phase or self.abandoned):
             return False
         boundaries = [item.boundary for item in self.abandoned if item.text == text]
         boundaries.extend(
-            self.checking[waiting.id]
-            for waiting in self.waiting
-            if waiting.id in self.checking and line_endings(self.given(waiting)).strip() == text
+            boundary
+            for waiting in (*self.waiting, *self.expected)
+            if line_endings(self.given(waiting)).strip() == text
+            and (boundary := self.boundary(waiting.id)) is not None
         )
         return any(
             boundary.identity is not None and boundary.after_paste(position)
@@ -240,6 +307,8 @@ def taken(kept: Kept, waiting: ChatEvent, event: str) -> Kept:
         "taken": {**kept.taken, waiting.id: event},
         "instructions": instructions,
         "checking": {k: v for k, v in kept.checking.items() if k != waiting.id},
+        "input_phase": {k: v for k, v in kept.input_phase.items() if k != waiting.id},
+        "native_queue": {k: v for k, v in kept.native_queue.items() if k != waiting.id},
     }
     return kept.model_copy(update=update)
 

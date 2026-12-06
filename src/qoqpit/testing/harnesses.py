@@ -31,8 +31,6 @@ import pytest
 
 from qoqpit.kernel.agent_kinds import ID
 from qoqpit.kernel.harnesses import (
-    Activity,
-    AgentState,
     ConversationEvent,
     Harness,
     HarnessSession,
@@ -41,7 +39,6 @@ from qoqpit.kernel.harnesses import (
     SessionEndedError,
     SourceLaunch,
     Usage,
-    WaitingFor,
 )
 from qoqpit.kernel.places import Place, TerminalSpec
 from qoqpit.testing.fake_harness import (
@@ -56,11 +53,11 @@ from qoqpit.testing.fake_harness import (
     Step,
     Takes,
 )
+from qoqpit.testing.harness_events import offer, take, to_the_end, until, until_text
 from qoqpit.testing.harness_login import HarnessLoginContract
 from qoqpit.testing.places import FakePlace
 
-TIMEOUT = 5
-"""Seconds a harness has to deliver what its source produced."""
+__all__ = ["Drive", "HarnessContract", "take", "to_the_end", "until", "until_text"]
 
 FIX = "Fix the failing test, please."
 ALSO = "Also run the linter."
@@ -90,39 +87,6 @@ Drive = Callable[[Running], Driver]
 
 def usage(reply: str, output: int = 5) -> Usage:
     return Usage(reply, MODEL, fresh_input=10, cache_write=20, cache_read=30, output=output)
-
-
-async def take(events: AsyncIterator[ConversationEvent], count: int) -> list[ConversationEvent]:
-    with anyio.fail_after(TIMEOUT):
-        return [await anext(events) for _ in range(count)]
-
-
-async def until_text(
-    events: AsyncIterator[ConversationEvent], text: str
-) -> list[ConversationEvent]:
-    """Every event up to and including the first with `text`."""
-    taken = []
-    with anyio.fail_after(TIMEOUT):
-        async for event in events:
-            taken.append(event)
-            if event.text == text:
-                return taken
-    pytest.fail(f"the events ended before {text!r}")
-
-
-async def until(
-    session: HarnessSession, activity: Activity, waiting_for: WaitingFor | None = None
-) -> AgentState:
-    with anyio.fail_after(TIMEOUT):
-        async for state in session.states():
-            if (state.activity, state.waiting_for) == (activity, waiting_for):
-                return state
-    pytest.fail(f"the states ended before {activity}")
-
-
-async def to_the_end[T](items: AsyncIterator[T]) -> list[T]:
-    with anyio.fail_after(TIMEOUT):
-        return [item async for item in items]
 
 
 def told(events: list[ConversationEvent]) -> list[tuple[str, str]]:
@@ -373,11 +337,18 @@ class HarnessContract(HarnessLoginContract):
             await driver.play(Takes(FIX))
             await until(session, "working")
 
-            assert await session.send(ALSO) == "queued"
-            waiting = await session.holds(ALSO)
+            waiting = await offer(session, ALSO)
+            assert waiting in (None, "queued")
+            if waiting is None:
+                assert await driver.received() == [FIX]
             await driver.play(
                 Says("Fixed.", usage("r1")),
                 Finishes(),
+            )
+            if waiting is None:
+                await until(session, "idle")
+                assert await offer(session, ALSO) == "delivered"
+            await driver.play(
                 Takes(ALSO),
                 Says("Linted.", usage("r2")),
                 Finishes(),
@@ -386,8 +357,6 @@ class HarnessContract(HarnessLoginContract):
 
             assert [text for kind, text in told(got) if kind == "person"] == [FIX, ALSO]
             assert await driver.received() == [FIX, ALSO]
-            assert waiting is not False, "a harness never denies holding what it queued"
-            assert await session.holds(ALSO) is not True, "nor holds what its agent took"
 
     @pytest.mark.anyio
     async def test_messages_are_taken_in_the_order_given_each_with_its_own_text(
@@ -398,14 +367,24 @@ class HarnessContract(HarnessLoginContract):
             await driver.play(Takes(FIX))
             await until(session, "working")
 
-            assert await session.send(AGAIN) == "queued"
-            assert await session.send(AGAIN) == "queued"
+            waiting = await offer(session, AGAIN)
+            assert waiting in (None, "queued")
             await driver.play(
                 Says("Fixed.", usage("r1")),
                 Finishes(),
+            )
+            if waiting is None:
+                await until(session, "idle")
+                assert await offer(session, AGAIN) == "delivered"
+            await driver.play(
                 Takes(AGAIN),
                 Says("Checked.", usage("r2")),
                 Finishes(),
+            )
+            await until_text(session.events(), "Checked.")
+            await until(session, "idle")
+            assert await offer(session, AGAIN) in ("delivered", "queued")
+            await driver.play(
                 Takes(AGAIN),
                 Says("Checked twice.", usage("r3")),
                 Finishes(),
@@ -415,6 +394,7 @@ class HarnessContract(HarnessLoginContract):
             people = [event for event in got if event.kind == "person"]
             assert [event.text.strip() for event in people] == [FIX, AGAIN, AGAIN]
             assert len({event.id for event in people}) == len(people)
+            assert await driver.received() == [FIX, AGAIN, AGAIN]
 
     @pytest.mark.anyio
     async def test_stopping_ends_the_turn(

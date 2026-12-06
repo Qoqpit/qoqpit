@@ -1,0 +1,202 @@
+"""Keep a conversation's events, active rows and completed receipts."""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import anyio
+import anyio.to_thread
+
+from qoqpit.kernel import chat_records
+from qoqpit.kernel.api.table import ApiModel
+from qoqpit.kernel.chat_records import (
+    BOX_HAS_TEXT,
+    AbandonedInput,
+    ChatChanged,
+    ChatEvent,
+    Kept,
+    line_endings,
+)
+from qoqpit.kernel.chat_state import Chat
+from qoqpit.kernel.harnesses import HarnessError
+from qoqpit.kernel.input_confirmation import WaitingInput
+from qoqpit.kernel.message_records import CHAT_EVENT, attempt_of
+from qoqpit.kernel.session_records import refused
+
+CHAT_CHANGED = "kernel.sessions.chat.changed"
+
+Change = tuple[ChatEvent, str | None]
+"""An event to publish, and the waiting message it replaces."""
+
+
+@dataclass
+class ChatStore:
+    data: Path | None
+    publish: Callable[[str, ApiModel], object]
+    lock: anyio.Lock = field(default_factory=anyio.Lock)
+
+    async def keep(self, id: str, chat: Chat, kept: Kept) -> None:
+        """Keep `kept` as what is kept of the conversation, which it becomes once kept."""
+        if chat.readonly:
+            raise refused("the conversation's waiting messages could not be read", id=id)
+        if self.data is not None:
+            with anyio.CancelScope(shield=True):
+                async with self.lock:
+                    await anyio.to_thread.run_sync(chat_records.save, self.data, id, kept)
+        chat.kept = kept
+        chat.wake_input()
+
+    async def restore(self, id: str, chat: Chat, *, stopped: bool = False) -> None:
+        if chat.readonly:
+            return
+        kept, started = chat.kept.restore_person_input()
+        if kept != chat.kept:
+            await self.keep(id, chat, kept)
+        chat.interrupted = set() if stopped else started
+
+    async def input_changed(self, id: str, chat: Chat, event: str, pending: WaitingInput) -> None:
+        async with chat.lock:
+            kept = chat.kept
+            waiting = next((row for row in kept.waiting if row.id == event), None)
+            if waiting is None or chat.inputs.get(event) is not pending:
+                pending.state = "removed"
+                return
+            shown = waiting
+            if pending.draft_blocked:
+                shown = waiting.model_copy(update={"waiting_reason": BOX_HAS_TEXT})
+            elif waiting.waiting_reason == BOX_HAS_TEXT:
+                shown = waiting.model_copy(update={"waiting_reason": None})
+            shown, update = input_update(kept, shown, pending)
+            if shown != waiting:
+                update["waiting"] = [shown if row is waiting else row for row in kept.waiting]
+            if update:
+                await self.keep(id, chat, kept.model_copy(update=update))
+            if shown != waiting:
+                self.publish(CHAT_CHANGED, ChatChanged(session=id, event=shown))
+
+    async def stopped(self, id: str, chat: Chat) -> None:
+        async with chat.lock:
+            previous = {row.id: row for row in chat.kept.waiting}
+            await self.restore(id, chat, stopped=True)
+            for row in chat.kept.waiting:
+                if row != previous[row.id]:
+                    self.publish(CHAT_CHANGED, ChatChanged(session=id, event=row))
+            unknown = [w for w in chat.kept.waiting if chat.unconfirmed_offer(w)]
+            await self.drop(
+                id, chat, {w.id for w in unknown}, expected=[*chat.kept.expected, *unknown]
+            )
+            chat.inputs.clear()
+
+    async def record(self, id: str, changes: list[Change]) -> None:
+        """Keep and publish new events and new versions of events."""
+        if not changes:
+            return
+        if self.data is not None:
+            events = [event for event, _ in changes]
+            with anyio.CancelScope(shield=True):
+                async with self.lock:
+                    await anyio.to_thread.run_sync(chat_records.append, self.data, id, events)
+        for event, replaces in changes:
+            self.publish(CHAT_CHANGED, ChatChanged(session=id, event=event, replaces=replaces))
+
+    async def prune_receipts(self, id: str, chat: Chat, messages: set[str]) -> None:
+        """Forget settled offer receipts, keeping the log and copies the harness may take."""
+        async with chat.lock:
+            receipts = {
+                offer: event
+                for offer, event in chat.kept.taken.items()
+                if offer.startswith(CHAT_EVENT) and attempt_of(offer)[0] in messages
+            }
+            if not receipts or chat.readonly:
+                return
+            if self.data is None:
+                recorded = set(chat.index)
+            else:
+                path = chat_records.path(self.data, id, chat_records.EVENTS)
+                log = await anyio.to_thread.run_sync(chat_records.events, path)
+                recorded = {event.id for event in log}
+            settled = {offer for offer, event in receipts.items() if event in recorded}
+            if settled:
+                completed = {attempt_of(offer)[0] for offer in settled}
+                waiting = [
+                    event
+                    for event in chat.kept.waiting
+                    if event.id.startswith(CHAT_EVENT) and attempt_of(event.id)[0] in completed
+                ]
+                if waiting:
+                    await self.drop(
+                        id,
+                        chat,
+                        {event.id for event in waiting},
+                        expected=[*chat.kept.expected, *waiting],
+                    )
+                await self.keep(id, chat, chat_records.without_receipts(chat.kept, settled))
+
+    async def drop(
+        self,
+        id: str,
+        chat: Chat,
+        only: set[str] | None = None,
+        *,
+        expected: list[ChatEvent] | None = None,
+        abandoned: list[AbandonedInput] | None = None,
+    ) -> None:
+        """The waiting messages `only`, or all with none expected any more: gone."""
+        gone = [w for w in chat.kept.waiting if only is None or w.id in only]
+        if not gone and (only is not None or not chat.kept.expected):
+            return
+        left = [w for w in chat.kept.waiting if w not in gone]
+        kept = chat.kept.expected if only is not None else []
+        expected = kept if expected is None else expected
+        held = {w.id for w in [*left, *expected]}
+        dropped = {w.id for w in [*chat.kept.waiting, *chat.kept.expected]} - held
+        instructions = {k: v for k, v in chat.kept.instructions.items() if k not in dropped}
+        checking = {k: v for k, v in chat.kept.checking.items() if k not in dropped}
+        update = {
+            "waiting": left,
+            "expected": expected,
+            "instructions": instructions,
+            "checking": checking,
+            "input_phase": {k: v for k, v in chat.kept.input_phase.items() if k not in dropped},
+            "native_queue": {k: v for k, v in chat.kept.native_queue.items() if k not in dropped},
+        }
+        if abandoned is not None:
+            update["abandoned"] = abandoned
+        await self.keep(id, chat, chat.kept.model_copy(update=update))
+        for event_id in dropped:
+            chat.inputs.pop(event_id, None)
+        chat.interrupted.difference_update(dropped)
+        for event in gone:
+            self.publish(CHAT_CHANGED, ChatChanged(session=id, event=event, gone=True))
+
+
+def input_update(
+    kept: Kept, shown: ChatEvent, pending: WaitingInput
+) -> tuple[ChatEvent, dict[str, object]]:
+    event = shown.id
+    phase = kept.input_phase.get(event)
+    if pending.state == "waiting":
+        if phase is None or phase != pending.boundary:
+            return shown, {}
+        # The harness explicitly declined to send its first key.
+        return shown.model_copy(update={"uncertain": False}), {
+            "input_phase": {**kept.input_phase, event: "held"},
+            "checking": {key: boundary for key, boundary in kept.checking.items() if key != event},
+        }
+    update: dict[str, object] = {}
+    if phase == "held":
+        if pending.boundary is None:
+            raise HarnessError("the transcript boundary could not be established")
+        update["input_phase"] = {**kept.input_phase, event: pending.boundary}
+    if awaiting_receipt(kept, event, pending):
+        shown = shown.model_copy(update={"uncertain": True})
+        update["checking"] = {**kept.checking, event: pending.boundary}
+    return shown, update
+
+
+def awaiting_receipt(kept: Kept, event: str, pending: WaitingInput) -> bool:
+    if pending.boundary is None or event in kept.checking:
+        return False
+    text = line_endings(pending.text).strip()
+    pending.ambiguous = any(earlier.text == text for earlier in kept.abandoned)
+    return pending.state == "uncertain" or pending.ambiguous

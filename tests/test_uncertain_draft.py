@@ -1,21 +1,18 @@
 """A lost Enter can leave the first message in the terminal's composer."""
 
 from collections.abc import AsyncIterator, Callable, Sequence
-from typing import Any
 
 import anyio
 import pytest
 
-from qoqpit.kernel.harnesses import LaunchRequest, Usage
+from qoqpit.kernel.harnesses import InputEventsSession, LaunchRequest, Usage
 from qoqpit.kernel.input_confirmation import FILE_BOUNDARY
 from qoqpit.kernel.places import CommandResult, InputUncertainError
 from qoqpit.testing.fake_harness import AsksPermission, Returns, Takes
-from qoqpit.testing.harnesses import take, until
+from qoqpit.testing.harness_events import offer, take, until
 from qoqpit.testing.places import FakeAttachment, FakePlace
-from tests.claude_code import PLUGIN as CLAUDE
-from tests.claude_code import claude_code, typed
+from tests.claude_code import claude_code
 from tests.codex import APPROVAL, BOX, PASTED, CodexPlace, codex
-from tests.codex import PLUGIN as CODEX
 from tests.test_claude_code import launched as claude_launch
 from tests.test_codex import launched as codex_launch
 
@@ -29,22 +26,12 @@ class Composer:
         self.draft = ""
         self.submitted: list[str] = []
         self.lost = anyio.Event()
-        self.flushed = anyio.Event()
-        self.entered = anyio.Event()
 
-    def install(self, monkeypatch: pytest.MonkeyPatch, session_type: Any) -> None:
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         async def send(attachment: FakeAttachment, data: bytes) -> None:
             await self.write(attachment, data)
 
-        original = session_type._type_held  # noqa: SLF001 - observe the real typing task
-
-        async def flush(session: Any) -> None:
-            await original(session)
-            if self.lost.is_set():
-                self.flushed.set()
-
         monkeypatch.setattr(FakeAttachment, "send", send)
-        monkeypatch.setattr(session_type, "_type_held", flush)
 
     async def write(self, attachment: FakeAttachment, data: bytes) -> None:
         self.writes.append(data)
@@ -54,7 +41,6 @@ class Composer:
                 raise InputUncertainError("tmux did not confirm the Enter")
             self.submitted.append(self.draft)
             self.draft = ""
-            self.entered.set()
         else:
             pasted = PASTED.fullmatch(data)
             self.draft += (data if pasted is None else pasted[1]).decode()
@@ -79,29 +65,27 @@ async def test_codex_holds_the_second_message_while_the_first_draft_is_unconfirm
     driver.terminal.screen[:] = APPROVAL.encode()
     await driver.play(Takes("First."))
     composer = Composer(like_codex=True)
-    composer.install(monkeypatch, CODEX.CodexSession)
+    composer.install(monkeypatch)
 
     async with harness.open(running, place) as session:
         await until(session, "waiting", "permission")
         previous = await take(session.events(), 1)
-        assert await session.send("First.") == "queued"
-        assert await session.send("Second.") == "queued"
+        assert await offer(session, "First.") is None
+        assert await offer(session, "Second.") is None
         driver.terminal.screen[:] = BOX.encode()
-        with anyio.fail_after(2):
-            await composer.flushed.wait()
+        with pytest.raises(InputUncertainError, match="did not confirm the Enter"):
+            await offer(session, "First.")
         await driver.play(Takes("Earlier input"))
-        notice, earlier = await take(session.events(previous[0].id), 2)
-        assert notice.kind == "notice"
+        [earlier] = await take(session.events(previous[0].id), 1)
         assert earlier.text == "Earlier input"
-        await CODEX.CodexSession._type_held(session)  # noqa: SLF001 - drive the next poll
         assert len(composer.writes) == 2
         assert composer.draft == "First."
         assert composer.submitted == []
-        assert await session.holds("Second.") is True
+        assert await offer(session, "Second.") is None
         composer.submit_manually(FakeAttachment(driver.terminal))
         await driver.play(Takes("First."))
-        with anyio.fail_after(2):
-            await composer.entered.wait()
+        await take(session.events(earlier.id), 1)
+        assert await offer(session, "Second.") is not None
         assert composer.submitted == ["First.", "Second."]
 
 
@@ -112,52 +96,57 @@ async def test_claude_holds_the_second_message_while_the_first_draft_is_unconfir
     running, driver = await claude_launch(harness, place, LaunchRequest("one", "/work"))
     terminal = place.terminals_by_name["one"]
     composer = Composer()
-    composer.install(monkeypatch, CLAUDE.ClaudeSession)
+    composer.install(monkeypatch)
 
     async with harness.open(running, place) as session:
         await driver.play(Takes("First."), AsksPermission("Bash", "{}", "c1", Usage("r1", "m")))
         await until(session, "waiting", "permission")
         initial = await take(session.events(), 2)
-        assert await session.send("First.") == "queued"
-        assert await session.send("Second.") == "queued"
+        assert await offer(session, "First.") is None
+        assert await offer(session, "Second.") is None
         await driver.play(Returns("c1", "done"))
-        with anyio.fail_after(2):
-            await composer.flushed.wait()
+        await until(session, "working")
+        with pytest.raises(InputUncertainError, match="did not confirm the Enter"):
+            await offer(session, "First.")
         driver.step(Takes("Earlier input"))
-        _, notice, earlier = await take(session.events(initial[-1].id), 3)
-        assert notice.kind == "notice"
+        _, earlier = await take(session.events(initial[-1].id), 2)
         assert earlier.text == "Earlier input"
-        await CLAUDE.ClaudeSession._type_held(session)  # noqa: SLF001 - drive the next poll
         assert len(composer.writes) == 2
         assert composer.draft == "First."
         assert composer.submitted == []
-        assert await session.holds("Second.") is True
+        assert await offer(session, "Second.") is None
         composer.submit_manually(FakeAttachment(terminal))
         driver.step(Takes("First."))
-        with anyio.fail_after(2):
-            await composer.entered.wait()
+        await take(session.events(earlier.id), 1)
+        assert await offer(session, "Second.") is not None
         assert composer.submitted == ["First.", "Second."]
 
 
 @pytest.mark.parametrize("split", [False, True], ids=["unread", "partial"])
+@pytest.mark.parametrize("kind", ["user", "enqueue"])
 async def test_a_transcript_entry_written_before_the_attempt_cannot_release_the_queue(
-    monkeypatch: pytest.MonkeyPatch, *, split: bool
+    monkeypatch: pytest.MonkeyPatch, kind: str, *, split: bool
 ) -> None:
     place, harness = FakePlace(), claude_code(paste=0)
     running, driver = await claude_launch(harness, place, LaunchRequest("one", "/work"))
     composer = Composer()
-    composer.install(monkeypatch, CLAUDE.ClaudeSession)
+    composer.install(monkeypatch)
     stored, release = delay_follow(
         place, monkeypatch, driver.transcript, lambda line: b'"content": "First."' in line
     )
     async with harness.open(running, place) as session:
+        assert isinstance(session, InputEventsSession)
+        events = session.events_with_input()
         await driver.play(Takes("Initial"), AsksPermission("Bash", "{}", "c1", Usage("r1", "m")))
         await until(session, "waiting", "permission")
-        initial = await take(session.events(), 2)
-        assert await session.send("First.") == "queued"
-        assert await session.send("Second.") == "queued"
+        await take(events, 2)
+        assert await offer(session, "First.") is None
+        assert await offer(session, "Second.") is None
         before = len(place.files[driver.transcript].data)
-        driver.entry("user", message={"role": "user", "content": "First."})
+        if kind == "enqueue":
+            driver.entry("queue-operation", operation="enqueue", content="First.")
+        else:
+            driver.entry("user", message={"role": "user", "content": "First."})
         complete = place.files[driver.transcript].data
         cut = before + 1
         if split:
@@ -166,22 +155,21 @@ async def test_a_transcript_entry_written_before_the_attempt_cannot_release_the_
             with anyio.fail_after(2):
                 await stored.wait()
         driver.hook("PreToolUse", tool_name="Bash")
-        with anyio.fail_after(2):
-            await composer.flushed.wait()
+        await until(session, "working")
+        with pytest.raises(InputUncertainError, match="did not confirm the Enter"):
+            await offer(session, "First.")
         release.set()
         if split:
             place.append_file(driver.transcript, complete[cut:])
-        notice, old = await take(session.events(initial[-1].id), 2)
-        assert notice.kind == "notice"
+        [old] = await take(events, 1)
         assert old.text == "First."
-        await CLAUDE.ClaudeSession._type_held(session)  # noqa: SLF001 - drive the next poll
         assert composer.submitted == []
         assert composer.draft == "First."
-        assert await session.holds("Second.") is True
+        assert await offer(session, "Second.") is None
         composer.submit_manually(FakeAttachment(place.terminals_by_name["one"]))
         driver.step(Takes("First."))
-        with anyio.fail_after(2):
-            await composer.entered.wait()
+        await take(events, 1)
+        assert await offer(session, "Second.") is not None
         assert composer.submitted == ["First.", "Second."]
 
 
@@ -193,7 +181,7 @@ async def test_a_rollout_entry_written_before_the_attempt_cannot_release_the_que
     driver.terminal.screen[:] = APPROVAL.encode()
     await driver.play(Takes("Initial"))
     composer = Composer(like_codex=True)
-    composer.install(monkeypatch, CODEX.CodexSession)
+    composer.install(monkeypatch)
     stored, release = delay_follow(
         place,
         monkeypatch,
@@ -203,26 +191,24 @@ async def test_a_rollout_entry_written_before_the_attempt_cannot_release_the_que
     async with harness.open(running, place) as session:
         await until(session, "waiting", "permission")
         previous = await take(session.events(), 1)
-        assert await session.send("First.") == "queued"
-        assert await session.send("Second.") == "queued"
+        assert await offer(session, "First.") is None
+        assert await offer(session, "Second.") is None
         await driver.play(Takes("First."))
         with anyio.fail_after(2):
             await stored.wait()
         driver.terminal.screen[:] = BOX.encode()
-        with anyio.fail_after(2):
-            await composer.flushed.wait()
+        with pytest.raises(InputUncertainError, match="did not confirm the Enter"):
+            await offer(session, "First.")
         release.set()
-        notice, old = await take(session.events(previous[0].id), 2)
-        assert notice.kind == "notice"
+        [old] = await take(session.events(previous[0].id), 1)
         assert old.text == "First."
-        await CODEX.CodexSession._type_held(session)  # noqa: SLF001 - drive the next poll
         assert composer.submitted == []
         assert composer.draft == "First."
-        assert await session.holds("Second.") is True
+        assert await offer(session, "Second.") is None
         composer.submit_manually(FakeAttachment(driver.terminal))
         await driver.play(Takes("First."))
-        with anyio.fail_after(2):
-            await composer.entered.wait()
+        await take(session.events(old.id), 1)
+        assert await offer(session, "Second.") is not None
         assert composer.submitted == ["First.", "Second."]
 
 
@@ -260,9 +246,8 @@ async def test_an_unavailable_boundary_holds_the_message_before_any_keys_are_sen
 
     monkeypatch.setattr(place, "run", unavailable)
     async with harness.open(running, place) as session:
-        assert await session.send("First.") == "queued"
-        assert await session.holds("First.") is True
+        assert await offer(session, "First.") is None
         assert await driver.received() == []
         ready.set()
-        await typed(place, "one", "First.")
+        assert await offer(session, "First.") == "delivered"
         assert await driver.received() == ["First."]

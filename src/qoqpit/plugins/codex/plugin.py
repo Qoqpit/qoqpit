@@ -28,6 +28,8 @@ TERMINAL = runpy.run_path(str(Path(__file__).with_name("terminal.py")))
 lines_of: Callable[[bytes], list[str]] = TERMINAL["lines_of"]
 question_on: Callable[[list[str]], WaitingFor | None] = TERMINAL["question_on"]
 read_composer: Callable[[bytes, bytes], tuple[list[str], bool]] = TERMINAL["read_composer"]
+guard_box: Callable[[bytes, list[str], api.WaitingInput], Awaitable[bool]] = TERMINAL["guard_box"]
+can_type: Callable[[Place, str, float, api.WaitingInput], Awaitable[bool]] = TERMINAL["can_type"]
 pasted: Callable[[str], bytes] = TERMINAL["pasted"]
 toml_string: Callable[[str], str] = TERMINAL["toml_string"]
 typed_text: Callable[[str], str] = TERMINAL["typed_text"]
@@ -111,13 +113,6 @@ class Codex:
                 tasks.cancel_scope.cancel()
 
 
-@dataclass
-class Held:
-    message: api.WaitingInput
-    result: bool | api.InputUncertainError = False
-    queued: bool = False
-
-
 class CodexSession:
     def __init__(self, place: Place, running: api.Running, timing: Timing) -> None:
         command = list(running.launch.command)
@@ -134,7 +129,6 @@ class CodexSession:
         self.screen: WaitingFor | None = None
         self.started = self.ended = self.finished = False
         self.heard = self.searched = datetime.min.replace(tzinfo=UTC)
-        self.held: list[Held] = []
         self.drafted = False
         self.input = api.InputConfirmation()
         self.pid: int | None = None
@@ -168,8 +162,8 @@ class CodexSession:
                 if not alive:
                     await self._end()
                     return
-                if self.held:
-                    await self._type_held()
+                if self.drafted:
+                    await self._submit_draft_later()
                 elif self._looking():
                     await self._look()
             await anyio.sleep(self.timing.check)
@@ -206,24 +200,31 @@ class CodexSession:
         return not self.started or self.screen is not None or (self.base[0] == "working" and quiet)
 
     async def _look(
-        self, keys: bytes = b"", before: Callable[[], Awaitable[bool]] | None = None
+        self,
+        keys: bytes = b"",
+        before: Callable[[], Awaitable[bool]] | None = None,
+        guard: api.WaitingInput | None = None,
     ) -> bool:
-        """Check the current screen before typing. Keep the keys pending if it cannot be read."""
-        lines, ready = list[str](), False
-        with suppress(api.PlaceError), anyio.move_on_after(self.timing.read_timeout) as scope:
+        lines, ready, limit = list[str](), False, self.timing.read_timeout
+        with suppress(api.PlaceError), anyio.move_on_after(limit) as scope:
             async with self.place.attach(self.terminal) as attachment:
-                lines, has_composer = read_composer(await attachment.read(), keys)
-                if has_composer:
+                screen = await attachment.read()
+                lines, has_composer = read_composer(screen, keys)
+                if guard is not None or has_composer:
                     scope.deadline, scope.shield = math.inf, True
-                    if before is None or await before():
+                    if guard is not None:
+                        has_composer = await guard_box(screen, lines, guard)
+                    can_write = has_composer and (before is None or await before())
+                    if can_write and guard is not None:
+                        can_write = await can_type(self.place, self.terminal, limit, guard)
+                    if can_write:
                         if keys:
                             await attachment.send(keys)
                         ready = True
-        if lines:
-            question, started = question_on(lines), self.started or ready
-            if (question, started) != (self.screen, self.started):
-                self.screen, self.started = question, started
-                self._publish(datetime.now(UTC))
+        question = question_on(lines) if lines else self.screen
+        if question != self.screen or (ready and not self.started):
+            self.screen, self.started = question, self.started or ready
+            self._publish(datetime.now(UTC))
         return ready
 
     async def follow_rollout(self) -> None:
@@ -333,13 +334,17 @@ class CodexSession:
     async def _end(self) -> None:
         """Take the rest of the session file, then end the state and the events."""
         self.following.cancel()
+        await self.input_history()
+        self._flush(None)
+        self.ended = self.finished = True
+        self._publish(datetime.now(UTC))
+
+    async def input_history(self) -> list[ConversationEvent]:
         with suppress(FileNotFoundError):
             if (path := self.rollout) is not None:
                 lines = (await self.place.read_file(path)).split(b"\n")[:-1]
                 self._take(path, lines[self.taken.get(path, 0) :])
-        self._flush(None)
-        self.ended = self.finished = True
-        self._publish(datetime.now(UTC))
+        return list(self.events_)
 
     async def _before_paste(self, text: str) -> bool:
         if self.pid is None:
@@ -366,39 +371,30 @@ class CodexSession:
     async def _prepare_paste(self, message: api.WaitingInput) -> bool:
         return await self._before_paste(message.text) and await self.input.start_paste(message)
 
-    async def _type_held(self) -> None:
+    async def _submit_draft_later(self) -> None:
         async with self.typing:
-            while self.held and not self.ended:
-                first = self.held[0]
-                message = first.message
-                if message.state == "removed":
-                    self.held.pop(0)
-                    continue
+            if self.drafted:
                 try:
-                    if not self.drafted:
-                        if not await self.input.confirmed(self.place, self.timing.read_timeout):
-                            return
-                        if not await self._look(
-                            pasted(message.text), partial(self._prepare_paste, message)
-                        ):
-                            self.input.finish()
-                            return
-                        self.drafted = True
-                        await anyio.sleep(self.timing.paste)
-                    first.result = await self._look(b"\r")
-                except api.InputUncertainError as error:
-                    first.result = error
-                    await message.unconfirmed()
-                    if first.queued:
-                        self._add(api.uncertain_input_notice())
-                        self._wake()
-                if not first.result:
-                    return
-                if first.result is True:
-                    message.state = "accepted"
-                    self.input.finish()
-                self.held.pop(0)
-                self.drafted = False
+                    await self._submit_draft()
+                except api.InputUncertainError:
+                    self._add(api.uncertain_input_notice())
+                    self._wake()
+
+    async def _submit_draft(self) -> bool:
+        message = self.input.attempt
+        if message is None:
+            return False
+        try:
+            if not await self._look(b"\r"):
+                return False
+        except api.InputUncertainError:
+            self.drafted = False
+            await message.unconfirmed()
+            raise
+        self.drafted = False
+        message.state = "accepted"
+        self.input.finish()
+        return True
 
     async def _items[T](
         self, items: list[T], at: int, done: Callable[[], bool]
@@ -438,29 +434,34 @@ class CodexSession:
         return self.started or self.screen is not None or self.ended
 
     async def send(self, text: str) -> api.Delivery:
-        return await self.send_waiting(api.WaitingInput(text))
+        return await self.try_input(api.WaitingInput(text)) or "queued"
 
-    async def send_waiting(self, message: api.WaitingInput) -> api.Delivery:
-        await self._until(self._begun, self.timing.start)
-        if self.ended:
-            raise api.SessionEndedError("Codex has ended")
-        working, waited = self.history[-1].activity == "working", bool(self.held)
-        item = Held(message)
-        self.held.append(item)
-        await self._type_held()
-        if isinstance(item.result, api.InputUncertainError):
-            raise item.result
-        item.queued = not item.result
-        return "delivered" if item.result and not (working or waited) else "queued"
-
-    async def holds(self, text: str) -> bool | None:
-        """True while the plugin holds it to type; Codex's file shows no message it holds."""
-        if any(
-            held.message.text.strip() == text.strip() and held.message.state != "removed"
-            for held in self.held
-        ):
-            return True
-        return None
+    async def try_input(self, message: api.WaitingInput) -> api.Delivery | None:
+        if message.changed is None:
+            await self._until(self._begun, self.timing.start)
+        async with self.typing:
+            if self.ended:
+                raise api.SessionEndedError("Codex has ended")
+            if self.drafted or not await self.input.confirmed(self.place, self.timing.read_timeout):
+                return None
+            working = self.history[-1].activity == "working"
+            try:
+                before = partial(self._prepare_paste, message)
+                guard = message if message.changed is not None else None
+                ready = await self._look(pasted(message.text), before, guard)
+            except api.InputUncertainError:
+                await message.unconfirmed()
+                raise
+            if not ready:
+                if message.state == "starting":
+                    await message.unconfirmed()
+                    raise api.InputUncertainError("tmux did not confirm the paste")
+                self.input.finish()
+                return None
+            self.drafted = True
+            await anyio.sleep(self.timing.paste)
+            sent = await self._submit_draft()
+            return "delivered" if sent and not working else "queued"
 
     async def stop(self) -> None:
         if self.history[-1].activity == "working":

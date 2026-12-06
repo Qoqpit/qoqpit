@@ -1,7 +1,9 @@
-"""The two indistinguishable histories of a dropped Codex Enter in real tmux."""
+"""Waiting messages and uncertain Codex input in a private tmux terminal."""
 
+import json
 from typing import Any
 
+import anyio
 import pytest
 
 from qoqpit.kernel.api.table import INPUT_UNCERTAIN, RpcError
@@ -14,6 +16,180 @@ from tests.test_codex_local import pytestmark as codex_marks
 
 pytestmark = codex_marks
 codex_machine = machine
+
+
+async def test_waiting_messages_keep_their_order_across_a_kernel_restart(
+    codex_machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    machine = codex_machine
+    monkeypatch.setenv("QOQPIT_FIXTURE_UNFRAMED_KEYS", str(machine.work / "keys.hex"))
+    first = Kernel(machine.data)
+    async with first.running():
+        session = await call(
+            first,
+            "kernel.sessions.create",
+            harness="codex",
+            place="local",
+            folder=str(machine.work),
+        )
+        id, terminal = session["id"], session["terminal"]
+        await call(first, "kernel.sessions.send", id=id, text="Warm up")
+        before = await chat(first, id, 2, messages_only=True)
+        place = first.contributions.of(PLACES)["local"].implementation
+        async with place.attach(terminal) as client:
+            await client.send(b"\x10")
+        assert (await state(first, id, "waiting"))["waitingFor"] == "permission"
+        waiting = []
+        for text in ("First waiting", "Second waiting"):
+            sent = await call(first, "kernel.sessions.send", id=id, text=text)
+            assert sent["delivery"] == "queued"
+            waiting.append(sent["event"])
+
+    restarted = Kernel(machine.data)
+    async with restarted.running():
+        assert (await state(restarted, id, "waiting"))["waitingFor"] == "permission"
+        assert (await call(restarted, "kernel.sessions.chat", id=id))["waiting"] == waiting
+        sent = await call(restarted, "kernel.sessions.send", id=id, text="After restart")
+        assert sent["delivery"] == "queued"
+        place = restarted.contributions.of(PLACES)["local"].implementation
+        async with place.attach(terminal) as client:
+            await client.send(b"y")
+        expected = [*before, ("person", "First waiting"), ("agent", "Echo: First waiting")]
+        assert (await chat(restarted, id, 4, messages_only=True))[:4] == expected
+        expected += [
+            ("person", "Second waiting"),
+            ("agent", "Echo: Second waiting"),
+            ("person", "After restart"),
+            ("agent", "Echo: After restart"),
+        ]
+        assert await chat(restarted, id, 8, messages_only=True) == expected
+        assert (await call(restarted, "kernel.sessions.chat", id=id))["waiting"] == []
+        await call(restarted, "kernel.sessions.end", id=id)
+
+
+async def test_an_old_waiting_record_keeps_its_time_and_does_not_take_a_new_turn(
+    codex_machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    machine = codex_machine
+    keys = machine.work / "keys.hex"
+    monkeypatch.setenv("QOQPIT_FIXTURE_UNFRAMED_KEYS", str(keys))
+    first = Kernel(machine.data)
+    async with first.running():
+        session = await call(
+            first,
+            "kernel.sessions.create",
+            harness="codex",
+            place="local",
+            folder=str(machine.work),
+        )
+        id, terminal = session["id"], session["terminal"]
+        await call(first, "kernel.sessions.send", id=id, text="Warmup")
+        await chat(first, id, 2, messages_only=True)
+        await terminal_key(first, terminal, b"\x10")
+        await state(first, id, "waiting")
+        old = (await call(first, "kernel.sessions.send", id=id, text="Same text"))["event"]
+
+    path = machine.data / "chats" / f"{id}.json"
+    stored = json.loads(path.read_text())
+    stored.pop("inputPhase", None)
+    path.write_text(json.dumps(stored))
+
+    restarted = Kernel(machine.data)
+    async with restarted.running():
+        assert (await call(restarted, "kernel.sessions.chat", id=id))["waiting"] == []
+        new = (await call(restarted, "kernel.sessions.send", id=id, text=old["text"]))["event"]
+        assert new["id"] != old["id"]
+        await terminal_key(restarted, terminal, b"y")
+        await chat(restarted, id, 5, messages_only=True)
+        page = await call(restarted, "kernel.sessions.chat", id=id)
+        assert page["waiting"] == []
+        retained = page["events"][2]
+        assert retained["id"] == old["id"]
+        assert retained["at"] == old["at"]
+        assert retained["notDeliveredReason"]
+        assert not retained["waiting"]
+        assert [event["text"] for event in page["events"][2:] if event["kind"] == "message"] == [
+            "Same text",
+            "Same text",
+            "Echo: Same text",
+        ]
+        paste = b"\x1b[200~Same text\x1b[201~".hex()
+        assert keys.read_text().splitlines().count(paste) == 1
+        before = await call(restarted, "kernel.sessions.chat", id=id, before=old["id"])
+        assert [event["text"] for event in before["events"]] == ["Warmup", "Echo: Warmup"]
+        removed = await call(restarted, "kernel.sessions.removeWaiting", id=id, event=old["id"])
+        assert removed["outcome"] == "removed"
+        page = await call(restarted, "kernel.sessions.chat", id=id)
+        assert old["id"] not in {event["id"] for event in page["events"]}
+        await call(restarted, "kernel.sessions.end", id=id)
+
+
+async def test_typing_is_durable_before_the_first_key_and_is_not_replayed_after_a_restart(
+    codex_machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    machine = codex_machine
+    text = "Draft interrupted after paste"
+    paste = b"\x1b[200~" + text.encode() + b"\x1b[201~"
+    keys = machine.work / "keys.hex"
+    monkeypatch.setenv("QOQPIT_FIXTURE_UNFRAMED_KEYS", str(keys))
+    first = Kernel(machine.data)
+    async with first.running():
+        session = await call(
+            first,
+            "kernel.sessions.create",
+            harness="codex",
+            place="local",
+            folder=str(machine.work),
+        )
+        id, terminal = session["id"], session["terminal"]
+        await call(first, "kernel.sessions.send", id=id, text="Warmup")
+        before = await chat(first, id, 2, messages_only=True)
+        harness: Any = first.contributions.of(HARNESSES)["codex"].implementation
+        live: Any = first.sessions.live[id].session
+        live.timing = type(harness.timing)(paste=30)
+        path = machine.data / "chats" / f"{id}.json"
+        received, attempted = anyio.Event(), []
+        send = TmuxAttachment.send
+
+        async def watch(client: TmuxAttachment, data: bytes) -> None:
+            if data == paste:
+                kept = json.loads(path.read_text())
+                [row] = kept["waiting"]
+                attempted.append(row["id"])
+                assert kept["inputPhase"][row["id"]]["size"] > 0
+            await send(client, data)
+            if data == paste:
+                received.set()
+
+        async def queue() -> None:
+            await call(first, "kernel.sessions.send", id=id, text=text)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(TmuxAttachment, "send", watch)
+            async with anyio.create_task_group() as tasks:
+                tasks.start_soon(queue)
+                with anyio.fail_after(10):
+                    await received.wait()
+                tasks.cancel_scope.cancel()
+
+    restarted = Kernel(machine.data)
+    async with restarted.running():
+        [retained] = (await call(restarted, "kernel.sessions.chat", id=id))["waiting"]
+        assert [retained["id"]] == attempted
+        assert retained["uncertain"]
+        sent = await call(restarted, "kernel.sessions.send", id=id, text="After clearing the draft")
+        assert sent["delivery"] == "queued"
+        await terminal_key(restarted, terminal, b"\x15")
+        result = await call(restarted, "kernel.sessions.removeWaiting", id=id, event=retained["id"])
+        assert result["outcome"] == "removed"
+        actual = await chat(restarted, id, 4, messages_only=True)
+        assert actual == [
+            *before,
+            ("person", "After clearing the draft"),
+            ("agent", "Echo: After clearing the draft"),
+        ]
+        assert keys.read_text().splitlines().count(paste.hex()) == 1
+        await call(restarted, "kernel.sessions.end", id=id)
 
 
 async def test_a_confirmed_enter_cannot_be_removed_while_the_transcript_is_delayed(
@@ -151,7 +327,9 @@ async def test_removing_an_unconfirmed_enter_preserves_late_turns_after_restart(
     reopened = Kernel(machine.data)
     async with reopened.running():
         await state(reopened, id, "idle")
-        assert (await call(reopened, "kernel.sessions.chat", id=id))["waiting"] == [second]
+        assert (await call(reopened, "kernel.sessions.chat", id=id))["waiting"] == [
+            second | {"waitingReason": "Your message may still be in the agent's input box."}
+        ]
         if first_reached:
             await terminal_key(reopened, terminal, b"\x06")
             assert (await chat(reopened, id, 8, messages_only=True))[-2:] == [

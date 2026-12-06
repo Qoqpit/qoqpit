@@ -50,6 +50,7 @@ export class Conversation {
   // A change as `kernel.sessions.chat.changed` gives it; whether what is shown changed.
   change({ event, replaces = null, gone = false }) {
     if (!this.loaded) return false;
+    if (gone && event.notDeliveredReason) return this.dropEvent(event.id);
     if (gone || event.waiting) return this.changeWaiting(event, gone);
     let shown = false;
     if (replaces !== null) shown = this.dropWaiting(replaces);
@@ -62,8 +63,24 @@ export class Conversation {
       this.early.set(event.id, event);
       return shown;
     }
-    this.ids.set(event.id, this.events.length);
-    this.events.push(event);
+    const later = event.notDeliveredReason
+      ? this.events.findIndex((other) => Date.parse(other.at) > Date.parse(event.at)) : -1;
+    if (later < 0) {
+      this.ids.set(event.id, this.events.length);
+      this.events.push(event);
+    } else {
+      this.events.splice(later, 0, event);
+      this.index();
+    }
+    return true;
+  }
+
+  dropEvent(id) {
+    this.early.delete(id);
+    const at = this.ids.get(id);
+    if (at === undefined) return false;
+    this.events.splice(at, 1);
+    this.index();
     return true;
   }
 

@@ -172,13 +172,17 @@ class Fixture:
                     self.pasted(pending)
                 if b"\r" in pending:
                     self.prompt(
-                        pending.removeprefix(b"\x1b[200~").removesuffix(b"\x1b[201~\r").decode()
+                        pending.removesuffix(b"\r")
+                        .replace(b"\x1b[200~", b"")
+                        .replace(b"\x1b[201~", b"")
+                        .decode()
                     )
                     pending = b""
 
     def pasted(self, pending: bytes) -> None:
         if self.mode == IDLE:
-            draft = pending.removeprefix(b"\x1b[200~").partition(b"\x1b[201~")[0].decode()
+            content, _, _ = pending.rpartition(b"\x1b[201~")
+            draft = content.replace(b"\x1b[200~", b"").replace(b"\x1b[201~", b"").decode()
             draw(draft=draft)
 
 

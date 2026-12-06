@@ -347,6 +347,18 @@
             "title": "Kind",
             "type": "string"
           },
+          "notDeliveredReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Notdeliveredreason"
+          },
           "reply": {
             "anyOf": [
               {
@@ -400,6 +412,18 @@
             "default": false,
             "title": "Waiting",
             "type": "boolean"
+          },
+          "waitingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Waitingreason"
           }
         },
         "required": [

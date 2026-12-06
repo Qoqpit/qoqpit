@@ -264,7 +264,7 @@ class Sessions:
                     self.reasons.pop(record.id, None)
                     self.stopped.discard(record.id)
                     await self._touch(record.id)
-                    await self.chats.open(record.id)
+                    await self.chats.replay_input(record.id, session, opening.place)
                     started = True
                     task_status.started()
                     await self.chats.follow_beside(record.id, session, opening.place, self._follow)

@@ -38,6 +38,12 @@ LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 TEXT = runpy.run_path(str(Path(__file__).with_name("text.py")))
 person_text: Callable[[str], str] = TEXT["person_text"]
 question_on: Callable[[bytes], WaitingFor | None] = TEXT["question_on"]
+guard_box: Callable[[api.Attachment, api.WaitingInput | None, float], Awaitable[bool]] = TEXT[
+    "guard_box"
+]
+start_message: Callable[
+    [api.InputConfirmation, Place, str, float, api.WaitingInput], Awaitable[bool]
+] = TEXT["start_message"]
 message_keys: Callable[[str], tuple[str, bytes]] = TEXT["message_keys"]
 MOVES: tuple[str, ...] = TEXT["MOVES"]
 followed: Callable[[bytes], bytes] = TEXT["followed"]
@@ -139,7 +145,6 @@ class ClaudeSession:
         self.asking = self.prompted = self.ended = self.finished = False
         self.reported = datetime.min.replace(tzinfo=UTC)
         """When the hooks last reported a state."""
-        self.held, self.queue = list[api.WaitingInput](), list[tuple[str, datetime]]()
         self.input = api.InputConfirmation()
         self.sending = anyio.Lock()
         self.typing, self.changed = anyio.Lock(), anyio.Event()
@@ -149,8 +154,7 @@ class ClaudeSession:
         self.tasks = tasks
         for line in (lines := (await read(self.place, self.state_file)).split(b"\n")[:-1]):
             self._hook(line)
-        if self.transcript is not None:
-            self._take(self.transcript, (await read(self.place, self.transcript)).split(b"\n")[:-1])
+        await self.input_history()
         self.history = self.history or [AgentState("idle", datetime.now(UTC))]
         tasks.start_soon(self._follow_hooks, len(lines))
         tasks.start_soon(self._follow_transcripts)
@@ -173,8 +177,6 @@ class ClaudeSession:
         if last is None or (last.activity, last.waiting_for) != (activity, waiting):
             since = at if last is None else max(at, last.since)
             self.history.append(AgentState(activity, since, waiting))
-        if self.held:
-            self.tasks.start_soon(self._type_held)
         self._wake()
 
     def _set(self, state: State, at: datetime, *, asking: bool) -> None:
@@ -237,9 +239,8 @@ class ClaudeSession:
 
     def _entry(self, entry: dict[str, Any]) -> None:
         message, uuid = entry.get("message"), entry.get("uuid")
-        if entry.get("type") == "queue-operation":
-            text = prompt_text([str(entry.get("content"))])
-            self._queued(entry.get("operation"), text, moment(entry.get("timestamp")))
+        if entry.get("type") == "queue-operation" and entry.get("operation") == "enqueue":
+            self._enqueue(entry)
         if entry.get("isSidechain") or not isinstance(uuid, str):
             return
         at, attachment = moment(entry.get("timestamp")), entry.get("attachment")
@@ -258,17 +259,28 @@ class ClaudeSession:
                 else:
                     self._person(uuid, words, at)
 
-    def _queued(self, operation: object, text: str, at: datetime) -> None:
-        """Note an operation on Claude Code's queue; an unknown one leaves nothing known."""
-        kept = [(queued, when) for queued, when in self.queue if queued != text]
-        changed = {"enqueue": [*self.queue, (text, at)], "dequeue": self.queue[1:], "remove": kept}
-        self.queue = changed.get(str(operation), [])
+    def _enqueue(self, entry: dict[str, Any]) -> None:
+        content, position = entry.get("content"), self.input.record
+        if not isinstance(content, str) or position is None or entry.get("isSidechain"):
+            return
+        text = prompt_text([content])
+        if text:
+            id = str(uuid5(NAMESPACE, f"enqueue:{position.path}:{position.offset}"))
+            self._add(
+                ConversationEvent(
+                    id,
+                    "input-accepted",
+                    moment(entry.get("timestamp")),
+                    text,
+                    position=position,
+                )
+            )
 
     def _add(self, event: ConversationEvent) -> None:
         if event.id not in self.ids:
             self.ids[event.id] = len(self.events_)
             self.events_.append(event)
-            if event.kind == "person":
+            if event.kind in ("person", "input-accepted"):
                 self.input.observe(event.text)
 
     def _reply(self, uuid: str, message: dict[str, Any], at: datetime) -> None:
@@ -298,9 +310,6 @@ class ClaudeSession:
     def _person(self, uuid: str, words: list[str], at: datetime) -> None:
         if text := prompt_text(words):
             self._add(ConversationEvent(uuid, "person", at, text, position=self.input.record))
-            self._queued("remove", text, at)
-            if self.held and self.input.witness is not None:
-                self.tasks.start_soon(self._type_held)
             self._later("working", at)
 
     def _end(self, at: datetime) -> None:
@@ -312,11 +321,15 @@ class ClaudeSession:
     async def _drain(self) -> None:
         """Take the rest of the transcript, then end the events."""
         self.following.cancel()
-        if self.transcript is not None:
-            lines = (await read(self.place, self.transcript)).split(b"\n")[:-1]
-            self._take(self.transcript, lines[self.taken.get(self.transcript, 0) :])
+        await self.input_history()
         self.finished = True
         self._wake()
+
+    async def input_history(self) -> list[ConversationEvent]:
+        if (path := self.transcript) is not None:
+            lines = (await read(self.place, path)).split(b"\n")[:-1]
+            self._take(path, lines[self.taken.get(path, 0) :])
+        return list(self.events_)
 
     async def _check(self) -> None:
         while not self.ended:
@@ -329,8 +342,6 @@ class ClaudeSession:
                 if not self.prompted:
                     await self._look()
                 await self._quiet(info.pid)
-                if self.held:
-                    await self._type_held()
             await anyio.sleep(self.timing.check)
 
     async def _look(self) -> None:
@@ -366,21 +377,29 @@ class ClaudeSession:
 
     async def _type(self, *keys: bytes, message: api.WaitingInput | None = None) -> bool:
         async with self.typing, self.place.attach(self.terminal) as attachment:
+            if not await guard_box(attachment, message, self.timing.read_timeout):
+                return False
             for index, key in enumerate(keys):
                 await anyio.sleep(self.timing.paste if index else 0)
-                if index == 0 and message is not None and not await self.input.start_paste(message):
-                    return False
+                if index == 0 and message is not None:
+                    started = await start_message(
+                        self.input, self.place, self.terminal, self.timing.read_timeout, message
+                    )
+                    if not started:
+                        return False
                 try:
                     await attachment.send(key)
                 except api.PlaceError as failure:
-                    if index:
-                        raise api.InputUncertainError("tmux did not confirm the Enter") from failure
+                    if message is not None or index:
+                        detail = "Enter" if index else "paste"
+                        reason = f"tmux did not confirm the {detail}"
+                        raise api.InputUncertainError(reason) from failure
                     raise
             if message is not None:
                 message.state = "accepted"
         return True
 
-    async def _type_message(self, message: api.WaitingInput) -> bool:
+    async def _type_message(self, message: api.WaitingInput, *, working: bool) -> bool:
         written, keys = message_keys(message.text)
         if self.transcript is None or not await self.input.begin(
             self.place, self.transcript, person_text(written), self.timing.read_timeout
@@ -395,26 +414,9 @@ class ClaudeSession:
         except api.PlaceError:
             self.input.finish()
             return False
-        self.input.finish()
+        if not working or not typed:
+            self.input.finish()
         return typed
-
-    async def _type_held(self) -> None:
-        async with self.sending:
-            if not await self.input.confirmed(self.place, self.timing.read_timeout):
-                return
-            while self.held and await self._typable():
-                if self.held[0].state == "removed":
-                    self.held.pop(0)
-                    continue
-                try:
-                    if not await self._type_message(self.held[0]):
-                        return
-                except api.InputUncertainError:
-                    self.held.pop(0)
-                    self._add(api.uncertain_input_notice())
-                    self._wake()
-                    return
-                self.held.pop(0)
 
     async def _items[T](
         self, items: list[T], at: int, done: Callable[[], bool]
@@ -438,7 +440,15 @@ class ClaudeSession:
         if after is not None and after not in self.ids:
             raise ValueError(f"there is no event {after} in this conversation")
         index = 0 if after is None else self.ids[after] + 1
-        return self._items(self.events_, index, lambda: self.finished)
+        return self._conversation(index)
+
+    async def _conversation(self, index: int) -> AsyncIterator[ConversationEvent]:
+        async for event in self._items(self.events_, index, lambda: self.finished):
+            if event.kind != "input-accepted":
+                yield event
+
+    def events_with_input(self) -> AsyncIterator[ConversationEvent]:
+        return self._items(self.events_, 0, lambda: self.finished)
 
     async def usage(self) -> list[Usage]:
         return await self.collect_usage(self.transcripts)
@@ -447,30 +457,21 @@ class ClaudeSession:
         return self.conversation_id
 
     async def send(self, text: str) -> api.Delivery:
-        return await self.send_waiting(api.WaitingInput(text))
+        return await self.try_input(api.WaitingInput(text)) or "queued"
 
-    async def send_waiting(self, message: api.WaitingInput) -> api.Delivery:
+    async def try_input(self, message: api.WaitingInput) -> api.Delivery | None:
         await self._until(lambda: self.started is not None or self.ended, self.timing.start)
         async with self.sending:
             if self.ended:
                 raise api.SessionEndedError("Claude Code has ended")
-            if (
-                self.held
-                or not await self.input.confirmed(self.place, self.timing.read_timeout)
-                or not await self._typable()
-            ):
-                self.held.append(message)
-                return "queued"
+            if not await self.input.confirmed(self.place, self.timing.read_timeout):
+                return None
+            if not await self._typable():
+                return None
             working = self.history[-1].activity == "working"
-            if await self._type_message(message):
+            if await self._type_message(message, working=working):
                 return "queued" if working else "delivered"
-            self.held.append(message)
-            return "queued"
-
-    async def holds(self, text: str) -> bool | None:
-        now = [queued for queued, at in self.queue if self.started and at >= self.started]
-        held = [person_text(message.text) for message in self.held if message.state != "removed"]
-        return True if person_text(text) in [*now, *held] else None
+            return None
 
     async def stop(self) -> None:
         if self.history[-1].activity == "working":
@@ -487,7 +488,7 @@ class ClaudeSession:
                 raise api.HarnessError(
                     "Claude Code asks a question in its terminal; end the terminal"
                 )
-            if not await self._type_message(api.WaitingInput(EXIT)):
+            if not await self._type_message(api.WaitingInput(EXIT), working=False):
                 raise api.HarnessError("Claude Code's terminal input could not be prepared.")
         await self._until(lambda: self.ended, self.timing.end)
         if not self.ended:

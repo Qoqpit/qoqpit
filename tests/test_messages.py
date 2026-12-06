@@ -6,6 +6,8 @@ import pytest
 
 from qoqpit.kernel.api.schema import openrpc
 from qoqpit.kernel.api.table import REFUSED
+from qoqpit.kernel.chat_records import PERSON, Sender, Sent
+from qoqpit.kernel.chats import Outgoing
 from qoqpit.kernel.message_envelopes import FOLDER_VARIABLE
 from qoqpit.kernel.message_records import message_launch
 from qoqpit.kernel.places import PLACES, InputUncertainError
@@ -14,6 +16,7 @@ from qoqpit.testing.places import FakePlace
 from tests.chats import chat, texts
 from tests.messages import answering, key, listed, message, place, states, watching
 from tests.sessions import create, refusal, running
+from tests.test_codex_local import chat as wait_for_chat
 
 pytestmark = pytest.mark.anyio
 
@@ -53,6 +56,42 @@ async def test_a_message_to_an_idle_agent_appears_once_in_its_conversation_from_
         ("Run the tests.", "offered"),
         ("Run the tests.", "delivered"),
     ]
+
+
+async def test_a_persons_message_waits_for_an_earlier_saved_agent_offer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness, local = answering(), place()
+    async with running(None, harness, local) as kernel:
+        planner = await create(kernel, place="local")
+        id = (await create(kernel, place="local"))["id"]
+        send, offering, release = kernel.sessions.send, anyio.Event(), anyio.Event()
+
+        async def hold_offer(
+            id: str, text: str | Outgoing, sender: Sender = PERSON, event: str | None = None
+        ) -> Sent:
+            if sender.kind == "session":
+                offering.set()
+                await release.wait()
+            return await send(id, text, sender, event)
+
+        monkeypatch.setattr(kernel.sessions, "send", hold_offer)
+        await message(kernel, "send", key=key(local, planner["id"]), to=id, text="First offer.")
+        try:
+            with anyio.fail_after(5):
+                await offering.wait()
+            sent = await kernel.call("kernel.sessions.send", {"id": id, "text": "Second message."})
+            assert sent["delivery"] == "queued"
+            assert harness.session(id).received == []
+        finally:
+            release.set()
+        await wait_for_chat(kernel, id, 2, messages_only=True)
+        page = await chat(kernel, id)
+        assert [event["text"].splitlines()[-1] for event in page["events"]] == [
+            "First offer.",
+            "Second message.",
+        ]
+        assert page["waiting"] == []
 
 
 async def test_a_message_to_a_working_agent_waits_for_it_and_is_delivered_once() -> None:
@@ -120,7 +159,9 @@ async def test_a_message_to_an_agent_that_is_not_running_is_kept_until_it_runs_a
     async with running(None, harness, local) as kernel:
         planner = await create(kernel, place="local")
         worker = await create(kernel, place="local")
-        harness.session(worker["id"]).play(Takes("Work."))
+        actor = harness.session(worker["id"])
+        actor.native_receipts = False
+        actor.play(Takes("Work."))
         await anyio.wait_all_tasks_blocked()
         await message(kernel, "send", key=key(local, planner["id"]), to=worker["id"], text="Hi.")
         harness.session(worker["id"]).play(Ends())

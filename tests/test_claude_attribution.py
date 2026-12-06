@@ -10,13 +10,25 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES, Launch, Running
 from qoqpit.kernel.places import PLACES
 from qoqpit.testing.fake_harness import Takes
-from qoqpit.testing.places import FakePlace
+from qoqpit.testing.places import CLEAR, FakeAttachment, FakePlace
 from tests.chats import chat, send, texts, usage
 from tests.claude_code import ClaudeDriver, claude_code
 from tests.sessions import create
 
 pytestmark = pytest.mark.anyio
 PENDING = "Continue the review."
+
+
+def show_empty_composer(monkeypatch: pytest.MonkeyPatch) -> None:
+    border = "─" * 24
+    composer = f"{border}\r\n\u276f\r\n{border}\r\n".encode()
+    read = FakeAttachment.read
+
+    async def read_composer(attachment: FakeAttachment) -> bytes:
+        screen = await read(attachment)
+        return screen + composer if screen == CLEAR else screen
+
+    monkeypatch.setattr(FakeAttachment, "read", read_composer)
 
 
 def driver_for(place: FakePlace, session: dict[str, Any]) -> ClaudeDriver:
@@ -84,6 +96,7 @@ async def test_only_the_person_s_turn_can_take_a_waiting_claude_message(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("qoqpit.kernel.core.BUILT_IN", tmp_path / "built-ins")
+    show_empty_composer(monkeypatch)
     place, kernel = FakePlace(), Kernel()
     kernel.contributions.add(HARNESSES, "test", claude_code())
     kernel.contributions.add(PLACES, "test", place)
@@ -94,7 +107,9 @@ async def test_only_the_person_s_turn_can_take_a_waiting_claude_message(
         await through(kernel, session["id"], "Start the review.")
         sent = await send(kernel, session["id"], PENDING)
         assert sent["delivery"] == "queued"
+        assert driver.typed() == f"{PENDING}\r\n".encode()
         await driver.play()
+        assert driver.queued == [PENDING]
 
         foreign_turns(driver)
         driver.reply(usage("before"), {"type": "text", "text": "Still working."})

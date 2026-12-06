@@ -1,29 +1,17 @@
-"""Sessions' conversations: followed from their harnesses, kept, read in parts, given
-messages.
+"""Follow conversations, keep their input queues, and publish changes to both.
 
-A conversation is the harness's events, in order, each with who it is from. A tool's
-call and its result are one event, changed when the result comes. The kernel keeps a
-copy of every event as it shows it, so that a session's conversation is read until the
-session is removed, after its agent has ended and when its harness is gone; an event
-the harness gives again, after a restart, is not new.
-
-A message given through the API is shown at once as waiting, with the sender its
-caller named, and becomes the harness's event when the agent takes it: the first
-waiting message, in the order sent, with the same text, since a harness takes the
-messages it is given in that order, each as one event with the text it was given. A
-message typed into the session's terminal reads the same as one given through the API:
-when a message the agent takes matches no waiting one and follows messages with the
-same text of which one was given through the API, it may be any of them, so every one
-of them is marked uncertain.
-
-Every new event and every change is published on `kernel.sessions.chat.changed`.
+A transcript event confirms a terminal attempt only at or after its saved boundary.
+The kernel keeps the sender and any private instruction separately from the text.
+After the agent stops, its conversation can still be read and its queue resumed.
 """
 
+import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field, replace
+from contextlib import nullcontext
+from dataclasses import dataclass, field
+from datetime import datetime
 from functools import partial
 from pathlib import Path
-from typing import NamedTuple
 from uuid import uuid4
 
 import anyio
@@ -41,6 +29,7 @@ from qoqpit.kernel.chat_records import (
     ChatKind,
     ChatPage,
     Kept,
+    Outgoing,
     Sender,
     Sent,
     WaitingRemoved,
@@ -48,35 +37,26 @@ from qoqpit.kernel.chat_records import (
     taken,
     without,
 )
-from qoqpit.kernel.chat_state import Chat
+from qoqpit.kernel.chat_state import Chat, observed_position
+from qoqpit.kernel.chat_store import CHAT_CHANGED, Change, ChatStore
 from qoqpit.kernel.harnesses import (
     INPUT_RECOVERY,
     ConversationEvent,
     HarnessError,
     HarnessSession,
+    InputEventsSession,
+    InputValidationSession,
+    SessionEndedError,
+    TerminalInputSession,
     WaitingInputSession,
 )
-from qoqpit.kernel.input_confirmation import (
-    FileBoundary,
-    WaitingInput,
-    file_boundary,
-)
-from qoqpit.kernel.message_records import CHAT_EVENT, attempt_of
-from qoqpit.kernel.places import InputUncertainError, Place
+from qoqpit.kernel.input_confirmation import FileBoundary, InputPhaseError, WaitingInput
+from qoqpit.kernel.places import InputUncertainError, Place, PlaceError
 from qoqpit.kernel.session_records import now, refused
 
-CHAT_CHANGED = "kernel.sessions.chat.changed"
-
-Change = tuple[ChatEvent, str | None]
-"""An event to publish, and the waiting message it replaces."""
-
-
-class Outgoing(NamedTuple):
-    """A message to give an agent: its text, as shown, and an instruction for the agent
-    alone, given after it."""
-
-    text: str
-    instruction: str | None = None
+INPUT_POLL = 0.25
+__all__ = ["CHAT_CHANGED", "Chats", "Outgoing"]
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -84,7 +64,12 @@ class Chats:
     data: Path | None
     publish: Callable[[str, ApiModel], object]
     chats: dict[str, Chat] = field(default_factory=dict)
-    _lock: anyio.Lock = field(default_factory=anyio.Lock)
+    store: ChatStore = field(init=False)
+    ready: anyio.Event = field(default_factory=anyio.Event)
+    waiting_before: Callable[[str, datetime, Kept], bool] | None = None
+
+    def __post_init__(self) -> None:
+        self.store = ChatStore(self.data, self.publish)
 
     async def page(self, id: str, limit: int, before: str | None) -> ChatPage:
         return (await self.open(id)).page(limit, before)
@@ -92,37 +77,20 @@ class Chats:
     async def open(self, id: str) -> Chat:
         """The session's conversation, read once from what is kept of it."""
         chat = self.chats.get(id)
-        if chat is not None:
-            return chat
-        kept, events = None, list[ChatEvent]()
-        if self.data is not None:
-            kept, events = await anyio.to_thread.run_sync(chat_records.load, self.data, id)
-        read = Chat(kept or Kept(), readonly=self.data is not None and kept is None)
-        for event in events:
-            read.add(event)
-        return self.chats.setdefault(id, read)
-
-    async def _keep(self, id: str, chat: Chat, kept: Kept) -> None:
-        """Keep `kept` as what is kept of the conversation, which it becomes once kept."""
-        if chat.readonly:
-            raise refused("the conversation's waiting messages could not be read", id=id)
-        if self.data is not None:
-            with anyio.CancelScope(shield=True):
-                async with self._lock:
-                    await anyio.to_thread.run_sync(chat_records.save, self.data, id, kept)
-        chat.kept = kept
-
-    async def _record(self, id: str, changes: list[Change]) -> None:
-        """Keep and publish new events and new versions of events."""
-        if not changes:
-            return
-        if self.data is not None:
-            events = [event for event, _ in changes]
-            with anyio.CancelScope(shield=True):
-                async with self._lock:
-                    await anyio.to_thread.run_sync(chat_records.append, self.data, id, events)
-        for event, replaces in changes:
-            self.publish(CHAT_CHANGED, ChatChanged(session=id, event=event, replaces=replaces))
+        if chat is None:
+            kept, events = None, list[ChatEvent]()
+            if self.data is not None:
+                kept, events = await anyio.to_thread.run_sync(chat_records.load, self.data, id)
+            read = Chat(kept or Kept(), readonly=self.data is not None and kept is None)
+            for event in events:
+                read.add(event)
+            chat = self.chats.setdefault(id, read)
+        if not chat.restored:
+            async with chat.lock:
+                if not chat.restored:
+                    await self.store.restore(id, chat)
+                    chat.restored = True
+        return chat
 
     async def follow_beside(
         self,
@@ -143,20 +111,44 @@ class Chats:
 
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(follow_chat)
+            if isinstance(session, TerminalInputSession):
+                tasks.start_soon(self.dispatch, id, session)
             await other(id, session)
             await followed.wait()
+            tasks.cancel_scope.cancel()
 
     async def follow(self, id: str, session: HarnessSession, place: Place) -> None:
-        """Follow the session's conversation until its agent ends; then the messages it
-        did not take are gone."""
+        """Follow turns until the agent stops. Keep durable input available for resume."""
         chat = await self.open(id)
-        async for event in session.events():
+        events = (
+            session.events_with_input()
+            if isinstance(session, InputEventsSession)
+            else session.events()
+        )
+        async for event in events:
             await self._take(id, chat, event, place)
-        await self._gone(id, chat)
+        if isinstance(session, TerminalInputSession):
+            await self.store.stopped(id, chat)
+        else:
+            await self._gone(id, chat)
+
+    async def replay_input(self, id: str, session: HarnessSession, place: Place) -> None:
+        """Settle transcript evidence before restarting the queue or re-offering messages."""
+        chat = await self.open(id)
+        if chat.kept.waiting and isinstance(session, TerminalInputSession):
+            try:
+                history = await session.input_history()
+            except (HarnessError, OSError, PlaceError):
+                log.info("Transcript evidence of session %s could not be read", id)
+                return
+            for event in history:
+                await self._take(id, chat, event, place)
 
     async def _take(self, id: str, chat: Chat, event: ConversationEvent, place: Place) -> None:
         changes: list[Change] = []
-        if event.kind == "tool-result":
+        if event.kind == "input-accepted":
+            await self._native(id, chat, event, place)
+        elif event.kind == "tool-result":
             changes = self._result(chat, event)
         elif event.id in chat.index:
             changes = []
@@ -164,7 +156,7 @@ class Chats:
             changes = await self._message(id, chat, event, place)
         else:
             changes = [(self._shown(chat, event), None)]
-        await self._record(id, changes)
+        await self.store.record(id, changes)
 
     def _shown(self, chat: Chat, event: ConversationEvent) -> ChatEvent:
         kind: ChatKind = "message"
@@ -204,24 +196,39 @@ class Chats:
         self, id: str, chat: Chat, event: ConversationEvent, place: Place
     ) -> list[Change]:
         async with chat.lock:
-            if (position := event.position) is not None and chat.kept.check_identity(
-                line_endings(event.text).strip(), position
-            ):
-                current = await file_boundary(place, position.path, 1)
-                if current is not None and current.size > position.offset:
-                    event = replace(event, position=replace(position, identity=current.identity))
+            event = await observed_position(chat.kept, event, place)
             return await self._receive_message(id, chat, event)
+
+    async def _native(self, id: str, chat: Chat, event: ConversationEvent, place: Place) -> None:
+        async with chat.lock:
+            if event.id in chat.kept.native_queue.values():
+                return
+            event = await observed_position(chat.kept, event, place)
+            text = line_endings(event.text).strip()
+            waiting = chat.match(text, event.position, enqueue=True)
+            if waiting is not None:
+                native = {**chat.kept.native_queue, waiting.id: event.id}
+                visible = waiting.model_copy(update={"uncertain": False, "waiting_reason": None})
+                update = {
+                    "waiting": [visible if w is waiting else w for w in chat.kept.waiting],
+                    "native_queue": native,
+                }
+                await self.store.keep(id, chat, chat.kept.model_copy(update=update))
+                chat.interrupted.discard(waiting.id)
+                if visible != waiting:
+                    self.publish(CHAT_CHANGED, ChatChanged(session=id, event=visible))
 
     async def _receive_message(self, id: str, chat: Chat, event: ConversationEvent) -> list[Change]:
         kept, text = chat.kept, line_endings(event.text).strip()
         sender, replaces = kept.senders.get(event.id), None
         waiting = chat.match(text, event.position)
         if sender is None and (possible := chat_records.consume(kept, event, text)) is not None:
-            await self._keep(id, chat, possible)
+            await self.store.keep(id, chat, possible)
             sender = PERSON
         if sender is None and waiting is not None:
             sender, replaces = waiting.sender, waiting.id
-            await self._keep(id, chat, taken(kept, waiting, event.id))
+            await self.store.keep(id, chat, taken(kept, waiting, event.id))
+            chat.interrupted.discard(waiting.id)
             if (pending := chat.inputs.pop(waiting.id, None)) is not None:
                 pending.recorded = True
         twins = [] if sender is not None else chat.twins(text)
@@ -251,7 +258,7 @@ class Chats:
             id=f"notice-{uuid4().hex}", kind="notice", at=now(), sender=KERNEL, text=text
         )
         chat.add(event)
-        await self._record(id, [(event, None)])
+        await self.store.record(id, [(event, None)])
 
     async def send(
         self,
@@ -261,63 +268,96 @@ class Chats:
         sender: Sender,
         event: str | None = None,
     ) -> Sent:
-        """Give the agent a message, shown as waiting from the moment it is given, as the
-        event `event` when given; its instruction follows it for the agent only."""
-        text, instruction = Outgoing(message) if isinstance(message, str) else message
+        outgoing = Outgoing(message) if isinstance(message, str) else message
+        text, instruction, at = outgoing
         chat = await self.open(id)
         waiting = ChatEvent(
             id=event or f"sent-{uuid4().hex}",
             kind="message",
-            at=now(),
+            at=at or now(),
             sender=sender,
             text=text,
             waiting=True,
         )
-        async with chat.lock:
-            instructions = dict(chat.kept.instructions)
-            if instruction is not None:
-                instructions[waiting.id] = instruction
-            update = {"waiting": [*chat.kept.waiting, waiting], "instructions": instructions}
-            await self._keep(id, chat, chat.kept.model_copy(update=update))
-            given = chat.kept.given(waiting)
-            pending = None
-            if sender.kind == "person" and isinstance(session, WaitingInputSession):
-                changed = partial(self._input_changed, id, chat, waiting.id)
-                pending = chat.inputs[waiting.id] = WaitingInput(given, changed)
-            self.publish(CHAT_CHANGED, ChatChanged(session=id, event=waiting))
+        managed = isinstance(session, TerminalInputSession)
         try:
-            if pending is not None and isinstance(session, WaitingInputSession):
-                delivery = await session.send_waiting(pending)
-            else:
-                delivery = await session.send(given)
+            if managed and isinstance(session, InputValidationSession):
+                session.check_chat_input(outgoing.given)
+            async with chat.dispatch if managed else nullcontext():
+                await self._enqueue(id, chat, waiting, instruction, managed=managed)
+                if managed and isinstance(session, TerminalInputSession):
+                    delivery = "queued"
+                    if (
+                        self.ready.is_set()
+                        and chat.next_input() == waiting
+                        and self._turn(id, chat, waiting)
+                    ):
+                        pending = self._pending(id, chat, waiting)
+                        delivery = await session.try_input(pending) or "queued"
+                elif sender == PERSON and isinstance(session, WaitingInputSession):
+                    delivery = await session.send_waiting(self._pending(id, chat, waiting))
+                else:
+                    delivery = await session.send(chat.kept.given(waiting))
+        except InputPhaseError:
+            if not managed:
+                raise
+            delivery = "queued"
         except InputUncertainError as error:
             data = {"id": id, "event": waiting.id, "reason": str(error)}
             raise RpcError(INPUT_UNCERTAIN, INPUT_RECOVERY, data) from error
         except HarnessError as error:
             await self._gone(id, chat, {waiting.id})
             raise refused(f"the agent took no message: {error}", id=id) from error
-        visible = waiting.model_copy(update={"uncertain": waiting.id in chat.kept.checking})
+        visible = next((row for row in chat.kept.waiting if row.id == waiting.id), waiting)
         return Sent(delivery=delivery, event=visible)
 
-    async def _input_changed(self, id: str, chat: Chat, event: str, pending: WaitingInput) -> None:
+    async def _enqueue(
+        self, id: str, chat: Chat, waiting: ChatEvent, instruction: str | None, *, managed: bool
+    ) -> None:
         async with chat.lock:
-            kept = chat.kept
-            if event not in chat.inputs or event in kept.checking or pending.boundary is None:
-                return
-            text = line_endings(pending.text).strip()
-            pending.ambiguous = any(a.text == text for a in kept.abandoned)
-            if pending.state != "uncertain" and not pending.ambiguous:
-                return
-            updated = [
-                w.model_copy(update={"uncertain": True}) if w.id == event else w
-                for w in kept.waiting
-            ]
-            checking = {**kept.checking, event: pending.boundary}
-            await self._keep(
-                id, chat, kept.model_copy(update={"waiting": updated, "checking": checking})
-            )
-            shown = next(w for w in updated if w.id == event)
-            self.publish(CHAT_CHANGED, ChatChanged(session=id, event=shown))
+            instructions = dict(chat.kept.instructions)
+            if instruction is not None:
+                instructions[waiting.id] = instruction
+            phase = dict(chat.kept.input_phase)
+            if managed:
+                phase[waiting.id] = "held"
+            update = {
+                "waiting": sorted([*chat.kept.waiting, waiting], key=lambda event: event.at),
+                "instructions": instructions,
+                "input_phase": phase,
+            }
+            await self.store.keep(id, chat, chat.kept.model_copy(update=update))
+            self.publish(CHAT_CHANGED, ChatChanged(session=id, event=waiting))
+
+    def _pending(self, id: str, chat: Chat, waiting: ChatEvent) -> WaitingInput:
+        changed = partial(self.store.input_changed, id, chat, waiting.id)
+        return chat.inputs.setdefault(waiting.id, WaitingInput(chat.kept.given(waiting), changed))
+
+    async def dispatch(self, id: str, session: TerminalInputSession) -> None:
+        chat = await self.open(id)
+        await self.ready.wait()
+        while True:
+            async with chat.dispatch:
+                ready, waiting = chat.input_ready, chat.next_input()
+                if waiting is not None and self._turn(id, chat, waiting):
+                    try:
+                        await session.try_input(self._pending(id, chat, waiting))
+                    except InputUncertainError:
+                        await self.notice(id, INPUT_RECOVERY)
+                    except SessionEndedError:
+                        return
+                    except OSError:
+                        log.warning("Could not keep input for session %s", id)
+                    except HarnessError:
+                        await self._gone(id, chat, {waiting.id})
+            if waiting is None:
+                await ready.wait()
+            else:
+                with anyio.move_on_after(INPUT_POLL):
+                    await ready.wait()
+
+    def _turn(self, id: str, chat: Chat, waiting: ChatEvent) -> bool:
+        return self.waiting_before is None or not self.waiting_before(id, waiting.at, chat.kept)
 
     async def remove_waiting(self, id: str, event: str) -> WaitingRemoved:
         chat = await self.open(id)
@@ -327,21 +367,37 @@ class Chats:
         return result
 
     async def _remove_waiting(self, id: str, chat: Chat, event: str) -> WaitingRemoved:
+        if (old := next((w for w in chat.kept.not_delivered if w.id == event), None)) is not None:
+            kept = [w for w in chat.kept.not_delivered if w is not old]
+            await self.store.keep(id, chat, chat.kept.model_copy(update={"not_delivered": kept}))
+            self.publish(CHAT_CHANGED, ChatChanged(session=id, event=old, gone=True))
+            return WaitingRemoved(outcome="removed")
         receipt = chat.kept.taken.get(event)
         sender = chat.kept.senders.get(receipt) if receipt is not None else None
         pending = chat.inputs.get(event)
         boundary = chat.kept.checking.get(event)
         if pending is not None and pending.state == "uncertain":
             boundary = pending.boundary
-        if (sender is not None and sender.kind == PERSON.kind) or (
-            pending is not None and pending.state == "accepted" and boundary is None
+        waiting = next((w for w in chat.kept.waiting if w.id == event and w.sender == PERSON), None)
+        if (
+            sender == PERSON
+            or (waiting is not None and event in chat.kept.native_queue)
+            or (
+                waiting is not None
+                and pending is not None
+                and pending.state == "accepted"
+                and boundary is None
+            )
         ):
             return WaitingRemoved(
                 outcome="alreadyTaken", reason="The agent already has the message."
             )
-        if (pending is None and boundary is None) or (
+        held = chat.kept.input_phase.get(event) == "held"
+        if (pending is None and boundary is None and not held) or (
             pending is not None and pending.state not in ("waiting", "uncertain", "accepted")
         ):
+            raise refused("This message cannot be taken back from the terminal.", id=id)
+        if waiting is None:
             raise refused("This message cannot be taken back from the terminal.", id=id)
         await self._withdraw(id, chat, event, pending, boundary)
         return WaitingRemoved(outcome="removed")
@@ -368,7 +424,7 @@ class Chats:
         if pending is not None:
             pending.state = "removing"
         try:
-            await self._drop(id, chat, {event}, abandoned=abandoned)
+            await self.store.drop(id, chat, {event}, abandoned=abandoned)
         except BaseException:
             if pending is not None:
                 pending.state = status if event in chat.inputs else "removed"
@@ -381,7 +437,6 @@ class Chats:
         await self._gone(id, await self.open(id))
 
     async def withdraw(self, id: str, waiting: str) -> None:
-        """The waiting message `waiting`, which its harness says it does not hold: gone."""
         await self._gone(id, await self.open(id), {waiting})
 
     async def aside(self, id: str, copies: set[str]) -> None:
@@ -390,79 +445,14 @@ class Chats:
         chat = await self.open(id)
         async with chat.lock:
             moved = [w for w in chat.kept.waiting if w.id in copies]
-            await self._drop(id, chat, copies, expected=[*chat.kept.expected, *moved])
+            await self.store.drop(id, chat, copies, expected=[*chat.kept.expected, *moved])
 
     async def prune_receipts(self, id: str, messages: set[str]) -> None:
-        """Forget settled offer receipts, keeping the log and copies the harness may take."""
-        chat = await self.open(id)
-        async with chat.lock:
-            receipts = {
-                offer: event
-                for offer, event in chat.kept.taken.items()
-                if offer.startswith(CHAT_EVENT) and attempt_of(offer)[0] in messages
-            }
-            if not receipts or chat.readonly:
-                return
-            if self.data is None:
-                recorded = set(chat.index)
-            else:
-                path = chat_records.path(self.data, id, chat_records.EVENTS)
-                log = await anyio.to_thread.run_sync(chat_records.events, path)
-                recorded = {event.id for event in log}
-            settled = {offer for offer, event in receipts.items() if event in recorded}
-            if settled:
-                completed = {attempt_of(offer)[0] for offer in settled}
-                waiting = [
-                    event
-                    for event in chat.kept.waiting
-                    if event.id.startswith(CHAT_EVENT) and attempt_of(event.id)[0] in completed
-                ]
-                if waiting:
-                    await self._drop(
-                        id,
-                        chat,
-                        {event.id for event in waiting},
-                        expected=[*chat.kept.expected, *waiting],
-                    )
-                await self._keep(id, chat, chat_records.without_receipts(chat.kept, settled))
+        await self.store.prune_receipts(id, await self.open(id), messages)
 
     async def _gone(self, id: str, chat: Chat, only: set[str] | None = None) -> None:
         async with chat.lock:
-            await self._drop(id, chat, only)
-
-    async def _drop(
-        self,
-        id: str,
-        chat: Chat,
-        only: set[str] | None = None,
-        *,
-        expected: list[ChatEvent] | None = None,
-        abandoned: list[AbandonedInput] | None = None,
-    ) -> None:
-        """The waiting messages `only`, or all with none expected any more: gone."""
-        gone = [w for w in chat.kept.waiting if only is None or w.id in only]
-        if not gone and (only is not None or not chat.kept.expected):
-            return
-        left = [w for w in chat.kept.waiting if w not in gone]
-        kept = chat.kept.expected if only is not None else []
-        expected = kept if expected is None else expected
-        held = {w.id for w in [*left, *expected]}
-        dropped = {w.id for w in [*chat.kept.waiting, *chat.kept.expected]} - held
-        instructions = {k: v for k, v in chat.kept.instructions.items() if k not in dropped}
-        checking = {k: v for k, v in chat.kept.checking.items() if k not in dropped}
-        update = {
-            "waiting": left,
-            "expected": expected,
-            "instructions": instructions,
-            "checking": checking,
-        }
-        if abandoned is not None:
-            update["abandoned"] = abandoned
-        await self._keep(id, chat, chat.kept.model_copy(update=update))
-        for event_id in dropped:
-            chat.inputs.pop(event_id, None)
-        for event in gone:
-            self.publish(CHAT_CHANGED, ChatChanged(session=id, event=event, gone=True))
+            await self.store.drop(id, chat, only)
 
     async def stop(self, id: str, session: HarnessSession, *, working: bool) -> None:
         """Stop the agent's turn, and note it in the conversation when there was one."""
@@ -473,5 +463,5 @@ class Chats:
     async def remove(self, id: str) -> None:
         self.chats.pop(id, None)
         if self.data is not None:
-            async with self._lock:
+            async with self.store.lock:
                 await anyio.to_thread.run_sync(chat_records.discard, self.data, id)

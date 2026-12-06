@@ -259,14 +259,14 @@ async def test_stopping_a_turn_leaves_the_agent_idle_and_notes_it_once() -> None
     assert texts(page["waiting"]) == ["And lint."]
 
 
-async def test_a_message_the_agent_does_not_take_is_gone_and_refused() -> None:
+async def test_a_stopped_agent_keeps_a_message_it_accepted_into_its_native_queue() -> None:
     harness = FakeHarness()
     async with running(None, harness, FakePlace()) as kernel:
         session = await create(kernel)
         agent = harness.session(session["id"])
         agent.play(Takes("Fix it."))
         await anyio.wait_all_tasks_blocked()
-        await send(kernel, session["id"], "Also this.")
+        sent = await send(kernel, session["id"], "Also this.")
         connection = subscribed(kernel)
 
         agent.play(Ends())
@@ -278,8 +278,8 @@ async def test_a_message_the_agent_does_not_take_is_gone_and_refused() -> None:
         )
 
     gone = [(c["event"]["text"], c["gone"]) for c in changes(connection)]
-    assert gone == [("Also this.", True)]
-    assert page["waiting"] == []
+    assert gone == []
+    assert page["waiting"] == [sent["event"]]
     assert stopped.data["reason"] == not_sent.data["reason"] == "the session's agent is not running"
 
 

@@ -5,6 +5,8 @@ from contextlib import suppress
 from dataclasses import dataclass
 from typing import Literal
 
+import anyio
+
 from qoqpit.kernel.places import Place, PlaceError
 
 FILE_BOUNDARY = """import os, sys
@@ -48,9 +50,13 @@ class InputPosition:
 WaitingState = Literal["waiting", "starting", "accepted", "uncertain", "removing", "removed"]
 
 
+class InputPhaseError(OSError):
+    """The queue could not record the start of input. No keys were written."""
+
+
 @dataclass
 class WaitingInput:
-    """The harness's copy of one message Qoqpit sent to its terminal."""
+    """One attempt to type the kernel's waiting message in the terminal."""
 
     text: str
     changed: Callable[["WaitingInput"], Awaitable[None]] | None = None
@@ -58,14 +64,52 @@ class WaitingInput:
     boundary: FileBoundary | None = None
     ambiguous: bool = False
     recorded: bool = False
+    draft_blocked: bool = False
+
+    @property
+    def available(self) -> bool:
+        return self.state not in ("removing", "removed")
+
+    async def report_draft(self) -> None:
+        if self.draft_blocked or self.changed is None or not self.available:
+            return
+        self.draft_blocked = True
+        try:
+            await self.changed(self)
+        except OSError as error:
+            self.draft_blocked = False
+            raise InputPhaseError(str(error)) from error
 
     async def begin_paste(self, boundary: FileBoundary | None) -> bool:
-        if self.state in ("removing", "removed"):
+        if not self.available:
             return False
+        blocked, self.draft_blocked = self.draft_blocked, False
         self.state, self.boundary = "starting", boundary
         if self.changed is not None:
-            await self.changed(self)
-        return True
+            try:
+                await self.changed(self)
+            except OSError as error:
+                self.state, self.boundary = "waiting", None
+                self.draft_blocked = blocked
+                raise InputPhaseError(str(error)) from error
+        return self.available
+
+    async def before_first_key(self, *, empty: bool | None) -> bool:
+        """Only a fresh empty composer lets an already recorded attempt start typing."""
+        if self.state != "starting" or self.recorded:
+            return False
+        if empty is True or self.changed is None:
+            return True
+        blocked, self.draft_blocked = self.draft_blocked, empty is False
+        self.state = "waiting"
+        try:
+            with anyio.CancelScope(shield=True):
+                await self.changed(self)
+        except OSError as error:
+            self.state, self.draft_blocked = "starting", blocked
+            raise InputPhaseError(str(error)) from error
+        self.boundary, self.ambiguous = None, False
+        return False
 
     async def unconfirmed(self) -> None:
         self.state = "uncertain"
@@ -86,6 +130,13 @@ async def file_boundary(place: Place, path: str | None, limit: float) -> FileBou
             device, inode, size = map(int, data.split())
             return FileBoundary(path, (device, inode), size)
     return None
+
+
+async def terminal_snapshot(place: Place, terminal: str, limit: float) -> bytes:
+    with suppress(PlaceError, OSError), anyio.move_on_after(limit):
+        async with place.attach(terminal) as client:
+            return await client.read()
+    return b""
 
 
 class InputConfirmation:
@@ -120,7 +171,12 @@ class InputConfirmation:
         self.attempt = None
 
     async def start_paste(self, message: WaitingInput) -> bool:
-        if not await message.begin_paste(self.boundary):
+        try:
+            started = await message.begin_paste(self.boundary)
+        except InputPhaseError:
+            self.finish()
+            raise
+        if not started:
             return False
         self.attempt = message
         return True

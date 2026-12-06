@@ -21,7 +21,7 @@ from qoqpit.kernel.places import Place, TerminalSpec
 
 Activity = Literal["working", "idle", "waiting", "ended"]
 WaitingFor = Literal["question", "permission"]
-EventKind = Literal["person", "assistant", "tool-call", "tool-result", "notice"]
+EventKind = Literal["person", "assistant", "tool-call", "tool-result", "notice", "input-accepted"]
 Delivery = Literal["delivered", "queued"]
 INPUT_RECOVERY = (
     "The message may have reached the terminal. Later messages wait for it. "
@@ -44,6 +44,33 @@ class WaitingInputSession(Protocol):
     """Optional entry point for harnesses whose local queue can remove a message."""
 
     async def send_waiting(self, message: WaitingInput) -> Delivery: ...
+
+
+@runtime_checkable
+class TerminalInputSession(Protocol):
+    """Try the kernel's next waiting message once, without holding it in the harness."""
+
+    async def try_input(self, message: WaitingInput) -> Delivery | None:
+        """None when writing could not start. Once writing starts, the attempt owns its draft."""
+        ...
+
+    async def input_history(self) -> list["ConversationEvent"]:
+        """Transcript evidence already written, including records this reader has yet to follow."""
+        ...
+
+
+@runtime_checkable
+class InputValidationSession(Protocol):
+    def check_chat_input(self, text: str) -> str:
+        """Validate before admission to the kernel queue and return the text to type."""
+        ...
+
+
+@runtime_checkable
+class InputEventsSession(Protocol):
+    def events_with_input(self) -> AsyncIterator["ConversationEvent"]:
+        """The conversation and transcript evidence of prompts accepted for later turns."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -277,8 +304,7 @@ def uncertain_input_notice() -> ConversationEvent:
 class HarnessSession(Protocol):
     """One launched session, as its harness delivers it.
 
-    A message to an agent that is working is queued by the harness, and the person's
-    message appears in the conversation once, when the agent takes it. A turn that
+    A person's message appears in the conversation once, when the agent takes it. A turn that
     ends with a question to the person is waiting for the person, even where the
     harness itself calls it idle.
     """
@@ -305,15 +331,9 @@ class HarnessSession(Protocol):
 
     async def send(self, text: str) -> Delivery:
         """Give the agent a message: `delivered` when it was not working, `queued` when
-        the harness holds it until the agent takes it. `SessionEndedError` after the end.
+        it takes it later. The kernel uses `TerminalInputSession` when available so it
+        can keep the queue. `SessionEndedError` after the end.
         For terminal input, propagate `InputUncertainError` if acceptance is unconfirmed."""
-        ...
-
-    async def holds(self, text: str) -> bool | None:
-        """Whether the harness holds the message `text`, given to it and not yet taken by
-        its agent, from its own records: True when it does, False when it surely does not,
-        None when it cannot tell. The kernel asks after a restart cut a message's giving
-        short, and gives it again unless it is held."""
         ...
 
     async def stop(self) -> None:

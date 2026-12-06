@@ -7,7 +7,17 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any
 
-from qoqpit.plugin_api import ConversationEvent, WaitingFor
+import anyio
+
+from qoqpit.plugin_api import (
+    Attachment,
+    ConversationEvent,
+    InputConfirmation,
+    Place,
+    WaitingFor,
+    WaitingInput,
+    terminal_snapshot,
+)
 
 MOVES = ("SessionStart", "Kept")
 PASTED = re.compile(
@@ -47,6 +57,41 @@ def question_on(screen: bytes) -> WaitingFor | None:
     if not any(footer in line for line in lines[-3:] for footer in FOOTERS):
         return None
     return "permission" if any("trust" in line.lower() for line in lines[-15:]) else "question"
+
+
+def box_empty(screen: bytes) -> bool | None:
+    if question_on(screen):
+        return None
+    rows = [line.strip() for line in CODES.sub(b"", screen).decode(errors="replace").splitlines()]
+    borders = [at for at, row in enumerate(rows) if set(row) == {"─"}]
+    match borders[-2:]:
+        case [top, bottom] if bottom > top + 1 and not any(rows[bottom + 5 :]):
+            prompt = rows[top + 1 : bottom]
+            if prompt[0].startswith("\u276f"):
+                return prompt[0] == "\u276f" and not any(prompt[1:])
+    return None
+
+
+async def guard_box(client: Attachment, message: WaitingInput | None, limit: float) -> bool:
+    if message is None or message.changed is None:
+        return True
+    with anyio.move_on_after(limit):
+        empty = box_empty(await client.read())
+        if empty is False:
+            await message.report_draft()
+        return empty is True
+    return False
+
+
+async def start_message(
+    receipt: InputConfirmation, place: Place, terminal: str, limit: float, message: WaitingInput
+) -> bool:
+    if not await receipt.start_paste(message):
+        return False
+    if message.changed is None:
+        return True
+    screen = await terminal_snapshot(place, terminal, limit)
+    return await message.before_first_key(empty=box_empty(screen))
 
 
 def message_keys(text: str) -> tuple[str, bytes]:

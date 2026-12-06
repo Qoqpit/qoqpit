@@ -215,6 +215,7 @@ class CodexDriver:
                 )
             case Finishes():
                 self.event("task_complete", last_agent_message=self.last or None)
+                self.terminal.output(BOX.encode())
             case Interrupted():
                 self.event("turn_aborted", reason="interrupted")
             case Ends():

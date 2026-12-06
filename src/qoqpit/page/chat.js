@@ -234,7 +234,6 @@ export class ChatView {
     this.drawError();
   }
 
-  // A block's element, drawn again only when one of its events changed.
   block(block) {
     const known = this.nodes.get(block.key);
     if (known && known.events.length === block.events.length && known.events.every((e, i) => e === block.events[i])) {
@@ -269,13 +268,15 @@ export class ChatView {
     if (waiting) foot.append(element('span', 'msg-mark', event.uncertain ? 'Receipt uncertain' : 'Waiting for the agent'));
     if (kind === 'agent') this.voice?.decorate(foot, event);
     if (event.uncertain && !waiting) foot.append(element('span', 'msg-mark', 'May have been typed in the terminal'));
-    if (waiting && kind === 'person') foot.append(this.removeButton(event));
+    if (event.notDeliveredReason) foot.append(element('span', 'msg-mark', 'Not delivered'));
+    if ((waiting || event.notDeliveredReason) && kind === 'person') foot.append(this.removeButton(event));
     node.append(foot);
-    if (waiting && event.uncertain) {
-      const warning = element('p', 'msg-check-draft', 'Check the terminal before removing this message. A draft left there can join the next message. This message may still appear in the conversation.');
+    if (waiting && (event.uncertain || event.waitingReason)) {
+      const warning = element('p', 'msg-check-draft', event.waitingReason ?? 'Check the terminal before removing this message. A draft left there can join the next message. This message may still appear in the conversation.');
       warning.id = `check-draft-${event.id}`;
       node.append(warning);
     }
+    if (event.notDeliveredReason) node.append(element('p', 'msg-check-draft', event.notDeliveredReason));
     node.classList.toggle('waiting', waiting);
     return node;
   }
@@ -285,7 +286,7 @@ export class ChatView {
     const button = element('button', 'msg-remove', 'Remove');
     button.type = 'button';
     button.setAttribute('aria-label', 'Remove waiting message');
-    if (event.uncertain) button.setAttribute('aria-describedby', `check-draft-${event.id}`);
+    if (event.uncertain || event.waitingReason) button.setAttribute('aria-describedby', `check-draft-${event.id}`);
     button.disabled = this.removing.has(event.id);
     button.addEventListener('click', () => this.removeWaiting(id, event.id, button));
     return button;

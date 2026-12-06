@@ -16,7 +16,7 @@ import pytest
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES, Harness, LaunchRequest, Running
 from qoqpit.kernel.places import PLACES, Attachment, Place, TerminalInfo
-from qoqpit.testing.harnesses import take, to_the_end, until
+from qoqpit.testing.harness_events import offer, take, to_the_end, until
 from tests.chats import changes, subscribed
 from tests.codex import PLUGIN, codex, stand_in
 from tests.places import kernel_place, own_tmux
@@ -90,8 +90,7 @@ async def test_a_session_runs_answers_and_is_followed_again_leaving_the_defaults
         @asynccontextmanager
         async def slow_attach(name: str) -> AsyncIterator[Attachment]:
             nonlocal delayed
-            # Either send or the terminal watcher can start typing the held message.
-            if not delayed and await session.holds(text):
+            if not delayed:
                 await anyio.sleep(0.150)
                 delayed = True
             async with attach(name) as terminal:
@@ -121,7 +120,7 @@ async def test_a_session_runs_answers_and_is_followed_again_leaving_the_defaults
     await place.end("s1")
 
 
-async def test_a_timed_out_read_holds_the_message_until_it_can_be_typed_once(
+async def test_a_timed_out_read_does_not_type_a_message_until_the_screen_can_be_read(
     machine: Machine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     harness = codex(start=10, check=0.1, find=FIND_TIMEOUT)
@@ -141,14 +140,13 @@ async def test_a_timed_out_read_holds_the_message_until_it_can_be_typed_once(
 
         text = "one\ntwo"
         monkeypatch.setattr(place, "terminals", slow_terminals)
-        assert await session.send(text) == "queued"
-        assert await session.holds(text) is True
+        assert await offer(session, text) is None
 
         readable.set()
+        assert await offer(session, text) == "delivered"
         await take(session.events(), 4)
         await until(session, "idle")
         await session.end()
-        assert await session.holds(text) is None
         assert [event.text for event in await to_the_end(session.events())] == [
             "Hello",
             "Echo: Hello",

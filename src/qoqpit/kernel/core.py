@@ -183,6 +183,7 @@ class Kernel:
             self.terminals,
         )
         self.messages = Messages(data, self.sessions, self.events.publish, self.settings)
+        self.sessions.chats.waiting_before = self.messages.waiting_before
         self.events.listen(SESSIONS_CHANGED, self.messages.session_changed)
         self.events.listen(SESSION_REMOVED, self.messages.session_removed)
         self.events.listen(CHAT_CHANGED, self.messages.chat_changed)

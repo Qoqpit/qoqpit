@@ -1,25 +1,10 @@
-"""Messages between agents: kept, given to the recipient's agent through its
-conversation, and followed until it marks them read.
+"""Keep agent messages and their receipts; offer them through the recipient's chat queue.
 
-The sender is the session the message key names, which the kernel gave that session
-when it started it; nothing else names a sender. A message is kept as soon as it is
-sent and given to the recipient's harness while its agent runs, at once and in the
-order sent; the harness takes it in its fastest way, or holds it until the agent can
-take it. A message the harness gives back untaken, since its agent ended, is queued
-again and given to the next agent of that session; it is refused once the session
-has ended.
-
-A change of a message is kept before it counts: a change that could not be kept is
-neither published nor acted on, and is made again after a wait that grows with each
-failure. A message is marked offered before it is given, and the
-conversation records which of its events took it in the write that binds them, so that
-after a restart a message is known to be delivered, still held by the harness, or to be
-given again, with its id. The harness's word that it does not hold the message takes
-the earlier offer out of the conversation. When the harness cannot tell, the earlier
-offer stays, and an agent that had taken it sees the message twice, with one id and
-from the same sender, rather than not at all: a copy is told by its id, and a lost
-message cannot be told. Once the agent took one copy, the message's other offers are no
-longer shown as waiting, and a copy the agent takes later is still from its sender.
+Only the sending session's key identifies the sender. The broker keeps one message
+record and the chat keeps the evidence for each offer. After restart, an offer whose
+handover began without proof goes again with its original message ID. An earlier
+copy's late turn still carries its sender. A confirmed session end refuses offers
+the recipient never took.
 """
 
 import json
@@ -28,7 +13,7 @@ import math
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from importlib.resources import files
 from pathlib import Path
@@ -42,8 +27,9 @@ from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStre
 
 from qoqpit.kernel import message_records
 from qoqpit.kernel.api.table import INPUT_UNCERTAIN, ApiModel, RpcError
-from qoqpit.kernel.chat_records import ChatChanged, Sender
-from qoqpit.kernel.harnesses import HARNESSES, HarnessError
+from qoqpit.kernel.chat_records import ChatChanged, Kept, Sender
+from qoqpit.kernel.chats import Outgoing
+from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.message_envelopes import COMMAND, FOLDER_VARIABLE, IDENTITY, envelope
 from qoqpit.kernel.message_limits import QUEUE_LIMIT, RETENTION_DAYS, prune
 from qoqpit.kernel.message_records import (
@@ -72,7 +58,7 @@ ENDED = "the session ended before its agent took it"
 LONGEST_WAIT = 30.0
 """Seconds at most between attempts at work that failed, such as a change not kept."""
 
-WorkKind = Literal["deliver", "taken", "gone", "prune"]
+WorkKind = Literal["deliver", "taken", "gone", "prune", "ready"]
 Work = tuple[WorkKind, str, str | None]
 
 
@@ -89,14 +75,12 @@ class Messages:
     messages: dict[str, Message] = field(default_factory=dict)
     _remaining: Remainder = field(default_factory=Remainder)
     _uncertain: set[str] = field(default_factory=set)
-    """Offers whose input was attempted without confirmation in this run of the kernel."""
     _secret: bytes | None = None
     _lock: anyio.Lock = field(default_factory=anyio.Lock)
     _work: MemoryObjectSendStream[Work] | None = None
     retry: float = 0.5
     """Seconds before work that failed is done again, doubled at each failure."""
     _waits: dict[Work, float] = field(default_factory=dict)
-    """The wait before each failed work is done again, doubled at each failure."""
     _retrying: set[Work] = field(default_factory=set)
     commands: dict[str, str] = field(default_factory=lambda: {COMMAND: "message_command.py"})
     """The commands installed for each session beside its identity, by name, with the
@@ -124,14 +108,17 @@ class Messages:
                 for record in list(self.sessions.records.values()):
                     await self._install_again(record)
                     self._queue("deliver", record.id)
+                self._queue("ready", "")
                 async with anyio.create_task_group() as tasks:
                     tasks.start_soon(self._deliver_all, received, tasks)
                     try:
+                        await self.sessions.chats.ready.wait()
                         yield
                     finally:
                         tasks.cancel_scope.cancel()
             finally:
                 self._work = None
+                self.sessions.chats.ready = anyio.Event()
 
     def session_changed(self, info: ApiModel) -> None:
         if isinstance(info, SessionInfo) and (info.state in RUNS or info.state == "ended"):
@@ -163,6 +150,8 @@ class Messages:
             try:
                 if what == "deliver":
                     await self._deliver(session)
+                elif what == "ready":
+                    self.sessions.chats.ready.set()
                 elif what == "prune":
                     async with self._lock:
                         await self._save(self.messages)
@@ -195,8 +184,8 @@ class Messages:
         restart between the two may have left them. Offered and taken, it is delivered;
         delivered, its other offers wait no more. Offered and still waiting, it stays
         offered while the kernel runs, since its harness has it, and after a restart as
-        long as its harness says it holds it; otherwise it is queued, to be given again
-        with its id, since a message given twice is told by its id and a lost one is not."""
+        long as its durable record says typing had not begun or the transcript confirms
+        admission. An interrupted offer without either proof goes again with the same id."""
         once = message.state != "offered" and message.offers == 1
         if (
             message.state in ("queued", "refused")
@@ -204,7 +193,8 @@ class Messages:
             or message.recipient not in self.sessions.records
         ):
             return
-        kept = (await self.sessions.chats.open(message.recipient)).kept
+        chat = await self.sessions.chats.open(message.recipient)
+        kept = chat.kept
         offers = {chat_event(message.id, offer) for offer in range(1, message.offers + 1)}
         if message.state != "offered":
             if offers & {waiting.id for waiting in kept.waiting}:
@@ -216,27 +206,13 @@ class Messages:
         if message.id in self._uncertain:
             return
         latest = chat_event(message.id, message.offers)
-        last = next((waiting for waiting in kept.waiting if waiting.id == latest), None)
-        if last is not None and not restarted:
-            return
-        held = None if last is None else await self._holds(message.recipient, last.text)
-        if held is True:
-            return
-        if last is not None and held is False:
-            await self.sessions.chats.withdraw(message.recipient, last.id)
+        if any(waiting.id == latest for waiting in kept.waiting):
+            if latest in kept.native_queue or kept.input_phase.get(latest) == "held":
+                return
+            if not restarted and (latest in chat.inputs or latest not in kept.input_phase):
+                return
+            await self.sessions.chats.aside(message.recipient, {latest})
         await self._change(message.id, "queued")
-
-    async def _holds(self, session: str, text: str) -> bool | None:
-        """Whether the session's harness says it holds the message for its agent; None
-        when it cannot tell or does not run."""
-        live = self.sessions.live.get(session)
-        if live is None:
-            return None
-        try:
-            return await live.session.holds(text)
-        except HarnessError as error:
-            log.info("session %s cannot tell what its harness holds: %s", session, error)
-            return None
 
     async def _deliver(self, session: str) -> None:
         for message in self._to(session, "offered"):
@@ -268,7 +244,7 @@ class Messages:
         try:
             await self.sessions.send(
                 message.recipient,
-                envelope(message, sender, name, can_reply=can_reply),
+                Outgoing(envelope(message, sender, name, can_reply=can_reply), at=message.sent),
                 Sender(kind="session", session=message.sender),
                 chat_event(message.id, offers),
             )
@@ -316,6 +292,23 @@ class Messages:
     def _to(self, session: str, state: MessageState) -> list[Message]:
         found = [m for m in self.messages.values() if m.recipient == session and m.state == state]
         return sorted(found, key=lambda message: message.sent)
+
+    def waiting_before(self, session: str, at: datetime, kept: Kept) -> bool:
+        """Whether an earlier saved broker message has yet to join this conversation's queue."""
+        known = {row.id for row in kept.waiting} | kept.taken.keys()
+        return any(
+            message.recipient == session
+            and message.sent < at
+            and (
+                message.state == "queued"
+                or (
+                    message.state == "offered"
+                    and message.id not in self._uncertain
+                    and chat_event(message.id, message.offers) not in known
+                )
+            )
+            for message in self.messages.values()
+        )
 
     async def _change(self, id: str, state: MessageState, **fields: Any) -> Message | None:
         """Move a message on, as `moved` allows; keep and publish it when it changed."""

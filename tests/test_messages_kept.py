@@ -11,7 +11,7 @@ import anyio
 import pytest
 
 from qoqpit.kernel.chat_records import CHATS_FOLDER
-from qoqpit.kernel.harnesses import HarnessError
+from qoqpit.kernel.harnesses import ConversationEvent, Delivery, HarnessError
 from qoqpit.kernel.message_records import KEY_FILE, MESSAGES_FILE
 from qoqpit.testing.fake_harness import Ends, Finishes, Takes
 from tests.chats import chat
@@ -123,7 +123,7 @@ async def test_a_restart_before_the_harness_took_it_gives_it_again_with_its_id(
     assert shown["waiting"] == kept["waiting"] == []
 
 
-async def cannot_tell(_text: str) -> bool | None:
+async def cannot_read_transcript() -> list[ConversationEvent]:
     raise HarnessError("its records cannot be read")
 
 
@@ -139,9 +139,8 @@ async def test_a_restart_with_no_word_from_the_harness_before_it_took_it_gives_i
     agent = harness.session(worker)
     agent.queue.clear()
     agent.received.clear()
-    agent.knows = False
     if silence == "failing":
-        monkeypatch.setattr(agent, "holds", cannot_tell)
+        monkeypatch.setattr(agent, "input_history", cannot_read_transcript)
 
     async with running(tmp_path, harness, local) as kernel:
         await reached(kernel, worker, "offered", 2)
@@ -155,7 +154,7 @@ async def test_a_restart_with_no_word_from_the_harness_before_it_took_it_gives_i
     assert after["state"] == "delivered"
     assert len(agent.received) == 1
     assert taken(seen) == taken(opened) == ["Work.", "Hi."]
-    assert gone(page) == [f"message-{after['id']}.2"]
+    assert gone(page) == [f"message-{after['id']}"]
     assert seen["waiting"] == opened["waiting"] == []
 
 
@@ -169,7 +168,6 @@ async def test_a_restart_with_no_word_from_the_harness_after_it_took_it_shows_it
     harness, local = answering(), place()
     worker = await offered_when_stopped(tmp_path, harness, local)
     agent = harness.session(worker)
-    agent.knows = False
 
     async with running(tmp_path, harness, local) as kernel:
         await reached(kernel, worker, "offered", 2)
@@ -189,6 +187,35 @@ async def test_a_restart_with_no_word_from_the_harness_after_it_took_it_shows_it
     assert page["waiting"] == []
 
 
+async def test_each_interrupted_handover_can_be_offered_with_the_same_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness, local = answering(), place()
+    worker = await offered_when_stopped(tmp_path, harness, local)
+    agent = harness.session(worker)
+    send = agent.send
+    for offer in (2, 3):
+        sent = anyio.Event()
+
+        async def record(text: str, seen: anyio.Event = sent) -> Delivery:
+            delivery = await send(text)
+            seen.set()
+            return delivery
+
+        monkeypatch.setattr(agent, "send", record)
+        async with running(tmp_path, harness, local) as kernel:
+            (pending,) = await reached(kernel, worker, "offered", offer)
+            with anyio.fail_after(5):
+                await sent.wait()
+            assert len(agent.received) == offer
+            if offer == 3:
+                agent.play(Finishes())
+                page = await shown(kernel, worker, 3)
+                (settled,) = await reached(kernel, worker, offers=3)
+                assert settled["id"] == pending["id"]
+                assert [copy["text"].split(" ")[1] for copy in copies(page)] == [pending["id"]] * 3
+
+
 async def test_a_copy_the_agent_takes_after_the_message_was_delivered_is_still_from_its_sender(
     tmp_path: Path,
 ) -> None:
@@ -198,7 +225,6 @@ async def test_a_copy_the_agent_takes_after_the_message_was_delivered_is_still_f
     harness, local = answering(), place()
     worker = await offered_when_stopped(tmp_path, harness, local)
     agent = harness.session(worker)
-    agent.knows = False
 
     async with running(tmp_path, harness, local) as kernel:
         await reached(kernel, worker, "offered", 2)
@@ -213,7 +239,7 @@ async def test_a_copy_the_agent_takes_after_the_message_was_delivered_is_still_f
         (kept,) = await listed(kernel, worker)
 
     sender = {"kind": "session", "session": after["sender"]}
-    assert gone(page) == [f"message-{after['id']}.2"]
+    assert gone(page) == [f"message-{after['id']}"]
     assert first["waiting"] == opened["waiting"] == later["waiting"] == []
     assert len(copies(first)) == len(copies(opened)) == 1
     assert [c["sender"] for c in copies(later)] == [sender, sender]

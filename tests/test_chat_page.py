@@ -354,7 +354,7 @@ def test_removing_one_waiting_message_shows_the_uncertain_input_warning_first(
             raise InputUncertainError("tmux did not confirm the Enter")
         return "queued"
 
-    monkeypatch.setattr(kernel.harness.session(id), "send_waiting", hold, raising=False)
+    monkeypatch.setattr(kernel.harness.session(id), "try_input", hold)
     choose(page, "Receiver")
     for text in ("Check the transcript", "Keep this one"):
         page.fill(".chat-text", text)

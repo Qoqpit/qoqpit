@@ -37,7 +37,7 @@ from qoqpit.kernel.harnesses import (
     Usage,
     WaitingFor,
 )
-from qoqpit.kernel.input_confirmation import InputPosition
+from qoqpit.kernel.input_confirmation import FileBoundary, InputPosition, WaitingInput
 from qoqpit.kernel.places import Place
 
 
@@ -161,8 +161,8 @@ def now() -> datetime:
 
 class FakeSession:
     """One session of the fake harness: what it was told to produce, and what it was
-    given. `received` holds every message sent to it, `queue` those it holds until its
-    agent takes them, and `stops` counts the times it was told to stop while working;
+    given. `received` holds every message sent to it, `queue` models the agent's own
+    native queue, and `stops` counts the times it was told to stop while working;
     `conversation_id` is the conversation it reports."""
 
     def __init__(
@@ -184,8 +184,8 @@ class FakeSession:
         self._states.add(AgentState("idle", now()))
         self._usage: dict[str, Usage] = {}
         self._asked = False
-        self.knows = True
-        """Whether it can tell which messages it holds; without, `holds` answers None."""
+        self.native_receipts = True
+        self.transcript = f"fake:{conversation}"
 
     def play(self, *steps: Step) -> None:
         for step in steps:
@@ -197,7 +197,13 @@ class FakeSession:
                 if text in self.queue:
                     self.queue.remove(text)
                 self._events.add(
-                    ConversationEvent(self._next_id(), "person", now(), text, position=position)
+                    ConversationEvent(
+                        self._next_id(),
+                        "person",
+                        now(),
+                        text,
+                        position=position or self._position(),
+                    )
                 )
                 self._become("working")
             case Says(text, usage) | Asks(text, usage):
@@ -229,6 +235,9 @@ class FakeSession:
 
     def _next_id(self) -> str:
         return f"{self.id}-{len(self._events.items) + 1}"
+
+    def _position(self) -> InputPosition:
+        return InputPosition(self.transcript, len(self._events.items))
 
     def _count(self, usage: Usage) -> str:
         self._usage[usage.reply] = usage
@@ -272,7 +281,15 @@ class FakeSession:
         ids = [event.id for event in self._events.items]
         if after is not None and after not in ids:
             raise ValueError(f"no event {after!r}")
-        return self._events.follow(0 if after is None else ids.index(after) + 1)
+        return self._conversation(0 if after is None else ids.index(after) + 1)
+
+    async def _conversation(self, start: int) -> AsyncIterator[ConversationEvent]:
+        async for event in self._events.follow(start):
+            if event.kind != "input-accepted":
+                yield event
+
+    def events_with_input(self) -> AsyncIterator[ConversationEvent]:
+        return self._events.follow(0)
 
     async def usage(self) -> list[Usage]:
         return list(self._usage.values())
@@ -286,13 +303,30 @@ class FakeSession:
         self.received.append(text)
         if self._activity == "working":
             self.queue.append(text)
+            if self.native_receipts:
+                self._events.add(
+                    ConversationEvent(
+                        self._next_id(), "input-accepted", now(), text, position=self._position()
+                    )
+                )
             return "queued"
         if self._answer is not None:
             self._take(text)
         return "delivered"
 
-    async def holds(self, text: str) -> bool | None:
-        return text in self.queue if self.knows else None
+    async def try_input(self, message: WaitingInput) -> Delivery | None:
+        if self.ended:
+            raise SessionEndedError(self.id)
+        if not await message.begin_paste(
+            FileBoundary(self.transcript, size=self._position().offset)
+        ):
+            return None
+        delivery = await self.send(message.text)
+        message.state = "accepted"
+        return delivery
+
+    async def input_history(self) -> list[ConversationEvent]:
+        return list(self._events.items)
 
     async def stop(self) -> None:
         if self._activity == "working":

@@ -13,6 +13,7 @@ from qoqpit.kernel.harnesses import (
     Harness,
     HarnessError,
     HarnessSession,
+    InputEventsSession,
     Launch,
     LaunchRequest,
     Login,
@@ -21,6 +22,7 @@ from qoqpit.kernel.harnesses import (
     Running,
     SessionEndedError,
     SourceLaunch,
+    TerminalInputSession,
     Usage,
     WaitingFor,
     WaitingInputSession,
@@ -32,6 +34,7 @@ from qoqpit.kernel.input_confirmation import (
     InputPosition,
     WaitingInput,
     file_boundary,
+    terminal_snapshot,
 )
 from qoqpit.kernel.model_sources import MODEL_SOURCES, ModelSource, SourceCheck
 from qoqpit.kernel.place_lifecycle import (
@@ -95,6 +98,7 @@ __all__ = [
     "HarnessError",
     "HarnessSession",
     "InputConfirmation",
+    "InputEventsSession",
     "InputPosition",
     "InputUncertainError",
     "Launch",
@@ -130,6 +134,7 @@ __all__ = [
     "SshPlace",
     "TerminalExistsError",
     "TerminalInfo",
+    "TerminalInputSession",
     "TerminalNotFoundError",
     "TerminalSpec",
     "TmuxAttachment",
@@ -143,5 +148,6 @@ __all__ = [
     "launch_files",
     "ssh_identity",
     "ssh_worker",
+    "terminal_snapshot",
     "uncertain_input_notice",
 ]

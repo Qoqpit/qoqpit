@@ -91,7 +91,9 @@ async def offered_when_stopped(tmp_path: Path, harness: FakeHarness, local: Fake
     async with running(tmp_path, harness, local) as kernel:
         planner = await create(kernel, place="local")
         worker = await create(kernel, place="local")
-        harness.session(worker["id"]).play(Takes("Work."))
+        agent = harness.session(worker["id"])
+        agent.native_receipts = False
+        agent.play(Takes("Work."))
         await anyio.wait_all_tasks_blocked()
         await message(kernel, "send", key=key(local, planner["id"]), to=worker["id"], text="Hi.")
         await reached(kernel, worker["id"], "offered")

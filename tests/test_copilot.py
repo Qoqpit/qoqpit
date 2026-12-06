@@ -33,7 +33,8 @@ from qoqpit.testing.fake_harness import (
     Step,
     Takes,
 )
-from qoqpit.testing.harnesses import Drive, take, until
+from qoqpit.testing.harness_events import offer, take, until
+from qoqpit.testing.harnesses import Drive
 from qoqpit.testing.places import FakeAttachment, FakePlace
 from tests import copilot_stand_in as copilot_fixture
 from tests.builtin_harnesses import BuiltInHarnessContract
@@ -347,8 +348,7 @@ async def test_start_up_waits_without_typing_into_a_native_question(
     place.terminals_by_name["one"].screen[:] = shown.encode()
     async with copilot_harness.open(Running("one", launch, "one"), place) as session:
         await until(session, "waiting", waiting)
-        assert await session.send("hold this") == "queued"
-        assert await session.holds("hold this") is True
+        assert await offer(session, "hold this") is None
         await session.stop()
         assert place.typed["one"] == []
 
@@ -376,16 +376,13 @@ async def test_an_unconfirmed_enter_leaves_the_following_message_held(
         if deferred:
             driver.screen(PERMISSION)
             await until(session, "waiting", "permission")
-            assert await session.send("First.") == "queued"
-            assert await session.send("Second.") == "queued"
+            assert await offer(session, "First.") is None
+            assert await offer(session, "Second.") is None
             driver.screen()
-            [notice] = await take(session.events(), 1)
-            assert notice.kind == "notice"
-        else:
-            with pytest.raises(InputUncertainError, match="did not confirm"):
-                await session.send("First.")
-            assert await session.send("Second.") == "queued"
-        assert await session.holds("Second.") is True
+            await until(session, "idle")
+        with pytest.raises(InputUncertainError, match="did not confirm"):
+            await offer(session, "First.")
+        assert await offer(session, "Second.") is None
         assert await driver.received() == ["First."]
         assert place.typed["one"].count(b"\r") == 1
         assert b"First." in place.terminals_by_name["one"].screen
@@ -416,9 +413,5 @@ async def test_an_edited_or_collapsed_draft_is_left_for_the_person(
         assert place.typed["one"] == [PASTE + text.encode() + b"\x1b[201~"]
         place.replacement = None
         driver.screen()
-        assert await session.send("next") == "queued"
-        with anyio.fail_after(2):
-            while b"\r" not in place.typed["one"]:  # noqa: ASYNC110 - watch the fake terminal
-                await anyio.sleep(0.01)
+        assert await offer(session, "next") == "delivered"
         assert await driver.received() == [text, "next"]
-        assert await session.holds(text) is not True

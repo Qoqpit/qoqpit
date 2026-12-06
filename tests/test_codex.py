@@ -21,7 +21,7 @@ from qoqpit.kernel.harnesses import (
 )
 from qoqpit.kernel.places import CommandResult
 from qoqpit.testing.fake_harness import AsksPermission, Finishes, Says, Takes
-from qoqpit.testing.harnesses import take, to_the_end, until
+from qoqpit.testing.harness_events import offer, take, to_the_end, until
 from qoqpit.testing.places import FakeAttachment
 from tests.codex import (
     BOX,
@@ -230,7 +230,7 @@ async def test_a_recorded_session_file_reads_as_its_note_says() -> None:
     assert {u.model for u in usage} == {"standin-model"}
 
 
-async def test_a_question_on_the_screen_waits_and_holds_messages_until_it_is_gone() -> None:
+async def test_a_question_on_the_screen_prevents_typing_until_it_is_gone() -> None:
     place, harness = CodexPlace(), codex()
     running, driver = await launched(harness, place, LaunchRequest("s1", "/work"))
     terminal = place.terminals_by_name["s1"]
@@ -244,19 +244,15 @@ async def test_a_question_on_the_screen_waits_and_holds_messages_until_it_is_gon
     async with harness.open(running, place) as session:
         await until(session, "waiting", "permission")
 
-        assert await session.send("Hello.") == "queued"
-        assert await session.holds("Hello.") is True
+        assert await offer(session, "Hello.") is None
         with pytest.raises(HarnessError, match="no message box"):
             await session.end()
         assert await driver.received() == []
 
         terminal.output(BOX.encode())
         await until(session, "idle")
-        with anyio.fail_after(2):
-            while await session.holds("Hello."):  # noqa: ASYNC110 - the screen tells no one
-                await anyio.sleep(0.01)
+        assert await offer(session, "Hello.") == "delivered"
         assert await driver.received() == ["Hello."]
-        assert await session.holds("Hello.") is None
 
 
 async def test_delivery_needs_the_current_composer_even_after_startup() -> None:
@@ -267,18 +263,13 @@ async def test_delivery_needs_the_current_composer_even_after_startup() -> None:
         assert await session.send("First.") == "delivered"
         terminal.screen.clear()
         terminal.output(b"\xe2\x80\xba 1. A menu item\r\n")
-        assert await session.send("Second.") == "queued"
-        assert await session.holds("Second.") is True
-        with anyio.move_on_after(0.12):
-            while await session.holds("Second."):  # noqa: ASYNC110 - exercise a periodic retry
-                await anyio.sleep(0.01)
+        assert await offer(session, "Second.") is None
+        assert await offer(session, "Second.") is None
         assert await driver.received() == []
         assert b"\r\r\n" not in terminal.screen
         terminal.screen.clear()
         terminal.output(BOX.encode())
-        with anyio.fail_after(2):
-            while await session.holds("Second."):  # noqa: ASYNC110 - the screen tells no one
-                await anyio.sleep(0.01)
+        assert await offer(session, "Second.") == "delivered"
         assert await driver.received() == ["Second."]
 
 
@@ -289,23 +280,24 @@ async def test_enter_is_held_if_the_composer_disappears_after_pasting(
     running, _ = await launched(harness, place, LaunchRequest("s1", "/work"))
     terminal = place.terminals_by_name["s1"]
     keys: list[bytes] = []
+    entered = anyio.Event()
 
     async def send(attachment: FakeAttachment, data: bytes) -> None:
         keys.append(data)
         if data.startswith(b"\x1b[200~"):
             attachment.terminal.screen.clear()
             attachment.terminal.output(b"\xe2\x80\xba 1. A menu item\r\n")
+        elif data == b"\r":
+            entered.set()
 
     monkeypatch.setattr(FakeAttachment, "send", send)
     async with harness.open(running, place) as session:
         assert await session.send("Held.") == "queued"
-        assert await session.holds("Held.") is True
         assert keys == [b"\x1b[200~Held.\x1b[201~"]
         terminal.screen.clear()
         terminal.output(BOX.encode())
         with anyio.fail_after(2):
-            while await session.holds("Held."):  # noqa: ASYNC110 - the screen tells no one
-                await anyio.sleep(0.01)
+            await entered.wait()
         assert keys == [b"\x1b[200~Held.\x1b[201~", b"\r"]
 
 

@@ -8,9 +8,12 @@ from typing import Any
 import anyio
 import pytest
 
-from qoqpit.kernel import messages
+from qoqpit.kernel import chat_records, messages
 from qoqpit.kernel.api.table import REFUSED, RpcError
-from qoqpit.testing.fake_harness import Ends, Takes
+from qoqpit.kernel.harnesses import Delivery
+from qoqpit.kernel.input_confirmation import InputPosition, WaitingInput, file_boundary
+from qoqpit.kernel.message_records import chat_event
+from qoqpit.testing.fake_harness import Ends, FakeSession, Takes
 from tests.chats import chat
 from tests.messages import (
     answering,
@@ -207,26 +210,61 @@ async def test_a_change_drops_existing_orphaned_queue_records(tmp_path: Path) ->
     assert [item["id"] for item in stored_messages(tmp_path)] == [sent["id"]]
 
 
+@pytest.mark.parametrize("source", ["without-identity", "same-file", "replaced-file", "earlier"])
 async def test_a_copy_taken_after_expiration_keeps_its_sender(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
 ) -> None:
     old = datetime(2026, 8, 1, tzinfo=UTC)
     monkeypatch.setattr(messages, "now", lambda: old)
     harness, local = answering(), place()
+    original = b"Earlier line in the transcript\n"
+    first_turn = b"First turn\n"
+
+    async def with_real_boundary(agent: FakeSession, pending: WaitingInput) -> Delivery | None:
+        if agent.transcript not in local.files:
+            local.write_file(agent.transcript, original)
+        boundary = await file_boundary(local, agent.transcript, 1)
+        assert boundary is not None
+        assert boundary.identity is not None
+        if not await pending.begin_paste(boundary):
+            return None
+        delivery = await agent.send(pending.text)
+        pending.state = "accepted"
+        return delivery
+
+    if source != "without-identity":
+        monkeypatch.setattr(FakeSession, "try_input", with_real_boundary)
     worker = await offered_when_stopped(tmp_path, harness, local)
     agent = harness.session(worker)
-    agent.knows = False
+    first_position = InputPosition(agent.transcript, len(original))
     async with running(tmp_path, harness, local) as kernel:
         await reached(kernel, worker, "offered", offers=2)
-        agent.play(Takes(agent.queue[0]))
+        if source != "without-identity":
+            local.append_file(agent.transcript, first_turn)
+        agent.play(Takes(agent.queue[0], first_position))
         (first,) = await reached(kernel, worker, offers=2)
         clock = old + timedelta(days=8)
         monkeypatch.setattr(messages, "now", lambda: clock)
         await message(kernel, "send", key=key(local, first["sender"]), to=worker, text="New work.")
         history = await listed(kernel, worker)
-        agent.play(Takes(agent.queue[0]))
+        match source:
+            case "replaced-file":
+                local.replace_file(agent.transcript, original + b"Another transcript\n")
+            case "same-file" | "earlier":
+                local.append_file(agent.transcript, b"Another turn\n")
+        position = InputPosition(
+            agent.transcript, 0 if source == "earlier" else len(original) + len(first_turn)
+        )
+        agent.play(Takes(agent.queue[0], position))
         page = await shown(kernel, worker, 2)
 
     sender = {"kind": "session", "session": first["sender"]}
+    matches = source in {"without-identity", "same-file"}
     assert [item["text"] for item in history] == ["New work."]
-    assert [event["sender"] for event in copies(page)] == [sender, sender]
+    assert [event["sender"] for event in copies(page)] == [
+        sender,
+        sender if matches else {"kind": "person", "session": None},
+    ]
+    kept, _ = chat_records.load(tmp_path, worker)
+    assert kept is not None
+    assert [event.id for event in kept.expected] == ([] if matches else [chat_event(first["id"])])

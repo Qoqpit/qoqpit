@@ -3,7 +3,7 @@
 import json
 import re
 
-from qoqpit.plugin_api import WaitingFor
+from qoqpit.plugin_api import Place, WaitingFor, WaitingInput, terminal_snapshot
 
 ASKING = re.compile(r"\benter\b\W{0,3}(?:to )?(?:confirm|continue)\b", re.IGNORECASE)
 """The footer of a question on Codex's screen: `Press enter to confirm or esc to cancel`,
@@ -34,14 +34,17 @@ def question_on(lines: list[str]) -> WaitingFor | None:
 
 def box_on(lines: list[str], *, entering: bool) -> bool:
     """Recognize the framed composer near the foot of the current screen."""
+    match framed_contents(lines):
+        case [prompt, *continued]:
+            return prompt.startswith(BOX + " ") or (entering and prompt == BOX and bool(continued))
+    return False
+
+
+def framed_contents(lines: list[str]) -> list[str]:
     match [index for index, line in enumerate(lines) if set(line) == {RULE}][-2:]:
         case [above, below] if below >= len(lines) - FOOTER - 1:
-            match lines[above + 1 : below]:
-                case [prompt, *continued]:
-                    return prompt.startswith(BOX + " ") or (
-                        entering and prompt == BOX and bool(continued)
-                    )
-    return False
+            return lines[above + 1 : below]
+    return []
 
 
 def draft_start(rows: list[str]) -> int:
@@ -87,6 +90,31 @@ def read_composer(screen: bytes, keys: bytes) -> tuple[list[str], bool]:
         box_on(lines, entering=entering) or unframed_box_on(screen, entering=entering)
     )
     return lines, has_composer
+
+
+def box_empty(screen: bytes, lines: list[str]) -> bool | None:
+    if question_on(lines) is not None:
+        return None
+    rows = framed_contents(lines)
+    if rows == [BOX] or unframed_box_on(screen, entering=False):
+        return True
+    if rows == [BOX + " Ask Codex to do anything"] and b"\x1b[2mAsk Codex to do anything" in screen:
+        return True
+    if box_on(lines, entering=True) or unframed_box_on(screen, entering=True):
+        return False
+    return None
+
+
+async def guard_box(screen: bytes, lines: list[str], message: WaitingInput) -> bool:
+    empty = box_empty(screen, lines)
+    if empty is False:
+        await message.report_draft()
+    return empty is True
+
+
+async def can_type(place: Place, terminal: str, limit: float, message: WaitingInput) -> bool:
+    screen = await terminal_snapshot(place, terminal, limit)
+    return await message.before_first_key(empty=box_empty(screen, lines_of(screen)))
 
 
 def typed_text(text: str) -> str:
