@@ -5,11 +5,19 @@ from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
-from qoqpit.kernel.places import InputUncertainError, PlaceError, TerminalNotFoundError
+from qoqpit.kernel.places import (
+    InputUncertainError,
+    PlaceError,
+    TerminalNotFoundError,
+    TerminalRepaint,
+    TerminalScreen,
+)
 
 SEND = 256
 COMMAND_WAIT = 3
 BACKSLASH = ord("\\")
+PANE_DEAD_SUBSCRIPTION = "qoqpit-pane-dead"
+PANE_DEAD_NOTICE = f"%subscription-changed {PANE_DEAD_SUBSCRIPTION} ".encode()
 
 
 def unescape(data: bytes) -> bytes:
@@ -46,6 +54,8 @@ class TmuxAttachment:
     ) -> None:
         self.readline, self.write = readline, send
         self.target = target
+        self.pane = b""
+        self.pane_dead = False
         self.screen: bytes | None = None
         self.ended = False
         self.reading, self.sending = asyncio.Lock(), asyncio.Lock()
@@ -72,6 +82,8 @@ class TmuxAttachment:
             self._block_line(self.block, line)
         elif line.startswith(b"%exit"):
             self.ended = True
+        elif line.startswith(PANE_DEAD_NOTICE) and line.endswith(b" " + self.pane + b" : 1"):
+            self.pane_dead = True
         elif line.startswith(b"%begin "):
             self.block = ControlBlock(line.removeprefix(b"%begin "))
         elif line.startswith(b"%output ") and (data := unescape(line.split(b" ", 2)[2])):
@@ -99,28 +111,52 @@ class TmuxAttachment:
             raise TmuxError(b"\n".join(lines).decode(errors="replace"))
         return lines
 
-    async def begin(self) -> None:
-        content = await self._command(f"capture-pane -p -e -t {self.target}")
+    async def _capture(self, target: str) -> tuple[bytes, bytes]:
+        content = await self._command(f"capture-pane -p -e -t {target}")
         cursor = await self._command(
-            f"display-message -p -t {self.target} '#{{cursor_x}} #{{cursor_y}}'"
+            f"display-message -p -t {target} '#{{cursor_x}} #{{cursor_y}} #{{pane_id}}'"
         )
-        x, y = (int(number) for number in cursor[0].split())
-        self.screen = b"\x1b[H\x1b[2J" + b"\r\n".join(content) + f"\x1b[{y + 1};{x + 1}H".encode()
+        column, row, pane = cursor[0].split()
+        x, y = int(column), int(row)
+        screen = b"\x1b[H\x1b[2J" + b"\r\n".join(content) + f"\x1b[{y + 1};{x + 1}H".encode()
+        return screen, pane
+
+    async def begin(self) -> None:
+        screen, self.pane = await self._capture(self.target)
+        self.screen = TerminalScreen(screen)
         self.output.clear()
+        # A single-pane subscription stops reporting that pane when its PTY closes.
+        await self._command(f"refresh-client -B '{PANE_DEAD_SUBSCRIPTION}:%*:#{{pane_dead}}'")
+
+    async def _finish_pane(self) -> None:
+        async with self.sending:
+            if self.ended:
+                return
+            try:
+                screen, _ = await self._capture(self.pane.decode())
+            except (TerminalNotFoundError, TmuxError, TimeoutError):
+                pass
+            else:
+                # tmux can omit queued control output after the pane's PTY closes.
+                self.output.append(TerminalRepaint(b"\x1b[?6l\x1b[r\x1b[0m" + screen))
+            finally:
+                self.ended = True
 
     async def read(self) -> bytes:
         if self.screen is not None:
             screen, self.screen = self.screen, None
             return screen
-        while not self.output and not self.ended:
+        while not (self.output or self.ended or self.pane_dead):
             async with self.reading:
-                if not self.output and not self.ended:
+                if not (self.output or self.ended or self.pane_dead):
                     await self._receive()
+        if not self.output and self.pane_dead and not self.ended:
+            await self._finish_pane()
         return self.output.popleft() if self.output else b""
 
     async def send(self, data: bytes) -> None:
         async with self.sending:
-            if self.ended:
+            if self.ended or self.pane_dead:
                 raise TerminalNotFoundError(self.target)
             try:
                 for start in range(0, len(data), SEND):
@@ -131,4 +167,6 @@ class TmuxAttachment:
 
     async def resize(self, width: int, height: int) -> None:
         async with self.sending:
+            if self.pane_dead:
+                raise TerminalNotFoundError(self.target)
             await self._command(f"resize-window -t {self.target} -x {width} -y {height}")

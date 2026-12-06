@@ -13,7 +13,14 @@ from qoqpit.kernel import terminals as terminals_module
 from qoqpit.kernel.api.events import Connection, Outgoing
 from qoqpit.kernel.api.table import INPUT_UNCERTAIN, INVALID_PARAMS, RpcError
 from qoqpit.kernel.core import Kernel
-from qoqpit.kernel.places import PLACES, Attachment, PlaceState, TerminalInfo
+from qoqpit.kernel.places import (
+    PLACES,
+    Attachment,
+    PlaceState,
+    TerminalInfo,
+    TerminalNotFoundError,
+    TerminalRepaint,
+)
 from qoqpit.kernel.terminal_wire import TERMINAL_EXISTS, TERMINAL_NOT_FOUND, TerminalRef
 from qoqpit.kernel.terminals import CHUNK, OUTPUT, OUTPUT_LIMIT, SCREEN_LIMIT
 from qoqpit.testing.places import CLEAR, FakePlace, FakeTerminal
@@ -190,6 +197,34 @@ async def test_watching_again_resends_the_screen_and_holds_one_attachment(
     await settle()
     assert terminal(fake).watchers == set()
     assert kernel_.terminals.watchers == {}
+
+
+@pytest.mark.parametrize(("size", "sent"), [(SCREEN_LIMIT, True), (SCREEN_LIMIT + 1, False)])
+async def test_a_final_repaint_uses_the_screen_budget_without_resetting_the_view(
+    kernel: tuple[Kernel, FakePlace], size: int, *, sent: bool
+) -> None:
+    kernel_, fake = kernel
+    watching = Connection()
+    await kernel_.terminals.watch(watching, REF)
+    await settle()
+    assert [params["screen"] for params in outputs(take_all(watching))] == [True]
+
+    terminal(fake).output(b"last streamed output")
+    repaint = TerminalRepaint(b"s" * size)
+    terminal(fake).output(repaint)
+    await settle()
+    assert kernel_.terminals.holdings()[watching][KEY] == len(b"last streamed output") + (
+        size if sent else 0
+    )
+    await kernel_.call("kernel.terminals.end", {"place": "fake", "name": "one"})
+    await settle()
+
+    frames = outputs(take_all(watching))
+    assert frames[-1]["ended"]
+    assert all(not frame["screen"] and len(data(frame)) <= CHUNK for frame in frames)
+    assert b"".join(data(frame) for frame in frames) == b"last streamed output" + (
+        repaint if sent else b""
+    )
 
 
 async def test_an_ended_terminal_ends_its_watches_and_is_published_once(
@@ -373,6 +408,9 @@ class Flaky:
         return await self.attachment.read()
 
     async def send(self, data: bytes) -> None:
+        if self.place.detached:
+            self.place.detached = False
+            raise TerminalNotFoundError("the attachment detached before receiving input")
         self.place.typed.append(data)
         if self.place.failures:
             self.place.failures -= 1
@@ -391,11 +429,14 @@ class FlakyPlace(FakePlace):
         super().__init__()
         self.typed: list[bytes] = []
         self.failures = 0
+        self.detached = False
+        self.attachments = 0
 
     def attach(self, name: str) -> AbstractAsyncContextManager[Attachment]:
         @asynccontextmanager
         async def attached() -> AsyncIterator[Attachment]:
             async with super(FlakyPlace, self).attach(name) as attachment:
+                self.attachments += 1
                 yield Flaky(self, attachment)
 
         return attached()
@@ -425,6 +466,19 @@ async def test_input_that_failed_on_the_way_is_reported_uncertain_and_never_sent
 
     assert place.typed == [b"ls", b"pwd"]
     assert bytes(place.terminals_by_name["one"].screen) == b"pwd"
+
+
+async def test_input_can_use_a_new_attachment_if_the_old_one_detached_before_writing(
+    flaky: tuple[Kernel, FlakyPlace],
+) -> None:
+    kernel, place = flaky
+    target = {"place": "fake", "name": "one"}
+    await kernel.call("kernel.terminals.send", target | {"data": "bHM="})
+    place.detached = True
+    await kernel.call("kernel.terminals.send", target | {"data": "cHdk"})
+
+    assert place.typed == [b"ls", b"pwd"]
+    assert place.attachments == 2
 
 
 async def test_a_resize_that_failed_is_made_again_on_a_new_attachment(

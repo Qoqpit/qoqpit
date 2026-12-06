@@ -110,14 +110,24 @@ def launch_files(
     return checked
 
 
+class TerminalScreen(bytes):
+    """A complete screen that replaces the preceding output."""
+
+
+class TerminalRepaint(bytes):
+    """A retained pane's final screen, drawn without resetting the terminal emulator."""
+
+
 @runtime_checkable
 class Attachment(Protocol):
     """One view of a terminal. Two attachments to a terminal show the same terminal."""
 
     async def read(self) -> bytes:
         """The next output. The first read returns the current screen: a sequence that
-        clears the screen, draws what it shows and places the cursor. Returns b"" once
-        the terminal is gone."""
+        clears the screen, draws what it shows and places the cursor. A later
+        replacement screen is marked with `TerminalScreen`. A final `TerminalRepaint`
+        draws over the current screen and keeps its history. An empty read means the
+        attachment ended."""
         ...
 
     async def send(self, data: bytes) -> None:

@@ -33,6 +33,8 @@ from qoqpit.kernel.places import (
     Place,
     PlaceUnreachableError,
     TerminalNotFoundError,
+    TerminalRepaint,
+    TerminalScreen,
     TerminalSpec,
 )
 from qoqpit.kernel.terminal_wire import (
@@ -102,37 +104,45 @@ class Watcher:
         self.output.clear()
 
     async def _pump(self) -> None:
-        gone = True
         try:
-            async with self.terminals.place(self.key[0]).attach(self.key[1]) as attachment:
-                screen = await attachment.read()
-                watching = bool(screen)
-                if watching:
-                    self._keep_screen(screen)
-                del screen
-                while watching:
-                    chunk = await attachment.read()
-                    if not chunk:
-                        break
-                    kept = self._keep_output(chunk)
-                    del chunk
-                    if not kept:
-                        return
-        except TerminalNotFoundError:
-            pass
+            place = self.terminals.place(self.key[0])
+            while await self._read_attachment(place):
+                async with asyncio.timeout(PLACE_WAIT):
+                    terminals = await place.terminals()
+                if not any(t.name == self.key[1] and t.alive for t in terminals):
+                    self.terminals.gone(self.key)
+                    break
+            else:
+                return
         except Exception as failure:  # noqa: BLE001 - the watch ends, the terminal may not have
             log.warning("watching %s:%s ended: %r", *self.key, failure)
-            gone = False
         self.ended = True
-        if gone:
-            self.terminals.gone(self.key)
         self._arm()
 
+    async def _read_attachment(self, place: Place) -> bool:
+        """Return whether the attachment ended, so the watch can check for a live terminal."""
+        try:
+            async with place.attach(self.key[1]) as attachment:
+                if not (screen := await attachment.read()):
+                    return True
+                self._keep_screen(screen)
+                del screen
+                while chunk := await attachment.read():
+                    if isinstance(chunk, TerminalScreen):
+                        self._keep_screen(chunk)
+                    elif isinstance(chunk, TerminalRepaint):
+                        self._keep_repaint(chunk)
+                    elif not self._keep_output(chunk):
+                        return False
+                    del chunk
+        except TerminalNotFoundError:
+            pass
+        return True
+
     def _keep_screen(self, screen: bytes) -> None:
-        if len(screen) > SCREEN_LIMIT:
-            self.screen_too_large = True
-        else:
-            self.screen = screen
+        self.output.clear()
+        self.screen_too_large = len(screen) > SCREEN_LIMIT
+        self.screen = None if self.screen_too_large else screen
         self._arm()
 
     def _keep_output(self, chunk: bytes) -> bool:
@@ -145,6 +155,13 @@ class Watcher:
         self._arm()
         return True
 
+    def _keep_repaint(self, screen: TerminalRepaint) -> None:
+        if len(self.output) + len(screen) <= OUTPUT_LIMIT:
+            self._keep_output(screen)
+        elif self.screen is None and not self.screen_too_large and len(screen) <= SCREEN_LIMIT:
+            self.screen = screen
+            self._arm()
+
     def _arm(self) -> None:
         if not self.armed and not self.closed:
             self.armed = True
@@ -156,7 +173,9 @@ class Watcher:
         place, name = self.key
         if self.closed:
             return None
-        if self.screen is not None or self.screen_too_large:
+        if (self.screen is not None and not isinstance(self.screen, TerminalRepaint)) or (
+            self.screen_too_large
+        ):
             message = TerminalOutput(
                 place=place,
                 name=name,
@@ -169,6 +188,9 @@ class Watcher:
             data = bytes(self.output[:CHUNK])
             del self.output[:CHUNK]
             message = TerminalOutput(place=place, name=name, data=data)
+        elif isinstance(self.screen, TerminalRepaint):
+            message = TerminalOutput(place=place, name=name, data=self.screen[:CHUNK])
+            self.screen = TerminalRepaint(self.screen[CHUNK:]) or None
         elif self.stale:
             self.start()
             return None
@@ -177,7 +199,7 @@ class Watcher:
             return notification(TerminalOutput(place=place, name=name, data=b"", ended=True))
         else:
             return None
-        if self.output or self.stale or self.ended:
+        if self.screen is not None or self.output or self.stale or self.ended:
             self._arm()
         return notification(message)
 
@@ -215,18 +237,25 @@ class Typist:
     async def do(
         self, action: Callable[[Attachment], Awaitable[None]], *, repeatable: bool
     ) -> None:
-        """Run `action` on the attachment. When it fails, the attachment is dropped; a
-        `repeatable` action, such as a resize, is run once more on a new one, while input,
-        which may have arrived in part, is reported as uncertain and never sent twice."""
+        """Run `action` on the attachment. Retry once on a new attachment if this one
+        was already detached or the action is repeatable. Unconfirmed input stays uncertain."""
         async with self.lock:
-            attachment = await self._attached()
-            try:
-                await action(attachment)
-            except OSError as failure:
-                self.close()
-                if not repeatable:
-                    raise InputUncertainError(str(failure)) from None
-                await action(await self._attached())
+            for attempt in range(2):
+                attachment = await self._attached()
+                try:
+                    await action(attachment)
+                except TerminalNotFoundError:
+                    self.close()
+                    if attempt:
+                        raise
+                except OSError as failure:
+                    self.close()
+                    if not repeatable:
+                        raise InputUncertainError(str(failure)) from None
+                    if attempt:
+                        raise
+                else:
+                    return
 
     def close(self) -> None:
         if self.task is not None:

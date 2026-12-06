@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from qoqpit.kernel.places import InputUncertainError, TerminalNotFoundError
+from qoqpit.kernel.places import InputUncertainError, TerminalNotFoundError, TerminalRepaint
 from qoqpit.kernel.tmux import TmuxAttachment, TmuxError
 
 pytestmark = pytest.mark.anyio
@@ -70,3 +70,44 @@ async def test_resize_does_not_write_to_an_attachment_that_has_ended() -> None:
     with pytest.raises(TerminalNotFoundError):
         await client.resize(81, 25)
     assert written.empty()
+
+
+async def test_a_control_client_drains_output_before_reporting_its_panes_death() -> None:
+    stream: asyncio.Queue[bytes] = asyncio.Queue()
+    written: asyncio.Queue[bytes] = asyncio.Queue()
+    client = TmuxAttachment(stream.get, written.put, "=chat:")
+    for line in (
+        b"%begin 17 10 1\n",
+        b"first screen\n",
+        b"%end 17 10 1\n",
+        b"%begin 17 11 1\n",
+        b"0 0 %1\n",
+        b"%end 17 11 1\n",
+        b"%begin 17 12 1\n",
+        b"%end 17 12 1\n",
+    ):
+        stream.put_nowait(line)
+    await client.begin()
+    assert b"first screen" in await client.read()
+    assert [written.get_nowait() for _ in range(3)][-1] == (
+        b"refresh-client -B 'qoqpit-pane-dead:%*:#{pane_dead}'\n"
+    )
+
+    for line in (
+        b"%subscription-changed qoqpit-pane-dead $0 @0 0 %2 : 1\n",
+        b"%subscription-changed qoqpit-pane-dead $0 @0 0 %1 : 0\n",
+        b"%output %1 last line\\015\\012\n",
+        b"%subscription-changed qoqpit-pane-dead $0 @0 0 %1 : 1\n",
+        b"%begin 17 13 1\n",
+        b"last line from the capture\n",
+        b"%end 17 13 1\n",
+        b"%begin 17 14 1\n",
+        b"0 1 %1\n",
+        b"%end 17 14 1\n",
+    ):
+        stream.put_nowait(line)
+    assert await client.read() == b"last line\r\n"
+    repaint = await client.read()
+    assert isinstance(repaint, TerminalRepaint)
+    assert b"last line from the capture" in bytes(repaint)
+    assert await client.read() == b""
