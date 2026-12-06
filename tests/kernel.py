@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -160,5 +160,10 @@ def wait_until_listening(kernel: Kernel) -> None:
 
 class StartKernel(Protocol):
     def __call__(
-        self, *arguments: str, data_variable: bool = True, port_variable: bool = False
+        self,
+        *arguments: str,
+        data_variable: bool = True,
+        port_variable: bool = False,
+        wait: bool = True,
+        command: Sequence[str] = (str(QOQPIT),),
     ) -> Kernel: ...

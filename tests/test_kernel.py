@@ -11,7 +11,7 @@ import pytest
 from websockets.sync.client import connect
 
 from qoqpit.kernel.voice import BRIEF
-from tests.kernel import StartKernel, free_port
+from tests.kernel import StartKernel, free_port, wait_until_listening
 
 
 def outward_address() -> str | None:
@@ -107,6 +107,34 @@ def test_data_directory_defaults_to_the_home_directory(
     assert kernel.data.is_dir()
 
 
+def test_one_kernel_can_write_a_data_folder_and_a_new_one_can_take_over(
+    start_kernel: StartKernel,
+) -> None:
+    first = start_kernel()
+    theme = {"key": "kernel.theme"}
+    assert first.call("kernel.settings.set", theme | {"value": "dark"})["result"]["value"] == "dark"
+
+    second = start_kernel(wait=False)
+    try:
+        wait_until_listening(second)
+    except RuntimeError:
+        assert second.process.wait(timeout=10) == 1
+    else:
+        value = second.call("kernel.settings.set", theme | {"value": "light"})["result"]["value"]
+        pytest.fail(f"The second kernel accepted a write to the same data folder: {value!r}")
+    refusal = second.log.read_text()
+    assert "already in use" in refusal
+    assert str(first.data) in refusal
+    assert f"PID {first.process.pid}" in refusal
+
+    assert (
+        first.call("kernel.settings.set", theme | {"value": "light"})["result"]["value"] == "light"
+    )
+    assert first.stop(signal.SIGKILL) == -signal.SIGKILL
+    restarted = start_kernel()
+    assert restarted.call("kernel.settings.get", theme)["result"]["value"] == "light"
+
+
 def test_events_reach_a_websocket_client(start_kernel: StartKernel) -> None:
     kernel = start_kernel()
     with connect(f"ws://127.0.0.1:{kernel.port}/api/v1/ws") as websocket:
@@ -153,6 +181,7 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
     start_kernel: StartKernel,
 ) -> None:
     kernel = start_kernel()
+    initial_entries = entries_under(kernel.data)
 
     listed = kernel.call("kernel.settings.list")["result"]["settings"]
     assert [(s["key"], s["value"]) for s in listed] == [
@@ -195,7 +224,7 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         "key": "kernel.nothing"
     }
     kernel.stop()
-    assert entries_under(kernel.data) == set()
+    assert entries_under(kernel.data) == initial_entries
 
 
 def test_the_kernel_log_holds_no_websocket_message(start_kernel: StartKernel) -> None:

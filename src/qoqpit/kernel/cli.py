@@ -11,6 +11,8 @@ from importlib.metadata import version
 from qoqpit.kernel.api.schema import openrpc
 from qoqpit.kernel.core import NAME, Kernel
 from qoqpit.kernel.data import data_dir
+from qoqpit.kernel.data_format import DataFormatError
+from qoqpit.kernel.data_lock import DataFolderInUseError
 from qoqpit.kernel.server import serve
 
 PORT_VARIABLE = "QOQPIT_PORT"
@@ -63,5 +65,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             port = _port(from_environment) if from_environment else DEFAULT_PORT
         except argparse.ArgumentTypeError as error:
             parser.error(f"{PORT_VARIABLE}: {error}")
-    serve(port, data_dir())
+    try:
+        serve(port, data_dir())
+    except (DataFolderInUseError, DataFormatError) as error:
+        sys.stderr.write(f"{error}\n")
+        return 1
     return 0

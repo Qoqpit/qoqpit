@@ -2,7 +2,7 @@ import os
 import shlex
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
@@ -18,7 +18,13 @@ from tests.kernel import QOQPIT, Kernel, StartKernel, free_port, wait_until_list
 def start_kernel(tmp_path: Path, tmp_path_factory: pytest.TempPathFactory) -> Iterator[StartKernel]:
     started: list[Kernel] = []
 
-    def start(*arguments: str, data_variable: bool = True, port_variable: bool = False) -> Kernel:
+    def start(
+        *arguments: str,
+        data_variable: bool = True,
+        port_variable: bool = False,
+        wait: bool = True,
+        command: Sequence[str] = (str(QOQPIT),),
+    ) -> Kernel:
         home, work = tmp_path / "home", tmp_path / "work"
         home.mkdir(exist_ok=True)
         work.mkdir(exist_ok=True)
@@ -37,7 +43,7 @@ def start_kernel(tmp_path: Path, tmp_path_factory: pytest.TempPathFactory) -> It
         log = tmp_path_factory.mktemp("log") / "kernel.log"
         with log.open("wb") as output:
             process = subprocess.Popen(
-                [str(QOQPIT), "serve", *arguments],
+                [*command, "serve", *arguments],
                 cwd=work,
                 env=environment,
                 stdout=output,
@@ -45,7 +51,8 @@ def start_kernel(tmp_path: Path, tmp_path_factory: pytest.TempPathFactory) -> It
             )
         kernel = Kernel(process, port, home, data, log)
         started.append(kernel)
-        wait_until_listening(kernel)
+        if wait:
+            wait_until_listening(kernel)
         return kernel
 
     yield start
