@@ -35,7 +35,7 @@ def remote_computer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
 class OnaStandIn:
     data: Path
     config: Path
-    computer: Computer
+    computer: Computer | None
     kernel: Kernel
     provider: LifecycleProvider
 
@@ -64,6 +64,7 @@ class OnaStandIn:
         await self.provider.refresh()  # type: ignore[attr-defined]  # drive the stand-in's poll
 
     def reboot(self) -> None:
+        assert self.computer is not None
         if pid := self.computer.tmux("display-message", "-p", "#{pid}"):
             with suppress(ProcessLookupError):
                 os.kill(int(pid), signal.SIGTERM)
@@ -72,7 +73,7 @@ class OnaStandIn:
 @asynccontextmanager
 async def configured(
     folder: Path,
-    computer: Computer,
+    computer: Computer | None,
     monkeypatch: pytest.MonkeyPatch,
     *,
     running: int = 0,
@@ -81,10 +82,13 @@ async def configured(
     await anyio.Path(folder).mkdir()
     config = folder / "dedicated.json"
     config.write_text(json.dumps({"id": "test-user", "host": "https://test.invalid"}))
-    (folder / "inventory.json").write_text(json.dumps({"phase": "RUNNING", "own": OWN}))
+    (folder / "inventory.json").write_text(
+        json.dumps({"phase": "RUNNING", "own": OWN, "stdio": computer is None})
+    )
+    cli = Path(__file__).with_name("ona_cli.py")
     script(
         folder / "ona",
-        f'exec {shlex.join([sys.executable, str(Path(__file__).with_name("ona_cli.py"))])} "$@"',
+        f'exec {shlex.join([sys.executable, str(cli)])} "$@"',
     )
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("ONA_ENVIRONMENT_ID", OWN)

@@ -91,6 +91,7 @@ from qoqpit.kernel.plugins import Plugin
 from qoqpit.kernel.prices import Rates
 from qoqpit.kernel.screens import SCREENS, Screen
 from qoqpit.kernel.settings import Setting
+from qoqpit.kernel.ssh_bootstrap import SshPreparation
 from qoqpit.kernel.ssh_place import SSH_OPTIONS, SshEndpoint, SshPlace, ssh_identity, ssh_worker
 from qoqpit.kernel.terminal_typing import (
     DraftUnconfirmedError,
@@ -183,6 +184,7 @@ __all__ = [
     "SourceLaunch",
     "SshEndpoint",
     "SshPlace",
+    "SshPreparation",
     "TerminalExistsError",
     "TerminalInfo",
     "TerminalInputSession",

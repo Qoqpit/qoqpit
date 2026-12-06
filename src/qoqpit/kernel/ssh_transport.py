@@ -3,7 +3,7 @@
 import asyncio
 import base64
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from itertools import count
@@ -60,6 +60,7 @@ class Transport:
         self.stderr = asyncio.create_task(self._errors(process.stderr))
         self.ready: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self.pending = {0: self.ready}
+        self.on_preparing: Callable[[], None] | None = None
         self.ids = count(1)
         self.failure: str | None = None
         self.failed = asyncio.Event()
@@ -90,6 +91,10 @@ class Transport:
             while line := await self.stdout.readline():
                 id, kind, value = json.loads(line)
                 self.last_reply = clock()
+                if id == 0 and kind == "preparing" and self.on_preparing is not None:
+                    if self.pending.get(0) is self.ready and not self.ready.done():
+                        self.on_preparing()
+                    continue
                 if (future := self.pending.pop(id, None)) is not None and not future.done():
                     if kind == "ok":
                         future.set_result(value)

@@ -84,6 +84,7 @@ async def test_manual_installer_stops_at_the_noninteractive_privilege_boundary(
 ) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
+    (bin_dir / "env").symlink_to("/usr/bin/env")
     trace, ready = tmp_path / "packages", tmp_path / "ready"
     script(bin_dir / "id", "echo 1000")
     for program in ("python3", "tmux"):

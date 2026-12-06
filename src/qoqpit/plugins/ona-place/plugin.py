@@ -3,7 +3,7 @@
 import asyncio
 import re
 import runpy
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -24,9 +24,11 @@ from qoqpit.plugin_api import (
     PlaceState,
     PlaceUnreachableError,
     Plugin,
+    PluginStore,
     ProviderInfo,
     SshEndpoint,
     SshPlace,
+    SshPreparation,
     ssh_worker,
 )
 
@@ -36,22 +38,31 @@ Configure = Callable[
 configuration = runpy.run_path(str(Path(__file__).with_name("configure.py")))
 configure = cast("Configure", configuration["configure"])
 ID = cast("str", configuration["ID"])
+create_arguments = cast(
+    "Callable[[Mapping[str, object]], list[str]]", configuration["create_arguments"]
+)
 refusals = runpy.run_path(str(Path(__file__).with_name("create_refusal.py")))
 create_refusal = cast("Callable[[Path, str, int], LifecycleError]", refusals["create_refusal"])
 limit_error = cast("Callable[[str, int, int], LifecycleError]", refusals["limit_error"])
+created = runpy.run_path(str(Path(__file__).with_name("created.py")))
+accepted_id = cast("Callable[[str, str], str]", created["accepted_id"])
+keep_created = cast(
+    "Callable[[PluginStore, tuple[str, str, str], str], Awaitable[None]]", created["keep_created"]
+)
+has_proof = cast(
+    "Callable[[PluginStore, tuple[str, str, str], str], Awaitable[bool]]", created["has_proof"]
+)
+prepare = cast(
+    "Callable[[Callable[[str], None]], SshPreparation]",
+    runpy.run_path(str(Path(__file__).with_name("prepare.py")))["preparation"],
+)
+read_phase = cast(
+    "Callable[[str, str, list[str]], Phase]",
+    runpy.run_path(str(Path(__file__).with_name("phase.py")))["phase"],
+)
 POLL = 10
 CLI_TIMEOUT = 30
 SETTLE = timedelta(minutes=2)
-PHASES: dict[str, Phase] = {
-    "CREATING": "starting",
-    "STARTING": "starting",
-    "RUNNING": "running",
-    "UPDATING": "running",
-    "STOPPING": "stopping",
-    "STOPPED": "stopped",
-    "DELETING": "deleting",
-    "DELETED": "gone",
-}
 GOALS = {"start": "RUNNING", "stop": "STOPPED", "delete": "DELETED"}
 REQUESTED: dict[Action, Phase] = {"start": "starting", "stop": "stopping", "delete": "deleting"}
 
@@ -102,32 +113,7 @@ class Environment(OnaModel):
         return self.spec.desired.removeprefix("ENVIRONMENT_PHASE_")
 
     def phase(self) -> Phase:
-        if self.desired == "DELETED" and self.observed != "DELETED":
-            return "deleting"
-        if self.desired == "STOPPED" and self.observed in (
-            "CREATING",
-            "STARTING",
-            "RUNNING",
-            "UPDATING",
-        ):
-            return "stopping"
-        if self.desired == "RUNNING" and self.observed == "STOPPED" and not self.status.failure:
-            return "starting"
-        if self.observed not in PHASES:
-            raise LifecycleError("Ona returned an unknown environment phase")
-        return PHASES[self.observed]
-
-
-class Options(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    source: str = Field(default="", pattern=rf"^(https://[^\s]+|{ID})?$")
-    class_id: str = Field(default="", alias="classId", pattern=r"^[a-zA-Z0-9_-]*$")
-
-    def arguments(self) -> list[str]:
-        return [
-            self.source or "from-scratch",
-            *([f"--class-id={self.class_id}"] if self.class_id else []),
-        ]
+        return read_phase(self.desired, self.observed, self.status.failure)
 
 
 class OnaCommandError(LifecycleError):
@@ -143,19 +129,6 @@ class OnaCommandError(LifecycleError):
             stderr,
             re.IGNORECASE | re.DOTALL,
         )
-
-
-def accepted_id(output: str) -> str:
-    ids: set[str] = set(
-        re.findall(rf"(?i)(?:environment(?:[_ ]?id)?[\s:=\"']+|/details/)({ID})\b", output)
-    )
-    ids.update(re.findall(rf"(?im)^\s*({ID})\s*$", output))
-    if len(ids) != 1:
-        raise LifecycleError(
-            "Ona did not return one environment ID. Check the Ona inventory before retrying.",
-            cliExitStatus=0,
-        )
-    return ids.pop().lower()
 
 
 @dataclass(frozen=True)
@@ -268,6 +241,7 @@ class Machine(SshPlace):
             connect_timeout=20.0,
         )
         self.pending: Pending | None = None
+        self.preparation_failure: str | None = None
         self.seen = False
         self.observed = "CREATING"
         super().__init__(endpoint, provider.worker, provider.plugin.place_changed)
@@ -285,6 +259,28 @@ class Machine(SshPlace):
             raise PlaceUnreachableError(f"the machine is {self.machine.phase}")
         if self.provider.failure:
             raise PlaceUnreachableError(self.provider.failure)
+        if self.preparation_failure is not None:
+            raise PlaceUnreachableError(self.preparation_failure)
+
+    async def prepare_connection(self) -> SshPreparation | None:
+        provider = self.provider
+        if self.machine.protected or provider.account is None:
+            return None
+        account = provider.account.key
+        if not await has_proof(provider.plugin.store, account, self.environment_id):
+            return None
+        with suppress(LifecycleError):
+            if (await provider.cli.identity()).key == account:
+                return prepare(self.refuse_preparation)
+        return None
+
+    def refuse_preparation(self, reason: str) -> None:
+        self.preparation_failure = reason
+
+    def allow_preparation(self) -> None:
+        if self.preparation_failure is not None:
+            self.preparation_failure = None
+            self.failed_until = 0.0
 
     async def state(self) -> PlaceState:
         try:
@@ -414,17 +410,12 @@ class Provider:
                 await machine.update("gone", datetime.now(UTC))
 
     async def create(self, description: MachineDescription) -> Machine:
-        try:
-            options = Options.model_validate(description.options)
-        except ValidationError:
-            raise LifecycleError(
-                "Ona accepts source (HTTPS URL or project ID) and classId"
-            ) from None
+        options = create_arguments(description.options)
         async with self.lock:
             await self.refresh()
             self.limits.check(list(self.machines.values()), creating=True)
             name_option = f"--name={description.name}"
-            args = ("environment", "create", *options.arguments(), name_option, "--dont-wait")
+            args = ("environment", "create", *options, name_option, "--dont-wait")
             with anyio.CancelScope(shield=True):
                 try:
                     output = await self.cli.run(args, "create the environment", logs=True)
@@ -432,7 +423,9 @@ class Provider:
                     error.details.setdefault("cliExitStatus", None)
                     self.limits.remember(error)
                     raise
-                id = accepted_id(output)
+                id = accepted_id(output, ID)
+                if self.account is not None:
+                    await keep_created(self.plugin.store, self.account.key, id)
                 moment = datetime.now(UTC)
                 machine = self.add(id, description.name, "starting", moment)
                 machine.pending = Pending("start", moment)
@@ -465,6 +458,7 @@ class Provider:
                 moment = datetime.now(UTC)
                 machine.pending = Pending(action, moment)
                 await machine.update(REQUESTED[action], moment)
+                machine.allow_preparation()
 
     async def watch(self) -> None:
         while True:

@@ -93,6 +93,7 @@ PAGE_FILES = (
     "app.js",
     "api.js",
     "sidebar.js",
+    "session-preparation.js",
     "main-area.js",
     "chat.css",
     "chat.js",

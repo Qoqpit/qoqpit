@@ -2,9 +2,7 @@
 
 import asyncio
 import base64
-import json
 import re
-import shlex
 from collections.abc import (
     AsyncGenerator,
     AsyncIterator,
@@ -15,7 +13,6 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
-from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -23,6 +20,7 @@ from uuid import uuid4
 
 import anyio
 
+from qoqpit.kernel import ssh_bootstrap
 from qoqpit.kernel.data import KeptFiles
 from qoqpit.kernel.file_lines import FileLine, LineBuffer, line_bytes
 from qoqpit.kernel.places import (
@@ -35,11 +33,13 @@ from qoqpit.kernel.places import (
     TerminalSpec,
     launch_files,
 )
+from qoqpit.kernel.ssh_bootstrap import SshPreparation, start_worker
 from qoqpit.kernel.ssh_transport import Control, Transport
 from qoqpit.kernel.tmux import TmuxAttachment
 from qoqpit.kernel.tmux_shared import SharedTmux
 
-CONNECT = 4
+CONNECT = ssh_bootstrap.CONNECT
+SshEndpoint = ssh_bootstrap.SshEndpoint
 RETRY = 0.5
 MAX_RETRY = 60.0
 HEALTHY_FOR = 60.0
@@ -70,24 +70,6 @@ SSH_OPTIONS = (
     "-oServerAliveCountMax=3",
     "-oLogLevel=ERROR",
 )
-BOOT = (
-    "import sys\n"
-    "if sys.version_info < (3, 11):\n"
-    "    sys.exit('Python 3.11 or later is required on the SSH computer')\n"
-    "exec(compile(bytes.fromhex(sys.stdin.buffer.readline().decode()), 'ssh_place.py', 'exec'))\n"
-)
-
-
-@dataclass(frozen=True)
-class SshEndpoint:
-    id: str
-    name: str
-    key: str
-    command: Sequence[str]
-    folder: str | None = None
-    environment: Mapping[str, str] | None = None
-    private_errors: bool = False
-    connect_timeout: float = CONNECT
 
 
 class SshPlace:
@@ -113,6 +95,7 @@ class SshPlace:
         self._users = 0
         self._activity = asyncio.Event()
         self._idle_closing = False
+        self._preparing: PlaceState | None = None
         self._known: dict[str, TerminalInfo] = {}
         self.terminal_clients = SharedTmux(self, self._open_control)
 
@@ -132,39 +115,32 @@ class SshPlace:
         if self.closed:
             raise PlaceUnreachableError("the SSH place is closed")
 
+    async def prepare_connection(self) -> SshPreparation | None:
+        """An eligible provider can prepare the machine before the worker starts."""
+        return None
+
+    def _begin_preparing(self, reason: str) -> None:
+        self._preparing = PlaceState(reachable=False, reason=reason)
+        self._report(self._preparing)
+
     async def _open(self) -> Transport:
-        python = shlex.join(
-            ["python3", "-I", "-u", "-X", "utf8", "-c", BOOT, self.root, self.endpoint.folder or ""]
-        )
-        missing = "python3 is not installed on the SSH computer"
-        refusal = (
-            shlex.join(["printf", "%s\\n", json.dumps([0, "unreachable", missing])])
-            if self.endpoint.private_errors
-            else f"echo {shlex.quote(missing)} >&2"
-        )
-        command = f"command -v python3 >/dev/null || {{ {refusal}; exit 127; }}; exec {python}"
+        preparation = await self.prepare_connection()
+        self._check_open()
+        previous = self.health
         try:
-            transport = await Transport.open(
-                (*self.endpoint.command, "sh", "-c", shlex.quote(command)),
-                self.endpoint.environment,
-                private_errors=self.endpoint.private_errors,
+            return await start_worker(
+                self.endpoint, self.root, self.worker, preparation, self._begin_preparing
             )
-        except FileNotFoundError as error:
-            raise PlaceUnreachableError(
-                "the SSH client is not available on the kernel computer"
-            ) from error
-        try:
-            transport.stdin.write(self.worker)
-            async with asyncio.timeout(self.endpoint.connect_timeout):
-                await transport.ready
-        except BaseException as error:
-            with anyio.CancelScope(shield=True):
-                await transport.close()
-            if isinstance(error, TimeoutError):
-                reason = "the SSH computer timed out during connection"
-                raise PlaceUnreachableError(reason) from error
+        except PlaceUnreachableError as error:
+            if preparation is not None:
+                preparation.refused(str(error))
             raise
-        return transport
+        except BaseException:
+            if self._preparing is not None:
+                self._report(previous)
+            raise
+        finally:
+            self._preparing = None
 
     async def connect(self) -> Transport:
         async with self.lock:
@@ -284,6 +260,8 @@ class SshPlace:
         return PlaceState(reachable=True), [self._known[name] for name in sorted(self._known)]
 
     def _reconnecting(self) -> PlaceState:
+        if self._preparing is not None:
+            return self._preparing
         reason = f"reconnecting to the SSH computer ({self.health.reason})"
         return PlaceState(reachable=False, reason=reason)
 

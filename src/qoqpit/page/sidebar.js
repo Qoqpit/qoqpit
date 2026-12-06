@@ -4,6 +4,7 @@
 
 import { Submissions, pageStorage } from './api.js';
 import { icon } from './icons.js';
+import { SessionPreparation } from './session-preparation.js';
 
 export const TOPICS = ['kernel.sessions.changed', 'kernel.sessions.removed'];
 const CHOSEN = 'qoqpit.session';
@@ -267,6 +268,7 @@ export class Sidebar {
     const dialog = document.getElementById('create-dialog');
     const form = dialog.querySelector('form');
     const button = this.root.querySelector('#new-session');
+    this.preparation = new SessionPreparation(this.kernel, form.querySelector('.creation-progress'));
     button.append(icon('plus'));
     button.addEventListener('click', () => this.openCreating(dialog, form));
     form.querySelector('.cancel').addEventListener('click', () => dialog.close());
@@ -280,7 +282,7 @@ export class Sidebar {
     const readWorkspace = () => {
       clearTimeout(this.workspaceTimer);
       this.workspaceReading = null;
-      this.workspaceTimer = setTimeout(() => this.loadWorkspace(form), 200);
+      this.workspaceTimer = setTimeout(() => this.loadWorkspace(dialog, form), 200);
     };
     form.elements.folder.addEventListener('input', readWorkspace);
     form.elements.place.addEventListener('change', readWorkspace);
@@ -288,11 +290,19 @@ export class Sidebar {
     dialog.addEventListener('close', () => clearTimeout(this.workspaceTimer));
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      if (this.submissions.active(START)) return;
-      clearTimeout(this.workspaceTimer);
-      const opening = this.opening;
-      const retry = this.submissions.pending(START) !== null;
-      const values = retry ? null : Object.fromEntries(new FormData(form));
+      await this.createSession(dialog, form);
+    });
+  }
+
+  async createSession(dialog, form) {
+    if (this.submissions.active(START)) return;
+    clearTimeout(this.workspaceTimer);
+    const opening = this.opening;
+    const pending = this.submissions.pending(START);
+    const values = pending === null ? Object.fromEntries(new FormData(form)) : null;
+    const current = this.preparation.watch('start', dialog, (pending ?? values).place);
+    showError(form, null);
+    try {
       await this.submit(dialog, form, async () => {
         if (values !== null && !this.workspaceChosen) {
           values.workspace = await this.workspaceFor(values) ? 'worktree' : 'folder';
@@ -300,8 +310,14 @@ export class Sidebar {
         if (!dialog.open || opening !== this.opening) return null;
         return this.submissions.run(START, START, values === null ? null : newSession(values));
       }, (session) => { if (session) this.choose(session.id); });
+    } finally {
+      this.preparation.done('start', current);
       this.drawCreating(form);
-    });
+    }
+  }
+
+  checkCreating() {
+    return this.preparation.check();
   }
 
   async openCreating(dialog, form) {
@@ -311,6 +327,7 @@ export class Sidebar {
     this.workspaceChosen = false;
     this.workspaceReading = null;
     form.elements.workspace.value = 'folder';
+    this.preparation.reset();
     fill(form.elements.harness, (this.harnesses ?? []).map((h) => ({ value: h.id, label: h.name })));
     fill(select, placeChoices(this.places ?? []));
     const pending = this.submissions.pending(START);
@@ -328,17 +345,26 @@ export class Sidebar {
     fill(select, choices);
     if (choices.some((choice) => choice.value === current && !choice.disabled)) select.value = current;
     if (select.value !== current) this.loadModels(form);
-    this.loadWorkspace(form);
+    this.loadWorkspace(dialog, form);
   }
 
-  async loadWorkspace(form) {
+  async loadWorkspace(dialog, form) {
     const { workspace, place, folder } = form.elements;
     if (this.workspaceChosen) return;
+    if (!place.value || !folder.value.trim()) {
+      workspace.value = 'folder';
+      return;
+    }
     const request = this.workspaceFor({ place: place.value, folder: folder.value });
     const reading = this.workspaceReading;
-    const worktree = await request;
-    if (!this.workspaceChosen && this.workspaceReading === reading) {
-      workspace.value = worktree ? 'worktree' : 'folder';
+    const current = this.preparation.watch('workspace', dialog, place.value);
+    try {
+      const worktree = await request;
+      if (!this.workspaceChosen && this.workspaceReading === reading) {
+        workspace.value = worktree ? 'worktree' : 'folder';
+      }
+    } finally {
+      this.preparation.done('workspace', current);
     }
   }
 

@@ -1,12 +1,14 @@
 """Operator-run Ona smoke with disposable host preparation and a synthetic terminal."""
 
 import os
+import runpy
 import shlex
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from subprocess import CompletedProcess
 from time import monotonic
+from typing import cast
 
 import anyio
 
@@ -14,6 +16,7 @@ from qoqpit.kernel.api.table import REFUSED, RpcError
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES, Usage
 from qoqpit.kernel.places import Place
+from qoqpit.kernel.plugins import BUILT_IN
 from qoqpit.testing.fake_harness import Ends, FakeHarness, Says
 from scripts.check_ona_place import (
     CheckError,
@@ -37,33 +40,15 @@ PREPARATION_ERRORS = {
     77: "The disposable does not grant noninteractive package installation.",
     78: "The disposable still needs Python 3.11 or later and tmux after preparation.",
 }
-INSTALL = r"""
-ready() {
-    python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' >/dev/null 2>&1 &&
-        tmux -V >/dev/null 2>&1
-}
-as_root() {
-    if [ "$uid" -eq 0 ]; then "$@"; else sudo -n "$@"; fi
-}
-if ! ready; then
-    uid=$(id -u) || exit 77
-    if [ "$uid" -ne 0 ] && ! sudo -n true >/dev/null 2>&1; then exit 77; fi
-    if command -v apt-get >/dev/null; then
-        export DEBIAN_FRONTEND=noninteractive
-        { as_root apt-get update &&
-          as_root apt-get -y --no-install-recommends install python3 tmux; } >/dev/null 2>&1 ||
-          exit 70
-    elif command -v apk >/dev/null; then
-        as_root apk add --no-cache python3 tmux >/dev/null 2>&1 || exit 70
-    elif command -v dnf >/dev/null; then
-        as_root dnf -y install python3 tmux >/dev/null 2>&1 || exit 70
-    else
-        exit 69
-    fi
-fi
-ready || exit 78
+installation = runpy.run_path(str(BUILT_IN / "ona-place" / "prepare.py"))
+INSTALL = (
+    cast("str", installation["INSTALL"])
+    + r"""
+qoqpit_installing() { :; }
+qoqpit_prepare_packages || exit "$?"
 printf '%s\n' QOQPIT_PREREQUISITES_READY
 """
+)
 MESSAGE = "Synthetic conversation before the Ona stop."
 
 

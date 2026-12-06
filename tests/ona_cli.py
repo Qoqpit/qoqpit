@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import sys
 from pathlib import Path
@@ -73,6 +74,9 @@ def operation(folder: Path, state: dict[str, Any], args: list[str]) -> None:
 
 
 def connect(folder: Path, state: dict[str, Any], id: str, options: list[str]) -> None:
+    if state.get("stdio"):
+        connect_stdio(folder, state, id, options)
+        return
     if id != NEW or state["phase"] != "RUNNING" or state.get("sshUnavailable"):
         sys.exit("SSH is not ready")
     if any("qoqpit-ona-native-" in arg for arg in options):
@@ -85,6 +89,18 @@ def connect(folder: Path, state: dict[str, Any], id: str, options: list[str]) ->
     if ssh is None:
         sys.exit("test SSH client is unavailable")
     os.execv(ssh, [ssh, *command[:-3], "--", "qoqpit-test", *command[-3:]])  # noqa: S606 fixed loopback test command
+
+
+def connect_stdio(folder: Path, state: dict[str, Any], id: str, options: list[str]) -> None:
+    if id not in {NEW, state["own"]} or (id != state["own"] and state["phase"] != "RUNNING"):
+        sys.exit("SSH is not ready")
+    shell, option, argument = options[-3:]
+    assert (shell, option) == ("sh", "-c")
+    [remote_command] = shlex.split(argument)
+    home = folder / "machine"
+    environment = {"HOME": str(home), "PATH": str(home / "bin"), "LANG": "C.UTF-8"}
+    os.chdir(home)
+    os.execve("/bin/sh", ["sh", "-c", remote_command], environment)  # noqa: S606 - private fixture shell
 
 
 def manual_preparation(folder: Path, state: dict[str, Any], command: str) -> None:
@@ -128,7 +144,7 @@ def main(argv: list[str]) -> None:
         args = args[2:]
     if args == ["whoami", "-o", "json"]:
         sys.stdout.write(
-            json.dumps([identity | {"name": "Qoqpit test", "org": "Test", "organizationId": "org"}])
+            json.dumps([{"name": "Qoqpit test", "org": "Test", "organizationId": "org"} | identity])
             + "\n"
         )
     elif args[0] == "environment":

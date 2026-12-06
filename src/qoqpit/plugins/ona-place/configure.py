@@ -2,9 +2,12 @@
 
 import os
 import re
+from collections.abc import Mapping
 from pathlib import Path
 
-from qoqpit.plugin_api import Plugin, Setting
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from qoqpit.plugin_api import LifecycleError, Plugin, Setting
 
 ID = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
 CONFIG = Setting(
@@ -45,6 +48,23 @@ TOTAL_LIMIT = Setting(
     "Zero uses Ona's reported limit.",
     minimum=0,
 )
+
+
+class Options(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source: str = Field(default="", pattern=rf"^(https://[^\s]+|{ID})?$")
+    class_id: str = Field(default="", alias="classId", pattern=r"^[a-zA-Z0-9_-]*$")
+
+
+def create_arguments(raw: Mapping[str, object]) -> list[str]:
+    try:
+        options = Options.model_validate(raw)
+    except ValidationError:
+        raise LifecycleError("Ona accepts source (HTTPS URL or project ID) and classId") from None
+    return [
+        options.source or "from-scratch",
+        *([f"--class-id={options.class_id}"] if options.class_id else []),
+    ]
 
 
 def configure(

@@ -12,7 +12,7 @@ from pathlib import Path
 import anyio
 import pytest
 
-from qoqpit.kernel import ssh_place
+from qoqpit.kernel import ssh_bootstrap, ssh_place
 from qoqpit.kernel.api.events import Connection
 from qoqpit.kernel.api.rpc import answer
 from qoqpit.kernel.api.table import Caller
@@ -56,7 +56,7 @@ async def test_shutdown_joins_idle_cleanup_even_if_a_caller_is_cancelled(
             eof.set()
             await release.wait()
 
-    monkeypatch.setattr(ssh_place, "Transport", PausedReader)
+    monkeypatch.setattr(ssh_bootstrap, "Transport", PausedReader)
     monkeypatch.setattr(ssh_place, "IDLE", 0.01)
     worker = "import sys; print('[0,\"ok\",true]', flush=True); sys.stdin.buffer.read()"
     place = SshPlace(

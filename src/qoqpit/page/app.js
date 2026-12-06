@@ -109,4 +109,7 @@ kernel.onStatus((status) => {
 main.show(null);
 sidebar.draw();
 kernel.start();
-setInterval(() => host.check(), LIMITS.tick);
+setInterval(() => {
+  host.check();
+  sidebar.checkCreating();
+}, LIMITS.tick);
