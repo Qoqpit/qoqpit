@@ -16,10 +16,10 @@ from qoqpit.kernel.input_confirmation import FileBoundary, WaitingInput
 from qoqpit.kernel.message_records import message_launch
 from qoqpit.kernel.places import InputUncertainError
 from qoqpit.kernel.tmux import TmuxAttachment
-from tests.claude_stand_in import DRAFT_FIXTURE
+from tests.claude_stand_in import DRAFT_FIXTURE, HOLD_FIRST_REDRAW
 from tests.messages import reached
 from tests.places import own_tmux
-from tests.test_codex_local import call, chat
+from tests.test_codex_local import call, chat, state
 from tests.test_waiting_broker import screen_contains, start, wait_for_uncertainty
 from tests.test_waiting_removal import Machine, configured_machine, programs
 
@@ -28,6 +28,11 @@ MESSAGE = "qa-restart-held-draft-001"
 OCCUPIED = "The agent's input box holds text."
 INTERRUPTED = "Your message may still be in the agent's input box."
 CLEAR = b"\x15"
+PROMPTS = {
+    "claude-code": "Fixture status",
+    "codex": "Ask Codex to do anything",
+    "copilot": "Interactive",
+}
 
 
 async def waiting_reason(machine: Machine, recipient: str, reason: str) -> dict[str, Any]:
@@ -253,6 +258,140 @@ async def test_a_waiting_person_message_rechecks_the_composer_without_a_restart(
                 ("person", text),
                 ("agent", f"Echo: {text}"),
             ]
+
+
+async def test_claude_message_waits_for_the_composer_to_redraw_after_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = "First fixture message"
+    second = "First line of the waiting message\nSecond line of the waiting message"
+    with configured_machine(tmp_path, monkeypatch, ssh=False) as prepared:
+        hold = prepared.folder / HOLD_FIRST_REDRAW
+        hold.touch()
+        async with prepared.running() as machine:
+            session = await start(machine, "claude-code", "QA recipient")
+            recipient, terminal = str(session["id"]), str(session["terminal"])
+            await call(machine.kernel, "kernel.sessions.send", id=recipient, text=first)
+            before = await chat(machine.kernel, recipient, 2, messages_only=True)
+            await state(machine.kernel, recipient, "idle")
+            with anyio.fail_after(5):
+                await screen_contains(
+                    machine.place, terminal, f"\u276f\u00a0{first}", expected=True
+                )
+
+            send = TmuxAttachment.send
+            keys_sent: list[bytes] = []
+
+            async def watch(client: TmuxAttachment, keys: bytes) -> None:
+                if client.target == f"={terminal}:":
+                    keys_sent.append(keys)
+                await send(client, keys)
+
+            monkeypatch.setattr(TmuxAttachment, "send", watch)
+            sent = await call(machine.kernel, "kernel.sessions.send", id=recipient, text=second)
+            assert sent["delivery"] == "queued"
+            waiting = await waiting_reason(machine, recipient, OCCUPIED)
+            assert waiting["id"] == sent["event"]["id"]
+            assert waiting["text"] == second
+            assert keys_sent == []
+
+            hold.unlink()
+            assert await chat(machine.kernel, recipient, 4, messages_only=True) == [
+                *before,
+                ("person", second),
+                ("agent", f"Echo: {second}"),
+            ]
+            await state(machine.kernel, recipient, "idle")
+            assert (await call(machine.kernel, "kernel.sessions.chat", id=recipient))[
+                "waiting"
+            ] == []
+            assert keys_sent == [b"\x1b[200~" + second.encode() + b"\x1b[201~", b"\r"]
+
+
+@pytest.mark.parametrize("harness", ["claude-code", "codex"])
+async def test_chat_leaves_a_draft_changed_after_the_paste_in_the_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harness: str
+) -> None:
+    text = "Send these words\nand this second line"
+    edited = "The words now in the terminal draft"
+    with configured_machine(tmp_path, monkeypatch, ssh=False) as prepared:
+        (prepared.folder / DRAFT_FIXTURE).touch()
+        async with prepared.running() as machine:
+            session = await start(machine, harness, "QA recipient")
+            recipient, terminal = str(session["id"]), str(session["terminal"])
+            with anyio.fail_after(5):
+                await screen_contains(machine.place, terminal, PROMPTS[harness], expected=True)
+            await call(machine.kernel, "kernel.sessions.send", id=recipient, text="Warm up")
+            before = await chat(machine.kernel, recipient, 2, messages_only=True)
+            await state(machine.kernel, recipient, "idle")
+            send = TmuxAttachment.send
+            keys_sent: list[bytes] = []
+
+            async def replace_paste(client: TmuxAttachment, keys: bytes) -> None:
+                if client.target == f"={terminal}:":
+                    keys_sent.append(keys)
+                if keys != b"\x1b[200~" + text.encode() + b"\x1b[201~":
+                    await send(client, keys)
+                    return
+                await send(client, b"\x1b[200~" + edited.encode() + b"\x1b[201~")
+                with anyio.fail_after(5):
+                    await screen_contains(machine.place, terminal, edited, expected=True)
+
+            monkeypatch.setattr(TmuxAttachment, "send", replace_paste)
+            with pytest.raises(RpcError) as unconfirmed:
+                await call(machine.kernel, "kernel.sessions.send", id=recipient, text=text)
+            assert unconfirmed.value.code == INPUT_UNCERTAIN
+            page = await call(machine.kernel, "kernel.sessions.chat", id=recipient)
+            [waiting] = page["waiting"]
+            assert waiting["text"] == text
+            assert waiting["uncertain"]
+            assert keys_sent == [b"\x1b[200~" + text.encode() + b"\x1b[201~"]
+            with anyio.fail_after(5):
+                await screen_contains(machine.place, terminal, edited, expected=True)
+            await terminal_client(machine, terminal, b"\r")
+            assert await chat(machine.kernel, recipient, 4, messages_only=True) == [
+                *before,
+                ("person", edited),
+                ("agent", f"Echo: {edited}"),
+            ]
+
+
+@pytest.mark.parametrize("harness", ["claude-code", "codex", "copilot"])
+async def test_long_multiline_chat_arrives_whole_at_78_columns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harness: str
+) -> None:
+    text = "\n".join(
+        f"{line:02d}: " + "Przykładowy tekst, dwa  odstępy. " * 2 + "." for line in range(34)
+    )
+    assert len(text) > 2000
+    with configured_machine(tmp_path, monkeypatch, ssh=False) as prepared:
+        (prepared.folder / DRAFT_FIXTURE).touch()
+        async with prepared.running() as machine:
+            session = await start(machine, harness, "QA recipient")
+            recipient, terminal = str(session["id"]), str(session["terminal"])
+            await call(
+                machine.kernel,
+                "kernel.terminals.resize",
+                place=machine.place.id,
+                name=terminal,
+                width=78,
+                height=44,
+            )
+            with anyio.fail_after(5):
+                await screen_contains(machine.place, terminal, PROMPTS[harness], expected=True)
+            await terminal_client(machine, terminal, CLEAR)
+            await call(machine.kernel, "kernel.sessions.send", id=recipient, text="Warm up")
+            before = await chat(machine.kernel, recipient, 2, messages_only=True)
+            await state(machine.kernel, recipient, "idle")
+            await call(machine.kernel, "kernel.sessions.send", id=recipient, text=text)
+            assert await chat(machine.kernel, recipient, 4, messages_only=True) == [
+                *before,
+                ("person", text),
+                ("agent", f"Echo: {text}"),
+            ]
+            assert (await call(machine.kernel, "kernel.sessions.chat", id=recipient))[
+                "waiting"
+            ] == []
 
 
 async def exercise_person(machine: Machine, recipient: str, terminal: str, loss: LostPaste) -> None:

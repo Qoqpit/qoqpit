@@ -29,6 +29,7 @@ from qoqpit.kernel.places import (
 from qoqpit.kernel.ssh_place import SshPlace
 from qoqpit.kernel.ssh_transport import Transport
 from qoqpit.testing.places import POLISH, read_until
+from tests.claude_stand_in import RULE as CLAUDE_RULE
 from tests.ssh_place import (
     Computer,
     GatedEnter,
@@ -44,6 +45,7 @@ from tests.ssh_place import (
 pytestmark = pytest.mark.anyio
 STAND_IN = Path(__file__).with_name("claude_stand_in.py")
 WAIT = 8
+DRAFT_END = (CLAUDE_RULE, "  Fixture status")
 
 
 @pytest.fixture
@@ -238,12 +240,12 @@ async def test_an_enter_without_tmux_confirmation_is_uncertain_and_is_not_replay
         result = await kernel.call("kernel.sessions.chat", {"id": id})
         assert [event["text"] for event in result["waiting"]] == [first, second]
         assert [event["id"] for event in result["events"]] == earlier
-        assert remote.tmux("capture-pane", "-p", "-t", f"={id}:").endswith(first)
+        await wait_for_screen_tail(remote, id, [f"\u276f\xa0{first}", *DRAFT_END], WAIT)
 
         async with place.attach(id) as view:
             if clear:
                 await view.send(b"\x15")
-                assert not remote.tmux("capture-pane", "-p", "-t", f"={id}:").endswith(first)
+                await wait_for_screen_tail(remote, id, ["\u276f\xa0", *DRAFT_END], WAIT)
                 await view.send(first.encode())
             await view.send(b"\r")
         messages = (first, first, second) if clear else (first, second)
@@ -286,7 +288,7 @@ async def test_a_deferred_enter_without_confirmation_reports_one_notice(
         assert notice["sender"] == {"kind": "kernel", "session": None}
         assert notice["text"] == INPUT_RECOVERY
         await wait_for_place(place, reachable=True)
-        assert remote.tmux("capture-pane", "-p", "-t", f"={id}:").endswith(first)
+        await wait_for_screen_tail(remote, id, [f"\u276f\xa0{first}", *DRAFT_END], WAIT)
         async with place.attach(id) as view:
             await view.send(b"\x15")
             await view.send(first.encode())

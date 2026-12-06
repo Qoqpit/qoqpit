@@ -1,0 +1,142 @@
+"""Paste and submit one terminal message without answering a dialog or sending a draft."""
+
+import math
+import re
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+
+import anyio
+
+from qoqpit.kernel.input_confirmation import InputPhaseError, WaitingInput
+from qoqpit.kernel.places import Attachment, InputUncertainError, Place, PlaceError
+
+PASTE = b"\x1b[200~", b"\x1b[201~"
+DRAFT_UNCONFIRMED = "Review or clear the unconfirmed draft in the terminal."
+CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def typed_text(text: str) -> str:
+    return CONTROL.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+
+
+def paste_keys(text: str, *, bracketed: bool = True) -> bytes:
+    data = text.encode()
+    return PASTE[0] + data + PASTE[1] if bracketed else data
+
+
+class DraftUnconfirmedError(InputUncertainError):
+    """The terminal did not show the expected draft after pasting."""
+
+
+@dataclass(frozen=True)
+class TypingText:
+    text: str
+    pause: float
+    bracketed: bool = True
+
+
+@dataclass(frozen=True)
+class TerminalTyping:
+    place: Place
+    terminal: str
+    read: Callable[[Attachment, str | None], Awaitable[str | None]]
+    timeout: float
+
+    @asynccontextmanager
+    async def composer(self, expected: str | None) -> AsyncIterator[tuple[Attachment, str | None]]:
+        """None is a dialog or unknown screen, and an empty string is an empty composer."""
+        with anyio.fail_after(self.timeout) as read:
+            async with self.place.attach(self.terminal) as client:
+                draft = await self.read(client, expected)
+                read.deadline = math.inf
+                yield client, draft
+
+    async def type(
+        self,
+        message: WaitingInput,
+        typing: TypingText,
+        prepare: Callable[[WaitingInput], Awaitable[bool]],
+        *,
+        defer: bool = False,
+    ) -> bool | None:
+        """Return None before any keys, False for a deferred Enter, or True after Enter."""
+        try:
+            async with self.composer(None) as (_, visible):
+                draft = visible
+        except (PlaceError, OSError):
+            return None
+        if draft != "":
+            if draft:
+                await message.report_draft()
+            return None
+        outcome = None
+        with anyio.CancelScope(shield=True) as writing:
+            if await prepare(message):
+                outcome = await self._paste(message, typing, writing, defer=defer)
+        return outcome
+
+    async def _paste(
+        self, message: WaitingInput, typing: TypingText, writing: anyio.CancelScope, *, defer: bool
+    ) -> bool | None:
+        pasted = False
+        outcome = None
+        try:
+            async with self.composer(None) as (writer, draft):
+                empty = None if draft is None else draft == ""
+                if not await message.before_first_key(empty=empty) or not empty:
+                    return None
+                keys = paste_keys(typing.text, bracketed=typing.bracketed)
+                await self._write(writer, keys, "paste")
+                pasted = True
+                writing.shield = False
+                await anyio.sleep(typing.pause)
+                # Read a fresh screen, then use the same writer for both parts of the input.
+                outcome = await self.submit(message, typing.text, defer=defer, writer=writer)
+        except InputUncertainError:
+            if not pasted:
+                await message.unconfirmed()
+            raise
+        except InputPhaseError:
+            raise
+        except (PlaceError, OSError):
+            if not pasted:
+                await message.before_first_key(empty=None)
+        return outcome
+
+    async def submit(
+        self,
+        message: WaitingInput,
+        expected: str,
+        *,
+        defer: bool = False,
+        writer: Attachment | None = None,
+    ) -> bool:
+        try:
+            async with self.composer(expected) as (client, draft):
+                if not message.available or (defer and draft is None):
+                    return False
+                if not draft or draft != expected:
+                    raise DraftUnconfirmedError(DRAFT_UNCONFIRMED)
+                await self._write(writer if writer is not None else client, b"\r", "Enter")
+                message.state = "accepted"
+        except InputUncertainError:
+            await message.unconfirmed()
+            raise
+        except (PlaceError, OSError) as error:
+            if message.state == "accepted":
+                return True
+            if defer:
+                return False
+            await message.unconfirmed()
+            raise DraftUnconfirmedError(DRAFT_UNCONFIRMED) from error
+        return True
+
+    @staticmethod
+    async def _write(client: Attachment, keys: bytes, action: str) -> None:
+        try:
+            await client.send(keys)
+        except InputUncertainError:
+            raise
+        except (PlaceError, OSError) as error:
+            raise InputUncertainError(f"tmux did not confirm the {action}") from error

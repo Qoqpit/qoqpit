@@ -3,13 +3,15 @@
 import pytest
 
 from qoqpit.kernel.harnesses import LaunchRequest, Running
+from qoqpit.kernel.places import InputUncertainError
 from qoqpit.testing.places import FakeAttachment
-from tests.codex import APPROVAL, BOX, CodexPlace, codex
+from tests.codex import APPROVAL, BOX, CodexPlace, codex, draft_screen
 
 pytestmark = pytest.mark.anyio
 
 SHORTCUTS = "  ← for agents · ? for shortcuts"
 WARNING = "⚠ 1 warning · f2 to view"
+LONG_ROW = "Confirm the terminal has processed the first part of this message"
 STATUS = "  fixture-model low · /fixture/work · Standard"
 MODEL_PICKER = (
     "  Select Model and Effort\r\n\r\n"
@@ -38,59 +40,82 @@ def anyio_backend() -> str:
 
 
 @pytest.mark.parametrize(
-    ("before", "after", "text", "type_enter"),
+    ("before", "after", "text", "delivery"),
     [
-        pytest.param(BOX.encode(), BOX.encode(), "One\nTwo", True, id="framed"),
+        pytest.param(
+            BOX.encode(), draft_screen("One\nTwo").encode(), "One\nTwo", "delivered", id="framed"
+        ),
         pytest.param(
             BOX.encode(),
             BOX.replace("Ask Codex to do anything", "\r\n  One\r\n  Two\r\n").encode(),
             "\nOne\nTwo\n",
-            True,
+            "delivered",
             id="framed-with-blank-edge-rows",
         ),
         pytest.param(
             unframed("Ask Codex to do anything"),
             unframed("One\nTwo", hints=False),
             "One\nTwo",
-            True,
+            "delivered",
             id="unframed",
         ),
         pytest.param(
             unframed("Ask Codex to do anything", warning=False),
             unframed("One\nTwo", hints=False, warning=False),
             "One\nTwo",
-            True,
+            "delivered",
             id="without-warning",
         ),
         pytest.param(
             unframed("Ask Codex to do anything"),
             APPROVAL.encode(),
             "One\nTwo",
-            False,
+            "queued",
             id="approval-after-paste",
         ),
         pytest.param(
             unframed("Ask Codex to do anything"),
             MODEL_PICKER,
             "One\nTwo",
-            False,
+            "queued",
             id="picker-after-paste",
         ),
         pytest.param(
             unframed("Ask Codex to do anything"),
             unframed("", hints=False, warning=False),
             "One\nTwo",
-            False,
+            "queued",
             id="empty-after-paste",
+        ),
+        pytest.param(
+            unframed("Ask Codex to do anything"),
+            unframed(LONG_ROW + "\nextraordinary", hints=False),
+            LONG_ROW + " extraordinary",
+            "delivered",
+            id="word-wrap-at-78-columns",
+        ),
+        pytest.param(
+            unframed("Ask Codex to do anything"),
+            unframed("Keep\nthis line", hints=False),
+            "Keep this line",
+            "uncertain",
+            id="new-line-where-the-word-fits",
+        ),
+        pytest.param(
+            unframed("Ask Codex to do anything"),
+            unframed("Edited\nthis line", hints=False),
+            "Keep this line",
+            "uncertain",
+            id="different-first-row",
         ),
     ],
 )
 async def test_codex_checks_the_current_composer_before_paste_and_enter(
-    monkeypatch: pytest.MonkeyPatch, before: bytes, after: bytes, text: str, *, type_enter: bool
+    monkeypatch: pytest.MonkeyPatch, before: bytes, after: bytes, text: str, delivery: str
 ) -> None:
     place, harness = CodexPlace(), codex(start=0.1)
     launch = await harness.launch(LaunchRequest("s1", "/work"), place)
-    terminal = (await place.start(launch.terminal("s1"))).name
+    terminal = (await place.start(launch.terminal("s1", width=78))).name
     place.terminals_by_name[terminal].output(before)
     keys: list[bytes] = []
 
@@ -102,8 +127,15 @@ async def test_codex_checks_the_current_composer_before_paste_and_enter(
 
     monkeypatch.setattr(FakeAttachment, "send", send)
     async with harness.open(Running("s1", launch, terminal), place) as session:
-        assert await session.send(text) == ("delivered" if type_enter else "queued")
-    assert keys == [b"\x1b[200~" + text.encode() + b"\x1b[201~", *([b"\r"] if type_enter else [])]
+        if delivery == "uncertain":
+            with pytest.raises(InputUncertainError, match="unconfirmed draft"):
+                await session.send(text)
+        else:
+            assert await session.send(text) == delivery
+    assert keys == [
+        b"\x1b[200~" + text.encode() + b"\x1b[201~",
+        *([b"\r"] if delivery == "delivered" else []),
+    ]
 
 
 @pytest.mark.parametrize(

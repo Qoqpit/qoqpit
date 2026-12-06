@@ -35,13 +35,7 @@ LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 TEXT = runpy.run_path(str(Path(__file__).with_name("text.py")))
 person_text: Callable[[str], str] = TEXT["person_text"]
 question_on: Callable[[bytes], WaitingFor | None] = TEXT["question_on"]
-guard_box: Callable[[api.Attachment, api.WaitingInput | None, float], Awaitable[bool]] = TEXT[
-    "guard_box"
-]
-start_message: Callable[
-    [api.InputConfirmation, Place, str, float, api.WaitingInput], Awaitable[bool]
-] = TEXT["start_message"]
-message_keys: Callable[[str], tuple[str, bytes]] = TEXT["message_keys"]
+composer: Callable[[api.Attachment, str | None], Awaitable[str | None]] = TEXT["composer"]
 MOVES: tuple[str, ...] = TEXT["MOVES"]
 followed: Callable[[bytes], bytes] = TEXT["followed"]
 parse: Callable[[bytes], dict[str, Any]] = TEXT["parse"]
@@ -374,48 +368,28 @@ class ClaudeSession:
             await self._look()
         return self.screen is None
 
-    async def _type(self, *keys: bytes, message: api.WaitingInput | None = None) -> bool:
-        async with self.typing, self.place.attach(self.terminal) as attachment:
-            if not await guard_box(attachment, message, self.timing.read_timeout):
-                return False
-            for index, key in enumerate(keys):
-                await anyio.sleep(self.timing.paste if index else 0)
-                if index == 0 and message is not None:
-                    started = await start_message(
-                        self.input, self.place, self.terminal, self.timing.read_timeout, message
-                    )
-                    if not started:
-                        return False
-                try:
-                    await attachment.send(key)
-                except api.PlaceError as failure:
-                    if message is not None or index:
-                        detail = "Enter" if index else "paste"
-                        reason = f"tmux did not confirm the {detail}"
-                        raise api.InputUncertainError(reason) from failure
-                    raise
-            if message is not None:
-                message.state = "accepted"
-        return True
+    async def _composer(self, client: api.Attachment, expected: str | None) -> str | None:
+        draft = await composer(client, expected)
+        return None if self.asking or self.ended else draft
 
     async def _type_message(self, message: api.WaitingInput, *, working: bool) -> bool:
-        written, keys = message_keys(message.text)
-        if self.transcript is None or not await self.input.begin(
-            self.place, self.transcript, person_text(written), self.timing.read_timeout
-        ):
-            return False
-        try:
+        text, timeout = api.typed_text(message.text), self.timing.read_timeout
+
+        async def prepare(message: api.WaitingInput) -> bool:
+            return (
+                self.transcript is not None
+                and await self.input.begin(self.place, self.transcript, person_text(text), timeout)
+                and await self.input.start_paste(message)
+            )
+
+        terminal = api.TerminalTyping(self.place, self.terminal, self._composer, timeout)
+        typing = api.TypingText(text, self.timing.paste, bracketed="\n" in text or "\t" in text)
+        async with self.typing:
             with anyio.CancelScope(shield=True):
-                typed = await self._type(keys, b"\r", message=message)
-        except api.InputUncertainError:
-            await message.unconfirmed()
-            raise
-        except api.PlaceError:
-            self.input.finish()
-            return False
+                typed = await terminal.type(message, typing, prepare)
         if not working or not typed:
             self.input.finish()
-        return typed
+        return typed is True
 
     async def _items[T](
         self, items: list[T], at: int, done: Callable[[], bool]
@@ -474,7 +448,8 @@ class ClaudeSession:
 
     async def stop(self) -> None:
         if self.history[-1].activity == "working":
-            await self._type(STOP)
+            async with self.typing, self.place.attach(self.terminal) as terminal:
+                await terminal.send(STOP)
 
     async def end(self) -> None:
         if self.ended:

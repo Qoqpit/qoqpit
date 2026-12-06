@@ -72,6 +72,13 @@ from qoqpit.kernel.prices import Rates
 from qoqpit.kernel.screens import SCREENS, Screen
 from qoqpit.kernel.settings import Setting
 from qoqpit.kernel.ssh_place import SSH_OPTIONS, SshEndpoint, SshPlace, ssh_identity, ssh_worker
+from qoqpit.kernel.terminal_typing import (
+    DraftUnconfirmedError,
+    TerminalTyping,
+    TypingText,
+    paste_keys,
+    typed_text,
+)
 from qoqpit.kernel.tmux import TmuxAttachment, TmuxError
 from qoqpit.remote.agent_text import asks
 
@@ -94,6 +101,7 @@ __all__ = [
     "CommandResult",
     "ConversationEvent",
     "Delivery",
+    "DraftUnconfirmedError",
     "EventKind",
     "FileBoundary",
     "Harness",
@@ -141,8 +149,10 @@ __all__ = [
     "TerminalInputSession",
     "TerminalNotFoundError",
     "TerminalSpec",
+    "TerminalTyping",
     "TmuxAttachment",
     "TmuxError",
+    "TypingText",
     "Usage",
     "WaitingFor",
     "WaitingInput",
@@ -150,8 +160,10 @@ __all__ = [
     "asks",
     "file_boundary",
     "launch_files",
+    "paste_keys",
     "ssh_identity",
     "ssh_worker",
     "terminal_snapshot",
+    "typed_text",
     "uncertain_input_notice",
 ]

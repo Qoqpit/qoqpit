@@ -94,9 +94,18 @@ class StandIn:
         self.working = False
         self.replies = 0
 
-    def composer(self, *above: str) -> None:
+    def composer(self, *above: str, draft: str | None = None) -> None:
+        if draft is not None and len(draft) > 1000:
+            draft = f"[Pasted Content {len(draft)} chars]"
+        rows = ["\x1b[2mAsk Codex to do anything\x1b[0m"] if draft is None else draft.split("\n")
+        first, *continued = rows
         show(
-            *above, RULE, "\u203a \x1b[2mAsk Codex to do anything\x1b[0m", RULE, "  ? for shortcuts"
+            *above,
+            RULE,
+            f"\u203a {first}",
+            *(f"  {row}" for row in continued),
+            RULE,
+            "  ? for shortcuts",
         )
 
     def write(self, kind: str, payload: dict[str, Any]) -> None:
@@ -192,7 +201,7 @@ class StandIn:
 
     def keys(self) -> Any:
         """Each message pasted and entered, and `None` for each Esc on its own."""
-        pending = b""
+        pending, draft = b"", None
         while chunk := os.read(0, 4096):
             pending += chunk
             while pending:
@@ -200,14 +209,18 @@ class StandIn:
                     if PASTE[1] not in pending:
                         break
                     text, _, pending = pending[len(PASTE[0]) :].partition(PASTE[1])
-                    yield text.decode().strip()
+                    draft = text.decode()
+                    self.composer(draft=draft)
                 elif len(pending) > 1 and PASTE[0].startswith(pending):
                     break
+                elif pending[0] in b"\r\n" and draft is not None:
+                    submitted, draft, pending = draft, None, pending[1:]
+                    yield submitted.strip()
                 elif pending.startswith(b"\x1b"):
                     pending = pending[1:]
                     yield None
                 else:
-                    pending = pending[pending.find(b"\x1b") :] if b"\x1b" in pending else b""
+                    pending = pending[1:]
 
     def run(self) -> None:
         if not (
@@ -251,6 +264,8 @@ class UnframedStandIn(StandIn):
         self.deferred: list[str] = []
 
     def composer(self, *_above: str, draft: str | None = None) -> None:
+        if draft is not None and len(draft) > 1000:
+            draft = f"[Pasted Content {len(draft)} chars]"
         prompt = "Ask Codex to do anything" if draft is None else draft
         width = max(1, os.get_terminal_size(0).columns - 3)
         prompt_rows = [

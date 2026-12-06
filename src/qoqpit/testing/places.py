@@ -16,7 +16,7 @@ The suite knows only the contract.
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -47,6 +47,7 @@ class FakeTerminal:
     info: TerminalInfo
     screen: bytearray = field(default_factory=bytearray)
     watchers: set[asyncio.Queue[bytes]] = field(default_factory=set)
+    capture: Callable[[bytes], bytes] = bytes
 
     def output(self, data: bytes) -> None:
         self.screen += data
@@ -58,7 +59,7 @@ class FakeAttachment:
     def __init__(self, terminal: FakeTerminal) -> None:
         self.terminal = terminal
         self.queue: asyncio.Queue[bytes] = asyncio.Queue()
-        self.queue.put_nowait(CLEAR + bytes(terminal.screen))
+        self.queue.put_nowait(CLEAR + terminal.capture(bytes(terminal.screen)))
 
     async def read(self) -> bytes:
         return await self.queue.get()

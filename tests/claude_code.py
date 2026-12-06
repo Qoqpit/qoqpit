@@ -35,6 +35,7 @@ CONFIGURATION = "/fake/home/.claude"
 """Claude Code's configuration folder in the fake place."""
 PASTE = (b"\x1b[200~", b"\x1b[201~")
 FAST = {"check": 0.05, "quiet": 0.3, "start": 2, "settle": 0.05, "paste": 0.01, "end": 2}
+RULE = "─" * 24
 
 
 def load(name: str) -> ModuleType:
@@ -75,6 +76,15 @@ def usage_of(usage: Usage) -> dict[str, int]:
     }
 
 
+def claude_screen(keys: bytes) -> bytes:
+    if b"Enter to confirm" in keys:
+        return keys
+    history, newline, draft = keys.rpartition(b"\r\n")
+    text = draft.replace(PASTE[0], b"").replace(PASTE[1], b"").replace(b"\x1b", b"").decode()
+    shown = text.replace("\n", "\r\n  ")
+    return history + newline + f"{RULE}\r\n\u276f {shown}\r\n{RULE}\r\n".encode()
+
+
 class ClaudeDriver:
     """Plays Claude Code: runs its events through the plugin's hook into the launch's
     state file, writes its transcript, and reads what was typed into its terminal. A
@@ -82,7 +92,9 @@ class ClaudeDriver:
 
     def __init__(self, place: FakePlace, running: Running, *, start: bool = True) -> None:
         assert running.launch.conversation is not None
+        assert running.terminal is not None
         self.place, self.running = place, running
+        place.terminals_by_name[running.terminal].capture = claude_screen
         self.conversation = running.launch.conversation
         self.transcript = transcript_of(running.launch.folder, self.conversation)
         self.working, self.seen, self.last = False, 0, ""

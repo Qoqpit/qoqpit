@@ -1,4 +1,4 @@
-"""Read Claude Code's text and build the terminal keys that give it a message."""
+"""Read Claude Code's terminal and transcript text."""
 
 import json
 import re
@@ -7,17 +7,7 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any
 
-import anyio
-
-from qoqpit.plugin_api import (
-    Attachment,
-    ConversationEvent,
-    InputConfirmation,
-    Place,
-    WaitingFor,
-    WaitingInput,
-    terminal_snapshot,
-)
+from qoqpit.plugin_api import Attachment, ConversationEvent, JoinedScreen, WaitingFor
 
 MOVES = ("SessionStart", "Kept")
 PASTED = re.compile(
@@ -38,8 +28,7 @@ INTERRUPTED = "[Request interrupted by user"
 FOOTERS = ("Enter to confirm", "Esc to cancel", "Esc to exit", "Esc to close")
 """What the last lines of the screen show while Claude Code asks a question."""
 CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
-CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
-PASTE = b"\x1b[200~", b"\x1b[201~"
+COLLAPSED = re.compile(r"\[Pasted text #\d+ \+(\d+) lines?\]")
 
 
 def person_text(text: str) -> str:
@@ -59,46 +48,35 @@ def question_on(screen: bytes) -> WaitingFor | None:
     return "permission" if any("trust" in line.lower() for line in lines[-15:]) else "question"
 
 
-def box_empty(screen: bytes) -> bool | None:
+def box_text(screen: bytes) -> str | None:
     if question_on(screen):
         return None
-    rows = [line.strip() for line in CODES.sub(b"", screen).decode(errors="replace").splitlines()]
-    borders = [at for at, row in enumerate(rows) if set(row) == {"─"}]
+    rows = CODES.sub(b"", screen).decode(errors="replace").splitlines()
+    borders = [at for at, row in enumerate(rows) if set(row.strip()) == {"─"}]
     match borders[-2:]:
-        case [top, bottom] if bottom > top + 1 and not any(rows[bottom + 5 :]):
-            prompt = rows[top + 1 : bottom]
-            if prompt[0].startswith("\u276f"):
-                return prompt[0] == "\u276f" and not any(prompt[1:])
+        case [top, bottom] if bottom > top + 1 and not "".join(rows[bottom + 5 :]).strip():
+            first, *continued = rows[top + 1 : bottom]
+            if first.lstrip().startswith("\u276f"):
+                first = first.lstrip().removeprefix("\u276f")
+                if first.startswith((" ", "\xa0")):
+                    first = first[1:]
+                return "\n".join([first, *(row.removeprefix("  ") for row in continued)])
     return None
 
 
-async def guard_box(client: Attachment, message: WaitingInput | None, limit: float) -> bool:
-    if message is None or message.changed is None:
-        return True
-    with anyio.move_on_after(limit):
-        empty = box_empty(await client.read())
-        if empty is False:
-            await message.report_draft()
-        return empty is True
-    return False
-
-
-async def start_message(
-    receipt: InputConfirmation, place: Place, terminal: str, limit: float, message: WaitingInput
-) -> bool:
-    if not await receipt.start_paste(message):
-        return False
-    if message.changed is None:
-        return True
-    screen = await terminal_snapshot(place, terminal, limit)
-    return await message.before_first_key(empty=box_empty(screen))
-
-
-def message_keys(text: str) -> tuple[str, bytes]:
-    text = CONTROL.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
-    pasted = "\n" in text or "\t" in text
-    keys = PASTE[0] + text.encode() + PASTE[1] if pasted else text.encode()
-    return text, keys
+async def composer(client: Attachment, expected: str | None) -> str | None:
+    if expected is not None and isinstance(client, JoinedScreen):
+        screen = await client.read_joined()
+    else:
+        screen = await client.read()
+    draft = box_text(screen)
+    if (
+        expected
+        and (summary := COLLAPSED.fullmatch(draft or ""))
+        and expected.count("\n") == int(summary[1])
+    ):
+        return expected
+    return draft
 
 
 def followed(record: bytes) -> bytes:

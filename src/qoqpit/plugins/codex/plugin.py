@@ -8,7 +8,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -26,11 +25,9 @@ TERMINAL = runpy.run_path(str(Path(__file__).with_name("terminal.py")))
 lines_of: Callable[[bytes], list[str]] = TERMINAL["lines_of"]
 question_on: Callable[[list[str]], WaitingFor | None] = TERMINAL["question_on"]
 read_composer: Callable[[bytes, bytes], tuple[list[str], bool]] = TERMINAL["read_composer"]
-guard_box: Callable[[bytes, list[str], api.WaitingInput], Awaitable[bool]] = TERMINAL["guard_box"]
-can_type: Callable[[Place, str, float, api.WaitingInput], Awaitable[bool]] = TERMINAL["can_type"]
-pasted: Callable[[str], bytes] = TERMINAL["pasted"]
+composer_text: Callable[[bytes, list[str], str | None], str | None] = TERMINAL["composer_text"]
+matches_wrapped: Callable[[str, str, int], bool] = TERMINAL["matches_wrapped"]
 toml_string: Callable[[str], str] = TERMINAL["toml_string"]
-typed_text: Callable[[str], str] = TERMINAL["typed_text"]
 ROLLOUT = runpy.run_path(str(Path(__file__).with_name("rollout.py")))
 FIND: str = ROLLOUT["FIND"]
 input_source: Callable[
@@ -203,33 +200,24 @@ class CodexSession:
         quiet = datetime.now(UTC) - self.heard >= timedelta(seconds=self.timing.quiet)
         return not self.started or self.screen is not None or (self.base[0] == "working" and quiet)
 
-    async def _look(
-        self,
-        keys: bytes = b"",
-        before: Callable[[], Awaitable[bool]] | None = None,
-        guard: api.WaitingInput | None = None,
-    ) -> bool:
+    async def _look(self, keys: bytes = b"") -> bool:
         lines, ready, limit = list[str](), False, self.timing.read_timeout
         with suppress(api.PlaceError), anyio.move_on_after(limit) as scope:
             async with self.place.attach(self.terminal) as attachment:
                 screen = await attachment.read()
                 lines, has_composer = read_composer(screen, keys)
-                if guard is not None or has_composer:
+                if has_composer and keys:
                     scope.deadline, scope.shield = math.inf, True
-                    if guard is not None:
-                        has_composer = await guard_box(screen, lines, guard)
-                    can_write = has_composer and (before is None or await before())
-                    if can_write and guard is not None:
-                        can_write = await can_type(self.place, self.terminal, limit, guard)
-                    if can_write:
-                        if keys:
-                            await attachment.send(keys)
-                        ready = True
+                    await attachment.send(keys)
+                ready = has_composer
+        self._screen_state(lines, ready=ready)
+        return ready
+
+    def _screen_state(self, lines: list[str], *, ready: bool) -> None:
         question = question_on(lines) if lines else self.screen
         if question != self.screen or (ready and not self.started):
             self.screen, self.started = question, self.started or ready
             self._publish(datetime.now(UTC))
-        return ready
 
     async def follow_rollout(self) -> None:
         while not self.finished:
@@ -366,10 +354,27 @@ class CodexSession:
             return False
         if opened and boundary.path is not None:
             self._use_rollout(boundary.path, earlier)
-        return self.input.mark(boundary, typed_text(text).strip())
+        return self.input.mark(boundary, api.typed_text(text).strip())
 
     async def _prepare_paste(self, message: api.WaitingInput) -> bool:
         return await self._before_paste(message.text) and await self.input.start_paste(message)
+
+    async def _composer(self, client: api.Attachment, expected: str | None) -> str | None:
+        screen = await client.read()
+        lines = lines_of(screen)
+        draft = composer_text(screen, lines, expected)
+        self._screen_state(lines, ready=draft is not None)
+        if expected is not None and draft and draft != expected and "\n" in draft:
+            terminals = await self.place.terminals()
+            width = next((info.width for info in terminals if info.name == self.terminal), 0)
+            if width and matches_wrapped(draft, expected, width):
+                return expected
+        return draft
+
+    def _terminal_typing(self) -> api.TerminalTyping:
+        return api.TerminalTyping(
+            self.place, self.terminal, self._composer, self.timing.read_timeout
+        )
 
     async def _submit_draft_later(self) -> None:
         async with self.typing:
@@ -384,15 +389,14 @@ class CodexSession:
         message = self.input.attempt
         if message is None:
             return False
+        terminal = self._terminal_typing()
         try:
-            if not await self._look(b"\r"):
+            if not await terminal.submit(message, api.typed_text(message.text), defer=True):
                 return False
         except api.InputUncertainError:
             self.drafted = False
-            await message.unconfirmed()
             raise
         self.drafted = False
-        message.state = "accepted"
         self.input.finish()
         return True
 
@@ -445,22 +449,14 @@ class CodexSession:
             if self.drafted or not await self.input.confirmed(self.place, self.timing.read_timeout):
                 return None
             working = self.history[-1].activity == "working"
-            try:
-                before = partial(self._prepare_paste, message)
-                guard = message if message.changed is not None else None
-                ready = await self._look(pasted(message.text), before, guard)
-            except api.InputUncertainError:
-                await message.unconfirmed()
-                raise
-            if not ready:
-                if message.state == "starting":
-                    await message.unconfirmed()
-                    raise api.InputUncertainError("tmux did not confirm the paste")
+            typing = api.TypingText(api.typed_text(message.text), self.timing.paste)
+            terminal = self._terminal_typing()
+            sent = await terminal.type(message, typing, self._prepare_paste, defer=True)
+            if sent is not False:
                 self.input.finish()
+            if sent is None:
                 return None
-            self.drafted = True
-            await anyio.sleep(self.timing.paste)
-            sent = await self._submit_draft()
+            self.drafted = not sent
             return "delivered" if sent and not working else "queued"
 
     async def stop(self) -> None:
@@ -478,7 +474,7 @@ class CodexSession:
                 self.place, self.timing.read_timeout
             ):
                 raise api.HarnessError("Confirm the pending input in the Codex terminal.")
-            if not self.drafted and await self._look(pasted(EXIT)):
+            if not self.drafted and await self._look(api.paste_keys(EXIT)):
                 await anyio.sleep(self.timing.paste)
                 sent = await self._look(b"\r")
             else:

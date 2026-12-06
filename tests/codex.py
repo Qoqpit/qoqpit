@@ -52,6 +52,21 @@ APPROVAL = (
 PASTED = re.compile(rb"\x1b\[200~(.*?)\x1b\[201~", re.DOTALL)
 
 
+def draft_screen(text: str) -> str:
+    rows = text.replace("\n", "\r\n  ")
+    return BOX.replace("\x1b[2mAsk Codex to do anything\x1b[0m", rows)
+
+
+def capture_codex(keys: bytes) -> bytes:
+    previous, box, tail = keys.rpartition(BOX.encode())
+    _, _, draft = tail.rpartition(b"\r\n")
+    if box and (match := PASTED.fullmatch(draft)):
+        return draft_screen(match[1].decode()).encode()
+    if box and not draft and PASTED.match(tail):
+        return previous + box
+    return keys
+
+
 def load(name: str) -> ModuleType:
     spec = importlib.util.spec_from_file_location(f"codex_{name}", FOLDER / f"{name}.py")
     assert spec is not None
@@ -131,6 +146,7 @@ class CodexDriver:
         assert running.terminal is not None
         self.place, self.running = place, running
         self.terminal = place.terminals_by_name[running.terminal]
+        self.terminal.capture = capture_codex
         resumed = running.launch.conversation
         self.thread = resumed or str(uuid4())
         earlier = [path for path in place.files if resumed and path.endswith(f"-{resumed}.jsonl")]

@@ -295,7 +295,7 @@ async def test_enter_is_held_if_the_composer_disappears_after_pasting(
         assert await session.send("Held.") == "queued"
         assert keys == [b"\x1b[200~Held.\x1b[201~"]
         terminal.screen.clear()
-        terminal.output(BOX.encode())
+        terminal.output(BOX.replace("Ask Codex to do anything", "Held.").encode())
         with anyio.fail_after(2):
             await entered.wait()
         assert keys == [b"\x1b[200~Held.\x1b[201~", b"\r"]

@@ -28,6 +28,7 @@ LOGIN_SIGNAL = "invented-claude-setup-login"
 LOGIN_FILE = ".claude/.credentials.json"
 SAVED_LOGIN = b'{"test":"remote-claude-login"}\n'
 DRAFT_FIXTURE = ".fixture-claude-composer"
+HOLD_FIRST_REDRAW = ".fixture-hold-first-redraw"
 RULE = "─" * 24
 
 
@@ -77,27 +78,38 @@ def composer(draft: str) -> None:
 
 
 def show_prompt(*status: str) -> None:
-    show(RULE, "\u276f", RULE, *status, ">")
+    rows = (RULE, "\u276f", RULE, *status, ">")
+    sys.stdout.write("".join(f"\r\n\x1b[2K{row}" for row in rows) + "\r\n\x1b[J")
+    sys.stdout.flush()
 
 
 def composer_messages() -> Iterator[str]:
     tty.setraw(0)
-    composer("")
+    dedicated = (Path.home() / DRAFT_FIXTURE).exists()
+    if dedicated:
+        composer("")
     paste, end = (mark.encode() for mark in PASTE)
     pending = b""
-    while key := os.read(0, 1):
-        if key == b"\x15":
-            pending = b""
-            composer("")
-        elif key == b"\r":
-            message, pending = pending, b""
-            yield message.replace(paste, b"").replace(end, b"").decode()
-            composer("")
-        else:
-            pending += key
-            paste_started = paste.startswith(pending) or pending.count(paste) > pending.count(end)
-            if not paste_started:
-                composer(pending.replace(paste, b"").replace(end, b"").decode(errors="replace"))
+    while chunk := os.read(0, 4096):
+        redraw = False
+        for byte in chunk:
+            if byte == 0x15:
+                pending = b""
+            elif byte == 0x0D:
+                message, pending = pending, b""
+                yield message.replace(paste, b"").replace(end, b"").decode()
+                if dedicated:
+                    composer("")
+                redraw = False
+                continue
+            else:
+                pending += bytes([byte])
+            redraw = True
+        paste_started = (pending and paste.startswith(pending)) or pending.count(
+            paste
+        ) > pending.count(end)
+        if redraw and not paste_started:
+            composer(pending.replace(paste, b"").replace(end, b"").decode(errors="replace"))
 
 
 class StandIn:
@@ -141,7 +153,7 @@ class StandIn:
             json.dumps({"pid": os.getpid(), "sessionId": self.conversation, "status": status})
         )
 
-    def answer(self, text: str, number: int) -> None:
+    def answer(self, text: str, number: int, *, show_reply: bool = False) -> None:
         self.hook("UserPromptSubmit", prompt=text)
         self.state("busy")
         self.entry("user", message={"role": "user", "content": text})
@@ -155,24 +167,20 @@ class StandIn:
         content = [{"type": "text", "text": words}]
         message = {"id": f"msg_{number}", "model": "claude-stand-in", "role": "assistant"}
         self.entry("assistant", message=message | {"content": content, "usage": usage})
+        hold = Path.home() / HOLD_FIRST_REDRAW
+        delayed = show_reply and number == 0 and hold.exists()
+        if show_reply and not delayed:
+            show_prompt(words)
         self.hook("Stop", last_assistant_message=words, stop_hook_active=False)
         self.state("idle")
-
-    def messages(self) -> Any:
-        if (Path.home() / DRAFT_FIXTURE).exists():
-            yield from composer_messages()
-            return
-        message = ""
-        for line in sys.stdin:
-            message += line
-            if PASTE[0] in message and PASTE[1] not in message:
-                continue
-            yield message.replace(PASTE[0], "").replace(PASTE[1], "").strip()
-            message = ""
+        if delayed:
+            while hold.exists():
+                time.sleep(0.01)
+            show_prompt(words)
 
     def native_queue(self) -> None:
         queued: list[str] = []
-        for number, message in enumerate(self.messages()):
+        for number, message in enumerate(composer_messages()):
             if message == "/exit":
                 return
             if message == "Hold the fixture turn":
@@ -219,12 +227,11 @@ class StandIn:
         self.status.unlink(missing_ok=True)
 
     def echo(self) -> None:
-        for number, message in enumerate(self.messages()):
+        show_reply = not (Path.home() / DRAFT_FIXTURE).exists()
+        for number, message in enumerate(composer_messages()):
             if message == "/exit":
                 break
-            self.answer(message, number)
-            if not (Path.home() / DRAFT_FIXTURE).exists():
-                show_prompt(f"Echo: {message}")
+            self.answer(message, number, show_reply=show_reply)
 
 
 if __name__ == "__main__":

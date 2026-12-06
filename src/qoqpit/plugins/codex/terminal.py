@@ -1,9 +1,10 @@
-"""Read Codex's terminal screen and build the keys that type a message."""
+"""Read Codex's terminal screen."""
 
 import json
 import re
+from unicodedata import combining, east_asian_width
 
-from qoqpit.plugin_api import Place, WaitingFor, WaitingInput, terminal_snapshot
+from qoqpit.plugin_api import WaitingFor
 
 ASKING = re.compile(r"\benter\b\W{0,3}(?:to )?(?:confirm|continue)\b", re.IGNORECASE)
 """The footer of a question on Codex's screen: `Press enter to confirm or esc to cancel`,
@@ -15,8 +16,8 @@ POSITION = re.compile(rb"(\d+);(\d+)H")
 WARNING = r"⚠ \d+ warnings? · f2 to view"
 IDLE_HINTS = re.compile(rf"(?:← for agents · )?\? for shortcuts(?: {WARNING})?")
 TEXT_INDENT = "  "
-CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
-PASTE = b"\x1b[200~", b"\x1b[201~"
+LARGE_PASTE = 1000
+COMPOSER_MARGIN = 3
 
 
 def lines_of(screen: bytes) -> list[str]:
@@ -56,19 +57,27 @@ def draft_start(rows: list[str]) -> int:
 
 
 def unframed_box_on(screen: bytes, *, entering: bool) -> bool:
+    return unframed_contents(screen, entering=entering) is not None
+
+
+def unframed_contents(screen: bytes, *, entering: bool) -> list[str] | None:
     """Match the composer at the cursor with its status and hints below it."""
     content, _, position = screen.rpartition(b"\x1b[")
     if (cursor := POSITION.fullmatch(position)) is None:
-        return False
+        return None
     row, column = (int(cell) - 1 for cell in cursor.groups())
-    rows = CODES.sub(b"", content).decode(errors="replace").split("\n")
+    rows = CODES.sub(b"", content).replace(b"\r", b"").decode(errors="replace").split("\n")
     match [line.rstrip() for line in rows]:
         case [*body, "", status, footer] if status.startswith(TEXT_INDENT) and " · " in status:
-            return unframed_prompt(body, row, column, " ".join(footer.split()), entering=entering)
-    return False
+            start = unframed_prompt(body, row, column, " ".join(footer.split()), entering=entering)
+            if start is not None:
+                return rows[start : len(body)]
+    return None
 
 
-def unframed_prompt(body: list[str], row: int, column: int, footer: str, *, entering: bool) -> bool:
+def unframed_prompt(
+    body: list[str], row: int, column: int, footer: str, *, entering: bool
+) -> int | None:
     if entering:
         # Codex hides the shortcuts while it has a draft, leaving at most the warning.
         start = draft_start(body)
@@ -77,10 +86,12 @@ def unframed_prompt(body: list[str], row: int, column: int, footer: str, *, ente
         start = len(body) - 1
         hints_match = IDLE_HINTS.fullmatch(footer) is not None
     if not (hints_match and 0 <= start <= row < len(body) and column >= len(TEXT_INDENT)):
-        return False
-    return body[start].startswith(BOX + " ") or (
+        return None
+    if body[start].startswith(BOX + " ") or (
         entering and body[start] == BOX and any(body[start + 1 :])
-    )
+    ):
+        return start
+    return None
 
 
 def read_composer(screen: bytes, keys: bytes) -> tuple[list[str], bool]:
@@ -105,24 +116,63 @@ def box_empty(screen: bytes, lines: list[str]) -> bool | None:
     return None
 
 
-async def guard_box(screen: bytes, lines: list[str], message: WaitingInput) -> bool:
+def composer_text(screen: bytes, lines: list[str], expected: str | None) -> str | None:
     empty = box_empty(screen, lines)
-    if empty is False:
-        await message.report_draft()
-    return empty is True
+    if empty is None:
+        return None
+    if empty:
+        return ""
+    rows = CODES.sub(b"", screen).replace(b"\r", b"").decode(errors="replace").splitlines()
+    borders = [at for at, row in enumerate(rows) if set(row.strip()) == {RULE}]
+    if framed_contents(lines):
+        top, bottom = borders[-2:]
+        draft = rows[top + 1 : bottom]
+    else:
+        draft = unframed_contents(screen, entering=True) or []
+    if not draft:
+        return None
+    first, *continued = draft
+    text = "\n".join(
+        [
+            first.removeprefix(BOX).removeprefix(" "),
+            *(row.removeprefix(TEXT_INDENT) for row in continued),
+        ]
+    )
+    if (
+        expected is not None
+        and len(expected) > LARGE_PASTE
+        and text == f"[Pasted Content {len(expected)} chars]"
+    ):
+        return expected
+    return text
 
 
-async def can_type(place: Place, terminal: str, limit: float, message: WaitingInput) -> bool:
-    screen = await terminal_snapshot(place, terminal, limit)
-    return await message.before_first_key(empty=box_empty(screen, lines_of(screen)))
+def columns(text: str) -> int:
+    return sum(
+        2 if east_asian_width(char) in ("W", "F") else 1 for char in text if not combining(char)
+    )
 
 
-def typed_text(text: str) -> str:
-    return CONTROL.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
-
-
-def pasted(text: str) -> bytes:
-    return PASTE[0] + typed_text(text).encode() + PASTE[1]
+def matches_wrapped(draft: str, expected: str, width: int) -> bool:
+    """Codex redraws visual wraps as separate rows rather than letting the terminal wrap."""
+    room = width - COMPOSER_MARGIN
+    if room < 1:
+        return False
+    *rows, last = draft.split("\n")
+    for row in rows:
+        if not expected.startswith(row):
+            return False
+        expected = expected[len(row) :]
+        if expected.startswith("\n"):
+            expected = expected[1:]
+        elif columns(row) != room:
+            tail = expected.lstrip(" ")
+            word = tail.partition(" ")[0].partition("\n")[0]
+            spaces = len(expected) - len(tail)
+            if not (row and word and spaces and columns(row) + spaces + columns(word) > room):
+                return False
+            expected = tail
+    return expected == last
 
 
 def toml_string(text: str) -> str:

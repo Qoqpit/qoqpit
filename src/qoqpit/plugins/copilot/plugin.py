@@ -20,7 +20,6 @@ from qoqpit.plugin_api import AgentState, ConversationEvent, Usage, WaitingFor
 
 WRAPPER = Path(__file__).with_name("launch.py").read_bytes()
 NATIVE = runpy.run_path(str(Path(__file__).with_name("native.py")))
-CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 COMPACT_PASTE = re.compile(r"\[Paste #\d+ - \d+ lines\]")
 STOP, CANCEL = b"\x03", b"\x1b"
 WRAPPER_COMMAND = ("python3", "-I")
@@ -265,71 +264,55 @@ class Session:
         self.draft = None
         self.draft_visible = False
 
-    async def flush(self, terminal: api.Attachment, message: api.WaitingInput) -> bool:
-        if self.sent is not None and (self.sent.recorded or self.sent.state == "removed"):
-            self.sent = None
-        if message.changed is not None and self.screen.draft:
-            await message.report_draft()
-        if (
-            self.draft is not None
-            or self.sent is not None
-            or self.screen.draft != ""
-            or self.screen.working
-        ):
-            return False
-        if self.log.permissions or self.log.questions or self.history[-1].activity == "working":
-            return False
-        if not await self._prepare_keys(message):
-            return False
-        self.draft = message
-        try:
-            await terminal.send(b"\x1b[200~" + message.text.encode() + b"\x1b[201~")
-            await anyio.sleep(PASTE_WAIT)
-            async with self.place.attach(self.terminal) as fresh:
-                await self.look(fresh, confirm_paste=True)
-                return await self.submit(fresh)
-        except api.InputUncertainError:
-            if message.changed is not None:
-                self.release_draft()
-                self.sent = message
-                await message.unconfirmed()
-            raise
+    async def _composer(self, terminal: api.Attachment, expected: str | None) -> str | None:
+        screen = await self.look(terminal, confirm_paste=expected is not None)
+        if screen.working or screen.waiting or self.log.permissions or self.log.questions:
+            return None
+        working = (
+            self.log.working if expected is not None else self.history[-1].activity == "working"
+        )
+        if working:
+            return None
+        if expected is not None and COMPACT_PASTE.search(screen.draft or ""):
+            return None
+        return screen.draft
 
     async def _prepare_keys(self, message: api.WaitingInput) -> bool:
-        if message.changed is None:
-            return await message.begin_paste(None)
-        boundary = await api.file_boundary(self.place, await self.locate(), self.harness.confirm)
-        if boundary is None or not await message.begin_paste(boundary):
+        boundary = None
+        if message.changed is not None:
+            boundary = await api.file_boundary(
+                self.place, await self.locate(), self.harness.confirm
+            )
+            if boundary is None:
+                return False
+        if not await message.begin_paste(boundary):
             return False
-        screen = await api.terminal_snapshot(self.place, self.terminal, self.harness.confirm)
-        found = Screen(*read_screen(screen))
-        empty = None if found.draft is None or found.working else found.draft == ""
-        return await message.before_first_key(empty=empty)
-
-    async def submit(self, terminal: api.Attachment) -> bool:
-        draft, message = self.screen.draft, self.draft
-        if (
-            message is None
-            or not draft
-            or self.screen.working
-            or self.log.working
-            or self.log.permissions
-            or self.log.questions
-        ):
-            return False
-        if draft != message.text or COMPACT_PASTE.search(draft):
-            return False
-        self.release_draft()
-        self.sent = message
-        try:
-            await terminal.send(b"\r")
-        except api.InputUncertainError:
-            await message.unconfirmed()
-            raise
-        message.state = "accepted"
-        if message.ambiguous:
-            self.sent = None
+        self.draft = message
         return True
+
+    async def _type_message(self, message: api.WaitingInput) -> api.Delivery | None:
+        terminal = api.TerminalTyping(
+            self.place, self.terminal, self._composer, self.harness.confirm
+        )
+        typing = api.TypingText(message.text, PASTE_WAIT)
+        try:
+            sent = await terminal.type(message, typing, self._prepare_keys)
+        except api.DraftUnconfirmedError as failure:
+            reason = "Review or clear the unconfirmed Copilot draft in its terminal."
+            if message.changed is None:
+                raise api.HarnessError(reason) from failure
+            self.release_draft()
+            self.sent = message
+            raise api.InputUncertainError(reason) from failure
+        except api.InputUncertainError:
+            self.release_draft()
+            self.sent = message
+            raise
+        if self.draft is message:
+            self.release_draft()
+            if sent and not message.ambiguous:
+                self.sent = message
+        return "delivered" if sent else None
 
     async def items[T](self, items: list[T], index: int) -> AsyncIterator[T]:
         while True:
@@ -361,7 +344,7 @@ class Session:
         return await self.try_input(api.WaitingInput(text)) or "queued"
 
     def check_chat_input(self, text: str) -> str:
-        text = CONTROL.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+        text = api.typed_text(text)
         if not text.strip() or text.lstrip().startswith(("/", "!")) or text.strip() == "$":
             raise api.HarnessError("Use the Copilot terminal for commands.")
         return text
@@ -371,19 +354,16 @@ class Session:
             if self.ended:
                 raise api.SessionEndedError("GitHub Copilot has ended")
             message.text = self.check_chat_input(message.text)
+            if self.draft is not None:
+                with suppress(api.PlaceError):
+                    async with self.place.attach(self.terminal) as terminal:
+                        await self.look(terminal)
+            if self.sent is not None and (self.sent.recorded or self.sent.state == "removed"):
+                self.sent = None
+            if self.draft is not None or self.sent is not None:
+                return None
             with suppress(api.PlaceError):
-                async with self.place.attach(self.terminal) as terminal:
-                    await self.look(terminal)
-                    if await self.flush(terminal, message):
-                        return "delivered"
-            if message.state == "starting":
-                reason = "Review or clear the unconfirmed Copilot draft in its terminal."
-                if message.changed is None:
-                    raise api.HarnessError(reason)
-                self.release_draft()
-                self.sent = message
-                await message.unconfirmed()
-                raise api.InputUncertainError(reason)
+                return await self._type_message(message)
             return None
 
     async def stop(self) -> None:
