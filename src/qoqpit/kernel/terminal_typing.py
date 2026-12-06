@@ -3,13 +3,14 @@
 import math
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from contextlib import asynccontextmanager, nullcontext
+from dataclasses import dataclass, field
 
 import anyio
 
 from qoqpit.kernel.input_confirmation import InputPhaseError, WaitingInput
 from qoqpit.kernel.places import Attachment, InputUncertainError, Place, PlaceError
+from qoqpit.kernel.terminal_order import TerminalInputOrder
 
 PASTE = b"\x1b[200~", b"\x1b[201~"
 DRAFT_UNCONFIRMED = "Review or clear the unconfirmed draft in the terminal."
@@ -36,12 +37,14 @@ class TypingText:
     bracketed: bool = True
 
 
-@dataclass(frozen=True)
+@dataclass
 class TerminalTyping:
     place: Place
     terminal: str
     read: Callable[[Attachment, str | None], Awaitable[str | None]]
     timeout: float
+    input_order: TerminalInputOrder | None = None
+    _revision: int | None = field(default=None, init=False, repr=False, compare=False)
 
     @asynccontextmanager
     async def composer(self, expected: str | None) -> AsyncIterator[tuple[Attachment, str | None]]:
@@ -87,7 +90,10 @@ class TerminalTyping:
                 if not await message.before_first_key(empty=empty) or not empty:
                     return None
                 keys = paste_keys(typing.text, bracketed=typing.bracketed)
-                await self._write(writer, keys, "paste")
+                async with self.input_order.lock if self.input_order else nullcontext():
+                    if self.input_order is not None:
+                        self._revision = self.input_order.revision
+                    await self._write(writer, keys, "paste")
                 pasted = True
                 writing.shield = False
                 await anyio.sleep(typing.pause)
@@ -113,8 +119,15 @@ class TerminalTyping:
         writer: Attachment | None = None,
     ) -> bool:
         try:
-            async with self.composer(expected) as (client, draft):
-                if not message.available or (defer and draft is None):
+            async with (
+                self.composer(expected) as (client, draft),
+                self.input_order.lock if self.input_order else nullcontext(),
+            ):
+                if not message.available:
+                    return False
+                if self.input_order is not None and self.input_order.revision != self._revision:
+                    raise DraftUnconfirmedError(DRAFT_UNCONFIRMED)
+                if defer and draft is None:
                     return False
                 if not draft or draft != expected:
                     raise DraftUnconfirmedError(DRAFT_UNCONFIRMED)

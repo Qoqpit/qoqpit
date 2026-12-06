@@ -18,6 +18,7 @@ from uuid import uuid4
 from qoqpit.kernel.input_confirmation import InputPosition, WaitingInput
 from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.places import Place, TerminalSpec
+from qoqpit.kernel.terminal_order import TerminalInputOrder
 
 Activity = Literal["working", "idle", "waiting", "ended"]
 WaitingFor = Literal["question", "permission"]
@@ -218,6 +219,8 @@ class Running:
     launch: Launch
     terminal: str | None = None
     """The place's terminal it runs in, for a harness that declares one."""
+    terminal_input: TerminalInputOrder | None = field(default=None, repr=False, compare=False)
+    """The order of terminal API writes while the kernel is following this session."""
 
 
 @dataclass(frozen=True)

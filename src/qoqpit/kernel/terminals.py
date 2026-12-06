@@ -1,12 +1,7 @@
-"""Terminals through the API: listed, started and ended in every place; watched, typed into
-and resized by any client.
+"""List, start, end, watch, type into and resize terminals through the API.
 
-A watcher is one connection's view of one terminal. It has an attachment of its own,
-read all the time, and keeps what the connection has not yet taken within fixed
-budgets: one screen of at most `SCREEN_LIMIT` bytes and at most `OUTPUT_LIMIT` bytes
-of output after it. Output that would go past them is dropped together with the rest,
-and the watcher is sent the current screen again once its connection can write.
-"""
+Each watcher keeps one screen and the output that follows, within `SCREEN_LIMIT` and
+`OUTPUT_LIMIT`. After overflow it sends a fresh screen once the connection can write."""
 
 import asyncio
 import json
@@ -42,6 +37,7 @@ from qoqpit.kernel.places import (
     TerminalSpec,
 )
 from qoqpit.kernel.session_logins import CarryLogin, start_with_login
+from qoqpit.kernel.terminal_order import TerminalInputOrders
 from qoqpit.kernel.terminal_wire import (
     Key,
     PlaceEntry,
@@ -279,8 +275,8 @@ class Terminals:
     def __init__(
         self, contributions: Contributions, changed: Callable[[TerminalChanged], object]
     ) -> None:
-        self.contributions = contributions
-        self.changed = changed
+        self.contributions, self.changed = contributions, changed
+        self.input_orders = TerminalInputOrders()
         self.watchers: dict[Connection, dict[Key, Watcher]] = {}
         self._watch_order: defaultdict[Connection, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._lifecycle: WeakValueDictionary[Key, asyncio.Lock] = WeakValueDictionary()
@@ -386,7 +382,10 @@ class Terminals:
         typist = self._typist(TerminalRef(place=params.place, name=params.name))
         with place_errors(params.place, params.name):
             try:
-                await typist.do(lambda a: a.send(params.data), repeatable=False)
+                order = self.input_orders.for_terminal(params.place, params.name)
+                await order.send(
+                    params.data, lambda: typist.do(lambda a: a.send(params.data), repeatable=False)
+                )
             except InputUncertainError as failure:
                 data = {"place": params.place, "name": params.name, "reason": str(failure)}
                 raise RpcError(INPUT_UNCERTAIN, "Input may have arrived in part", data) from None

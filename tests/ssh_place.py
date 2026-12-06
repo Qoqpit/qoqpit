@@ -173,6 +173,21 @@ async def wait_for_screen_tail(
             await asyncio.sleep(0.02)
 
 
+async def wait_for_warmup_stop(
+    remote: Computer, kernel: Kernel, id: str, time_limit: float
+) -> Path:
+    await wait_for_screen_tail(remote, id, ["Echo: Warmup", ">"], time_limit)
+    [log] = list(remote.home.glob(f".local/share/qoqpit/ssh/*/launches/{id}/state.jsonl"))
+    async with asyncio.timeout(time_limit):
+        while True:
+            records = log.read_text().split("\n")[:-1]
+            if any(json.loads(record)["event"] == "Stop" for record in records):
+                session = await kernel.call("kernel.sessions.get", {"id": id})
+                if session["state"] == "idle":
+                    return log
+            await asyncio.sleep(0.02)
+
+
 async def release_lost_client(gate: GatedEnter, remote: Computer, time_limit: float) -> None:
     async with asyncio.timeout(time_limit):
         while True:

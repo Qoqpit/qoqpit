@@ -40,6 +40,7 @@ from tests.ssh_place import (
     release_lost_client,
     script,
     wait_for_screen_tail,
+    wait_for_warmup_stop,
 )
 
 pytestmark = pytest.mark.anyio
@@ -264,8 +265,7 @@ async def test_a_deferred_enter_without_confirmation_reports_one_notice(
         id = await start_session(kernel, "Deferred")
         await wait_for_screen_tail(remote, id, [">"], WAIT)
         await conversation(kernel, id, "Warmup")
-        await wait_for_screen_tail(remote, id, ["Echo: Warmup", ">"], WAIT)
-        [state_file] = list(remote.home.glob(".local/share/qoqpit/ssh/*/launches/*/state.jsonl"))
+        state_file = await wait_for_warmup_stop(remote, kernel, id, WAIT)
         with state_file.open("a") as log:
             append_state(log, "PermissionRequest", ["waiting", "permission"])
             await get_session(kernel, id, "waiting")

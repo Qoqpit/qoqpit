@@ -131,6 +131,9 @@ class CodexSession:
         self.heard = self.searched = datetime.min.replace(tzinfo=UTC)
         self.drafted = False
         self.input = api.InputConfirmation()
+        self.terminal_typing = api.TerminalTyping(
+            place, self.terminal, self._composer, timing.read_timeout, running.terminal_input
+        )
         self.pid: int | None = None
         self.typing, self.changed = anyio.Lock(), anyio.Event()
         self.following = anyio.CancelScope()
@@ -371,11 +374,6 @@ class CodexSession:
                 return expected
         return draft
 
-    def _terminal_typing(self) -> api.TerminalTyping:
-        return api.TerminalTyping(
-            self.place, self.terminal, self._composer, self.timing.read_timeout
-        )
-
     async def _submit_draft_later(self) -> None:
         async with self.typing:
             if self.drafted:
@@ -389,9 +387,10 @@ class CodexSession:
         message = self.input.attempt
         if message is None:
             return False
-        terminal = self._terminal_typing()
         try:
-            if not await terminal.submit(message, api.typed_text(message.text), defer=True):
+            if not await self.terminal_typing.submit(
+                message, api.typed_text(message.text), defer=True
+            ):
                 return False
         except api.InputUncertainError:
             self.drafted = False
@@ -450,8 +449,7 @@ class CodexSession:
                 return None
             working = self.history[-1].activity == "working"
             typing = api.TypingText(api.typed_text(message.text), self.timing.paste)
-            terminal = self._terminal_typing()
-            sent = await terminal.type(message, typing, self._prepare_paste, defer=True)
+            sent = await self.terminal_typing.type(message, typing, self._prepare_paste, defer=True)
             if sent is not False:
                 self.input.finish()
             if sent is None:

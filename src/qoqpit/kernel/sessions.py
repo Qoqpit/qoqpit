@@ -18,12 +18,7 @@ from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
 from qoqpit.kernel.chat_records import PERSON, Sender, Sent
 from qoqpit.kernel.chats import Chats, Outgoing
 from qoqpit.kernel.data import DataWriter, KeptFiles
-from qoqpit.kernel.harnesses import (
-    Harness,
-    HarnessSession,
-    Running,
-    SourceLaunch,
-)
+from qoqpit.kernel.harnesses import Harness, HarnessSession, Running, SourceLaunch
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.place_lifecycle import OFFLINE, machine_state
 from qoqpit.kernel.places import Place, PlaceError
@@ -248,7 +243,11 @@ class Sessions:
         record, started, mine, ended = opening.record, False, None, False
         if record.launch is None:
             raise RuntimeError(f"session {record.id} was never launched")
-        running = Running(record.id, opening.launch or record.launch.launch(), record.terminal)
+        terminal = record.terminal
+        order = (
+            self.terminals.input_orders.for_terminal(record.place, terminal) if terminal else None
+        )
+        running = Running(record.id, opening.launch or record.launch.launch(), terminal, order)
         reason = "the agent ended"
         try:
             with anyio.CancelScope() as scope:
