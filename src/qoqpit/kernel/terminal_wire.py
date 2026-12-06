@@ -15,6 +15,7 @@ from qoqpit.kernel.places import (
     TERMINAL_NAME,
     PlaceUnreachableError,
     TerminalExistsError,
+    TerminalInfo,
     TerminalNotFoundError,
 )
 
@@ -55,6 +56,12 @@ class TerminalEntry(ApiModel):
     alive: bool
     width: int
     height: int
+
+    @classmethod
+    def from_info(cls, place: str, info: TerminalInfo) -> "TerminalEntry":
+        return cls(
+            place=place, name=info.name, alive=info.alive, width=info.width, height=info.height
+        )
 
 
 class PlaceEntry(ApiModel):

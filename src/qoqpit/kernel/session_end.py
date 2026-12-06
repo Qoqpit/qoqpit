@@ -19,6 +19,11 @@ END_TIME = 30
 """Seconds a harness has to end an agent that runs without a terminal."""
 
 
+async def remove_terminal(place: Place, name: str) -> None:
+    with suppress(TerminalNotFoundError):
+        await place.end(name)
+
+
 async def end_agent(
     record: SessionRecord, harness: Harness, place: Place, live: HarnessSession | None
 ) -> None:
@@ -26,8 +31,7 @@ async def end_agent(
     harness, followed now (`live`) or opened again for it, has ended it."""
     try:
         if record.terminal is not None:
-            with suppress(TerminalNotFoundError):
-                await place.end(record.terminal)
+            await remove_terminal(place, record.terminal)
         elif record.launch is not None:
             with anyio.fail_after(END_TIME):
                 if live is not None:

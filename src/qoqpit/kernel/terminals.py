@@ -13,6 +13,7 @@ import json
 import logging
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
+from weakref import WeakValueDictionary
 
 from qoqpit.kernel.api.events import Connection
 from qoqpit.kernel.api.table import (
@@ -32,11 +33,13 @@ from qoqpit.kernel.places import (
     InputUncertainError,
     Place,
     PlaceUnreachableError,
+    TerminalInfo,
     TerminalNotFoundError,
     TerminalRepaint,
     TerminalScreen,
     TerminalSpec,
 )
+from qoqpit.kernel.session_logins import CarryLogin, start_with_login
 from qoqpit.kernel.terminal_wire import (
     Key,
     PlaceEntry,
@@ -106,10 +109,10 @@ class Watcher:
     async def _pump(self) -> None:
         try:
             place = self.terminals.place(self.key[0])
-            while await self._read_attachment(place):
+            while not self.closed and await self._read_attachment(place):
                 async with asyncio.timeout(PLACE_WAIT):
-                    terminals = await place.terminals()
-                if not any(t.name == self.key[1] and t.alive for t in terminals):
+                    found = await place.terminals()
+                if not self.closed and not any(t.name == self.key[1] and t.alive for t in found):
                     self.terminals.gone(self.key)
                     break
             else:
@@ -215,6 +218,7 @@ class Typist:
     def __init__(self, place: Place, name: str) -> None:
         self.place, self.name = place, name
         self.lock = asyncio.Lock()
+        self.retired = False
         self.task: asyncio.Task[None] | None = None
         self.attachment: asyncio.Future[Attachment] | None = None
 
@@ -229,6 +233,8 @@ class Typist:
                 ready.set_exception(failure)
 
     async def _attached(self) -> Attachment:
+        if self.retired:
+            raise TerminalNotFoundError(self.name)
         if self.task is None or self.task.done() or self.attachment is None:
             self.attachment = asyncio.get_running_loop().create_future()
             self.task = asyncio.create_task(self._hold(self.attachment))
@@ -257,7 +263,11 @@ class Typist:
                 else:
                     return
 
-    def close(self) -> None:
+    def close(self, *, retire: bool = False) -> None:
+        if retire:
+            self.retired = True
+            if self.attachment is not None and not self.attachment.done():
+                self.attachment.set_exception(TerminalNotFoundError(self.name))
         if self.task is not None:
             self.task.cancel()
         self.task = self.attachment = None
@@ -271,9 +281,9 @@ class Terminals:
         self.changed = changed
         self.watchers: dict[Connection, dict[Key, Watcher]] = {}
         self._watch_order: defaultdict[Connection, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._lifecycle: WeakValueDictionary[Key, asyncio.Lock] = WeakValueDictionary()
         self.typists: dict[Key, Typist] = {}
-        self._ended: set[Key] = set()
-        """Terminals whose end was published, until one of the name is started again."""
+        self._ended: set[Key] = set()  # Names whose end was published since their last start.
 
     def place(self, id: str) -> Place:
         contribution = self.contributions.of(PLACES).get(id)
@@ -311,12 +321,7 @@ class Terminals:
             reachable=True,
             machine=place.machine if isinstance(place, ManagedPlace) else None,
         )
-        terminals = [
-            TerminalEntry(
-                place=place.id, name=t.name, alive=t.alive, width=t.width, height=t.height
-            )
-            for t in found
-        ]
+        terminals = [TerminalEntry.from_info(place.id, terminal) for terminal in found]
         return entry, terminals
 
     async def listing(self) -> TerminalList:
@@ -330,6 +335,20 @@ class Terminals:
             places=[entry for entry, _ in read],
         )
 
+    async def start_in(
+        self, place: Place, spec: TerminalSpec, login: CarryLogin | None
+    ) -> TerminalInfo:
+        key = (place.id, spec.name)
+        async with self._lifecycle.setdefault(key, asyncio.Lock()):
+            info = await start_with_login(place, spec, login)
+            for connection in tuple(self.watchers):
+                self.unwatch(connection, key)
+            if typist := self.typists.pop(key, None):
+                typist.close(retire=True)
+            self._ended.discard(key)
+            self.changed(TerminalChanged(place=place.id, name=spec.name, change="started"))
+            return info
+
     async def start(self, params: StartTerminal) -> TerminalEntry:
         place = self.place(params.place)
         spec = TerminalSpec(
@@ -341,28 +360,22 @@ class Terminals:
             params.height,
         )
         with place_errors(params.place, params.name):
-            info = await place.start(spec)
-        self._ended.discard((params.place, params.name))
-        self.changed(TerminalChanged(place=params.place, name=params.name, change="started"))
-        return TerminalEntry(
-            place=params.place,
-            name=info.name,
-            alive=info.alive,
-            width=info.width,
-            height=info.height,
-        )
+            info = await self.start_in(place, spec, None)
+        return TerminalEntry.from_info(params.place, info)
 
     async def end(self, ref: TerminalRef) -> None:
         place = self.place(ref.place)
-        with place_errors(ref.place, ref.name):
-            await place.end(ref.name)
-        self.gone((ref.place, ref.name))
+        key = (ref.place, ref.name)
+        async with self._lifecycle.setdefault(key, asyncio.Lock()):
+            with place_errors(ref.place, ref.name):
+                await place.end(ref.name)
+            self.gone(key)
 
     def gone(self, key: Key) -> None:
         """Forget a terminal that ended, and publish its end once."""
         typist = self.typists.pop(key, None)
         if typist is not None:
-            typist.close()
+            typist.close(retire=True)
         if key not in self._ended:
             self._ended.add(key)
             self.changed(TerminalChanged(place=key[0], name=key[1], change="ended"))

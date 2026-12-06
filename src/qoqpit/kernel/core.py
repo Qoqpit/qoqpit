@@ -170,8 +170,17 @@ class Kernel:
             self._answered,
         )
         kinds = SessionKinds(data, self.agent_kinds)
+        self.terminals = Terminals(
+            self.contributions, lambda change: self.events.publish(CHANGED, change)
+        )
         self.sessions = Sessions(
-            data, self.contributions, self.events.publish, kinds, self.usage.counting, self.sources
+            data,
+            self.contributions,
+            self.events.publish,
+            kinds,
+            self.usage.counting,
+            self.sources,
+            self.terminals,
         )
         self.messages = Messages(data, self.sessions, self.events.publish, self.settings)
         self.events.listen(SESSIONS_CHANGED, self.messages.session_changed)
@@ -182,9 +191,6 @@ class Kernel:
         kinds.prepare_commands = self.notes.prepare_commands
         folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])
         self.plugins = Plugins(self, folders)
-        self.terminals = Terminals(
-            self.contributions, lambda change: self.events.publish(CHANGED, change)
-        )
         self._started = False
         self._declare()
 

@@ -281,6 +281,9 @@ export class TerminalView {
   changed(change) {
     if (!this.visible || !sameTerminal(change, this.ref)) return;
     if (change.change === 'started') {
+      this.generation += 1;
+      this.input.clear();
+      this.input = this.typist();
       this.setPhase('watching');
       this.watch();
     } else {

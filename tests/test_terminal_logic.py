@@ -410,6 +410,39 @@ def test_a_late_failure_of_one_terminal_leaves_the_next_one_shown_alone(page: Pa
     assert result["afterB"] == "This terminal has ended."
 
 
+def test_a_late_watch_or_input_failure_leaves_the_restarted_terminal_working(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const { kernel, view, notice, sent, output, session } = await fakeTerminalView();
+        const socket = kernel.socket();
+        const change = (sequence, change) => socket.event(
+          'kernel.terminals.changed', sequence, { place: 'local', name: 'a', change },
+        );
+        view.show(session('a'), true);
+        const [oldWatch] = sent('kernel.terminals.watch');
+        view.type(terminal.typedText('old request'));
+        const [oldInput] = sent('kernel.terminals.send');
+        change(2, 'ended');
+        change(3, 'started');
+        output('a', 'the new screen', { screen: true });
+
+        const missing = { code: -32003, message: 'Terminal not found', data: {} };
+        socket.fail(missing, oldWatch.id);
+        socket.fail(missing, oldInput.id);
+        await settle();
+        view.type(terminal.typedText('new request'));
+        return {
+          notice: notice(), stdin: view.term.options.disableStdin,
+          watches: sent('kernel.terminals.watch').length,
+          sends: sent('kernel.terminals.send').length,
+        };
+        """,
+    )
+
+    assert result == {"notice": None, "stdin": False, "watches": 2, "sends": 2}
+
+
 def test_a_screen_too_large_to_send_is_explained_and_output_still_shows(page: Page) -> None:
     result = run(
         page,

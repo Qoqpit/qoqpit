@@ -26,11 +26,10 @@ from qoqpit.kernel.harnesses import (
 )
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.place_lifecycle import OFFLINE, machine_state
-from qoqpit.kernel.places import Place, PlaceError, TerminalNotFoundError
+from qoqpit.kernel.places import Place, PlaceError
 from qoqpit.kernel.record_files import Remainder
-from qoqpit.kernel.session_end import discard, end_agent
+from qoqpit.kernel.session_end import discard, end_agent, remove_terminal
 from qoqpit.kernel.session_kinds import KindSnapshot, SessionKinds
-from qoqpit.kernel.session_logins import start_with_login
 from qoqpit.kernel.session_records import (
     Name,
     NewSession,
@@ -45,6 +44,7 @@ from qoqpit.kernel.session_records import (
     warning,
 )
 from qoqpit.kernel.session_sources import SessionSources, scrub
+from qoqpit.kernel.terminals import Terminals
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +69,7 @@ class Sessions:
     kinds: SessionKinds
     counting: Callable[[str, HarnessSession], AbstractAsyncContextManager[None]]
     sources: SessionSources
+    terminals: Terminals
     records: dict[str, SessionRecord] = field(default_factory=dict)
     _remaining: Remainder = field(default_factory=Remainder)
     live: dict[str, Live] = field(default_factory=dict)
@@ -210,8 +211,7 @@ class Sessions:
         login = await self.sources.login_for(record, harness, place)
         request, environment, instructions = await self.kinds.request(place, record, snapshot)
         if record.conversation is not None and record.terminal is not None:
-            with suppress(TerminalNotFoundError):
-                await place.end(record.terminal)
+            await remove_terminal(place, record.terminal)
         launch = await harness.launch(replace(request, model=record.model, source=source), place)
         launch = replace(launch, environment={**launch.environment, **environment})
         terminal = None
@@ -221,7 +221,7 @@ class Sessions:
             if harness.capabilities.terminal:
                 spec = launch.terminal(record.id, secret=secret)
                 with anyio.CancelScope(shield=True):
-                    terminal = (await start_with_login(place, spec, login)).name
+                    terminal = (await self.terminals.start_in(place, spec, login)).name
             fields: dict[str, Any] = {
                 "launch": StoredLaunch.of(launch, secret, record.launch),
                 "command_instructions": instructions,
