@@ -22,7 +22,7 @@ from coverage import Coverage
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.places import PLACES, Place
-from qoqpit.kernel.ssh_place import Transport
+from qoqpit.kernel.ssh_transport import Transport
 from tests.kernel import free_listener
 
 ALIAS = "qoqpit-test"

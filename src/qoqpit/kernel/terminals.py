@@ -12,7 +12,7 @@ import asyncio
 import json
 import logging
 from collections import defaultdict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from weakref import WeakValueDictionary
 
 from qoqpit.kernel.api.events import Connection
@@ -31,7 +31,9 @@ from qoqpit.kernel.places import (
     PLACES,
     Attachment,
     InputUncertainError,
+    PassiveListing,
     Place,
+    PlaceState,
     PlaceUnreachableError,
     TerminalInfo,
     TerminalNotFoundError,
@@ -292,37 +294,31 @@ class Terminals:
         return contribution.implementation
 
     async def _read_place(self, place: Place) -> tuple[PlaceEntry, list[TerminalEntry]]:
-        def unreachable(reason: str | None) -> tuple[PlaceEntry, list[TerminalEntry]]:
+        def listed(
+            state: PlaceState, found: Sequence[TerminalInfo] = ()
+        ) -> tuple[PlaceEntry, list[TerminalEntry]]:
             entry = PlaceEntry(
                 id=place.id,
                 name=place.name,
-                reachable=False,
-                reason=reason,
+                reachable=state.reachable,
+                reason=state.reason if not state.reachable else None,
                 machine=place.machine if isinstance(place, ManagedPlace) else None,
             )
-            return entry, []
+            return entry, [TerminalEntry.from_info(place.id, terminal) for terminal in found]
 
         try:
             async with asyncio.timeout(PLACE_WAIT):
+                if isinstance(place, PassiveListing):
+                    return listed(*await place.list_known())
                 state = await place.state()
-                if not state.reachable:
-                    return unreachable(state.reason)
-                found = await place.terminals()
+                return listed(state, await place.terminals() if state.reachable else ())
         except PlaceUnreachableError as failure:
-            return unreachable(str(failure))
+            return listed(PlaceState(reachable=False, reason=str(failure)))
         except TimeoutError:
-            return unreachable(f"no answer within {PLACE_WAIT:g} s")
+            return listed(PlaceState(reachable=False, reason=f"no answer within {PLACE_WAIT:g} s"))
         except Exception as failure:  # noqa: BLE001 - one broken place must not hide the others
             log.warning("place %s failed to list its terminals: %r", place.id, failure)
-            return unreachable(f"failed: {failure}")
-        entry = PlaceEntry(
-            id=place.id,
-            name=place.name,
-            reachable=True,
-            machine=place.machine if isinstance(place, ManagedPlace) else None,
-        )
-        terminals = [TerminalEntry.from_info(place.id, terminal) for terminal in found]
-        return entry, terminals
+            return listed(PlaceState(reachable=False, reason=f"failed: {failure}"))
 
     async def listing(self) -> TerminalList:
         places = sorted(
@@ -445,8 +441,9 @@ class Terminals:
 
         @kernel.method("terminals.list")
         async def list_terminals(_params: NoParams) -> TerminalList:
-            """The terminals of every place, and every place, reachable or not and why.
+            """Known terminals and every place, reachable or not and why.
 
+            A disconnected remote place is listed from known information without connecting.
             A place that does not answer within five seconds is listed as unreachable.
             """
             return await self.listing()

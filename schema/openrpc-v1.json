@@ -5087,7 +5087,7 @@
           "$ref": "#/components/schemas/TerminalList"
         }
       },
-      "summary": "The terminals of every place, and every place, reachable or not and why."
+      "summary": "Known terminals and every place, reachable or not and why."
     },
     {
       "name": "kernel.terminals.resize",

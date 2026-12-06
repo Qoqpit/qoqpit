@@ -166,6 +166,12 @@ class LoginPlace(Protocol):
 
 
 @runtime_checkable
+class PassiveListing(Protocol):
+    async def list_known(self) -> tuple[PlaceState, list[TerminalInfo]]:
+        """List known availability and terminals without opening a connection."""
+
+
+@runtime_checkable
 class Place(Protocol):
     """A place of work.
 

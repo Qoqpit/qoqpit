@@ -24,6 +24,8 @@ TMUX = ("tmux", "-u", "-f", "/dev/null", "-S", "tmux.sock")
 LIST = "#{session_name}\t#{pane_dead}\t#{window_width}\t#{window_height}\t#{pane_pid}"
 HANDOVER_TIME = 5
 DRAIN = 0.1
+FOLLOW_WAIT = 20.0
+FOLLOW_POLL = 0.15
 PEER = struct.Struct("iII")
 EXEC = (
     "import base64, json, os, socket, sys\n"
@@ -40,6 +42,9 @@ EXEC = (
     "        sys.exit('Could not receive the private launch environment.')\n"
     "os.execvp(command[0], command)\n"
 )
+
+FollowCursor = tuple[list[int] | None, int, str]
+FollowSlice = tuple[list[int], int, str, bool, str]
 
 
 def b64(data: bytes) -> str:
@@ -368,7 +373,7 @@ class Worker:
             shutil.rmtree(folder)
 
     @staticmethod
-    def follow(path: str, cursor: tuple[list[int] | None, int, str], *, tail: bool) -> Any:
+    def read_follow(path: str, cursor: FollowCursor, *, tail: bool) -> FollowSlice | None:
         try:
             with Path(path).open("rb") as file:
                 stat = os.fstat(file.fileno())
@@ -387,13 +392,34 @@ class Worker:
         except FileNotFoundError:
             return None
 
+    async def follow(self, path: str, cursor: FollowCursor, *, tail: bool) -> FollowSlice | None:
+        if tail:  # Acknowledge the cursor before a drop can interrupt the wait.
+            return await asyncio.to_thread(self.read_follow, path, cursor, tail=True)
+        clock = asyncio.get_running_loop().time
+        deadline = clock() + FOLLOW_WAIT
+        reset = False
+        while True:
+            result = await asyncio.to_thread(self.read_follow, path, cursor, tail=False)
+            remaining = deadline - clock()
+            if result is not None:
+                identity, offset, anchor, changed, data = result
+                reset = reset or changed
+                if data or remaining <= 0 or (changed and cursor[0] is not None):
+                    return identity, offset, anchor, reset, data
+                cursor = identity, offset, anchor
+            elif remaining <= 0:
+                return None
+            await asyncio.sleep(min(FOLLOW_POLL, remaining))
+
     async def action(self, operation: str, args: list[Any]) -> Any:
+        if operation == "ping":
+            return None
         if operation == "run":
             return await run(args[0], self.workdir(args[1]), args[2])
         if operation == "read":
             return b64(await asyncio.to_thread(Path(args[0]).read_bytes))
         if operation == "follow":
-            return await asyncio.to_thread(self.follow, args[0], args[1], tail=args[2])
+            return await self.follow(args[0], args[1], tail=args[2])
         if operation in {"prepare", "discard"}:
             return await asyncio.to_thread(getattr(self, operation), *args)
         return await getattr(self, operation)(*args)

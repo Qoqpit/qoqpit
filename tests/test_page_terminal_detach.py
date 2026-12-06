@@ -21,7 +21,8 @@ from playwright.sync_api import Browser, WebSocket, expect
 from websockets.sync.client import ClientConnection, connect
 
 from qoqpit.kernel.places import PLACES
-from qoqpit.kernel.ssh_place import Control, SshPlace
+from qoqpit.kernel.ssh_place import SshPlace
+from qoqpit.kernel.ssh_transport import Control
 from qoqpit.testing.fake_harness import FakeHarness
 from tests.kernel import free_port
 from tests.page import Opened, Served, served

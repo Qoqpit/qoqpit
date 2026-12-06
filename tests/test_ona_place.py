@@ -37,6 +37,56 @@ async def make(ona: OnaStandIn, **options: str) -> str:
     return CREATED
 
 
+def ssh_attempts(ona: OnaStandIn) -> list[list[str]]:
+    return [args[:4] for args in ona.calls() if args[:2] == ["environment", "ssh"]]
+
+
+async def test_listing_leaves_an_unused_running_place_ready_to_start_a_session(
+    tmp_path: Path, remote: Computer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script(remote.bin / "fake-agent", "exec /bin/sleep 120")
+    async with configured(tmp_path / "ona", remote, monkeypatch) as ona:
+        kernel = ona.kernel
+        id = await make(ona)
+        ona.change(visible=True, phase="RUNNING")
+        await ona.refresh()
+
+        listed = await kernel.call("kernel.terminals.list")
+        place = next(place for place in listed["places"] if place["id"] == id)
+        assert place["machine"]["phase"] == "running"
+        assert place["reachable"]
+        assert not any(terminal["place"] == id for terminal in listed["terminals"])
+        assert ssh_attempts(ona) == []
+
+        kernel.contributions.add(HARNESSES, "test", FakeHarness(capabilities=IN_A_TERMINAL))
+        session = await create(kernel, place=id, folder=str(remote.home))
+        listed = await kernel.call("kernel.terminals.list")
+        assert any(
+            terminal["place"] == id
+            and terminal["name"] == session["terminal"]
+            and terminal["alive"]
+            for terminal in listed["terminals"]
+        )
+        assert ssh_attempts(ona) == [["environment", "ssh", NEW, "--start=false"]]
+
+
+async def test_listing_keeps_a_standalone_terminal_without_an_agent_session(
+    tmp_path: Path, remote: Computer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with configured(tmp_path / "ona", remote, monkeypatch) as ona:
+        kernel = ona.kernel
+        id = await make(ona)
+        ona.change(visible=True, phase="RUNNING")
+        await ona.refresh()
+
+        terminal = await kernel.call(
+            "kernel.terminals.start",
+            {"place": id, "name": "standalone", "command": ["sleep", "120"]},
+        )
+        assert (await kernel.call("kernel.sessions.list"))["sessions"] == []
+        assert terminal in (await kernel.call("kernel.terminals.list"))["terminals"]
+
+
 async def test_created_id_is_listed_before_ona_lists_it_and_running_can_precede_ssh(
     tmp_path: Path, remote: Computer, monkeypatch: pytest.MonkeyPatch
 ) -> None:

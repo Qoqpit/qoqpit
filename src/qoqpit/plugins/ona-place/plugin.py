@@ -239,6 +239,9 @@ class Ona:
             "-oEscapeChar=none",
             "-oControlMaster=no",
             "-oControlPath=none",
+            "-oConnectTimeout=15",
+            "-oServerAliveInterval=5",
+            "-oServerAliveCountMax=3",
         )
 
 
@@ -262,6 +265,7 @@ class Machine(SshPlace):
             provider.cli.ssh(id),
             environment=provider.cli.environment,
             private_errors=True,
+            connect_timeout=20.0,
         )
         self.pending: Pending | None = None
         self.seen = False

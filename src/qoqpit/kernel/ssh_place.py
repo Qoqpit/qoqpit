@@ -5,11 +5,10 @@ import base64
 import json
 import re
 import shlex
-from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
-from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
+from collections.abc import AsyncIterator, Callable, Collection, Iterator, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
-from itertools import count
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -23,18 +22,21 @@ from qoqpit.kernel.places import (
     PlaceError,
     PlaceState,
     PlaceUnreachableError,
-    TerminalExistsError,
     TerminalInfo,
     TerminalNotFoundError,
     TerminalSpec,
     launch_files,
 )
+from qoqpit.kernel.ssh_transport import Control, Transport
 from qoqpit.kernel.tmux import TmuxAttachment
 
 CONNECT = 4
 RETRY = 0.5
-MAX_RETRY = 8.0
-POLL = 0.15
+MAX_RETRY = 60.0
+HEALTHY_FOR = 60.0
+IDLE = 60.0
+PING_INTERVAL = 12.0
+PING_TIMEOUT = 5.0
 SSH_OPTIONS = (
     "-T",
     "-oBatchMode=yes",
@@ -65,117 +67,6 @@ BOOT = (
     "    sys.exit('Python 3.11 or later is required on the SSH computer')\n"
     "exec(compile(bytes.fromhex(sys.stdin.buffer.readline().decode()), 'ssh_place.py', 'exec'))\n"
 )
-ERRORS = {
-    "unreachable": PlaceUnreachableError,
-    "file": FileNotFoundError,
-    "exists": TerminalExistsError,
-    "terminal": TerminalNotFoundError,
-}
-
-
-async def stop(process: asyncio.subprocess.Process) -> None:
-    if process.stdin is not None:
-        process.stdin.close()
-    try:
-        async with asyncio.timeout(2):
-            await process.wait()
-    except TimeoutError:
-        with suppress(ProcessLookupError):
-            process.kill()
-        await process.wait()
-
-
-class Transport:
-    def __init__(self, process: asyncio.subprocess.Process, *, private_errors: bool) -> None:
-        if process.stdin is None or process.stdout is None or process.stderr is None:
-            raise ValueError("the SSH worker needs three pipes")
-        self.process, self.stdin, self.stdout = process, process.stdin, process.stdout
-        self.stderr = asyncio.create_task(self._errors(process.stderr))
-        self.ready: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-        self.pending = {0: self.ready}
-        self.ids = count(1)
-        self.failure: str | None = None
-        self.private_errors = private_errors
-        self.reader = asyncio.create_task(self._read())
-
-    @staticmethod
-    async def _errors(stream: asyncio.StreamReader) -> str:
-        tail = b""
-        while chunk := await stream.read(4096):
-            tail = (tail + chunk)[-8192:]
-        return tail.decode(errors="replace").strip()
-
-    async def _read(self) -> None:
-        try:
-            while line := await self.stdout.readline():
-                id, kind, value = json.loads(line)
-                if (future := self.pending.pop(id, None)) is not None and not future.done():
-                    if kind == "ok":
-                        future.set_result(value)
-                    else:
-                        future.set_exception(ERRORS.get(kind, PlaceError)(value))
-            failure = await self.stderr
-            self.failure = ("" if self.private_errors else failure) or "the SSH connection closed"
-        except (ValueError, TypeError) as error:
-            self.failure = f"invalid reply from the SSH computer: {error}"
-            self.stdin.close()
-        finally:
-            for future in self.pending.values():
-                if not future.done():
-                    future.set_exception(PlaceUnreachableError(self.failure or "SSH closed"))
-            self.pending.clear()
-
-    def _send(self, id: int, operation: str, args: tuple[object, ...]) -> None:
-        self.stdin.write(json.dumps([id, operation, args], separators=(",", ":")).encode() + b"\n")
-
-    async def ask(self, operation: str, *args: object) -> Any:
-        if self.failure is not None:
-            raise PlaceUnreachableError(self.failure)
-        id = next(self.ids)
-        future = self.pending[id] = asyncio.get_running_loop().create_future()
-        try:
-            self._send(id, operation, args)
-            await self.stdin.drain()
-            return await future
-        except (BrokenPipeError, ConnectionResetError) as error:
-            self.failure = self.failure or "the SSH connection closed"
-            raise PlaceUnreachableError(self.failure) from error
-        finally:
-            if self.pending.pop(id, None) is not None:
-                future.cancel()
-                if not self.stdin.is_closing():
-                    self._send(id, "cancel", ())
-            elif not future.cancelled():
-                # The reader can finish the reply while drain fails or is cancelled.
-                future.exception()
-
-    async def close(self) -> None:
-        await stop(self.process)
-        await self.reader
-
-
-@dataclass
-class Control:
-    transport: Transport
-    handle: str
-    buffer: bytes = b""
-
-    async def readline(self) -> bytes:
-        while b"\n" not in self.buffer:
-            chunk = base64.b64decode(await self.transport.ask("output", self.handle))
-            if not chunk:
-                line, self.buffer = self.buffer, b""
-                return line
-            self.buffer += chunk
-        line, self.buffer = self.buffer.split(b"\n", 1)
-        return line + b"\n"
-
-    async def write(self, data: bytes) -> None:
-        await self.transport.ask("input", self.handle, base64.b64encode(data).decode())
-
-    async def close(self) -> None:
-        with anyio.CancelScope(shield=True), suppress(PlaceUnreachableError):
-            await self.transport.ask("detach", self.handle)
 
 
 class SshAttachment:
@@ -235,6 +126,7 @@ class SshEndpoint:
     folder: str | None = None
     environment: Mapping[str, str] | None = None
     private_errors: bool = False
+    connect_timeout: float = CONNECT
 
 
 class SshPlace:
@@ -254,7 +146,13 @@ class SshPlace:
         self.health = PlaceState(reachable=False, reason="the SSH connection has not opened")
         self.report = report
         self.monitor: asyncio.Task[None] | None = None
+        self._shutdown: asyncio.Task[None] | None = None
         self.closed = False
+        self._opened_at = self._last_use = 0.0
+        self._users = 0
+        self._activity = asyncio.Event()
+        self._idle_closing = False
+        self._known: dict[str, TerminalInfo] = {}
 
     @property
     def id(self) -> str:
@@ -266,6 +164,11 @@ class SshPlace:
 
     def check_connection(self) -> None:
         """A provider can require that its machine is running before SSH is attempted."""
+
+    def _check_open(self) -> None:
+        self.check_connection()
+        if self.closed:
+            raise PlaceUnreachableError("the SSH place is closed")
 
     async def _open(self) -> Transport:
         python = shlex.join(
@@ -279,25 +182,18 @@ class SshPlace:
         )
         command = f"command -v python3 >/dev/null || {{ {refusal}; exit 127; }}; exec {python}"
         try:
-            process = await asyncio.create_subprocess_exec(
-                *self.endpoint.command,
-                "sh",
-                "-c",
-                shlex.quote(command),
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                limit=1 << 27,
-                env=self.endpoint.environment,
+            transport = await Transport.open(
+                (*self.endpoint.command, "sh", "-c", shlex.quote(command)),
+                self.endpoint.environment,
+                private_errors=self.endpoint.private_errors,
             )
         except FileNotFoundError as error:
             raise PlaceUnreachableError(
                 "the SSH client is not available on the kernel computer"
             ) from error
-        transport = Transport(process, private_errors=self.endpoint.private_errors)
         try:
             transport.stdin.write(self.worker)
-            async with asyncio.timeout(CONNECT):
+            async with asyncio.timeout(self.endpoint.connect_timeout):
                 await transport.ready
         except BaseException as error:
             with anyio.CancelScope(shield=True):
@@ -310,119 +206,203 @@ class SshPlace:
 
     async def connect(self) -> Transport:
         async with self.lock:
-            self.check_connection()
-            if self.closed:
-                raise PlaceUnreachableError("the SSH place is closed")
-            if self.monitor is None:
-                self.monitor = asyncio.create_task(self._monitor())
-            current = self.transport
-            if current is not None and current.failure is None:
-                return current
+            self._check_open()
+            if (current := self.transport) is not None:
+                if not current.reader.done() and current.failure is None:
+                    return current
+                await self._dropped(current)
             clock = asyncio.get_running_loop().time
             if clock() < self.failed_until:
                 raise PlaceUnreachableError(self.health.reason)
-            if current is not None:
-                reason = f"reconnecting to the SSH computer ({current.failure})"
-                self._report(PlaceState(reachable=False, reason=reason))
-                await current.close()
-                self.transport = None
             try:
-                self.transport = await self._open()
-                self.check_connection()
+                self.transport = transport = await self._open()
+                self._check_open()
             except PlaceUnreachableError as error:
-                self.failed_until = clock() + self.delay
-                self.delay = min(self.delay * 2, MAX_RETRY)
-                self._report(PlaceState(reachable=False, reason=str(error)))
+                self._retry_after(str(error))
+                await self._discard_transport()
                 raise
-            self.delay = RETRY
+            self._opened_at = self._last_use = clock()
+            self.monitor = asyncio.create_task(self._monitor(transport))
             self._report(PlaceState(reachable=True))
-            return self.transport
+            return transport
 
     def _report(self, state: PlaceState) -> None:
         if state != self.health:
             self.health = state
             self.report(self.id, state)
 
-    async def _monitor(self) -> None:
-        while not self.closed:
+    def _retry_after(self, reason: str) -> None:
+        self.failed_until = asyncio.get_running_loop().time() + self.delay
+        self.delay = min(self.delay * 2, MAX_RETRY)
+        self._report(PlaceState(reachable=False, reason=reason))
+
+    def _reset_healthy_delay(self) -> None:
+        if asyncio.get_running_loop().time() - self._opened_at >= HEALTHY_FOR:
+            self.delay = RETRY
+
+    async def _dropped(self, transport: Transport) -> None:
+        self._reset_healthy_delay()
+        self._retry_after(transport.failure or "the SSH connection closed")
+        await self._discard_transport()
+
+    @contextmanager
+    def _using(self) -> Iterator[None]:
+        self._users += 1
+        if self._users == 1:
+            self._activity.set()
+        try:
+            yield
+        finally:
+            self._users -= 1
+            if not self._users:
+                self._last_use = asyncio.get_running_loop().time()
+                self._activity.set()
+
+    def _idle_in(self) -> float:
+        return max(0.0, self._last_use + IDLE - asyncio.get_running_loop().time())
+
+    async def _monitor(self, transport: Transport) -> None:
+        async with asyncio.TaskGroup() as tasks:
+            watchdog = tasks.create_task(transport.watchdog(PING_INTERVAL, PING_TIMEOUT))
             try:
-                transport = await self.connect()
-                await asyncio.shield(transport.reader)
-                if self.transport is transport:
-                    self._report(PlaceState(reachable=False, reason=transport.failure))
-            except PlaceUnreachableError:
-                pass
-            await asyncio.sleep(RETRY)
+                await self._watch_transport(transport)
+            finally:
+                watchdog.cancel()
+
+    async def _watch_transport(self, transport: Transport) -> None:
+        while self.transport is transport:
+            self._activity.clear()
+            await transport.wait_for_change(
+                self._activity, None if self._users else self._idle_in()
+            )
+            async with self.lock:
+                if self.closed or self.transport is not transport:
+                    return
+                if transport.failure is not None:
+                    await self._dropped(transport)
+                elif not self._users and self._idle_in() == 0:
+                    self._idle_closing = True
+                    try:
+                        self._reset_healthy_delay()
+                        await self._discard_transport()
+                    finally:
+                        self._idle_closing = False
+
+    async def _discard_transport(self) -> None:
+        if self.transport is not None:
+            await self.transport.close()
+            self.transport = None
 
     async def disconnect(self) -> None:
         async with self.lock:
-            if self.transport is not None:
-                await self.transport.close()
-                self.transport = None
+            await self._discard_transport()
+            self._known.clear()
 
     async def close(self) -> None:
-        self.closed = True
-        self._report(PlaceState(reachable=False, reason="the SSH place is closed"))
+        if self._shutdown is None:
+            self.closed = True
+            self._report(PlaceState(reachable=False, reason="the SSH place is closed"))
+            self._shutdown = asyncio.create_task(self._finish_close())
+        await asyncio.shield(self._shutdown)
+
+    async def _finish_close(self) -> None:
+        await self.disconnect()
+        if self.monitor is not None:
+            await self.monitor
+
+    def _known_listing(self) -> tuple[PlaceState, list[TerminalInfo]]:
+        cooling_down = asyncio.get_running_loop().time() < self.failed_until
+        if self.closed or cooling_down:
+            return self.health, []
+        if self.lock.locked() and not self._idle_closing:
+            return self._reconnecting(), []
+        return PlaceState(reachable=True), [self._known[name] for name in sorted(self._known)]
+
+    def _reconnecting(self) -> PlaceState:
+        reason = f"reconnecting to the SSH computer ({self.health.reason})"
+        return PlaceState(reachable=False, reason=reason)
+
+    async def list_known(self) -> tuple[PlaceState, list[TerminalInfo]]:
         try:
-            if (monitor := self.monitor) is not None:
-                monitor.cancel()
-                await asyncio.wait((monitor,))
-                if not monitor.cancelled():
-                    monitor.result()
-        finally:
-            await self.disconnect()
+            self.check_connection()
+        except PlaceUnreachableError as error:
+            return PlaceState(reachable=False, reason=str(error)), []
+        transport = self.transport
+        if transport is not None and not self._idle_closing and not self.closed:
+            try:
+                return PlaceState(reachable=True), await self._terminals(transport)
+            except PlaceUnreachableError:
+                if self.transport is transport and not self._idle_closing:
+                    raise
+        return self._known_listing()
 
     async def state(self) -> PlaceState:
-        if self.transport is not None and (failure := self.transport.failure) is not None:
+        if (
+            not self._idle_closing
+            and self.transport is not None
+            and (failure := self.transport.failure) is not None
+        ):
             return PlaceState(reachable=False, reason=failure)
-        if self.lock.locked() and (self.transport is None or self.transport.failure is not None):
-            reason = self.health.reason
-            return PlaceState(
-                reachable=False, reason=f"reconnecting to the SSH computer ({reason})"
-            )
+        if self.lock.locked() and self.transport is None:
+            return self._reconnecting()
         try:
-            await self.connect()
+            with self._using():
+                await self.connect()
         except PlaceUnreachableError as error:
             return PlaceState(reachable=False, reason=str(error))
         return PlaceState(reachable=True)
 
     async def ask(self, operation: str, *args: object) -> Any:
-        return await (await self.connect()).ask(operation, *args)
+        with self._using():
+            return await (await self.connect()).ask(operation, *args)
 
     async def start(self, spec: TerminalSpec) -> TerminalInfo:
-        transport = await self.connect()
-        if spec.secrets and (await transport.ready) is not True:
-            raise PlaceError("the SSH computer cannot verify a private launch socket's peer")
-        pid = await transport.ask(
-            "start",
-            {
-                "name": spec.name,
-                "command": list(spec.command),
-                "folder": spec.folder,
-                "environment": dict(spec.environment),
-                "secrets": dict(spec.secrets),
-                "width": spec.width,
-                "height": spec.height,
-            },
+        with self._using():
+            transport = await self.connect()
+            if spec.secrets and (await transport.ready) is not True:
+                raise PlaceError("the SSH computer cannot verify a private launch socket's peer")
+            pid = await transport.ask(
+                "start",
+                {
+                    "name": spec.name,
+                    "command": list(spec.command),
+                    "folder": spec.folder,
+                    "environment": dict(spec.environment),
+                    "secrets": dict(spec.secrets),
+                    "width": spec.width,
+                    "height": spec.height,
+                },
+            )
+        terminal = TerminalInfo(
+            spec.name, alive=True, width=spec.width, height=spec.height, pid=pid
         )
-        return TerminalInfo(spec.name, alive=True, width=spec.width, height=spec.height, pid=pid)
+        self._known[spec.name] = terminal
+        return terminal
 
     async def terminals(self) -> list[TerminalInfo]:
-        listing = await self.ask("terminals")
-        return [
+        with self._using():
+            return await self._terminals(await self.connect())
+
+    async def _terminals(self, transport: Transport) -> list[TerminalInfo]:
+        listing = await transport.ask("terminals")
+        found = [
             TerminalInfo(name, dead != "1", int(width), int(height), int(pid))
             for name, dead, width, height, pid in sorted(listing)
         ]
+        if self.transport is transport:
+            self._known = {terminal.name: terminal for terminal in found}
+        return found
 
     @asynccontextmanager
     async def _attach(self, name: str) -> AsyncIterator[Attachment]:
         launch_files(name, {}, ())
         attachment = SshAttachment(self, name)
-        try:
-            await attachment.open()
-            yield attachment
-        finally:
-            await attachment.close()
+        with self._using():
+            try:
+                await attachment.open()
+                yield attachment
+            finally:
+                await attachment.close()
 
     def attach(self, name: str) -> AbstractAsyncContextManager[Attachment]:
         return self._attach(name)
@@ -430,6 +410,7 @@ class SshPlace:
     async def end(self, name: str) -> None:
         launch_files(name, {}, ())
         await self.ask("end", name)
+        self._known.pop(name, None)
 
     async def run(
         self, command: Sequence[str], time_limit: float, folder: str | None = None
@@ -457,14 +438,16 @@ class SshPlace:
     async def follow(self, path: str, *, from_start: bool = False) -> AsyncIterator[bytes]:
         cursor: tuple[list[int] | None, int, str] = (None, 0, "")
         pending, tail = b"", not from_start
-        while not self.closed:
-            try:
-                result = await self.ask("follow", path, cursor, tail)
-            except PlaceUnreachableError:
-                await asyncio.sleep(RETRY)
-                continue
-            tail = False
-            if result is not None:
+        with self._using():
+            while not self.closed:
+                try:
+                    result = await self.ask("follow", path, cursor, tail)
+                except PlaceUnreachableError:
+                    await asyncio.sleep(RETRY)
+                    continue
+                tail = False
+                if result is None:
+                    continue
                 identity, offset, anchor, reset, encoded = result
                 cursor = identity, offset, anchor
                 if reset:
@@ -473,8 +456,6 @@ class SshPlace:
                     *lines, pending = (pending + base64.b64decode(encoded)).split(b"\n")
                     for line in lines:
                         yield line + b"\n"
-                    continue
-            await asyncio.sleep(POLL)
 
 
 def _machine_id(text: str) -> str | None:
