@@ -3,6 +3,7 @@ the version read, held by sessions, refused when they hold what a note may not, 
 with their versions across a restart."""
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,7 @@ import anyio
 import pytest
 
 from qoqpit.kernel import data
+from qoqpit.kernel import notes as note_store
 from qoqpit.kernel.api.events import Connection
 from qoqpit.kernel.api.table import INTERNAL_ERROR, INVALID_PARAMS, REFUSED, RpcError
 from qoqpit.kernel.core import Kernel
@@ -82,28 +84,60 @@ async def test_an_agent_creates_a_note_its_session_holds_and_writes_it_from_the_
 
 
 async def test_a_write_based_on_an_old_version_is_refused_and_the_note_is_unchanged(
-    tmp_path: Path, harness: FakeHarness, local: FakePlace
+    tmp_path: Path, harness: FakeHarness, local: FakePlace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    clock = datetime(2026, 12, 6, 10, tzinfo=UTC)
+    monkeypatch.setattr(note_store, "now", lambda: clock)
+    note_id = {"id": "plan"}
     async with running(tmp_path, harness, local) as kernel:
-        planner, _ = await two(kernel)
+        planner, worker = await two(kernel)
         mine = key(local, planner)
         await notes(kernel, "create", key=mine, title="Plan", content=PLAN)
-        await notes(kernel, "write", key=mine, id="plan", content="<p>Second.</p>", base=1)
-
-        stale = await refusal(
-            kernel,
-            "kernel.notes.write",
-            {"key": mine, "id": "plan", "content": "<p>Lost?</p>", "base": 1},
+        clock += timedelta(hours=1)
+        await notes(kernel, "write", key=mine, content="<p>Second.</p>", base=1, **note_id)
+        listener = watching(kernel)
+        actions = (
+            ("rename", {"title": "New title"}, "renamed", [planner]),
+            ("attach", {"session": worker}, "attached", [planner, worker]),
+            ("detach", {"session": worker}, "detached", [planner]),
         )
 
-        assert stale.code == REFUSED
-        assert stale.data["reason"].startswith(
-            "the note plan was written again after version 1: it is at version 2, written by "
-            'session "Planner" at '
+        for action, params, event, holders in actions:
+            clock += timedelta(hours=1)
+            changed = await notes(kernel, action, **note_id, **params)
+            stale = await refusal(
+                kernel, "kernel.notes.write", {**note_id, "content": "<p>Lost?</p>", "base": 1}
+            )
+            assert stale.code == REFUSED
+            assert stale.data["version"] == "2"
+            assert (
+                'written by session "Planner" at 2026-12-06T11:00:00+00:00'
+                in (stale.data["reason"])
+            )
+            assert await notes(kernel, "get", **note_id) == changed
+            assert (changed["title"], changed["holders"]) == ("New title", holders)
+            assert (changed["version"], changed["content"], changed["writer"]) == (
+                2,
+                "<p>Second.</p>",
+                planner,
+            )
+            assert changed["written"] == "2026-12-06T11:00:00Z"
+            assert changed["updated"] == clock.isoformat().replace("+00:00", "Z")
+            (notice,) = received(listener)
+            assert notice["payload"]["change"] == event
+            assert notice["payload"]["note"] == {k: v for k, v in changed.items() if k != "content"}
+
+        assert [v["written"] for v in (await notes(kernel, "versions", **note_id))["versions"]] == [
+            "2026-12-06T10:00:00Z",
+            "2026-12-06T11:00:00Z",
+        ]
+        clock += timedelta(hours=1)
+        third = await notes(kernel, "write", key=mine, content="<p>Third.</p>", base=2, **note_id)
+        assert (third["version"], third["written"], third["updated"]) == (
+            3,
+            "2026-12-06T15:00:00Z",
+            "2026-12-06T15:00:00Z",
         )
-        assert stale.data["version"] == "2"
-        note = await notes(kernel, "get", id="plan")
-        assert (note["version"], note["content"]) == (2, "<p>Second.</p>")
 
 
 async def test_of_writes_based_on_one_version_at_once_only_one_is_kept(
@@ -283,12 +317,15 @@ async def test_a_note_may_hold_diagrams_tables_pictures_of_its_own_and_links() -
 
 
 async def test_notes_and_their_versions_survive_a_restart(
-    tmp_path: Path, harness: FakeHarness, local: FakePlace
+    tmp_path: Path, harness: FakeHarness, local: FakePlace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    clock = datetime(2026, 12, 6, 10, tzinfo=UTC)
+    monkeypatch.setattr(note_store, "now", lambda: clock)
     async with running(tmp_path, harness, local) as kernel:
         planner, worker = await two(kernel)
         mine = key(local, planner)
         await notes(kernel, "create", key=mine, title="Plan Zażółć", content="<p>v1</p>")
+        clock = clock.replace(hour=11)
         for version in range(1, KEPT_VERSIONS + 4):
             await notes(
                 kernel,
@@ -298,6 +335,7 @@ async def test_notes_and_their_versions_survive_a_restart(
                 content=f"<p>v{version + 1}</p>",
                 base=version,
             )
+        clock = clock.replace(hour=12)
         await notes(kernel, "attach", id="plan-zazolc", session=worker)
         await notes(kernel, "create", title="Other", content="<p>o</p>")
         await notes(kernel, "delete", id="other")
@@ -305,6 +343,8 @@ async def test_notes_and_their_versions_survive_a_restart(
 
     async with running(tmp_path, harness, local) as kernel:
         assert await notes(kernel, "get", id="plan-zazolc") == before
+        assert before["written"] == "2026-12-06T11:00:00Z"
+        assert before["updated"] == "2026-12-06T12:00:00Z"
         versions = (await notes(kernel, "versions", id="plan-zazolc"))["versions"]
         assert [v["version"] for v in versions] == list(range(5, KEPT_VERSIONS + 5))
         assert {v["writer"] for v in versions} == {planner}
@@ -314,6 +354,7 @@ async def test_notes_and_their_versions_survive_a_restart(
             5,
             [planner, worker],
         )
+        assert old["written"] == old["updated"] == "2026-12-06T11:00:00Z"
         forgotten = await refusal(kernel, "kernel.notes.get", {"id": "plan-zazolc", "version": 4})
         assert forgotten.data["reason"] == "version 4 of the note is not kept; it is at version 24"
         assert [n["id"] for n in (await notes(kernel, "list"))["notes"]] == ["plan-zazolc"]
@@ -329,13 +370,25 @@ async def test_notes_and_their_versions_survive_a_restart(
 async def test_a_note_file_that_cannot_be_read_is_left_out(tmp_path: Path) -> None:
     kernel = Kernel(tmp_path)
     await notes(kernel, "create", title="Kept", content="<p>k</p>")
+    await notes(kernel, "write", id="kept", base=1, content="<p>Current</p>")
     (tmp_path / NOTES / "broken.json").write_text(json.dumps({"id": "broken"}))
     (tmp_path / VERSIONS / "kept" / "1.json").write_text(json.dumps({"version": 1}))
+    (tmp_path / VERSIONS / "kept" / "2.json").write_text("{}")
     (tmp_path / VERSIONS / "kept" / "9.json").write_text("{}")
     again = Kernel(tmp_path)
     await again.notes.load()
     assert [n["id"] for n in (await notes(again, "list"))["notes"]] == ["kept"]
     assert (await notes(again, "versions", id="kept"))["versions"] == []
+    current = await notes(again, "get", id="kept")
+    assert (current["version"], current["content"], current["written"]) == (
+        2,
+        "<p>Current</p>",
+        None,
+    )
+    stale = await refusal(
+        again, "kernel.notes.write", {"id": "kept", "content": "<p>Lost?</p>", "base": 1}
+    )
+    assert "version 2, written by another client." in stale.data["reason"]
 
 
 async def test_a_deleted_note_id_cannot_be_given_again_even_after_restart(

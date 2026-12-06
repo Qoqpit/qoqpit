@@ -50,7 +50,9 @@ class NoteInfo(ApiModel):
     """1 when created, one more with every write; a write names the version it is based on."""
     created: datetime
     updated: datetime
-    """When this version was written, or the note last renamed or attached."""
+    """When the note last changed, including its title and holders."""
+    written: datetime | None = None
+    """When this content version was written, if its time is known."""
 
 
 class Note(NoteInfo):
@@ -150,6 +152,7 @@ def info(note: Note) -> NoteInfo:
 
 
 def version_of(note: Note) -> NoteVersion:
+    """Snapshot a note just after a content write, while the two times agree."""
     return NoteVersion(
         version=note.version,
         title=note.title,
@@ -185,7 +188,7 @@ def load(data: Path) -> tuple[dict[str, Note], set[str], set[str]]:
             log.warning("note %s is unreadable", path.name)
             continue
         if note.id not in deleted:
-            notes[note.id] = note
+            notes[note.id] = note.model_copy(update={"written": _written(data, note)})
     return notes, deleted, unreadable
 
 
@@ -199,7 +202,9 @@ def save(data: Path, note: Note, files: KeptFiles, *, version: bool) -> None:
         if path.exists(follow_symlinks=False):
             _preserve_unreadable_version(path, note.version)
         files.json(path, version_of(note).model_dump(mode="json"))
-    files.json(data / NOTES / f"{note.id}.json", stored_fields(note))
+    fields = stored_fields(note)
+    fields.pop("written")
+    files.json(data / NOTES / f"{note.id}.json", fields)
     if version:
         try:
             _forget_old_versions(folder, note.version - KEPT_VERSIONS, files)
@@ -212,6 +217,17 @@ def _read_version(path: Path, number: int) -> NoteVersion:
     if kept.version != number:
         raise ValueError(f"{path.name} contains version {kept.version}, expected {number}")
     return kept
+
+
+def _written(data: Path, note: Note) -> datetime | None:
+    """Read the content timestamp from its saved version."""
+    if note.version == 1:
+        return note.created
+    with suppress(TypeError, ValueError, OSError):
+        return _read_version(
+            data / VERSIONS / note.id / f"{note.version}.json", note.version
+        ).written
+    return None
 
 
 def _preserve_unreadable_version(path: Path, number: int) -> None:

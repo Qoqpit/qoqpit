@@ -1405,6 +1405,19 @@
               }
             ],
             "title": "Writer"
+          },
+          "written": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Written"
           }
         },
         "required": [
@@ -1580,6 +1593,19 @@
               }
             ],
             "title": "Writer"
+          },
+          "written": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Written"
           }
         },
         "required": [

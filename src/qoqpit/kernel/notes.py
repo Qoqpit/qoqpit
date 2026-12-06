@@ -119,8 +119,16 @@ class Notes:
         if kept is None:
             reason = f"version {version} of the note is not kept"
             raise refused(f"{reason}; it is at version {note.version}", id=id)
-        update = {"version": kept.version, "title": kept.title, "writer": kept.writer}
-        return note.model_copy(update={**update, "updated": kept.written, "content": kept.content})
+        return note.model_copy(
+            update={
+                "version": kept.version,
+                "title": kept.title,
+                "writer": kept.writer,
+                "updated": kept.written,
+                "written": kept.written,
+                "content": kept.content,
+            }
+        )
 
     async def versions(self, id: str) -> list[NoteVersion]:
         note = self.note(id)
@@ -165,6 +173,7 @@ class Notes:
                 version=1,
                 created=created,
                 updated=created,
+                written=created,
             )
             await self._keep(note, version=True)
         self._changed(note, "created")
@@ -192,13 +201,15 @@ class Notes:
             holders = note.holders
             if writer is not None and writer.id not in holders:
                 holders = [*holders, writer.id]
+            at = now()
             written = note.model_copy(
                 update={
                     "content": content,
                     "title": title or note.title,
                     "writer": None if writer is None else writer.id,
                     "version": note.version + 1,
-                    "updated": now(),
+                    "updated": at,
+                    "written": at,
                     "holders": holders,
                 }
             )
@@ -227,10 +238,12 @@ class Notes:
             if record
             else note.writer
         )
-        when = note.updated.isoformat(timespec="seconds")
+        when = (
+            f" at {note.written.isoformat(timespec='seconds')}" if note.written is not None else ""
+        )
         return refused(
             f"the note {note.id} was written again after version {base}: it is at version "
-            f"{note.version}, written by {who} at {when}. Show it again and make the change "
+            f"{note.version}, written by {who}{when}. Show it again and make the change "
             "in what it says now",
             id=note.id,
             version=str(note.version),

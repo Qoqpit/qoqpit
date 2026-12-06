@@ -47,8 +47,8 @@ function showError(line, text = '') {
 // The line under a note's title: its version, who wrote it and when.
 export function aboutLine(note, nameOf) {
   const writer = note.writer === null ? 'another client' : nameOf(note.writer) ?? 'a removed session';
-  const when = new Date(note.updated).toLocaleString();
-  return `Version ${note.version} · written by ${writer} · ${when}`;
+  const when = note.written ? ` · ${new Date(note.written).toLocaleString()}` : '';
+  return `Version ${note.version} · written by ${writer}${when}`;
 }
 
 export class NotesView {

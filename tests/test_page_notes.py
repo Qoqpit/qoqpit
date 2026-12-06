@@ -5,6 +5,7 @@ held by two sessions, and a note drawn safely in the light and the dark theme.""
 import json
 import subprocess
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import Browser, FrameLocator, Page, Route, expect
 
+from qoqpit.kernel import notes as note_store
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.message_envelopes import FOLDER_VARIABLE, IDENTITY
 from qoqpit.kernel.message_records import message_launch
@@ -191,17 +193,26 @@ def test_a_rewrite_is_marked_until_the_person_has_had_the_note_open(
 
 
 def test_renaming_in_place_updates_the_tab_and_heading_in_two_pages(
-    opened: Opened, kernel: Served, local: FakePlace, tmp_path: Path
+    opened: Opened,
+    kernel: Served,
+    local: FakePlace,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    clock = datetime(2026, 12, 6, 10, tzinfo=UTC)
+    monkeypatch.setattr(note_store, "now", lambda: clock)
     page = opened.page
     choose(page, "Planner")
     planner = agent(local, kernel, "Planner", tmp_path / "planner")
-    note(planner, "create", "Login plan", stdin=PLAN)
+    first = note(planner, "create", "Login plan", stdin=PLAN)
+    clock = clock.replace(hour=11)
+    note(planner, "write", first["id"], "--base", "1", stdin=PLAN_2)
     expect(page.get_by_role("heading", name="Login plan")).to_be_visible()
     other = opened.context.new_page()
     other.goto(kernel.address)
     expect(other.get_by_role("heading", name="Login plan")).to_be_visible()
 
+    clock = clock.replace(hour=12)
     rename = page.get_by_role("button", name="Rename", exact=True)
     rename.press("Enter")
     title = page.get_by_role("textbox", name="Note title")
@@ -212,9 +223,12 @@ def test_renaming_in_place_updates_the_tab_and_heading_in_two_pages(
     for window in (page, other):
         expect(window.locator("#notes .note-tab")).to_have_text("Sign-in plan")
         expect(window.get_by_role("heading", name="Sign-in plan")).to_be_visible()
+        written_at = window.evaluate("() => new Date('2026-12-06T11:00:00Z').toLocaleString()")
+        expect(window.locator(".note-about")).to_have_text(
+            f"Version 2 · written by Planner · {written_at}", timeout=SECOND
+        )
     expect(rename).to_be_focused()
     expect(page.locator(".note-frame")).to_have_attribute("title", "Sign-in plan")
-    expect(page.locator(".note-about")).to_contain_text("Version 1")
     expect(shown(page).locator("h1")).to_have_text("Plan")
 
 
