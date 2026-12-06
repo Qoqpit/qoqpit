@@ -1,5 +1,6 @@
 import os
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 import anyio
@@ -117,9 +118,12 @@ async def check_environment(kernel: Kernel, work: Path) -> None:
     read = await kernel.call(
         "kernel.sessions.create", {"harness": observer.id, "place": "local", "folder": str(work)}
     )
+    output = work / "received"
     with anyio.fail_after(5):
-        output = work / "received"
-        while not output.exists():  # noqa: ASYNC110 - wait for another harness's command
+        while True:
+            with suppress(FileNotFoundError):
+                if received := output.read_text():
+                    break
             await anyio.sleep(0.02)
-    assert output.read_text() == os.environ["GH_TOKEN"] == "synthetic-token"
+    assert received == os.environ["GH_TOKEN"] == "synthetic-token"
     await kernel.call("kernel.sessions.end", {"id": read["id"]})
