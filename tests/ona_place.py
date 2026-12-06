@@ -26,6 +26,12 @@ PROVIDER = "ona-place"
 CREATED = f"ona-{NEW}"
 
 
+async def admit_manually(kernel: Kernel, *ids: str) -> None:
+    await kernel.call(
+        "kernel.settings.set", {"key": f"{PROVIDER}.environmentIds", "value": json.dumps(ids)}
+    )
+
+
 def remote_computer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Computer]:
     with computer(tmp_path, monkeypatch) as machine:
         yield machine

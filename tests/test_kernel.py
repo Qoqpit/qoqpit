@@ -216,6 +216,7 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         ("git-copy.repository", ""),
         ("local-place.enabled", True),
         ("ona-place.enabled", True),
+        ("ona-place.environmentIds", "[]"),
         ("ona-place.config", ""),
         ("ona-place.context", ""),
         ("ona-place.kernelMachineId", ""),

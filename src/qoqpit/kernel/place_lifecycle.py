@@ -9,7 +9,7 @@ from qoqpit.kernel.api.table import ApiModel
 from qoqpit.kernel.kinds import Contributions, Kind
 from qoqpit.kernel.places import PLACES, Place, PlaceError
 
-Phase = Literal["starting", "running", "stopping", "stopped", "deleting", "gone"]
+Phase = Literal["starting", "running", "stopping", "stopped", "deleting", "gone", "unknown"]
 Action = Literal["start", "stop", "delete"]
 OFFLINE = ("stopped", "gone")
 

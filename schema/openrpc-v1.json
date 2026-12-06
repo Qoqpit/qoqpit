@@ -738,7 +738,8 @@
               "stopping",
               "stopped",
               "deleting",
-              "gone"
+              "gone",
+              "unknown"
             ],
             "title": "Phase",
             "type": "string"

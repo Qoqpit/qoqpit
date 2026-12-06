@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
 
+import anyio
 import pytest
 
 from qoqpit.kernel.place_lifecycle import LifecycleProvider, ManagedPlace, Phase
@@ -46,11 +47,15 @@ class TestOnaLifecycle(LifecycleContract):
 
     @pytest.fixture
     def settle(self, ona: OnaStandIn) -> Callable[[ManagedPlace, Phase], Awaitable[None]]:
-        async def transition(_place: ManagedPlace, phase: Phase) -> None:
+        async def transition(place: ManagedPlace, phase: Phase) -> None:
             if phase == "gone":
                 ona.change(visible=False)
+                await ona.refresh()
+                with anyio.fail_after(15):
+                    while place.machine.phase != "gone":  # noqa: ASYNC110 verifies delete confirmation
+                        await anyio.sleep(0.02)
             else:
                 ona.change(visible=True, phase=phase.upper())
-            await ona.refresh()
+                await ona.refresh()
 
         return transition

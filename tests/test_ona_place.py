@@ -17,6 +17,7 @@ from tests.ona_place import (
     OWN,
     PROVIDER,
     OnaStandIn,
+    admit_manually,
     configured,
     remote_computer,
     run_manual_check,
@@ -183,10 +184,9 @@ async def test_account_capacity_kernel_protection_and_invalid_lifecycle_requests
         (provider,) = (await kernel.call("kernel.places.providers"))["providers"]
         assert provider["account"] == "Qoqpit test (Test, test-user)"
         assert provider["reason"] is None
-        for action in ("stop", "delete"):
-            assert (
-                await refusal(kernel, f"kernel.places.{action}", {"id": f"ona-{OWN}"})
-            ).code == REFUSED
+        assert f"ona-{OWN}" not in {
+            entry["id"] for entry in (await kernel.call("kernel.terminals.list"))["places"]
+        }
         assert (await refusal(kernel, "kernel.places.start", {"id": "local"})).code == REFUSED
         request = {"provider": PROVIDER, "name": "Disposable"}
         assert (
@@ -384,6 +384,7 @@ async def test_running_limit_refuses_create_and_start_with_a_parked_place(
 ) -> None:
     async with configured(tmp_path / "ona", remote, monkeypatch, running=1) as ona:
         kernel = ona.kernel
+        await admit_manually(kernel, NEW)
         ona.change(name="Parked", visible=True, phase="STOPPED", desired="STOPPED")
         await ona.refresh()
         assert (await kernel.call("kernel.places.phase", {"id": CREATED}))["machine"][
@@ -405,39 +406,6 @@ async def test_running_limit_refuses_create_and_start_with_a_parked_place(
                 "limit": 1,
             }
         assert not any(set(args) & {"create", "start", "stop", "delete"} for args in ona.calls())
-
-
-@pytest.mark.parametrize(
-    ("reply", "reason"),
-    [
-        ("[]", "Ona returned invalid environment details"),
-        (
-            f'[{{"id":"{OWN}","status":{{"phase":"ENVIRONMENT_PHASE_RUNNING"}}}}]',
-            "Ona returned a different environment ID",
-        ),
-    ],
-)
-async def test_exact_id_lookup_recovers_visibility_and_rejects_an_unrelated_response(
-    tmp_path: Path, remote: Computer, monkeypatch: pytest.MonkeyPatch, reply: str, reason: str
-) -> None:
-    async with configured(tmp_path / "ona", remote, monkeypatch) as ona:
-        kernel = ona.kernel
-        id = await make(ona)
-        phase = {"id": id}
-        ona.change(direct=True, phase="STOPPED", desired="RUNNING", directResponse=reply)
-        error = await refusal(kernel, "kernel.places.stop", phase)
-        assert error.code == REFUSED
-        assert error.data["reason"] == reason
-        assert (await kernel.call("kernel.places.phase", phase))["machine"]["phase"] == "starting"
-
-        ona.change(directResponse=None)
-        await ona.refresh()
-        assert (await kernel.call("kernel.places.phase", phase))["machine"]["phase"] == "starting"
-
-        ona.change(desired="STOPPED")
-        await ona.refresh()
-        assert (await kernel.call("kernel.places.phase", phase))["machine"]["phase"] == "stopped"
-        assert not any(set(args) & {"stop", "start", "delete", "ssh"} for args in ona.calls())
 
 
 async def test_a_bad_inventory_blocks_opening_ssh_until_ona_recovers(
@@ -468,6 +436,7 @@ async def test_lifecycle_rejection_preserves_phase_for_an_explicit_retry(
     async with configured(tmp_path / "ona", remote, monkeypatch) as ona:
         kernel = ona.kernel
         ona.change(name="Parked", visible=True, phase="STOPPED", desired="STOPPED")
+        await admit_manually(kernel, NEW)
         await ona.refresh()
         params = {"id": CREATED}
         ona.change(quota="Error: permission_denied: cannot start the environment")

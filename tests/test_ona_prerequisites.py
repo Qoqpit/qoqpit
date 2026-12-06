@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.ona_place import PROVIDER, configured, remote_computer
+from tests.ona_place import NEW, PROVIDER, admit_manually, configured, remote_computer
 from tests.ssh_place import Computer, force_shell
 
 pytestmark = pytest.mark.anyio
@@ -49,6 +49,8 @@ async def test_ona_reports_worker_prerequisites_while_hiding_transport_stderr(
             await ona.kernel.call(
                 "kernel.places.create", {"provider": PROVIDER, "name": "Disposable"}
             )
+        else:
+            await admit_manually(ona.kernel, NEW)
         ona.change(
             name="Disposable",
             visible=True,

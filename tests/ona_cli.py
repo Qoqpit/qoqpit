@@ -26,6 +26,8 @@ def environment(folder: Path, state: dict[str, Any], args: list[str]) -> None:
         case ["list-classes", "-o", "json"]:
             sys.stdout.write(json.dumps(state.get("classes", [])) + "\n")
         case ["list", "-o", "json"]:
+            if state.get("listRefused"):
+                sys.exit("Error: permission_denied: cannot list environments")
             if state.get("badList"):
                 sys.stdout.write("inventory unavailable\n")
                 return
@@ -39,6 +41,7 @@ def environment(folder: Path, state: dict[str, Any], args: list[str]) -> None:
             ids = [state["own"]]
             if state.get("visible"):
                 ids.append(NEW)
+            ids.extend(state.get("other", []))
             sys.stdout.write(json.dumps([row(state, id) for id in ids]) + "\n")
         case ["get", id, "-o", "json"]:
             if id == NEW and not (state.get("visible") or state.get("direct")):

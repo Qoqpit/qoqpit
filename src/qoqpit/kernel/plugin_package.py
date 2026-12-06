@@ -14,6 +14,15 @@ _activations = count()
 _PREFIX = "_qoqpit_plugin_"
 
 
+def require_plugin_file(folder: Path, path: Path) -> Path:
+    """Return a file inside the plugin folder, following symlinks."""
+    if not path.resolve().is_relative_to(folder.resolve()):
+        raise ValueError(f"{path} leads outside the plugin folder")
+    if not path.is_file():
+        raise ValueError(f"{path} is not a file")
+    return path
+
+
 class _PluginSource(SourceFileLoader):
     def get_code(self, fullname: str) -> CodeType:
         # A same-size edit within the same timestamp tick can leave valid-looking bytecode.

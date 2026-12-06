@@ -4,8 +4,9 @@ import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from qoqpit.plugin_api import LifecycleError, Plugin, Setting
 
@@ -31,6 +32,13 @@ HOST = Setting(
     label="Kernel's Ona environment ID",
     description="Set this on Ona if the kernel cannot identify it. Applies on restart.",
 )
+MANUAL = Setting(
+    name="environmentIds",
+    value_type=str,
+    default="[]",
+    label="Additional Ona environment IDs",
+    description="A JSON list of environment IDs to include as places.",
+)
 RUNNING_LIMIT = Setting(
     name="runningLimit",
     value_type=int,
@@ -48,6 +56,17 @@ TOTAL_LIMIT = Setting(
     "Zero uses Ona's reported limit.",
     minimum=0,
 )
+
+
+def manual_ids(value: str) -> set[str]:
+    try:
+        return set(
+            TypeAdapter(list[Annotated[str, Field(pattern=rf"^{ID}$")]]).validate_json(value)
+        )
+    except ValidationError:
+        raise LifecycleError(
+            "Set additional Ona environment IDs to a JSON list of UUIDs."
+        ) from None
 
 
 class Options(BaseModel):

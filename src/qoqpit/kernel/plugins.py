@@ -24,7 +24,7 @@ from qoqpit.kernel.places import PlaceState
 from qoqpit.kernel.plugin_cleanup import close_callbacks
 from qoqpit.kernel.plugin_jobs import Job, PluginJobs
 from qoqpit.kernel.plugin_kinds import KINDS
-from qoqpit.kernel.plugin_package import PluginPackage
+from qoqpit.kernel.plugin_package import PluginPackage, require_plugin_file
 from qoqpit.kernel.plugin_store import PluginStore
 from qoqpit.kernel.screens import SITE
 from qoqpit.kernel.settings import Setting
@@ -164,15 +164,6 @@ class Prepared:
     code: CodeType | None
 
 
-def _within(folder: Path, path: Path) -> Path:
-    """`path`, once it is certain that it leads to a file inside `folder`, links followed."""
-    if not path.resolve().is_relative_to(folder.resolve()):
-        raise ValueError(f"{path} leads outside the plugin folder")
-    if not path.is_file():
-        raise ValueError(f"{path} is not a file")
-    return path
-
-
 def _static(folder: Path, manifest: Manifest) -> Path | None:
     if manifest.static is None:
         return None
@@ -194,14 +185,16 @@ def _prepare(folder: Path) -> Prepared:
         kind = KINDS[name]
         read, entry = kind.from_file, kind.from_entry
         paths = sorted({path for pattern in contribution.files for path in folder.glob(pattern)})
-        files[name] = [read(_within(folder, path)) for path in paths if read is not None]
+        files[name] = [
+            read(require_plugin_file(folder, path)) for path in paths if read is not None
+        ]
         try:
             files[name] += [entry(item, static) for item in contribution.entries if entry]
         except ValueError as error:
             raise ValueError(f"{file}: contributes.{name}: {_reason(error)}") from None
     code = None
     if manifest.module is not None:
-        path = _within(folder, folder / manifest.module)
+        path = require_plugin_file(folder, folder / manifest.module)
         code = compile(path.read_text(encoding="utf-8"), str(path), "exec")
     return Prepared(manifest, files, code)
 
@@ -244,6 +237,12 @@ class Plugin:
             raise ValueError(f"{self.id} does not name {kind.name} under contributes")
         id = self._kernel.contributions.add(kind, self.id, implementation)
         self.contributions.append((kind, id))
+
+    def uncontribute[T](self, kind: Kind[T], implementation: T) -> None:
+        """Withdraw a contribution made by this plugin."""
+        id = kind.id_of(implementation)
+        self.contributions.remove((kind, id))
+        self._kernel.contributions.remove(kind, id)
 
     async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
         return await self._kernel.call(method, params)

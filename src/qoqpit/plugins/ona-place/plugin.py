@@ -1,17 +1,17 @@
 """Ona's control plane, with the shared SSH worker on running environments."""
 
+from __future__ import annotations
+
 import asyncio
-import re
 import runpy
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 import anyio
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from qoqpit.plugin_api import (
     LIFECYCLE_PROVIDERS,
@@ -26,11 +26,18 @@ from qoqpit.plugin_api import (
     Plugin,
     PluginStore,
     ProviderInfo,
+    Setting,
     SshEndpoint,
     SshPlace,
     SshPreparation,
     ssh_worker,
 )
+
+if TYPE_CHECKING:
+    from client import Environment, Identity, Ona, OnaCommandError
+else:
+    client = runpy.run_path(str(Path(__file__).with_name("client.py")))
+    Ona, OnaCommandError = client["Ona"], client["OnaCommandError"]
 
 Configure = Callable[
     [Plugin], tuple[tuple[str, ...], dict[str, str], str | None, bool, int, int] | None
@@ -38,12 +45,16 @@ Configure = Callable[
 configuration = runpy.run_path(str(Path(__file__).with_name("configure.py")))
 configure = cast("Configure", configuration["configure"])
 ID = cast("str", configuration["ID"])
+manual_setting = cast("Setting[str]", configuration["MANUAL"])
+read_manual = cast("Callable[[str], set[str]]", configuration["manual_ids"])
 create_arguments = cast(
     "Callable[[Mapping[str, object]], list[str]]", configuration["create_arguments"]
 )
 refusals = runpy.run_path(str(Path(__file__).with_name("create_refusal.py")))
 create_refusal = cast("Callable[[Path, str, int], LifecycleError]", refusals["create_refusal"])
-limit_error = cast("Callable[[str, int, int], LifecycleError]", refusals["limit_error"])
+limits_for = cast("Callable[[int, int], Limits]", refusals["Limits"])
+commands = runpy.run_path(str(Path(__file__).with_name("commands.py")))
+ssh_command = cast("Callable[[tuple[str, ...], Path, str], tuple[str, ...]]", commands["ssh"])
 created = runpy.run_path(str(Path(__file__).with_name("created.py")))
 accepted_id = cast("Callable[[str, str], str]", created["accepted_id"])
 keep_created = cast(
@@ -52,170 +63,19 @@ keep_created = cast(
 has_proof = cast(
     "Callable[[PluginStore, tuple[str, str, str], str], Awaitable[bool]]", created["has_proof"]
 )
+created_for = cast(
+    "Callable[[PluginStore, tuple[str, str, str]], Awaitable[set[str]]]", created["created_for"]
+)
 prepare = cast(
     "Callable[[Callable[[str], None]], SshPreparation]",
     runpy.run_path(str(Path(__file__).with_name("prepare.py")))["preparation"],
 )
-read_phase = cast(
-    "Callable[[str, str, list[str]], Phase]",
-    runpy.run_path(str(Path(__file__).with_name("phase.py")))["phase"],
-)
+
 POLL = 10
-CLI_TIMEOUT = 30
 SETTLE = timedelta(minutes=2)
+UNLISTED = "Ona did not list the environment"
 GOALS = {"start": "RUNNING", "stop": "STOPPED", "delete": "DELETED"}
 REQUESTED: dict[Action, Phase] = {"start": "starting", "stop": "stopping", "delete": "deleting"}
-
-
-class OnaModel(BaseModel):
-    model_config = ConfigDict(extra="ignore", loc_by_alias=False)
-
-
-class Identity(OnaModel):
-    name: str
-    id: str
-    org: str
-    organization: str = Field(alias="organizationId")
-    host: str
-
-    @property
-    def key(self) -> tuple[str, str, str]:
-        return self.host, self.organization, self.id
-
-
-class Metadata(OnaModel):
-    name: str = ""
-    created: datetime | None = Field(default=None, alias="createdAt")
-    started: datetime | None = Field(default=None, alias="lastStartedAt")
-
-
-class Status(OnaModel):
-    phase: str
-    failure: list[str] = Field(default_factory=list, alias="failureMessage")
-
-
-class Spec(OnaModel):
-    desired: str = Field(default="", alias="desiredPhase")
-
-
-class Environment(OnaModel):
-    id: str = Field(pattern=f"^{ID}$")
-    metadata: Metadata = Field(default_factory=Metadata)
-    status: Status
-    spec: Spec = Field(default_factory=Spec)
-
-    @property
-    def observed(self) -> str:
-        return self.status.phase.removeprefix("ENVIRONMENT_PHASE_")
-
-    @property
-    def desired(self) -> str:
-        return self.spec.desired.removeprefix("ENVIRONMENT_PHASE_")
-
-    def phase(self) -> Phase:
-        return read_phase(self.desired, self.observed, self.status.failure)
-
-
-class OnaCommandError(LifecycleError):
-    def __init__(self, action: str, stderr: str) -> None:
-        super().__init__(
-            f"Ona could not {action}. Verify the dedicated Ona configuration and permissions."
-        )
-        self.missing = bool(
-            re.search(r"\bnot_found:\s*environment not found\b", stderr, re.IGNORECASE)
-        )
-        self.quota = re.search(
-            r"(running|concurrent|total|maximum number of).*?\((\d+)\s*/\s*(\d+)\)",
-            stderr,
-            re.IGNORECASE | re.DOTALL,
-        )
-
-
-@dataclass(frozen=True)
-class Ona:
-    base: tuple[str, ...]
-    data: Path
-    environment: Mapping[str, str]
-
-    async def run(self, args: Sequence[str], action: str, *, logs: bool = False) -> str:
-        try:
-            with anyio.fail_after(CLI_TIMEOUT + 5):
-                result = await anyio.run_process(
-                    [*self.base, "--timeout", f"{CLI_TIMEOUT}s", *args],
-                    env=self.environment,
-                    check=False,
-                )
-        except TimeoutError:
-            raise LifecycleError(
-                f"Ona timed out trying to {action}. Check the inventory before retrying."
-            ) from None
-        except OSError:
-            raise LifecycleError("the Ona CLI could not be opened") from None
-        stdout, stderr = (pipe.decode(errors="replace") for pipe in (result.stdout, result.stderr))
-        if result.returncode:
-            if tuple(args[:2]) == ("environment", "create"):
-                raise await anyio.to_thread.run_sync(
-                    create_refusal, self.data, stderr, result.returncode
-                )
-            raise OnaCommandError(action, stderr)
-        return stdout + "\n" + stderr if logs else stdout
-
-    async def identity(self) -> Identity:
-        try:
-            identities = TypeAdapter(list[Identity]).validate_json(
-                await self.run(("whoami", "-o", "json"), "read its account")
-            )
-            (identity,) = identities
-        except ValueError:
-            raise LifecycleError("Ona did not identify one account and organization") from None
-        return identity
-
-    async def environments(self) -> list[Environment]:
-        result = await self.run(("environment", "list", "-o", "json"), "list environments")
-        try:
-            return TypeAdapter(list[Environment]).validate_json(result)
-        except ValidationError:
-            raise LifecycleError("Ona returned an invalid environment list") from None
-
-    async def environment_by_id(self, id: str) -> Environment | None:
-        try:
-            result = await self.run(
-                ("environment", "get", id, "-o", "json"), "read the environment"
-            )
-            (entry,) = TypeAdapter(list[Environment]).validate_json(result)
-        except OnaCommandError as error:
-            if error.missing:
-                return None
-            raise
-        except ValueError:
-            raise LifecycleError("Ona returned invalid environment details") from None
-        if entry.id != id:
-            raise LifecycleError("Ona returned a different environment ID")
-        return entry
-
-    def ssh(self, id: str) -> tuple[str, ...]:
-        return (
-            *self.base,
-            "environment",
-            "ssh",
-            id,
-            "--start=false",
-            "--ona-config-dir",
-            str(self.data / "ssh"),
-            "--global-config-path",
-            str(self.data / "ssh-config"),
-            "--",
-            "-T",
-            "-oBatchMode=yes",
-            "-oForwardAgent=no",
-            "-oForwardX11=no",
-            "-oEscapeChar=none",
-            "-oControlMaster=no",
-            "-oControlPath=none",
-            "-oConnectTimeout=15",
-            "-oServerAliveInterval=5",
-            "-oServerAliveCountMax=3",
-        )
 
 
 @dataclass(frozen=True)
@@ -223,26 +83,28 @@ class Pending:
     action: Action
     since: datetime
 
+    def recent(self) -> bool:
+        return datetime.now(UTC) - self.since < SETTLE
+
     def keeps(self, env: Environment) -> bool:
         goal = GOALS[self.action]
-        return goal not in (env.desired, env.observed) and datetime.now(UTC) - self.since < SETTLE
+        return goal not in (env.desired, env.observed) and self.recent()
 
 
 class Machine(SshPlace):
-    def __init__(self, provider: "Provider", id: str, name: str, initial: MachineState) -> None:
+    def __init__(self, provider: Provider, id: str, name: str, initial: MachineState) -> None:
         self.provider, self.environment_id, self.machine = provider, id, initial
         endpoint = SshEndpoint(
             f"ona-{id}",
             name,
             f"{provider.key}:{id}",
-            provider.cli.ssh(id),
+            ssh_command(provider.cli.base, provider.cli.data, id),
             environment=provider.cli.environment,
             private_errors=True,
             connect_timeout=20.0,
         )
         self.pending: Pending | None = None
         self.preparation_failure: str | None = None
-        self.seen = False
         self.observed = "CREATING"
         super().__init__(endpoint, provider.worker, provider.plugin.place_changed)
 
@@ -251,10 +113,15 @@ class Machine(SshPlace):
             self.machine = self.machine.model_copy(update={"phase": phase, "since": since})
             self.provider.plugin.phase_changed(self)
             if phase != "running":
-                self._report(PlaceState(reachable=False, reason=f"the machine is {phase}"))
+                reason = UNLISTED if phase == "unknown" else f"the machine is {phase}"
+                self._report(PlaceState(reachable=False, reason=reason))
                 await self.disconnect()
 
     def check_connection(self) -> None:
+        if self.provider.machines.get(self.environment_id) is not self:
+            raise PlaceUnreachableError("the Ona environment is no longer a place")
+        if self.machine.phase == "unknown":
+            raise PlaceUnreachableError(UNLISTED)
         if self.machine.phase != "running":
             raise PlaceUnreachableError(f"the machine is {self.machine.phase}")
         if self.provider.failure:
@@ -293,39 +160,10 @@ class Machine(SshPlace):
         await self.provider.change(self, action)
 
 
-@dataclass
-class Limits:
-    running: int
-    total: int
+class Limits(Protocol):
+    def check(self, machines: Sequence[tuple[Phase, str]], *, creating: bool) -> None: ...
 
-    def check(self, machines: Sequence[Machine], *, creating: bool) -> None:
-        existing = [m for m in machines if m.machine.phase != "gone"]
-        running = sum(
-            m.machine.phase in ("starting", "running", "stopping")
-            or (m.machine.phase == "deleting" and m.observed != "STOPPED")
-            for m in existing
-        )
-        if creating and self.total and len(existing) >= self.total:
-            raise limit_error("total", len(existing), self.total)
-        if self.running and running >= self.running:
-            raise limit_error("running", running, self.running)
-
-    def rejected(self, error: OnaCommandError) -> LifecycleError:
-        if error.quota is None:
-            return error
-        name, count, limit = error.quota.groups()
-        kind = (
-            "running"
-            if name.lower() in ("running", "concurrent") or "running" in error.quota[0].lower()
-            else "total"
-        )
-        setattr(self, kind, int(limit))
-        return limit_error(kind, int(count), int(limit))
-
-    def remember(self, error: LifecycleError) -> None:
-        kind, limit = error.details.get("kind"), error.details.get("limit")
-        if isinstance(kind, str) and kind in ("running", "total") and isinstance(limit, int):
-            setattr(self, kind, limit)
+    def remember(self, error: LifecycleError) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -340,16 +178,23 @@ class Connection:
 class Provider:
     id = "ona-place"
 
-    def __init__(self, plugin: Plugin, connection: Connection, limits: Limits) -> None:
+    def __init__(
+        self, plugin: Plugin, connection: Connection, limits: Limits, manual: Setting[str]
+    ) -> None:
         self.plugin = plugin
         self.cli, self.worker, self.key = connection.cli, connection.worker, connection.key
         self.own, self.own_unknown = connection.own, connection.own_unknown
         self.limits = limits
+        self.manual = manual
         self.lock = asyncio.Lock()
         self.machines: dict[str, Machine] = {}
+        self.environments: dict[str, Environment] = {}
+        self.created_here: set[str] = set()
         self.account: Identity | None = None
+        self.account_verified = False
         self.failure: str | None = None
         self.monitor: asyncio.Task[None] | None = None
+        self.deletion_checks: set[asyncio.Task[None]] = set()
         self.closed = False
 
     @property
@@ -376,44 +221,122 @@ class Provider:
         if machine is None:
             since = (env.metadata.started or env.metadata.created) if phase == "starting" else None
             machine = self.add(env.id, env.metadata.name or env.id, phase, since or moment)
-        machine.seen, machine.observed = True, env.observed
+        elif machine.name == env.id and env.metadata.name:
+            machine.endpoint = replace(machine.endpoint, name=env.metadata.name)
+        machine.observed = env.observed
         if machine.pending is None or not machine.pending.keeps(env):
             machine.pending = None
             await machine.update(phase, moment)
 
-    async def inventory(self) -> list[Environment]:
-        account = await self.cli.identity()
+    async def check_account(self) -> Identity:
+        self.account_verified = False
+        try:
+            account = await self.cli.identity()
+        except LifecycleError as error:
+            self.failure = str(error)
+            raise
         if self.account is not None and self.account.key != account.key:
-            raise LifecycleError("the dedicated Ona account changed. Check it and restart Qoqpit.")
+            self.failure = "the dedicated Ona account changed. Check it and restart Qoqpit."
+            raise LifecycleError(self.failure)
         self.account = account
-        return await self.cli.environments()
+        self.account_verified = True
+        return account
+
+    async def check_after_failure(self) -> None:
+        with suppress(LifecycleError):
+            await self.check_account()
+
+    async def allowed(self) -> set[str]:
+        if self.own_unknown:
+            return set()
+        kept: set[str] = set()
+        if self.account is not None:
+            with suppress(OSError, ValueError, TypeError):
+                kept = await created_for(self.plugin.store, self.account.key)
+        return (kept | self.created_here | read_manual(self.plugin.value(self.manual))) - {self.own}
+
+    def capacity(self) -> list[tuple[Phase, str]]:
+        states = {id: (env.phase(), env.observed) for id, env in self.environments.items()}
+        states.update(
+            (id, (m.machine.phase, m.observed))
+            for id, m in self.machines.items()
+            if id in states or m.machine.phase in ("starting", "deleting")
+        )
+        return list(states.values())
 
     async def refresh(self) -> None:
         if self.closed:
             raise LifecycleError("the Ona place provider is closed")
+        if not self.account_verified:
+            await self.check_account()
         try:
-            entries = await self.inventory()
+            self.environments = {entry.id: entry for entry in await self.cli.environments()}
+            await self.reconcile(await self.allowed())
         except LifecycleError as error:
             self.failure = str(error)
+            await self.check_after_failure()
             raise
         self.failure = None
-        listed = {entry.id for entry in entries}
-        for entry in entries:
-            await self.update(entry)
-        for id, machine in list(self.machines.items()):
-            if id in listed or machine.machine.phase == "gone":
-                continue
+
+    async def reconcile(self, allowed: set[str]) -> None:
+        for id in self.machines.keys() - allowed:
+            removed = self.machines.pop(id)
+            self.plugin.uncontribute(PLACES, removed)
+            await removed.close()
+        for id in sorted(allowed & self.environments.keys()):
+            await self.update(self.environments[id])
+        moment = datetime.now(UTC)
+        for id in sorted(allowed - self.environments.keys()):
+            machine = self.machines.get(id)
+            if machine is None:
+                self.add(id, id, "unknown", moment)
+            elif machine.machine.phase != "gone" and not (
+                machine.pending and machine.pending.recent()
+            ):
+                await machine.update("unknown", moment)
+
+    async def confirm_target(self, machine: Machine) -> None:
+        if machine.environment_id in self.environments or machine.machine.phase == "gone":
+            return
+        detail = await self.lookup(machine.environment_id)
+        if detail is None:
+            raise LifecycleError("Ona could not confirm the environment")
+        await self.update(detail)
+
+    async def lookup(self, id: str) -> Environment | None:
+        try:
             detail = await self.cli.environment_by_id(id)
-            if detail is not None:
-                await self.update(detail)
-            elif machine.seen or machine.machine.phase == "deleting":
-                await machine.update("gone", datetime.now(UTC))
+        except LifecycleError:
+            await self.check_after_failure()
+            raise
+        if detail is None:
+            await self.check_account()
+        return detail
+
+    async def confirm_deletion(self, machine: Machine, pending: Pending) -> None:
+        id = machine.environment_id
+        while pending.recent():
+            await asyncio.sleep(POLL)
+            async with self.lock:
+                if self.machines.get(id) is not machine or machine.machine.phase == "gone":
+                    return
+                if self.failure is not None or id in self.environments:
+                    continue
+                with suppress(LifecycleError):
+                    detail = await self.lookup(id)
+                    if detail is None or detail.observed == "DELETED":
+                        machine.pending = None
+                        await machine.update("gone", datetime.now(UTC))
+                        return
 
     async def create(self, description: MachineDescription) -> Machine:
         options = create_arguments(description.options)
         async with self.lock:
+            if self.own_unknown:
+                raise LifecycleError("Identify the kernel's Ona environment before creating.")
+            account = await self.check_account()
             await self.refresh()
-            self.limits.check(list(self.machines.values()), creating=True)
+            self.limits.check(self.capacity(), creating=True)
             name_option = f"--name={description.name}"
             args = ("environment", "create", *options, name_option, "--dont-wait")
             with anyio.CancelScope(shield=True):
@@ -422,10 +345,13 @@ class Provider:
                 except LifecycleError as error:
                     error.details.setdefault("cliExitStatus", None)
                     self.limits.remember(error)
+                    await self.check_after_failure()
                     raise
                 id = accepted_id(output, ID)
-                if self.account is not None:
-                    await keep_created(self.plugin.store, self.account.key, id)
+                if id == self.own:
+                    raise LifecycleError("Ona returned the kernel's own ID.", cliExitStatus=0)
+                await keep_created(self.plugin.store, account.key, id)
+                self.created_here.add(id)
                 moment = datetime.now(UTC)
                 machine = self.add(id, description.name, "starting", moment)
                 machine.pending = Pending("start", moment)
@@ -433,10 +359,14 @@ class Provider:
 
     async def change(self, machine: Machine, action: Action) -> None:
         async with self.lock:
+            await self.check_account()
             await self.refresh()
-            phase = machine.machine.phase
+            if self.machines.get(machine.environment_id) is not machine:
+                raise LifecycleError("the Ona environment is no longer a place")
             if action != "start" and machine.machine.protected:
                 raise LifecycleError("this machine may be running the kernel")
+            await self.confirm_target(machine)
+            phase = machine.machine.phase
             if phase == REQUESTED[action] or (phase, action) in (
                 ("running", "start"),
                 ("stopped", "stop"),
@@ -446,19 +376,27 @@ class Provider:
             if phase in ("deleting", "gone"):
                 raise LifecycleError(f"the machine is {phase}")
             if action == "start":
-                self.limits.check(list(self.machines.values()), creating=False)
+                self.limits.check(self.capacity(), creating=False)
             with anyio.CancelScope(shield=True):
                 try:
                     await self.cli.run(
                         ("environment", action, machine.environment_id, "--dont-wait"),
                         f"{action} the environment",
                     )
-                except OnaCommandError as error:
-                    raise self.limits.rejected(error) from None
+                except LifecycleError as error:
+                    await self.check_after_failure()
+                    if isinstance(error, OnaCommandError) and error.quota is not None:
+                        self.limits.remember(error.quota)
+                        raise error.quota from None
+                    raise
                 moment = datetime.now(UTC)
                 machine.pending = Pending(action, moment)
                 await machine.update(REQUESTED[action], moment)
                 machine.allow_preparation()
+                if action == "delete" and not self.closed:
+                    check = asyncio.create_task(self.confirm_deletion(machine, machine.pending))
+                    self.deletion_checks.add(check)
+                    check.add_done_callback(self.deletion_checks.discard)
 
     async def watch(self) -> None:
         while True:
@@ -469,15 +407,19 @@ class Provider:
 
     async def close(self) -> None:
         self.closed = True
+        checks = list(self.deletion_checks)
         if self.monitor is not None:
-            self.monitor.cancel()
-            await asyncio.gather(self.monitor, return_exceptions=True)
+            checks.append(self.monitor)
+        for task in checks:
+            task.cancel()
+        await asyncio.gather(*checks, return_exceptions=True)
         async with self.lock, asyncio.TaskGroup() as tasks:
             for machine in self.machines.values():
                 tasks.create_task(machine.close())
 
 
 async def setup(plugin: Plugin) -> None:
+    manual = plugin.setting(manual_setting)
     found = await anyio.to_thread.run_sync(configure, plugin)
     if found is None or plugin.data is None:
         return
@@ -485,7 +427,9 @@ async def setup(plugin: Plugin) -> None:
     cli = Ona(base, plugin.data, environment)
     worker = await ssh_worker()
     key = await plugin.store.machine_id()
-    provider = Provider(plugin, Connection(cli, worker, key, own, unknown), Limits(running, total))
+    provider = Provider(
+        plugin, Connection(cli, worker, key, own, unknown), limits_for(running, total), manual
+    )
     plugin.contribute(LIFECYCLE_PROVIDERS, provider)
     plugin.on_close(provider.close)
     with suppress(LifecycleError):

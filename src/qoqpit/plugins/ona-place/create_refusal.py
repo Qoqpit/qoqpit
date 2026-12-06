@@ -3,9 +3,11 @@
 import json
 import re
 import tempfile
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
-from qoqpit.plugin_api import LifecycleError
+from qoqpit.plugin_api import LifecycleError, Phase
 
 STATUS_LINE = re.compile(
     r"^(?:Error:[ \t]*)?"
@@ -62,6 +64,29 @@ def limit_error(kind: str, count: int, limit: int) -> LifecycleError:
     )
 
 
+@dataclass
+class Limits:
+    running: int
+    total: int
+
+    def check(self, machines: Sequence[tuple[Phase, str]], *, creating: bool) -> None:
+        existing = [(phase, observed) for phase, observed in machines if phase != "gone"]
+        running = sum(
+            phase in ("starting", "running", "stopping")
+            or (phase == "deleting" and observed != "STOPPED")
+            for phase, observed in existing
+        )
+        if creating and self.total and len(existing) >= self.total:
+            raise limit_error("total", len(existing), self.total)
+        if self.running and running >= self.running:
+            raise limit_error("running", running, self.running)
+
+    def remember(self, error: LifecycleError) -> None:
+        kind, limit = error.details.get("kind"), error.details.get("limit")
+        if isinstance(kind, str) and kind in ("running", "total") and isinstance(limit, int):
+            setattr(self, kind, limit)
+
+
 def terminal_status(stderr: str) -> tuple[str | None, str]:
     matches = STATUS_LINE.findall(stderr)
     if len(matches) != 1:
@@ -107,13 +132,22 @@ def save_diagnostic(data: Path, code: str | None, status: int, message: str) -> 
     return f"plugin-data/ona-place/{Path(file.name).name}"
 
 
-def create_refusal(data: Path, stderr: str, status: int) -> LifecycleError:
-    code, message = terminal_status(stderr)
+def quota_failure(code: str | None, message: str) -> LifecycleError | None:
     if code in {"failed_precondition", "resource_exhausted"} and (
         match := LIMIT.fullmatch(message)
     ):
         kind, count, limit = match.groups()
-        failure = limit_error("total" if kind == "total" else "running", int(count), int(limit))
+        return limit_error("total" if kind == "total" else "running", int(count), int(limit))
+    return None
+
+
+def command_quota(stderr: str) -> LifecycleError | None:
+    return quota_failure(*terminal_status(stderr))
+
+
+def create_refusal(data: Path, stderr: str, status: int) -> LifecycleError:
+    code, message = terminal_status(stderr)
+    if (failure := quota_failure(code, message)) is not None:
         failure.details.update(category="limit", providerCode=code, cliExitStatus=status)
         return failure
     category = refusal_category(code, message)

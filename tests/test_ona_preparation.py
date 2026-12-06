@@ -16,7 +16,7 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.testing.fake_harness import FakeHarness
 from tests.kernel import free_port
-from tests.ona_place import NEW, OWN, PROVIDER, OnaStandIn, configured
+from tests.ona_place import NEW, PROVIDER, OnaStandIn, admit_manually, configured
 from tests.page import Opened, served
 from tests.sessions import IN_A_TERMINAL, create, listed, refusal
 from tests.ssh_place import script
@@ -114,15 +114,15 @@ async def assert_not_installed(kernel: Kernel, id: str, home: Path) -> None:
     assert await listed(kernel) == []
 
 
-@pytest.mark.parametrize("id", [NEW, OWN], ids=["inventory-machine", "kernel-machine"])
-async def test_inventory_does_not_authorize_ona_package_installation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, id: str
+async def test_a_manual_place_does_not_authorize_ona_package_installation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with configured(tmp_path / "ona", None, monkeypatch) as ona:
         home = blank_machine(ona.data)
         ona.change(visible=True, name="Existing fixture", phase="RUNNING", desired="RUNNING")
+        await admit_manually(ona.kernel, NEW)
         await ona.refresh()
-        await assert_not_installed(ona.kernel, f"ona-{id}", home)
+        await assert_not_installed(ona.kernel, f"ona-{NEW}", home)
 
 
 @pytest.mark.parametrize(
@@ -144,6 +144,11 @@ async def test_the_same_ona_id_under_a_different_identity_is_not_authorized(
     ona.config.write_text(json.dumps({**identity, field: value}))
     restarted = Kernel(data)
     async with restarted.running():
+        listing = await restarted.call("kernel.terminals.list")
+        assert place not in {entry["id"] for entry in listing["places"]}
+        await admit_manually(restarted, NEW)
+        await restarted.call("kernel.plugins.disable", {"id": PROVIDER})
+        await restarted.call("kernel.plugins.enable", {"id": PROVIDER})
         await assert_not_installed(restarted, place, home)
 
 
@@ -153,11 +158,15 @@ async def test_a_previously_created_machine_now_running_the_kernel_is_protected(
     async with configured(tmp_path / "ona", None, monkeypatch) as ona:
         home, data = blank_machine(ona.data), ona.data / "qoqpit"
         place = await new_machine(ona)
+        await admit_manually(ona.kernel, NEW)
         ona.change(own=NEW, visible=False)
     monkeypatch.setenv("ONA_ENVIRONMENT_ID", NEW)
     restarted = Kernel(data)
     async with restarted.running():
-        await assert_not_installed(restarted, place, home)
+        listing = await restarted.call("kernel.terminals.list")
+        assert place not in {entry["id"] for entry in listing["places"]}
+        assert not (home / "packages.log").exists()
+    assert not any(args[:2] == ["environment", "ssh"] for args in ona.calls())
 
 
 async def test_a_stopped_ona_machine_is_not_contacted_for_preparation(
