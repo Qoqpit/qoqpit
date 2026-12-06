@@ -26,16 +26,18 @@ import sys
 from pathlib import Path
 
 args = sys.argv[1:]
+login = os.environ.get("QOQPIT_TASKS_LOGIN", "operator")
 file = Path(os.environ["QOQPIT_TASKS_FIXTURE"])
 data = json.loads(file.read_text())
 with file.with_suffix(".calls").open("a") as calls:
     calls.write(json.dumps(args) + "\\n")
 if args == ["api", "user", "--jq", ".login"]:
-    print("operator")
+    if not login:
+        raise SystemExit(1)
+    print(login)
 elif args[:5] == ["api", "--paginate", "--slurp", "-X", "GET"]:
-    assert args[6:] == ["-f", "state=open", "-f", "assignee=operator", "-F", "per_page=100"]
+    assert args[6:] == ["-f", "state=open", "-f", f"assignee={login}", "-F", "per_page=100"]
     issues = data[args[5].removeprefix("repos/").removesuffix("/issues")]
-    issues = [issue for issue in issues if issue["state"] == "open"]
     print(json.dumps([issues[:1], issues[1:]]))
 elif len(args) == 2 and args[0] == "api":
     repository, number = args[1].removeprefix("repos/").split("/issues/")
@@ -69,9 +71,9 @@ def issues_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return file
 
 
-def put_issues(file: Path, *issues: dict[str, Any]) -> None:
+def put_issues(file: Path, *issues: dict[str, Any], repository: str = REPO) -> None:
     temporary = file.with_suffix(".new")
-    temporary.write_text(json.dumps({REPO: issues}))
+    temporary.write_text(json.dumps({repository: issues}))
     temporary.replace(file)
 
 

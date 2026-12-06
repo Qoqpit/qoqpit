@@ -125,7 +125,7 @@ def reason(error: ReadError | ValidationError) -> str:
 
 async def signed_in() -> str:
     login = (await gh("user", "--jq", ".login")).decode().strip()
-    if not login or not login.replace("-", "").isalnum() or not login.isascii():
+    if not login.isascii() or not login.replace("-", "").replace("_", "").isalnum():
         raise ReadError("GitHub did not return the signed-in account.")
     return login
 

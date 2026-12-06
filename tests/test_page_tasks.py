@@ -9,9 +9,9 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.testing.fake_harness import FakeHarness, Finishes
 from tests.kernel import free_port
 from tests.page import Opened, served
-from tests.test_page_screens import switch_plugin
+from tests.test_page_screens import open_settings, switch_plugin
 from tests.test_session_worktrees import GitPlace, sample_repo
-from tests.test_tasks import issues_file, kind_file, prepare_tasks
+from tests.test_tasks import REPO, issue, issues_file, kind_file, prepare_tasks, put_issues
 
 
 def tasks(page: Page) -> FrameLocator:
@@ -72,5 +72,87 @@ def test_tasks_tab_starts_queues_removes_and_opens_chat(
             switch_plugin(page, "Tasks")
             frame = tasks(page)
             expect(frame.get_by_role("button", name="Open chat")).to_have_count(1)
+        finally:
+            opened.close()
+
+
+@pytest.mark.parametrize(
+    ("repository", "login"),
+    [
+        ("owner_example/private", "operator"),
+        (REPO, "operator_example"),
+        ("owner_example/private", "operator_example"),
+        ("team-example/private-repo", "team-operator"),
+    ],
+    ids=["owner-only", "login-only", "both", "hyphenated"],
+)
+def test_tasks_lists_assigned_open_issues_for_github_accounts(
+    browser: Browser,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    repository: str,
+    login: str,
+) -> None:
+    fixture = issues_file(tmp_path, monkeypatch)
+    monkeypatch.setenv("QOQPIT_TASKS_LOGIN", login)
+    put_issues(
+        fixture,
+        issue(1, "somebody"),
+        issue(2, login, state="closed"),
+        {**issue(3, login), "pull_request": {}},
+        issue(4, login.upper()),
+        repository=repository,
+    )
+
+    with served(None, free_port(), FakeHarness()) as serving:
+        opened = Opened(browser.new_context(), serving.address)
+        page = opened.page
+        try:
+            open_settings(page, "Tasks")
+            repos = page.get_by_label("GitHub repositories", exact=True)
+            repos.fill(repository)
+            repos.press("Tab")
+            expect(page.locator("#settings-saved.on")).to_have_text("Saved", timeout=2000)
+            page.click("#settings-close")
+
+            frame = tasks(page)
+            frame.get_by_role("button", name="Refresh").click()
+            rows = frame.get_by_role("list", name="GitHub tasks").get_by_role("listitem")
+            expect(rows).to_have_count(1, timeout=2000)
+            expect(rows.first).to_contain_text(f"{repository} #4")
+            expect(rows.first).to_contain_text("Review work 4")
+        finally:
+            opened.close()
+
+
+def test_tasks_keeps_the_existing_settings_and_sign_in_errors(
+    browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    issues_file(tmp_path, monkeypatch)
+    monkeypatch.setenv("QOQPIT_TASKS_LOGIN", "")
+
+    with served(None, free_port(), FakeHarness()) as serving:
+        opened = Opened(browser.new_context(), serving.address)
+        page = opened.page
+        try:
+            open_settings(page, "Tasks")
+            repos = page.get_by_label("GitHub repositories", exact=True)
+            repos.fill("example/one/two")
+            repos.press("Tab")
+            expect(page.get_by_text("is not a repository in owner/name form")).to_be_visible()
+            expect(repos).to_have_value("")
+
+            repos.fill(REPO)
+            repos.press("Tab")
+            expect(page.locator("#settings-saved.on")).to_have_text("Saved")
+            page.click("#settings-close")
+            frame = tasks(page)
+            frame.get_by_role("button", name="Refresh").click()
+            errors = frame.get_by_role("list", name="GitHub issues that could not be read")
+            expect(errors.get_by_role("listitem")).to_have_text(
+                "GitHub — GitHub CLI (gh) could not read this source. Check sign-in and access."
+            )
+            rows = frame.get_by_role("list", name="GitHub tasks").get_by_role("listitem")
+            expect(rows).to_have_count(0)
         finally:
             opened.close()

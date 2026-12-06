@@ -9,7 +9,7 @@ from pydantic import Field
 from qoqpit.plugin_api import ApiModel, RpcError
 
 NUMBER = Annotated[int, Field(gt=0)]
-REPO = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_][a-zA-Z0-9_.-]*")
+REPO = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*/[a-zA-Z0-9_][a-zA-Z0-9_.-]*")
 TaskState = Literal["notStarted", "waiting", "working", "finished"]
 Phase = Literal["waiting", "starting", "working", "finished", "failed", "blocked"]
 
