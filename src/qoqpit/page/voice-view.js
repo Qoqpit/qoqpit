@@ -284,9 +284,6 @@ export class VoiceView {
     label(this.mic, this.dictation === null ? 'Dictate' : 'Stop dictating');
     this.talkButton.hidden = !listen || !read;
     this.talkButton.disabled = !usable;
-    this.talkButton.classList.toggle('on', this.talk.on);
-    this.talkButton.setAttribute('aria-pressed', String(this.talk.on));
-    label(this.talkButton, this.talk.on ? 'Stop talking' : 'Talk to this session');
     for (const node of this.box.closest('.chat-view')?.querySelectorAll('.voice-read') ?? []) node.hidden = !read;
     this.drawTalk();
     this.drawReading();
@@ -295,15 +292,18 @@ export class VoiceView {
   drawTalk() {
     if (this.line === undefined) return;
     const line = talkLine(this.talk);
-    this.line.hidden = !this.talk.on;
+    const on = this.talk.on;
+    this.line.hidden = !on;
     this.line.dataset.phase = this.talk.phase;
     this.lineTitle.textContent = line.title;
     this.lineStep.textContent = line.step;
     const problem = line.error ?? this.problem;
     this.note.hidden = problem === null;
     this.note.textContent = problem ?? '';
-    this.talkButton.classList.toggle('on', this.talk.on);
-    this.mic.hidden = !this.offers().listen || this.talk.on;
+    this.talkButton.classList.toggle('on', on);
+    this.talkButton.setAttribute('aria-pressed', String(on));
+    label(this.talkButton, on ? 'Stop talking' : 'Talk to this session');
+    this.mic.hidden = !this.offers().listen || on;
   }
 
   drawReading() {

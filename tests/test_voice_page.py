@@ -208,6 +208,51 @@ def test_three_turns_of_the_conversation_run_hands_free_and_stop_with_the_sessio
     assert elsewhere == []
 
 
+def test_stopping_hands_free_resets_the_talk_button_and_allows_restart(
+    browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("qoqpit.kernel.core.BUILT_IN", tmp_path / "no-built-ins")
+    harness = FakeHarness(answer=lambda _: [Says("Yes.", usage("r1")), Finishes()])
+    with served(tmp_path / "data", free_port(), harness) as kernel:
+        create(kernel, "Talking")
+        opened = open_page(browser, kernel)
+        page = opened.page
+        choose(page, "Talking")
+        talk = page.locator(".voice-talk-button")
+        line = page.locator(".voice-line")
+        idle_background = talk.evaluate("button => getComputedStyle(button).backgroundColor")
+
+        def expect_talking() -> None:
+            page.mouse.move(0, 0)
+            expect(line).to_be_visible()
+            expect(talk).not_to_have_css("background-color", idle_background)
+            expect(talk).to_have_accessible_name("Stop talking")
+            expect(talk).to_have_attribute("aria-pressed", "true")
+            assert page.evaluate("window.__voice.listening().length") == 1
+
+        def expect_stopped() -> None:
+            expect(talk).to_have_accessible_name("Talk to this session")
+            expect(talk).to_have_attribute("aria-pressed", "false")
+            page.mouse.move(0, 0)
+            expect(line).to_be_hidden()
+            expect(talk).to_have_css("background-color", idle_background)
+            assert page.evaluate("window.__voice.listening().length") == 0
+
+        page.get_by_role("button", name="Talk to this session").click()
+        hear(page, "Are you ready?", final=True)
+        expect(page.locator(".msg.agent .msg-body")).to_have_text("Yes.")
+        expect(line.locator(".voice-step")).to_have_text("Listening…")
+        expect_talking()
+        line.get_by_role("button", name="Stop talking").click()
+        expect_stopped()
+
+        page.get_by_role("button", name="Talk to this session").click()
+        expect_talking()
+        talk.click()
+        expect_stopped()
+        opened.close()
+
+
 def test_without_listening_the_microphone_is_absent_and_reading_still_works(
     browser: Browser, kernel: Served
 ) -> None:
