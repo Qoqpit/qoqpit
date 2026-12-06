@@ -1,6 +1,6 @@
 # qoqpit
 
-Qoqpit is a minimal kernel for building agent-based applications. It is meant to start agent harnesses in different places, let the agents message each other, define specialised agents by their instructions, and provide the page skeleton, settings and voice, with everything else a plugin. All of that is planned on the [task board](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki); so far the kernel starts, serves its public API and its page, loads plugins, runs terminals in tmux here and over SSH, keeps sessions of agents, and lets the person talk to a session by voice with the browser's built-in speech.
+Qoqpit is a minimal kernel for building agent-based applications. It runs agent sessions here and over SSH, lets agents message each other, and lets you define specialised agents by their instructions. The kernel provides the page, settings and voice. Plugins add features such as **Tasks**, which starts and queues agent sessions from assigned GitHub issues. The [task board](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki) tracks ongoing work.
 
 ## Run it
 
@@ -14,6 +14,8 @@ qoqpit serve
 The kernel listens on `127.0.0.1:7800` by default. Set the IP address with `--host` or `QOQPIT_HOST` and the port with `--port` or `QOQPIT_PORT`. Command-line options take precedence over environment variables. Ctrl+C or SIGTERM stops it. Its data lives in `~/.qoqpit`, or in the directory named by `QOQPIT_HOME`.
 
 Open `http://127.0.0.1:7800/` for the page: the sessions on the left, where a session is created and ended, and the chosen session on the right. It follows the system's light or dark theme, or the one chosen at the bottom of the sidebar, and connects again by itself when the kernel restarts.
+
+To start an agent from a GitHub issue, [set up the Tasks queue](docs/tasks.md).
 
 To run sessions on another Linux computer, [configure an SSH place](docs/ssh-places.md).
 
