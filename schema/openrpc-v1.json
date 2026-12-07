@@ -277,6 +277,11 @@
             "title": "Models",
             "type": "array"
           },
+          "readsModels": {
+            "default": false,
+            "title": "Readsmodels",
+            "type": "boolean"
+          },
           "reportsState": {
             "title": "Reportsstate",
             "type": "boolean"
@@ -3213,6 +3218,18 @@
             "title": "Models",
             "type": "array"
           },
+          "modelsReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Modelsreason"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -3292,6 +3309,11 @@
       "SourcesQuery": {
         "additionalProperties": false,
         "properties": {
+          "fresh": {
+            "default": false,
+            "title": "Fresh",
+            "type": "boolean"
+          },
           "harness": {
             "title": "Harness",
             "type": "string"
@@ -3299,6 +3321,11 @@
           "place": {
             "title": "Place",
             "type": "string"
+          },
+          "runInProot": {
+            "default": false,
+            "title": "Runinproot",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4410,6 +4437,24 @@
           "schema": {
             "title": "Place",
             "type": "string"
+          }
+        },
+        {
+          "name": "runInProot",
+          "required": false,
+          "schema": {
+            "default": false,
+            "title": "Runinproot",
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "fresh",
+          "required": false,
+          "schema": {
+            "default": false,
+            "title": "Fresh",
+            "type": "boolean"
           }
         }
       ],

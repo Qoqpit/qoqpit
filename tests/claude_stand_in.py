@@ -52,9 +52,48 @@ def main() -> None:
         sys.exit(0 if identity else 1)
     if not identity:
         sys.exit("Sign in to the Claude Code fixture.")
+    if "-p" in sys.argv[1:]:
+        list_models()
+        return
     if identity != "fixture":
         (Path.home() / ".claude-test-identity").write_text(identity)
     StandIn().run()
+
+
+MODEL_ROWS: list[tuple[str, ...]] = [
+    ("default", "Default (recommended)", "Use the default model (currently Opus 5.5)"),
+    ("opus", "Opus 5.5", "Custom Opus model (claude-opus-5-5[1m])", "claude-opus-5-5"),
+    ("sonnet", "Sonnet 5.5", "Custom Sonnet model (claude-sonnet-5-5[1m])", "claude-sonnet-5-5"),
+    ("claude-opus-4-8[1m]", "Opus 4.8", "Newer version available", "claude-opus-4-8"),
+]
+FAMILY_ROWS: list[tuple[str, ...]] = [
+    MODEL_ROWS[0],
+    ("opus", "Opus", "Opus 5.5 · Best for everyday, complex tasks", "claude-opus-5-5"),
+    ("haiku", "Haiku", "Haiku 5.5 · Fastest for quick answers", "claude-haiku-5-5"),
+]
+
+
+def model_rows(rows: list[tuple[str, ...]] = MODEL_ROWS) -> list[dict[str, str]]:
+    keys = ("value", "displayName", "description", "resolvedModel")
+    return [dict(zip(keys, row, strict=False)) for row in rows]
+
+
+def list_models() -> None:
+    """Answer an SDK `initialize` request with the picker's rows, as Claude Code's print mode
+    does: named by family in a home without settings, as a fresh account's are, or else as
+    `.fixture-models` gives them; with `.fixture-models-closed`, end without an answer."""
+    (Path.home() / ".claude-models-asked").write_text(json.dumps(sys.argv[1:]))
+    request = json.loads(sys.stdin.readline())
+    if (Path.home() / ".fixture-models-closed").exists():
+        sys.exit(1)
+    fixture = Path.home() / ".fixture-models"
+    fresh = not (CONFIGURATION / "settings.json").exists()
+    rows = model_rows(FAMILY_ROWS if fresh else MODEL_ROWS)
+    models = json.loads(fixture.read_text()) if fixture.exists() else rows
+    show(json.dumps({"type": "system", "subtype": "status"}))
+    response = {"subtype": "success", "request_id": request["request_id"]}
+    response["response"] = {"models": models}
+    show(json.dumps({"type": "control_response", "response": response}))
 
 
 def show(*lines: str) -> None:

@@ -20,8 +20,12 @@ from qoqpit.kernel.api.table import ApiModel
 
 KINDS = ("fresh_input", "cache_write", "cache_read", "output")
 """The kinds of tokens, each with a price of its own."""
-REGION = re.compile(r"^(?:(?:eu|us|global|apac)\.)?(?:anthropic\.)?")
-SUFFIX = re.compile(r"(?:\[[^\]]*\]|-\d{8}|-v\d+(?::\d+)?)$")
+REGION = re.compile(r"^(?:(?:eu|us|us-gov|apac|au|jp|global)\.)?(?:anthropic\.)?")
+"""What a cloud's id of a model may begin with, `eu.anthropic.`, as the page's
+`model-name.js` takes it off too."""
+VERSION = r"-v\d+(?::\d+)?"
+"""A cloud's version suffix, `-v1:0`."""
+SUFFIX = re.compile(rf"(?:\[[^\]]*\]|-\d{{8}}|{VERSION})$")
 DATED = re.compile(r"-\d{4}-\d{2}-\d{2}$")
 
 

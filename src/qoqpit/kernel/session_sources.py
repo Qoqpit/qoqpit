@@ -1,12 +1,16 @@
 """What a session is made of: its harness, its place and its model source. The source
 and the model are chosen when the session is created, with defaults from settings, and
 used again when it is resumed; `kernel.modelSources.*` offers the sources of a harness
-for a new session."""
+for a new session. The harness's own login gives a harness with a model reader the models
+read on the session's computer and account (`harness_models`)."""
 
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from pydantic import Field
+
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, Namespace, RpcError
+from qoqpit.kernel.harness_models import HarnessModels, ModelOffer
 from qoqpit.kernel.harnesses import FILES, HARNESSES, Harness, SourceLaunch
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.model_sources import MODEL_SOURCES, OWN_LOGIN, ModelSource, SourceCheck
@@ -64,6 +68,8 @@ def scrub(text: str, needs: SourceLaunch | None) -> str:
 class Choice:
     source: ModelSource
     model: str | None
+    resolved: str | None = None
+    """The model the replies name for `model`, when it differs."""
 
 
 @dataclass
@@ -74,6 +80,7 @@ class SessionSources:
     contributions: Contributions
     settings: Settings
     place_states: dict[str, tuple[PlaceState, datetime]] = field(default_factory=dict)
+    models: HarnessModels = field(default_factory=HarnessModels)
 
     changing: set[str] = field(default_factory=set)
 
@@ -145,11 +152,27 @@ class SessionSources:
             raise RpcError(INVALID_PARAMS, "No harness: name one, or a kind that names one")
         harness, place = self.harness(harness_id), self.place(params.place)
         self.require_place_running(place.id)
-        choice = await self.choose(harness, place.id, params.source, params.model)
+        choice = await self.choose(
+            harness, place.id, params.source, params.model, proot=params.run_in_proot
+        )
         return harness, place, choice
 
+    async def offered(
+        self, source: ModelSource, harness: Harness, place: str, *, proot: bool, fresh: bool
+    ) -> ModelOffer:
+        """The models the source gives a new session of the harness in the place."""
+        if source.id == OWN_LOGIN and harness.capabilities.model_reader is not None:
+            return await self.models.offer(harness, self.place(place), proot=proot, fresh=fresh)
+        return ModelOffer(tuple(await source.models(harness)))
+
     async def choose(
-        self, harness: Harness, place: str, source: str | None, model: str | None
+        self,
+        harness: Harness,
+        place: str,
+        source: str | None,
+        model: str | None,
+        *,
+        proot: bool = False,
     ) -> Choice:
         """The source and model of a new session, as chosen or by default; refused when
         the source cannot be used now."""
@@ -161,14 +184,18 @@ class SessionSources:
                 data = {"source": source, "harness": harness.id}
                 raise RpcError(INVALID_PARAMS, "The model source does not serve the harness", data)
         await self.usable(chosen, harness.id, place)
-        offered = {offered.id for offered in await chosen.models(harness)}
+        offer = await self.offered(chosen, harness, place, proot=proot, fresh=False)
+        offered = {offered.id: offered for offered in offer.models}
         if model is None:
             model = self.settings.value(self.default_model)
-            return Choice(chosen, model if model in offered else None)
-        if model not in offered:
+            if model not in offered:
+                return Choice(chosen, None)
+        elif model not in offered:
             data = {"model": model, "source": chosen.id}
+            if offer.reason is not None:
+                data["reason"] = offer.reason
             raise RpcError(INVALID_PARAMS, "The model source gives no such model", data)
-        return Choice(chosen, model)
+        return Choice(chosen, model, offered[model].resolved)
 
     def default(self, harness: Harness) -> ModelSource:
         id = self.settings.value(self.default_source)
@@ -243,6 +270,10 @@ class SessionSources:
 class SourcesQuery(ApiModel):
     harness: str
     place: str
+    run_in_proot: bool = False
+    """For a session in PRoot, whose own login's models are its isolated account's."""
+    fresh: bool = False
+    """Read the models of the harness's own login again rather than take those kept."""
 
 
 class SourceModel(ApiModel):
@@ -258,6 +289,8 @@ class SourceInfo(ApiModel):
     reason: str | None
     """Why it cannot be chosen now."""
     models: list[SourceModel]
+    models_reason: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    """Why its models could not be read; only its default model can be chosen."""
 
 
 class SourceList(ApiModel):
@@ -272,7 +305,10 @@ def declare(kernel: Namespace, sources: SessionSources) -> None:
         """The model sources that serve a harness, for a new session of it in a place.
 
         A source that cannot be used now is listed with the reason, and a session cannot
-        be created with it.
+        be created with it. The harness's own login lists the models the harness itself
+        offers on that computer and account, for a harness that reads them there: kept,
+        and read again when `fresh` or old, which the answer waits for; when they cannot
+        be read, `modelsReason` says why.
         """
         harness = sources.harness(params.harness)
         listed = []
@@ -281,7 +317,9 @@ def declare(kernel: Namespace, sources: SessionSources) -> None:
             if not source.serves(harness.id):
                 continue
             check = await sources.check(source, harness.id, params.place)
-            models = [SourceModel(id=m.id, name=m.name) for m in await source.models(harness)]
+            offer = await sources.offered(
+                source, harness, params.place, proot=params.run_in_proot, fresh=params.fresh
+            )
             listed.append(
                 SourceInfo(
                     id=id,
@@ -289,7 +327,8 @@ def declare(kernel: Namespace, sources: SessionSources) -> None:
                     plugin=contribution.plugin,
                     usable=check.usable,
                     reason=check.reason,
-                    models=models,
+                    models=[SourceModel(id=m.id, name=m.name) for m in offer.models],
+                    models_reason=offer.reason,
                 )
             )
         try:

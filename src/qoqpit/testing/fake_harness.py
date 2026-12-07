@@ -384,7 +384,8 @@ class FakeHarness:
     async def launch(self, request: LaunchRequest, place: Place) -> Launch:  # noqa: ARG002 - the fake prepares no files
         offered = {model.id for model in self._capabilities.models}
         source = request.source or SourceLaunch()
-        if request.source is None and request.model is not None and request.model not in offered:
+        checked = request.source is not None or self._capabilities.model_reader is not None
+        if not checked and request.model is not None and request.model not in offered:
             raise ValueError(f"{self._id} offers no model {request.model!r}")
         if request.resume is not None and not self._capabilities.resume:
             raise ValueError(f"{self._id} cannot resume a conversation")

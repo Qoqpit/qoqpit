@@ -44,6 +44,8 @@ class HarnessLoginContract:
             info["stopWaitingForPermission"] = True
         if capabilities.workspace_trust_on_start:
             info["workspaceTrustOnStart"] = True
+        if capabilities.model_reader is not None:
+            info["readsModels"] = True
         assert {
             "id": harness.id,
             "name": harness.name,

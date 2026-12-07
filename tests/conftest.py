@@ -89,9 +89,10 @@ def no_harnesses_of_the_person(
     """Keep automatic model discovery in tests on stand-ins."""
     programs = tmp_path_factory.mktemp("programs")
     stand_in(programs)
-    unavailable = programs / "copilot"
-    unavailable.write_text("#!/bin/sh\nexit 1\n")
-    unavailable.chmod(0o700)
+    for name in ("copilot", "claude"):
+        unavailable = programs / name
+        unavailable.write_text("#!/bin/sh\nexit 1\n")
+        unavailable.chmod(0o700)
     monkeypatch.setenv("PATH", f"{programs}{os.pathsep}{os.environ['PATH']}")
     for name in (
         "CLAUDE_CONFIG_DIR",

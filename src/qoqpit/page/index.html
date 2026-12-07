@@ -57,7 +57,14 @@
     <h2 id="create-title">New session</h2>
     <label class="field">Harness <select name="harness" required></select></label>
     <label class="field">Place <select name="place" required></select></label>
-    <label class="field">Model <select name="model"></select></label>
+    <div class="field">
+      <label for="new-session-model">Model</label>
+      <div class="model-row">
+        <select id="new-session-model" name="model" aria-describedby="model-status"></select>
+        <button type="button" class="icon model-again" aria-label="Read the list again" title="Read the list again" hidden></button>
+      </div>
+      <span class="model-status" id="model-status" role="status" hidden></span>
+    </div>
     <div class="folder-field">
       <div class="field">
         <label for="session-folder">Folder</label>

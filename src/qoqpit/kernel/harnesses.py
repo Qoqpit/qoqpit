@@ -82,6 +82,27 @@ class Model:
     """The model's id as the harness is given it."""
     name: str
     """One line for people."""
+    resolved: str | None = None
+    """The model the replies name for this id, when the harness knows it and it differs,
+    such as an alias's model or the model of a wider context window."""
+
+
+@dataclass(frozen=True)
+class ModelReader:
+    """How the kernel reads the models a harness's own login offers on one computer and
+    account, for a harness whose models depend on them.
+
+    The command runs in an empty folder of the place with the place's own environment, or
+    in PRoot with the settings a new isolated session starts with. It must call no model,
+    ask nothing, and leave no default model, trust decision or conversation behind. It
+    exits 0 with output that `models` turns into the models, in the harness's own order,
+    raising ValueError with a reason safe to show the person when it cannot; on another
+    exit status the last line of its error output is the reason.
+    """
+
+    command: Sequence[str]
+    models: Callable[[bytes], Sequence[Model]]
+    time_limit: float = 30.0
 
 
 @dataclass(frozen=True)
@@ -118,6 +139,9 @@ class Capabilities:
     off the agent's screen or files."""
     models: Sequence[Model] = ()
     login: Login | None = field(default=None, kw_only=True)
+    model_reader: ModelReader | None = field(default=None, kw_only=True)
+    """Reads the models of its own login on each computer and account, in place of
+    `models`; the kernel checks a model against that reading before a launch."""
     stop_waiting_for_permission: bool = field(default=False, kw_only=True)
     """Whether Stop may request cancellation while a permission is pending."""
     workspace_trust_on_start: bool = field(default=False, kw_only=True)

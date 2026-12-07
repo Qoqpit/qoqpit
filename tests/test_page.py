@@ -114,6 +114,7 @@ PAGE_FILES = (
     "app.js",
     "api.js",
     "sidebar.js",
+    "model-field.js",
     "folder-picker.js",
     "session-preparation.js",
     "main-area.js",

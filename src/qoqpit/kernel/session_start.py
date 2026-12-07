@@ -72,6 +72,7 @@ async def create(sessions: "Sessions", params: NewSession) -> SessionInfo:
             run_in_proot=params.run_in_proot,
             source=choice.source.id,
             model=choice.model,
+            resolved_model=choice.resolved,
             created=moment,
             active=moment,
             start_operation=operation,

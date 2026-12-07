@@ -18,6 +18,7 @@ from qoqpit.kernel.harnesses import AgentState, Harness, HarnessSession, Launch,
 from qoqpit.kernel.model_sources import OWN_LOGIN
 from qoqpit.kernel.operation_keys import OperationKey, fingerprint
 from qoqpit.kernel.places import Place, PlaceError
+from qoqpit.kernel.prices import REGION, VERSION
 from qoqpit.kernel.record_files import Record, Remainder, load_records, save_records
 from qoqpit.kernel.worktrees import Worktree
 
@@ -125,6 +126,8 @@ class SessionRecord(Record):
     proot_home: str | None = None
     start_operation: StartOperation | None = None
     pending_terminal: PendingTerminal | None = None
+    resolved_model: str | None = None
+    """The model the replies name for `model`, when its harness said it differs."""
 
 
 def repeated_start(
@@ -218,14 +221,16 @@ DATED = r"(?:-\d{8}|-\d{4}-\d{2}-\d{2})?"
 
 
 def same_model(asked: str, answered: str) -> bool:
-    """Whether the reply's model is the one asked for: that name, or its dated id."""
-    return re.fullmatch(re.escape(asked) + DATED, answered) is not None
+    """Whether the reply's model is the one asked for: that name or its dated id, also as
+    a cloud names it, `eu.anthropic.<model>-v1:0` (`prices.REGION` and `prices.VERSION`)."""
+    cloud = REGION.sub("", answered)
+    return re.fullmatch(re.escape(asked) + DATED + f"(?:{VERSION})?", cloud) is not None
 
 
 def warning(record: SessionRecord) -> str | None:
     if record.model is None or record.answered is None:
         return None
-    if same_model(record.model, record.answered):
+    if same_model(record.resolved_model or record.model, record.answered):
         return None
     return f"{record.model} was asked for, but the newest reply came from {record.answered}"
 

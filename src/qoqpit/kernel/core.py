@@ -139,6 +139,9 @@ class CapabilitiesInfo(ApiModel):
     login_transfer: bool = False
     stop_waiting_for_permission: bool = Field(default=False, exclude_if=lambda value: not value)
     workspace_trust_on_start: bool = Field(default=False, exclude_if=lambda value: not value)
+    reads_models: bool = Field(default=False, exclude_if=lambda value: not value)
+    """Its own login's models are read on each computer and account, and listed by
+    `kernel.modelSources.list` rather than in `models`."""
 
 
 class HarnessInfo(ApiModel):
@@ -443,6 +446,7 @@ class Kernel:
                             and capabilities.login.transfer is not None,
                             stop_waiting_for_permission=capabilities.stop_waiting_for_permission,
                             workspace_trust_on_start=capabilities.workspace_trust_on_start,
+                            reads_models=capabilities.model_reader is not None,
                         ),
                     )
                 )

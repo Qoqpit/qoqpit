@@ -3,6 +3,8 @@
 // goes into the tooltip.
 
 const FAMILY = '(opus|sonnet|haiku|fable)';
+// The region, vendor and version a cloud adds; the kernel's `prices.REGION` and
+// `prices.VERSION` take off the same, so a cloud's id of the model asked for is no warning.
 const DRESSING = [
   /^(?:eu|us|us-gov|apac|au|jp|global)\./, /^anthropic\./,
   /-v\d+(?::\d+)?$/, /@\d{8}$/, /-\d{8}$/, /-latest$/,

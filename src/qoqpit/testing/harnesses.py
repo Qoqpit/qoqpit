@@ -55,6 +55,7 @@ from qoqpit.testing.fake_harness import (
 )
 from qoqpit.testing.harness_events import offer, take, to_the_end, until, until_text
 from qoqpit.testing.harness_login import HarnessLoginContract
+from qoqpit.testing.harness_models import HarnessModelsContract
 from qoqpit.testing.places import FakePlace
 
 __all__ = ["Drive", "HarnessContract", "take", "to_the_end", "until", "until_text"]
@@ -93,7 +94,7 @@ def told(events: list[ConversationEvent]) -> list[tuple[str, str]]:
     return [(event.kind, event.text) for event in events]
 
 
-class HarnessContract(HarnessLoginContract):
+class HarnessContract(HarnessLoginContract, HarnessModelsContract):
     @pytest.fixture
     def harness(self) -> Harness:
         raise NotImplementedError("a subclass names the implementation in this fixture")
@@ -179,6 +180,8 @@ class HarnessContract(HarnessLoginContract):
     async def test_a_launch_refuses_a_model_it_does_not_offer(
         self, harness: Harness, place: Place
     ) -> None:
+        if harness.capabilities.model_reader is not None:
+            pytest.skip("the kernel checks a model against the models it read")
         with pytest.raises(ValueError, match="no-such-model"):
             await harness.launch(LaunchRequest("s1", "/work", "no-such-model"), place)
 

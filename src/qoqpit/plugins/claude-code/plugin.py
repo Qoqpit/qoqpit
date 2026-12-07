@@ -5,7 +5,7 @@ import json
 import runpy
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
@@ -32,6 +32,7 @@ collect: Callable[[Place, dict[str, Usage]], Callable[[set[str]], Awaitable[list
 ]
 STOP, EXIT = b"\x1b", "/exit"
 LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
+MODELS = runpy.run_path(str(Path(__file__).with_name("models.py")))["MODELS"]
 TEXT = runpy.run_path(str(Path(__file__).with_name("text.py")))
 person_text: Callable[[str], str] = TEXT["person_text"]
 question_on: Callable[[bytes], WaitingFor | None] = TEXT["question_on"]
@@ -58,9 +59,10 @@ command_rejection: Callable[
 with_arguments: Callable[
     [ConversationEvent, dict[str, Any], str | None], ConversationEvent | None
 ] = TEXT["with_arguments"]
-CAPABILITIES = api.Capabilities(
+IN_A_TERMINAL = api.Capabilities(
     terminal=True, resume=True, reports_state=True, login=LOGIN, workspace_trust_on_start=True
 )
+CAPABILITIES = replace(IN_A_TERMINAL, model_reader=MODELS)
 # Claude Code can append the argument warning in a separate write.
 ARGUMENT_WAIT = 0.3
 REFERENCE = "Your reference material is in {}; read files there when you need them."
@@ -89,8 +91,6 @@ class ClaudeCode(api.NativeFileHistory):
     folders: dict[tuple[str, str], str] = field(default_factory=dict)
 
     async def launch(self, request: api.LaunchRequest, place: Place) -> api.Launch:
-        if request.model is not None and request.source is None:
-            raise ValueError(f"Claude Code starts with its own model here, not {request.model}")
         try:
             conversation = str(UUID(request.resume or str(uuid5(NAMESPACE, request.session))))
         except ValueError:

@@ -1,6 +1,7 @@
 """Start a terminal's agent in PRoot with the session's own user settings."""
 
 import json
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -41,14 +42,12 @@ async def isolation_home(place: Place, record: SessionRecord) -> str:
     return await place.prepare(isolation_folder(record.id), {HOME_MARKER: b""})
 
 
+def isolated(command: Sequence[str], home: str, keys: Collection[str] = ()) -> tuple[str, ...]:
+    """`command` in PRoot with the user settings in `home`, given only the usual environment
+    variables and those named in `keys`."""
+    return ("python3", "-I", "-c", RUN, home, json.dumps(sorted(keys)), *command)
+
+
 def in_proot(spec: TerminalSpec, home: str) -> TerminalSpec:
-    command = (
-        "python3",
-        "-I",
-        "-c",
-        RUN,
-        home,
-        json.dumps(sorted(spec.environment.keys() | spec.secrets.keys())),
-        *spec.command,
-    )
-    return replace(spec, command=command)
+    keys = spec.environment.keys() | spec.secrets.keys()
+    return replace(spec, command=isolated(spec.command, home, keys))

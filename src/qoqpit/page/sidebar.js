@@ -6,9 +6,10 @@ import { Submissions, pageStorage } from './api.js';
 import { icon } from './icons.js';
 import { FolderPicker } from './folder-picker.js';
 import { modelName } from './model-name.js';
+import { ModelField, modelChoices } from './model-field.js';
 import { applyPlaceWorkspace, fill, fillHarnesses, newSession, placeChoices, SessionPreparation, showWorkspaceTrust, workspaceTrustFor } from './session-preparation.js';
 
-export { newSession, placeChoices };
+export { modelChoices, newSession, placeChoices };
 
 export const TOPICS = ['kernel.sessions.changed', 'kernel.sessions.removed'];
 const CHOSEN = 'qoqpit.session';
@@ -91,28 +92,6 @@ export function rowTitle(shown) {
 // The session to show: the one chosen before, while it is listed.
 export function chosen(stored, list) {
   return stored !== null && list.get(stored) !== null ? stored : null;
-}
-
-// The models offered for a new session, one group per model source of the harness: its
-// default model, which the kernel's settings choose, then each of its models. A source
-// that cannot be used is disabled with its reason. The default source's default model
-// is the one chosen first.
-export function modelChoices({ sources, default: preferred }) {
-  const groups = sources.map((source) => ({
-    label: source.usable ? source.name : `${source.name} (${source.reason})`,
-    disabled: !source.usable,
-    choices: [
-      { value: JSON.stringify({ source: source.id }), label: 'Default model' },
-      ...source.models.map((model) => ({
-        value: JSON.stringify({ source: source.id, model: model.id }),
-        label: model.name,
-      })),
-    ],
-  }));
-  const usable = groups.filter((group) => !group.disabled);
-  const first = groups[sources.findIndex((source) => source.id === preferred)];
-  const group = first && !first.disabled ? first : usable[0];
-  return { groups, chosen: group?.choices[0].value ?? null };
 }
 
 export function errorText(error) {
@@ -263,7 +242,8 @@ export class Sidebar {
       this.submissions.dismiss(START);
       this.drawCreating(form);
     });
-    for (const name of ['harness', 'place']) {
+    this.models = new ModelField(this.kernel, form, () => this.harnesses);
+    for (const name of ['harness', 'place', 'runInProot']) {
       form.elements[name].addEventListener('change', () => this.loadModels(form));
     }
     const readWorkspace = () => {
@@ -407,23 +387,9 @@ export class Sidebar {
     form.querySelector('.dismiss-retry').hidden = !this.submissions.uncertain(START);
   }
 
-  // Read the model sources of the chosen harness in the chosen place. A reading that
-  // fails, or that a newer one overtook, leaves the field as it is, empty at first.
-  async loadModels(form) {
+  loadModels(form) {
     this.drawCreating(form);
-    const select = form.elements.model;
-    const { harness, place } = form.elements;
-    const reading = (this.modelReading ?? 0) + 1;
-    this.modelReading = reading;
-    select.replaceChildren();
-    if (!harness.value || !place.value) return;
-    try {
-      const list = await this.kernel.call('kernel.modelSources.list',
-        { harness: harness.value, place: place.value });
-      if (reading === this.modelReading) fillGroups(select, modelChoices(list));
-    } catch {
-      // Without the list the kernel's settings choose the source and the model.
-    }
+    return this.models.load();
   }
 
   setUpEnding() {
@@ -477,19 +443,6 @@ function iconButton(name, label, onClick) {
   button.append(icon(name));
   button.addEventListener('click', onClick);
   return button;
-}
-
-function fillGroups(select, { groups, chosen: first }) {
-  select.replaceChildren(
-    ...groups.map(({ label, disabled, choices }) => {
-      const group = document.createElement('optgroup');
-      group.label = label;
-      group.disabled = disabled;
-      group.append(...choices.map(({ value, label: text }) => new Option(text, value)));
-      return group;
-    }),
-  );
-  if (first !== null) select.value = first;
 }
 
 function showError(form, text) {

@@ -1,9 +1,11 @@
-"""The names the page gives a session's model and effort, run as modules in a browser."""
+"""The names the page gives a session's model and effort, run as modules in a browser, and
+the kernel taking a cloud's id of a model as that model, as the page names it."""
 
 import json
 
 from playwright.sync_api import Page
 
+from qoqpit.kernel.session_records import same_model
 from tests.page_modules import run
 from tests.test_page_logic import page
 
@@ -94,3 +96,28 @@ def test_the_header_names_the_newest_reply_s_model_with_its_effort_and_the_raw_i
         {"text": "stand-in-model · None", "title": "stand-in-model", "warning": False},
     ]
     assert result["efforts"] == ["Low", "Medium", "High", "Extra high", "Max", "Minimal", ""]
+
+
+def test_a_cloud_s_id_of_the_model_asked_for_is_that_model_to_the_kernel_and_the_page(
+    page: Page,
+) -> None:
+    asked = "claude-sonnet-5-5"
+    clouds = [
+        "eu.anthropic.claude-sonnet-5-5",
+        "us.anthropic.claude-sonnet-5-5-v1:0",
+        "us-gov.anthropic.claude-sonnet-5-5-20261001-v2:1",
+        "jp.anthropic.claude-sonnet-5-5",
+        "au.anthropic.claude-sonnet-5-5-20261001",
+        "global.anthropic.claude-sonnet-5-5-v1",
+    ]
+    names = run(
+        page,
+        f"""
+        const {{ modelName }} = await import('/model-name.js');
+        return {json.dumps([asked, *clouds])}.map(modelName);
+        """,
+    )
+
+    assert [same_model(asked, cloud) for cloud in clouds] == [True] * len(clouds)
+    assert not same_model(asked, "eu.anthropic.claude-sonnet-5")
+    assert names == ["Sonnet 5.5"] * (len(clouds) + 1)

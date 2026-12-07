@@ -66,6 +66,10 @@ class TestClaudeCode(BuiltInHarnessContract):
         return LoginTransfer({claude_fixture.LOGIN_VARIABLE: claude_fixture.LOGIN_SIGNAL})
 
     @pytest.fixture
+    def models_read(self) -> bytes:
+        return json.dumps(claude_fixture.model_rows()).encode()
+
+    @pytest.fixture
     def drive(self, harness: Harness, place: Place) -> Drive:  # noqa: ARG002 - the driver knows the place only
         assert isinstance(place, FakePlace)
         return lambda running: ClaudeDriver(place, running)
@@ -439,7 +443,7 @@ async def test_a_session_resumed_after_its_agent_ended_runs_again_with_its_histo
         assert [(t.name, t.alive) for t in await place.terminals()] == [("s1", True)]
 
 
-async def test_a_launch_with_a_model_source_carries_its_options_model_and_environment() -> None:
+async def test_a_launch_carries_the_chosen_model_and_a_model_source_s_options() -> None:
     place, harness = FakePlace(), claude_code()
     source = SourceLaunch(
         {"QOQPIT_TEST_ADDRESS": "http://127.0.0.1:9/v1"},
@@ -451,8 +455,7 @@ async def test_a_launch_with_a_model_source_carries_its_options_model_and_enviro
         LaunchRequest("s1", "/work", "gateway-large", source=source), place
     )
     own = await harness.launch(LaunchRequest("s2", "/work"), place)
-    with pytest.raises(ValueError, match="its own model"):
-        await harness.launch(LaunchRequest("s3", "/work", "gateway-large"), place)
+    chosen = await harness.launch(LaunchRequest("s3", "/work", "claude-sonnet-5-5[1m]"), place)
 
     assert launch.command[:3] == ["claude", "--source-option", "--session-id"]
     assert launch.command[-2:] == ["--model", "gateway-large"]
@@ -462,6 +465,7 @@ async def test_a_launch_with_a_model_source_carries_its_options_model_and_enviro
     }
     assert "synthetic-key-0123456789" not in " ".join(launch.command)
     assert (own.environment, "--model" in own.command) == ({}, False)
+    assert (chosen.environment, chosen.command[-2:]) == ({}, ["--model", "claude-sonnet-5-5[1m]"])
 
 
 async def test_a_reply_s_model_is_counted_exactly_as_the_reply_names_it() -> None:
