@@ -25,6 +25,9 @@ from qoqpit.kernel.harnesses import (
     Activity,
     AgentState,
     Capabilities,
+    Change,
+    ChangeOutcome,
+    Changes,
     ConversationEvent,
     Delivery,
     Launch,
@@ -119,6 +122,15 @@ CAPABILITIES = Capabilities(
     reports_state=True,
     models=(Model("fake-small", "Fake small"), Model("fake-large", "Fake large")),
 )
+CHANGING = replace(
+    CAPABILITIES,
+    models=(
+        Model("fake-small", "Fake small", efforts=("low", "high")),
+        Model("fake-large", "Fake large", efforts=("low", "medium", "high")),
+    ),
+    changes=Changes(frozenset({"model", "effort", "compact"}), compact=("auto", "200k")),
+)
+"""A fake whose running sessions change their model, effort and auto-compact size."""
 
 
 class Log[T]:
@@ -163,7 +175,8 @@ class FakeSession:
     """One session of the fake harness: what it was told to produce, and what it was
     given. `received` holds every message sent to it, `queue` models the agent's own
     native queue, and `stops` counts the times it was told to stop while working;
-    `conversation_id` is the conversation it reports."""
+    `conversation_id` is the conversation it reports. `changed` holds every change it
+    was given, and `outcomes` the outcomes it gives them in turn, `applied` after them."""
 
     def __init__(
         self,
@@ -176,6 +189,8 @@ class FakeSession:
         self.received: list[str] = []
         self.queue: list[str] = []
         self.stops = 0
+        self.changed: list[Change] = []
+        self.outcomes: list[ChangeOutcome] = []
         self.conversation_id = conversation
         self._answer = answer
         self._events: Log[ConversationEvent] = Log()
@@ -337,6 +352,10 @@ class FakeSession:
     async def end(self) -> None:
         if not self.ended:
             self.play(Ends())
+
+    async def change(self, change: Change) -> ChangeOutcome:
+        self.changed.append(change)
+        return self.outcomes.pop(0) if self.outcomes else ChangeOutcome("applied")
 
 
 def launched(launch: Launch | None) -> tuple[object, ...] | None:

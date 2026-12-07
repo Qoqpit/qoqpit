@@ -20,6 +20,7 @@ from qoqpit.plugin_api import AgentState, ConversationEvent, Usage, WaitingFor
 
 WRAPPER = Path(__file__).with_name("launch.py").read_bytes()
 NATIVE = runpy.run_path(str(Path(__file__).with_name("native.py")))
+CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
 COMPACT_PASTE = re.compile(r"\[Paste #\d+ - \d+ lines\]")
 STOP, CANCEL = b"\x03", b"\x1b"
 WRAPPER_COMMAND = ("python3", "-I")
@@ -80,7 +81,8 @@ class Copilot(api.NativeFileHistory):
 
     @property
     def capabilities(self) -> api.Capabilities:
-        return cast("api.Capabilities", NATIVE["capabilities"](self.models))
+        native = cast("api.Capabilities", NATIVE["capabilities"](self.models))
+        return replace(native, changes=CHOICES["CHANGES"])
 
     async def launch(self, request: api.LaunchRequest, place: api.Place) -> api.Launch:
         if request.source is None and request.model not in {
@@ -358,6 +360,11 @@ class Session:
             with suppress(api.PlaceError):
                 return await self._type_message(message)
             return None
+
+    async def change(self, change: api.Change) -> api.ChangeOutcome:
+        async with self.typing:
+            outcome: api.ChangeOutcome = await CHOICES["change"](self, change)
+        return outcome
 
     async def stop(self) -> None:
         try:

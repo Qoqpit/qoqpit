@@ -62,8 +62,8 @@ async def test_the_kernel_loads_it_and_reads_its_models_from_codex() -> None:
             await anyio.sleep(0.05)
 
     assert harness.capabilities.models == (
-        Model("model-sol", "Model Sol"),
-        Model("model-luna", "Model Luna"),
+        Model("model-sol", "Model Sol", efforts=("low", "medium", "high", "xhigh", "max", "ultra")),
+        Model("model-luna", "Model Luna", efforts=("low", "medium", "high")),
     )
     assert not harness.capabilities.reports_state
 

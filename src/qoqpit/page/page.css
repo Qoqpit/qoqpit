@@ -163,7 +163,7 @@ div.row-main { cursor: default; }
 
 /* The main area: a bar naming the session, and the room for the chat (chat.css) and its note. */
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100vh; height: 100dvh; }
-.bar { display: flex; align-items: center; gap: var(--space-4); min-height: 49px; padding: var(--space-5) var(--space-7); border-bottom: 1px solid var(--line); }
+.bar { position: relative; display: flex; align-items: center; gap: var(--space-4); min-height: 49px; padding: var(--space-5) var(--space-7); border-bottom: 1px solid var(--line); }
 .session-heading { flex: 1; min-width: 0; }
 .session-title { display: flex; align-items: baseline; gap: var(--space-4); min-width: 0; }
 .bar h1 { min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-lg); text-overflow: ellipsis; white-space: nowrap; }
@@ -171,9 +171,26 @@ div.row-main { cursor: default; }
 .bar h1[tabindex="0"]:hover { background: var(--hover); }
 .bar h1:focus-visible { outline: 2px solid var(--accent); }
 .bar .rename { flex: 0 1 var(--rename-width); margin: 0 calc(-1 * var(--space-2)); font-size: var(--text-lg); font-weight: 600; }
-/* The model and effort: quiet text beside the name, which gives way first when space is short. */
-.session-model { flex: none; max-width: 60%; overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+/* The model and effort: quiet text beside the name, which gives way first when space is short,
+   and opens the session's change panel where its harness can change a running session. */
+.session-model { flex: none; max-width: 60%; min-height: 0; padding: 0 var(--space-2); overflow: hidden; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.session-model:disabled { opacity: 1; cursor: default; }
+.session-model:not(:disabled):hover, .session-model[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.session-model:not(:disabled)::after { content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 var(--space-1) 2px var(--space-3); border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
 .session-model.warning { color: var(--warning); }
+.change-panel { position: absolute; z-index: 20; top: calc(100% - var(--space-3)); left: var(--space-7); display: flex; flex-direction: column; gap: var(--space-5); width: min(var(--change-width), calc(100% - 2 * var(--space-5))); padding: var(--space-6) var(--space-7); border: 1px solid var(--line); border-radius: var(--radius-dialog); background: var(--surface-raised); box-shadow: var(--shadow-raised); font-size: var(--text-md); }
+.change-panel[hidden] { display: none; }
+.change-panel p { margin: 0; }
+.change-about, .change-note, .change-waiting-why, .change-outcome { color: var(--text-muted); font-size: var(--text-sm); }
+.change-note.warning { color: var(--warning); }
+.change-outcome.failed { color: var(--danger); }
+.change-row { display: grid; grid-template-columns: var(--change-label) minmax(0, 1fr); align-items: center; gap: var(--space-4); color: var(--text-muted); font-size: var(--text-sm); }
+.change-row select { min-width: 0; min-height: 30px; padding: var(--space-2) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface-raised); color: var(--text); font: inherit; font-size: var(--text-md); }
+.change-row select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.change-row select.waiting { border-color: var(--state-waiting); border-style: dashed; }
+.change-waiting { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5); border-radius: var(--radius-group); background: var(--hover); }
+.change-waiting > div { flex: 1; min-width: 0; }
+.change-waiting-what { color: var(--text); }
 .worktree-details { margin: var(--space-2) 0 0; color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .bar .segmented { align-self: center; }
 /* The chosen session's notes in the bar; one opens in the view "note". */

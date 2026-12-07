@@ -13,9 +13,10 @@ MAX_FRAME = 4 * 1024 * 1024
 EXIT_GRACE_SECONDS = 0.5
 
 
-def listed(result: dict[str, Any]) -> tuple[tuple[str, str], ...]:
+def listed(result: dict[str, Any]) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
+    """Each model's id, name and the reasoning efforts its picker offers, lowest first."""
     items = result.get("models")
-    models: dict[str, str] = {}
+    models: dict[str, tuple[str, str, tuple[str, ...]]] = {}
     for entry in items if isinstance(items, list) else ():
         if not isinstance(entry, dict):
             continue
@@ -25,8 +26,10 @@ def listed(result: dict[str, Any]) -> tuple[tuple[str, str], ...]:
         if isinstance(policy, dict) and policy.get("state") == "disabled":
             continue
         label = " ".join(name.split()) if isinstance(name, str) else ""
-        models.setdefault(id, label or id)
-    return tuple(models.items())
+        offered = entry.get("supportedReasoningEfforts")
+        efforts = [e for e in offered if isinstance(e, str)] if isinstance(offered, list) else []
+        models.setdefault(id, (id, label or id, tuple(efforts)))
+    return tuple(models.values())
 
 
 async def request(program: str, environment: Mapping[str, str], method: str) -> dict[str, Any]:
@@ -66,7 +69,9 @@ async def request(program: str, environment: Mapping[str, str], method: str) -> 
                 await process.wait()
 
 
-async def read_models(program: str, environment: Mapping[str, str]) -> tuple[tuple[str, str], ...]:
+async def read_models(
+    program: str, environment: Mapping[str, str]
+) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
     with suppress(OSError, TimeoutError, ValueError, EOFError, asyncio.LimitOverrunError):
         async with asyncio.timeout(15):
             return listed(await request(program, environment, "models.list"))

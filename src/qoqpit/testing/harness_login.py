@@ -8,6 +8,7 @@ import pytest
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import FILES, HARNESSES, Harness, LoginTransfer
 from qoqpit.kernel.places import CommandResult, TerminalSpec
+from qoqpit.kernel.session_changes import KINDS
 from qoqpit.kernel.session_logins import (
     CarryLogin,
     login_folder,
@@ -46,6 +47,8 @@ class HarnessLoginContract:
             info["workspaceTrustOnStart"] = True
         if capabilities.model_reader is not None:
             info["readsModels"] = True
+        if capabilities.changes is not None:
+            info["changes"] = [kind for kind in KINDS if kind in capabilities.changes.kinds]
         assert {
             "id": harness.id,
             "name": harness.name,

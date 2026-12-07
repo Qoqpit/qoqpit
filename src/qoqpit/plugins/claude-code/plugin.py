@@ -33,6 +33,7 @@ collect: Callable[[Place, dict[str, Usage]], Callable[[set[str]], Awaitable[list
 STOP, EXIT = b"\x1b", "/exit"
 LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 MODELS = runpy.run_path(str(Path(__file__).with_name("models.py")))["MODELS"]
+CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
 TEXT = runpy.run_path(str(Path(__file__).with_name("text.py")))
 person_text: Callable[[str], str] = TEXT["person_text"]
 question_on: Callable[[bytes], WaitingFor | None] = TEXT["question_on"]
@@ -62,7 +63,7 @@ with_arguments: Callable[
 IN_A_TERMINAL = api.Capabilities(
     terminal=True, resume=True, reports_state=True, login=LOGIN, workspace_trust_on_start=True
 )
-CAPABILITIES = replace(IN_A_TERMINAL, model_reader=MODELS)
+CAPABILITIES = replace(IN_A_TERMINAL, model_reader=MODELS, changes=CHOICES["CHANGES"])
 # Claude Code can append the argument warning in a separate write.
 ARGUMENT_WAIT = 0.3
 REFERENCE = "Your reference material is in {}; read files there when you need them."
@@ -161,6 +162,7 @@ class ClaudeSession:
         self.sending = anyio.Lock()
         self.typing = anyio.Lock()
         self.following = anyio.CancelScope()
+        self.change = lambda change: CHOICES["change"](self, change)
 
     async def begin(self, tasks: TaskGroup) -> None:
         self.tasks = tasks

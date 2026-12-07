@@ -53,6 +53,13 @@ def test_a_row_s_marks_and_a_repeated_row_are_left_out() -> None:
     assert models(rows) == (Model("claude-x-1", "X 1"),)
 
 
+def test_a_row_s_effort_levels_are_the_efforts_its_model_takes() -> None:
+    levels = ["low", "medium", "high", "max", 3]
+    rows = [{"value": "claude-x-1", "displayName": "X 1", "supportedEffortLevels": levels}]
+
+    assert models(rows) == (Model("claude-x-1", "X 1", efforts=("low", "medium", "high", "max")),)
+
+
 @pytest.mark.parametrize(
     ("output", "reason"),
     [

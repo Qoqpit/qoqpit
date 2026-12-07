@@ -20,6 +20,24 @@ PERMISSION = (
     "╭─────────╮\n│ Do you want to run this command? │\n"
     "│ 1. Yes │\n│ esc to cancel · Esc to stop │\n╰─────────╯"
 )
+MODELS = {
+    MODEL: ("Fixture native", ("low", "medium", "high"), "medium"),
+    "fixture-other": ("Fixture other", ("none", "low", "medium", "high", "xhigh", "max"), "high"),
+}
+"""Each model's name, the efforts its picker offers and the one it starts at."""
+SAID: list[str] = []
+"""The lines Copilot shows for each change of the model or the effort."""
+EFFORTS = {
+    "none": "None",
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "xhigh": "Extra High",
+    "max": "Max",
+}
+PICKER_HINT = (
+    "↑/↓ to navigate · ←/→ reasoning effort · tab context window · enter to select · esc to cancel"
+)
 USAGE = {
     "model": MODEL,
     "inputTokens": 60,
@@ -58,7 +76,10 @@ def server() -> None:
         assert call["method"] == "models.list"
         result = {
             "models": [
-                {"id": MODEL, "name": "Fixture native"},
+                *(
+                    {"id": id, "name": name, "supportedReasoningEfforts": list(efforts)}
+                    for id, (name, efforts, _) in MODELS.items()
+                ),
                 {"id": "blocked", "policy": {"state": "disabled"}},
             ]
         }
@@ -95,7 +116,7 @@ def draw(footer: str = IDLE, draft: str = "") -> None:
     body = (
         PERMISSION.replace("\n", "\r\n")
         if footer == PERMISSION
-        else f"{RULE}\r\n{PROMPT} {composed}\r\n{RULE}\r\n{footer}"
+        else "".join(SAID) + f"{RULE}\r\n{PROMPT} {composed}\r\n{RULE}\r\n{footer}"
     )
     sys.stdout.write("\x1b[2J\x1b[H" + body)
     sys.stdout.flush()
@@ -118,6 +139,9 @@ class Fixture:
             self.profile = (
                 path / f"{arguments[arguments.index('--agent') + 1]}.agent.md"
             ).read_text()
+        self.model, self.effort = MODEL, "medium"
+        self.picking: str | None = None
+        self.shown_effort = ""
         kind = "session.resume" if flag.startswith("--resume=") else "session.start"
         self.write(kind, {"sessionId": self.id})
 
@@ -126,6 +150,9 @@ class Fixture:
             log.write(event(kind, data))
 
     def prompt(self, text: str) -> None:
+        if text.startswith("/model"):
+            self.command(text.removeprefix("/model").split())
+            return
         self.write("user.message", {"content": text})
         self.write("assistant.turn_start", {})
         if text in {"work", "permission"}:
@@ -137,12 +164,81 @@ class Fixture:
                 text = self.profile.split("---", 2)[-1].strip().splitlines()[0]
             elif text == "show profile":
                 text = self.profile.partition("\n---\n")[2].strip()
-            self.write("session.usage_record", {"usage": USAGE})
+            usage = USAGE | {"model": self.model, "reasoningEffort": self.effort}
+            self.write("session.usage_record", {"usage": usage})
             helper = os.environ.get("QOQPIT_NATIVE_FIXTURE")
             remembered = runpy.run_path(helper)["answer"](self.log, text) if helper else None
             self.write("assistant.message", {"content": remembered or f"Echo: {text}"})
             self.write("assistant.turn_end", {})
         draw(self.mode)
+
+    def command(self, words: list[str]) -> None:
+        """`/model --session <id>` sets the model for this session at its own effort; `/model`
+        opens the picker, where the row of the model searched for takes ←/→ for its effort and
+        Enter keeps both for this session."""
+        if words[:1] == ["--session"] and len(words) == 2 and words[1] in MODELS:
+            if not os.environ.get("QOQPIT_FIXTURE_COPILOT_IGNORES_MODEL"):
+                self.choose(words[1], MODELS[words[1]][2])
+            draw()
+        elif not words:
+            self.picking, self.shown_effort = "", ""
+            self.draw_picker()
+
+    def choose(self, model: str, effort: str) -> None:
+        """Copilot shows the change and logs it; with `QOQPIT_FIXTURE_COPILOT_LOG_LATER` it only
+        shows it, as before the first message, when it keeps no log yet."""
+        old = self.model
+        self.model, self.effort = model, effort
+        shown = f"{MODELS[old][0]} to GitHub Copilot • {MODELS[model][0]} ({EFFORTS[effort]})"
+        SAID.append(f"● Model changed from {shown}  ┃\r\n  for this session  ┃\r\n")
+        if not os.environ.get("QOQPIT_FIXTURE_COPILOT_LOG_LATER"):
+            change: dict[str, object] = {"previousModel": old, "newModel": model}
+            self.write("session.model_change", {**change, "reasoningEffort": effort})
+
+    def searched(self) -> str | None:
+        found = [id for id in MODELS if self.picking and self.picking in id]
+        return found[0] if found else None
+
+    def draw_picker(self) -> None:
+        model = self.searched()
+        if model is None:
+            row = "\u276f Copilot Fusion (default) ✓     ← Standard →"
+        else:
+            name, _, start = MODELS[model]
+            current = self.effort if model == self.model else start
+            self.shown_effort = self.shown_effort or current
+            row = f"\u276f {name:<30} 200K       ← {EFFORTS[self.shown_effort]} →"
+        search = self.picking or "Search models…"
+        body = [
+            " Session only. Use `/config model` for future sessions.",
+            "                                  Context    Reasoning",
+            row,
+            RULE,
+            f"\u276f  {search}",
+            RULE,
+            PICKER_HINT,
+        ]
+        sys.stdout.write("\x1b[2J\x1b[H" + "\r\n".join(body))
+        sys.stdout.flush()
+
+    def pick(self, chunk: bytes) -> None:
+        model = self.searched()
+        if chunk == b"\x1b":
+            self.picking = "" if self.picking else None
+        elif chunk in (b"\x1b[C", b"\x1b[D") and model is not None:
+            efforts = MODELS[model][1]
+            at = efforts.index(self.shown_effort) + (1 if chunk == b"\x1b[C" else -1)
+            self.shown_effort = efforts[min(max(at, 0), len(efforts) - 1)]
+        elif chunk == b"\r" and model is not None:
+            self.choose(model, self.shown_effort)
+            self.picking = None
+        elif chunk.startswith(b"\x1b[200~"):
+            self.picking = chunk.removeprefix(b"\x1b[200~").removesuffix(b"\x1b[201~").decode()
+            self.shown_effort = ""
+        if self.picking is None:
+            draw()
+        else:
+            self.draw_picker()
 
     def interrupt(self) -> None:
         self.write("abort", {"reason": "user_initiated"})
@@ -163,7 +259,9 @@ class Fixture:
         draw()
         pending = b""
         while chunk := os.read(sys.stdin.fileno(), 4096):
-            if chunk in {b"\x03", b"\x1b"} and self.mode != IDLE:
+            if self.picking is not None:
+                self.pick(chunk)
+            elif chunk in {b"\x03", b"\x1b"} and self.mode != IDLE:
                 self.interrupt()
             elif chunk == b"\x04":
                 self.write("session.shutdown", {})

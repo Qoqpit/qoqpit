@@ -12,6 +12,7 @@ it; set to `variant`, the review is in other words. Keys typed into either quest
 `$CODEX_HOME/fixture-keys` (`codex_stand_in_questions.py`). It keeps
 its session file where Codex keeps it, opened at the first message and held open, in the shapes
 Codex 0.174.0 writes.
+`/model` opens the picker of `codex_stand_in_picker.py`.
 It answers each message with `Echo: <message>`, works on a message that begins with `work on`
 until Esc, refuses every message for the model `model-luna`, which the account does not offer,
 and ends on `/exit`.
@@ -37,6 +38,7 @@ RULE = "\u2500" * 50
 MODELS = Path(__file__).parent / "fixtures" / "codex" / "models.json"
 UNAVAILABLE = "model-luna"
 HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+CHOOSING_KEYS = {b"\x1b": "escape", b"\r": "enter", b"\n": "enter", b"s": "s"}
 
 
 def show(*lines: str) -> None:
@@ -60,6 +62,7 @@ def instructions() -> str | None:
 
 
 QUESTIONS = runpy.run_path(str(Path(__file__).with_name("codex_stand_in_questions.py")))
+PICKER = runpy.run_path(str(Path(__file__).with_name("codex_stand_in_picker.py")))
 
 
 def login_status() -> None:
@@ -100,6 +103,7 @@ class StandIn:
         self.file: IO[str] | None = None
         self.working = False
         self.replies = 0
+        self.choosing: Any = None
 
     def composer(self, *above: str, draft: str | None = None) -> None:
         if draft is not None and len(draft) > 1000:
@@ -221,7 +225,8 @@ class StandIn:
             self.composer("■ Conversation interrupted")
 
     def keys(self) -> Any:
-        """Each message pasted and entered, and `None` for each Esc on its own."""
+        """Each message pasted and entered, `None` for each Esc on its own, and while the
+        `/model` picker is open `("key", name)` for each key it takes."""
         pending, draft = b"", None
         while chunk := os.read(0, 4096):
             pending += chunk
@@ -237,11 +242,37 @@ class StandIn:
                 elif pending[0] in b"\r\n" and draft is not None:
                     submitted, draft, pending = draft, None, pending[1:]
                     yield submitted.strip()
+                elif self.choosing is not None and pending[:3] in (b"\x1b[A", b"\x1b[B"):
+                    key, pending = pending[:3], pending[3:]
+                    yield ("key", "up" if key == b"\x1b[A" else "down")
+                elif self.choosing is not None and pending[:1] in CHOOSING_KEYS:
+                    key, pending = pending[:1], pending[1:]
+                    yield ("key", CHOOSING_KEYS[key])
                 elif pending.startswith(b"\x1b"):
                     pending = pending[1:]
                     yield None
                 else:
                     pending = pending[1:]
+
+    def pick(self, key: str) -> None:
+        screen, choice = self.choosing.press(key)
+        if screen is not None:
+            show(*screen)
+            return
+        self.choosing, said = None, []
+        if choice is not None:
+            self.model, self.effort, session = choice
+            confirmed = f"Model changed to {self.model} {self.effort}"
+            if session and self.file is not None:
+                settings = {"model": self.model, "reasoning_effort": self.effort}
+                self.event(
+                    "thread_settings_applied", thread_id=self.thread, thread_settings=settings
+                )
+            if not session:
+                PICKER["save_default"](HOME, self.model, self.effort)
+            said = ["\x1b[2m• \x1b[0m" + confirmed + (" for this session only" if session else "")]
+        sys.stdout.write("\x1b[2J\x1b[H")
+        self.composer(f"  >_ Codex stand-in ({self.model})", *said)
 
     def loading(self) -> None:
         show(
@@ -272,7 +303,12 @@ class StandIn:
             self.file = self.open()
         self.composer(f"  >_ Codex stand-in ({self.model})")
         for text in self.keys():
-            if text is None:
+            if isinstance(text, tuple):
+                self.pick(text[1])
+            elif text == "/model" and not self.working:
+                self.choosing = PICKER["Picker"](PICKER["listed"](MODELS), self.model, self.effort)
+                show(*self.choosing.open())
+            elif text is None:
                 self.interrupt()
             elif text == "/exit":
                 break

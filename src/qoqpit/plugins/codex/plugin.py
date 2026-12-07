@@ -8,7 +8,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -81,7 +80,7 @@ class Codex(api.NativeFileHistory):
 
     @property
     def capabilities(self) -> api.Capabilities:
-        return replace(CAPABILITIES, models=tuple(self.catalog))
+        return replace(CAPABILITIES, models=tuple(self.catalog), changes=PICKER["CHANGES"])
 
     async def launch(self, request: api.LaunchRequest, place: Place) -> api.Launch:
         offered = {model.id for model in self.catalog}
@@ -147,11 +146,7 @@ class CodexSession:
         self.heard = self.searched = datetime.min.replace(tzinfo=UTC)
         self.drafted = False
         self.input = api.InputConfirmation()
-        self.model_choice = ModelChoice(
-            partial(api.terminal_snapshot, place, self.terminal, timing.read_timeout),
-            lines_of,
-            timing.read_timeout,
-        )
+        self.model_choice = ModelChoice(place, self.terminal, lines_of, timing.read_timeout)
         self.terminal_typing = api.TerminalTyping(
             place,
             self.terminal,
@@ -462,6 +457,11 @@ class CodexSession:
                 return None
             self.drafted = not sent
             return "delivered" if sent and not working else "queued"
+
+    async def change(self, change: api.Change) -> api.ChangeOutcome:
+        async with self.typing:
+            outcome: api.ChangeOutcome = await self.model_choice.change(self, change)
+        return outcome
 
     async def stop(self) -> None:
         if self.history.state.activity == "working":

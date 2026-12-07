@@ -28,4 +28,4 @@ One count per `token_usage_record`, by its `response_id`. Codex's `input_tokens`
 
 The input as the person sees it is 8800 + 400 + 12800 = 22000, the sum of the records' `input_tokens`.
 
-`models.json` is made by hand in the shape of `codex debug models`, with three models, one of them hidden.
+`models.json` is made by hand in the shape of `codex debug models`, with three models, one of them hidden, and the reasoning levels of the two listed ones.

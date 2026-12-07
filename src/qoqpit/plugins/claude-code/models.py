@@ -4,6 +4,7 @@ A row's id is the model its description names, as in "Custom Opus model
 (claude-opus-5-5[1m])", or else the value Claude Code itself selects for the row; it is
 never built from the row's label. A row named by family, "Opus" beside "Opus 5.5 · Best
 for…", is named by its description, and the "Default" row is the page's default model.
+A row's efforts are the levels its `supportedEffortLevels` names.
 """
 
 import json
@@ -42,7 +43,9 @@ def row_model(row: dict[str, object]) -> Model | None:
         name = first
     resolved = row.get("resolvedModel")
     resolved = resolved if isinstance(resolved, str) and resolved not in ("", id) else None
-    return Model(id, name or id, resolved)
+    levels = row.get("supportedEffortLevels")
+    efforts = tuple(e for e in levels if isinstance(e, str)) if isinstance(levels, list) else ()
+    return Model(id, name or id, resolved, efforts)
 
 
 def listed(output: bytes) -> tuple[Model, ...]:

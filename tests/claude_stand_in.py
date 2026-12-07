@@ -3,7 +3,8 @@
 It takes what the plugin gives Claude Code (`--session-id` or `--resume`, `--settings`),
 runs the settings' hooks with the events Claude Code gives them, keeps its transcript
 and its status where Claude Code keeps them, under `$HOME/.claude`, and answers each
-message with `Echo: <message>`, ending on `/exit`. In a folder `$HOME/.claude.json` does
+message with `Echo: <message>`, ending on `/exit`; `/model` opens the picker of
+`claude_stand_in_picker.py` and `work on it` works until Esc. In a folder `$HOME/.claude.json` does
 not trust it shows the trust question and waits, as Claude Code does, before any hook: for a
 folder inside a Git repository it asks about the repository and keeps the trust for its root, the
 main repository's for a linked worktree, and for a folder with `.claude/settings.json` it says
@@ -34,6 +35,7 @@ SAVED_LOGIN = b'{"test":"remote-claude-login"}\n'
 DRAFT_FIXTURE = ".fixture-claude-composer"
 HOLD_FIRST_REDRAW = ".fixture-hold-first-redraw"
 RULE = "─" * 24
+PICKER = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_picker.py")))
 
 
 def login() -> str:
@@ -86,14 +88,17 @@ def list_models() -> None:
     request = json.loads(sys.stdin.readline())
     if (Path.home() / ".fixture-models-closed").exists():
         sys.exit(1)
+    show(json.dumps({"type": "system", "subtype": "status"}))
+    response = {"subtype": "success", "request_id": request["request_id"]}
+    response["response"] = {"models": listed_rows()}
+    show(json.dumps({"type": "control_response", "response": response}))
+
+
+def listed_rows() -> list[dict[str, Any]]:
     fixture = Path.home() / ".fixture-models"
     fresh = not (CONFIGURATION / "settings.json").exists()
     rows = model_rows(FAMILY_ROWS if fresh else MODEL_ROWS)
-    models = json.loads(fixture.read_text()) if fixture.exists() else rows
-    show(json.dumps({"type": "system", "subtype": "status"}))
-    response = {"subtype": "success", "request_id": request["request_id"]}
-    response["response"] = {"models": models}
-    show(json.dumps({"type": "control_response", "response": response}))
+    return list(json.loads(fixture.read_text())) if fixture.exists() else list(rows)
 
 
 def show(*lines: str) -> None:
@@ -175,6 +180,8 @@ class StandIn:
         settings = option("--settings")
         self.hooks = json.loads(Path(settings).read_text())["hooks"] if settings else {}
         self.status = CONFIGURATION / "sessions" / f"{os.getpid()}.json"
+        self.model, self.effort = option("--model") or "default", option("--effort") or "high"
+        self.replies_as = "claude-stand-in"
 
     def trusted(self) -> bool:
         known = Path.home() / ".claude.json"
@@ -294,12 +301,11 @@ class StandIn:
         content = [{"type": "text", "text": words}]
         message = {
             "id": uuid4().hex if remembered else f"msg_{number}",
-            "model": "claude-stand-in",
+            "model": self.replies_as,
             "role": "assistant",
         }
-        effort = option("--effort") or "high"
         self.entry(
-            "assistant", message=message | {"content": content, "usage": usage}, effort=effort
+            "assistant", message=message | {"content": content, "usage": usage}, effort=self.effort
         )
         hold = Path.home() / HOLD_FIRST_REDRAW
         delayed = show_reply and number == 0 and hold.exists()
@@ -399,8 +405,58 @@ class StandIn:
                 show_prompt()
             elif message == "/help":
                 self.help()
+            elif message == "/model":
+                self.choose_model()
+            elif message.startswith("/autocompact "):
+                PICKER["keep_window"](CONFIGURATION / "settings.json", self.model, message[13:])
+                name = next((r[1] for r in MODEL_ROWS[1:] if f"({self.model})" in r[2]), self.model)
+                self.said(message, f"Auto-compact window for {name} set to {message[13:]} tokens")
+            elif message == "work on it":
+                self.work(message)
             else:
                 self.answer(message, number, show_reply=show_reply)
+
+    def choose_model(self) -> None:
+        rows = listed_rows()
+        picker = PICKER["Picker"](rows, self.model, self.effort)
+        screen, choice = picker.open(), None
+        while screen is not None:
+            sys.stdout.write("\r\n".join(screen))
+            sys.stdout.flush()
+            for key in PICKER["keys"](os.read(0, 64)):
+                screen, choice = picker.press(key)
+                if screen is None:
+                    break
+        sys.stdout.write("\x1b[2J\x1b[H")
+        if choice is None:
+            show_prompt()
+            return
+        model, effort, session = choice
+        if not session:
+            PICKER["save_default"](CONFIGURATION / "settings.json", model, effort)
+        self.said("/model", picker.said(model, effort, session=session))
+        row = next(row for row in rows if PICKER["row_id"](row) == model)
+        self.replies_as = row.get("resolvedModel") or model
+        self.model, self.effort = model, effort
+
+    def said(self, command: str, words: str) -> None:
+        name, _, args = command.partition(" ")
+        given = f"<command-name>{name}</command-name>\n<command-args>{args}</command-args>"
+        self.entry("user", message={"role": "user", "content": given})
+        said = f"<local-command-stdout>{words}</local-command-stdout>"
+        self.entry("user", message={"role": "user", "content": said})
+        show_prompt(words)
+
+    def work(self, text: str) -> None:
+        self.hook("UserPromptSubmit", prompt=text)
+        self.state("busy")
+        self.entry("user", message={"role": "user", "content": text})
+        while os.read(0, 1) != b"\x1b":
+            pass
+        stopped = [{"type": "text", "text": "[Request interrupted by user]"}]
+        self.entry("user", message={"role": "user", "content": stopped})
+        self.state("idle")
+        show_prompt()
 
 
 if __name__ == "__main__":

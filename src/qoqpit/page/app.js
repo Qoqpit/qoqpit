@@ -7,6 +7,7 @@ import { ChatView } from './chat.js';
 import { CHAT_TOPICS } from './chat-model.js';
 import { COPY_TOPICS, CopySettings } from './copy-settings.js';
 import { MainArea } from './main-area.js';
+import { CHANGE_TOPICS, ChangePanel } from './session-changes.js';
 import { NOTE_TOPICS } from './note-model.js';
 import { NotesView } from './notes.js';
 import { PluginList } from './plugin-list.js';
@@ -26,7 +27,7 @@ const storage = pageStorage();
 const device = deviceId(storage);
 const kernel = new KernelClient({
   url: apiAddress(location),
-  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS, ...COPY_TOPICS],
+  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS, ...COPY_TOPICS, ...CHANGE_TOPICS],
   device,
 });
 const submissions = new Submissions(kernel, pageStorage(() => window.sessionStorage));
@@ -50,6 +51,7 @@ const chat = new ChatView({
 });
 const terminal = new TerminalView({ kernel, root: document.getElementById('terminal') });
 const main = new MainArea({ kernel, root: document.body, storage, chat, terminal });
+const changes = new ChangePanel({ kernel, root: document.body });
 const notes = new NotesView({
   kernel,
   main,
@@ -94,6 +96,7 @@ const sidebar = new Sidebar({
   onChoose: (session) => {
     main.show(session, sidebar.harnesses ?? []);
     sidebar.resumes.showChat(session);
+    changes.show(session, sidebar.harnesses ?? []);
     notes.show(session);
     host.setSession(session);
   },

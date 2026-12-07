@@ -41,6 +41,7 @@ from qoqpit.testing.places import FakeAttachment, FakePlace
 from tests import copilot_stand_in as copilot_fixture
 from tests.builtin_harnesses import BuiltInHarnessContract
 from tests.copilot_stand_in import IDLE, PERMISSION, PROMPT, RULE, WORKING, event
+from tests.copilot_stand_in import MODELS as STAND_IN_MODELS
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("copilot_cli")]
 PASTE = b"\x1b[200~"
@@ -232,7 +233,10 @@ async def load_harness() -> Harness:
     with anyio.fail_after(5):
         while not harness.capabilities.models:  # noqa: ASYNC110 - the plugin reads its native model list in a thread
             await anyio.sleep(0.02)
-    assert harness.capabilities.models == (Model("fixture-native", "Fixture native"),)
+    assert harness.capabilities.models == (
+        Model("fixture-native", "Fixture native", efforts=("low", "medium", "high")),
+        Model("fixture-other", "Fixture other", efforts=STAND_IN_MODELS["fixture-other"][1]),
+    )
     result: Harness = harness
     return result
 

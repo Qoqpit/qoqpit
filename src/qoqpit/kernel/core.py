@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -26,12 +27,13 @@ from qoqpit.kernel.api.table import (
 )
 from qoqpit.kernel.appearance import TEXT_SIZE, THEME
 from qoqpit.kernel.chat_methods import declare as declare_chats
+from qoqpit.kernel.chat_records import Kept
 from qoqpit.kernel.chats import CHAT_CHANGED
 from qoqpit.kernel.copy_destinations import CopySnapshot
 from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.data_copy import COPY_CHANGED, DataCopy
 from qoqpit.kernel.data_copy import declare as declare_copies
-from qoqpit.kernel.harnesses import HARNESSES
+from qoqpit.kernel.harnesses import HARNESSES, ChangeKind, Changes
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.message_methods import declare as declare_messages
 from qoqpit.kernel.messages import Messages
@@ -47,6 +49,8 @@ from qoqpit.kernel.plugin_cleanup import close_callbacks
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
 from qoqpit.kernel.prices import PriceSource
 from qoqpit.kernel.screens import declare as declare_screens
+from qoqpit.kernel.session_changes import KINDS, SessionChanges
+from qoqpit.kernel.session_changes import declare as declare_changes
 from qoqpit.kernel.session_kinds import SessionKinds
 from qoqpit.kernel.session_methods import declare as declare_sessions
 from qoqpit.kernel.session_records import now
@@ -142,6 +146,12 @@ class CapabilitiesInfo(ApiModel):
     reads_models: bool = Field(default=False, exclude_if=lambda value: not value)
     """Its own login's models are read on each computer and account, and listed by
     `kernel.modelSources.list` rather than in `models`."""
+    changes: list[ChangeKind] = Field(default_factory=list, exclude_if=lambda value: not value)
+    """What its running sessions can change for themselves (`kernel.sessions.change`)."""
+
+
+def changed(changes: Changes | None) -> list[ChangeKind]:
+    return [] if changes is None else [kind for kind in KINDS if kind in changes.kinds]
 
 
 class HarnessInfo(ApiModel):
@@ -206,7 +216,8 @@ class Kernel:
         self.messages = Messages(
             data, self.sessions, self.events.publish, self.settings, self.data_writer
         )
-        self.sessions.chats.waiting_before = self.messages.waiting_before
+        self.changes = SessionChanges(self.sessions, self.events.publish)
+        self.sessions.chats.waiting_before = self._waiting_before
         self.events.listen(SESSIONS_CHANGED, self.messages.session_changed)
         self.events.listen(SESSION_REMOVED, self.messages.session_removed)
         self.events.listen(CHAT_CHANGED, self.messages.chat_changed)
@@ -220,11 +231,19 @@ class Kernel:
         self._started = False
         self._declare()
 
+    def _waiting_before(self, id: str, at: datetime, kept: Kept) -> bool:
+        return self.changes.waiting_before(id, at, kept) or self.messages.waiting_before(
+            id, at, kept
+        )
+
     async def _copy_native(self, snapshot: CopySnapshot) -> CopySnapshot:
         return await self.sources.histories.capture(self.sessions.records.values(), snapshot)
 
     async def _answered(self, id: str, model: str, effort: str | None) -> None:
-        await self.sessions.answered(id, model, effort)
+        replies = self.usage.replies.get(id, {}).values()
+        newest = max((reply.at for reply in replies if not reply.is_subagent), default=None)
+        if newest is None or not self.changes.outdated(id, newest):
+            await self.sessions.answered(id, model, effort)
 
     def _source_prices(self, session: str) -> PriceSource | None:
         """The prices of the model source the session uses."""
@@ -251,6 +270,7 @@ class Kernel:
             self.copies.running(),
             self.sessions.running(),
             self.messages.running(),
+            self.changes.running(),
             self.usage.running(self.sessions),
             self.plugins.jobs.running(),
             anyio.create_task_group() as tasks,
@@ -300,6 +320,7 @@ class Kernel:
         declare_places(self.table.namespace("kernel"), self.contributions, self.sessions)
         self.terminals.declare(self.table.namespace("kernel"))
         declare_sessions(self.table.namespace("kernel"), self.sessions, self.usage)
+        declare_changes(self.table.namespace("kernel"), self.changes)
         declare_usage(
             self.table.namespace("kernel"), self.sessions, self.usage, self.settings, self.sources
         )
@@ -448,6 +469,7 @@ class Kernel:
                             stop_waiting_for_permission=capabilities.stop_waiting_for_permission,
                             workspace_trust_on_start=capabilities.workspace_trust_on_start,
                             reads_models=capabilities.model_reader is not None,
+                            changes=changed(capabilities.changes),
                         ),
                     )
                 )

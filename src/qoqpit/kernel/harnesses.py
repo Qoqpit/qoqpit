@@ -26,6 +26,8 @@ EventKind = Literal[
     "person", "assistant", "tool-call", "tool-result", "notice", "input-accepted", "command-result"
 ]
 Delivery = Literal["delivered", "queued"]
+ChangeKind = Literal["model", "effort", "compact"]
+ChangeResult = Literal["applied", "busy", "refused", "failed"]
 INPUT_RECOVERY = (
     "The message may have reached the terminal. Later messages wait for it. "
     "Check the conversation. If the message is missing, submit the full draft in the terminal. "
@@ -85,6 +87,9 @@ class Model:
     resolved: str | None = None
     """The model the replies name for this id, when the harness knows it and it differs,
     such as an alias's model or the model of a wider context window."""
+    efforts: Sequence[str] = ()
+    """The reasoning efforts the model takes, lowest first, as the harness names them
+    (`high`); empty where the harness gives none."""
 
 
 @dataclass(frozen=True)
@@ -103,6 +108,64 @@ class ModelReader:
     command: Sequence[str]
     models: Callable[[bytes], Sequence[Model]]
     time_limit: float = 30.0
+
+
+@dataclass(frozen=True)
+class Changes:
+    """What a running session of the harness can change for itself: a model or an effort
+    for that session only, never a default of the harness's new sessions, in its own
+    settings or anywhere else. A model change is offered only under the harness's own
+    login."""
+
+    kinds: frozenset[ChangeKind]
+    efforts: Sequence[str] = ()
+    """The efforts offered while the model in use is not known, lowest first."""
+    compact: Sequence[str] = ()
+    """The auto-compact sizes it takes (`auto`, `200k`, `1m`), for `compact`."""
+    compact_kept: bool = False
+    """Whether the harness also keeps an auto-compact size it is given for that model in
+    its own settings, so that its later sessions of that model on that computer and account
+    take it too."""
+
+
+@dataclass(frozen=True)
+class Change:
+    """A change asked of a running session, which the kernel gives it while it is idle."""
+
+    kind: ChangeKind
+    value: str
+    """The model's id, the effort as the harness names it, or the auto-compact size."""
+    model: Model | None = None
+    """For a model change the model chosen; for an effort the model in use, when known."""
+    effort: str | None = None
+    """The effort in use, which a model change keeps where the new model takes it."""
+    models: Sequence[Model] = ()
+    """Every model offered, in the harness's order, for a picker that shows only part."""
+
+
+@dataclass(frozen=True)
+class ChangeOutcome:
+    """`applied` once the harness's own record or screen confirms it, `busy` while the
+    agent cannot take it yet (a draft in its message box, a question open), `refused`
+    when the harness does not offer it, and `failed` when the outcome is unclear."""
+
+    result: ChangeResult
+    reason: str | None = None
+    """Why it is not applied, in words safe to show the person."""
+    model: str | None = None
+    """The model the harness confirmed in use, when it says."""
+    effort: str | None = None
+    """The effort the harness confirmed in use, when it says."""
+
+
+@runtime_checkable
+class ChangingSession(Protocol):
+    """A session of a harness that declares `Capabilities.changes`."""
+
+    async def change(self, change: Change) -> ChangeOutcome:
+        """Make the change for this session only, as the person would in the harness's
+        own way that keeps no default; called only while the agent is idle."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -146,6 +209,8 @@ class Capabilities:
     """Whether Stop may request cancellation while a permission is pending."""
     workspace_trust_on_start: bool = field(default=False, kw_only=True)
     """Whether Start can express consent to trust the selected workspace."""
+    changes: Changes | None = field(default=None, kw_only=True)
+    """What its running sessions can change for themselves; None for nothing."""
 
 
 FILES = "{files}"

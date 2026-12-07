@@ -12,13 +12,14 @@ TOKEN_VARIABLE = "COPILOT_GITHUB_TOKEN"  # noqa: S105 - the name of the variable
 PAT_PREFIX = "github_pat_"
 CATALOG = Path(__file__).with_name("catalog.py")
 read_catalog = cast(
-    "Callable[[str, Mapping[str, str]], Coroutine[Any, Any, tuple[tuple[str, str], ...]]]",
+    "Callable[[str, Mapping[str, str]], Coroutine[Any, Any, tuple[tuple[str, str, Any], ...]]]",
     runpy.run_path(str(CATALOG))["read_models"],
 )
 
 
 async def read_models(environment: Mapping[str, str]) -> tuple[Model, ...]:
-    return tuple(Model(*model) for model in await read_catalog("copilot", environment))
+    listed = await read_catalog("copilot", environment)
+    return tuple(Model(id, name, efforts=efforts) for id, name, efforts in listed)
 
 
 def transfer() -> LoginTransfer:

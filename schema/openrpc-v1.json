@@ -265,6 +265,18 @@
       "CapabilitiesInfo": {
         "additionalProperties": false,
         "properties": {
+          "changes": {
+            "items": {
+              "enum": [
+                "model",
+                "effort",
+                "compact"
+              ],
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
           "loginTransfer": {
             "default": false,
             "title": "Logintransfer",
@@ -312,6 +324,354 @@
           "models"
         ],
         "title": "CapabilitiesInfo",
+        "type": "object"
+      },
+      "ChangeAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "enum": [
+              "applied",
+              "waiting",
+              "refused",
+              "failed"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ChangesState"
+          }
+        },
+        "required": [
+          "outcome",
+          "reason",
+          "state"
+        ],
+        "title": "ChangeAnswer",
+        "type": "object"
+      },
+      "ChangeChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "ChangeChoice",
+        "type": "object"
+      },
+      "ChangeDone": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "model",
+              "effort",
+              "compact"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "applied",
+              "refused",
+              "failed"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "value",
+          "label",
+          "outcome",
+          "reason",
+          "at"
+        ],
+        "title": "ChangeDone",
+        "type": "object"
+      },
+      "ChangeKey": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "model",
+              "effort",
+              "compact"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "ChangeKey",
+        "type": "object"
+      },
+      "ChangeModel": {
+        "additionalProperties": false,
+        "properties": {
+          "efforts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Efforts",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "efforts"
+        ],
+        "title": "ChangeModel",
+        "type": "object"
+      },
+      "ChangeOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "compact": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeChoice"
+            },
+            "title": "Compact",
+            "type": "array"
+          },
+          "compactKept": {
+            "title": "Compactkept",
+            "type": "boolean"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "efforts": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeChoice"
+            },
+            "title": "Efforts",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "enum": [
+                "model",
+                "effort",
+                "compact"
+              ],
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeDone"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeModel"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "modelsReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modelsreason"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "waiting": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingChange"
+            },
+            "title": "Waiting",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "waiting",
+          "last",
+          "kinds",
+          "reason",
+          "models",
+          "modelsReason",
+          "model",
+          "efforts",
+          "effort",
+          "compact",
+          "compactKept"
+        ],
+        "title": "ChangeOptions",
+        "type": "object"
+      },
+      "ChangeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "model",
+              "effort",
+              "compact"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "value"
+        ],
+        "title": "ChangeRequest",
+        "type": "object"
+      },
+      "ChangesState": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeDone"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waiting": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingChange"
+            },
+            "title": "Waiting",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "waiting",
+          "last"
+        ],
+        "title": "ChangesState",
         "type": "object"
       },
       "ChatChanged": {
@@ -2872,6 +3232,20 @@
         "title": "SessionInstructions",
         "type": "object"
       },
+      "SessionKey": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SessionKey",
+        "type": "object"
+      },
       "SessionList": {
         "additionalProperties": false,
         "properties": {
@@ -4015,6 +4389,46 @@
           "sessions"
         ],
         "title": "UsageList",
+        "type": "object"
+      },
+      "WaitingChange": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "model",
+              "effort",
+              "compact"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "value",
+          "label",
+          "at",
+          "reason"
+        ],
+        "title": "WaitingChange",
         "type": "object"
       },
       "WaitingRemoved": {
@@ -5162,6 +5576,69 @@
       "summary": "The screens of the enabled plugins, by id; kernel.plugins.changed tells when they may have changed."
     },
     {
+      "name": "kernel.sessions.change",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "kind",
+          "required": true,
+          "schema": {
+            "enum": [
+              "model",
+              "effort",
+              "compact"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        {
+          "name": "value",
+          "required": true,
+          "schema": {
+            "title": "Value",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ChangeAnswer"
+        }
+      },
+      "summary": "Change the session's model or effort for this session only, never a default of the harness's new sessions, or its auto-compact size, which a harness with `compactKept` also keeps for that model past the session."
+    },
+    {
+      "name": "kernel.sessions.changes",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ChangeOptions"
+        }
+      },
+      "summary": "What a running session can change for itself now, the choices of each, what is in use, and the changes that wait. A model is offered from its harness's own login."
+    },
+    {
       "name": "kernel.sessions.chat",
       "paramStructure": "by-name",
       "params": [
@@ -5669,6 +6146,40 @@
         }
       },
       "summary": "Stop the current turn of a session's agent; nothing when it is not working."
+    },
+    {
+      "name": "kernel.sessions.withdrawChange",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "kind",
+          "required": true,
+          "schema": {
+            "enum": [
+              "model",
+              "effort",
+              "compact"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ChangesState"
+        }
+      },
+      "summary": "Withdraw a waiting change; refused while it is being made."
     },
     {
       "name": "kernel.sessions.workspaceOptions",
@@ -6481,6 +6992,13 @@
           "$ref": "#/components/schemas/SessionInfo"
         },
         "summary": "A session was created, renamed, resumed or ended, or its state changed."
+      },
+      {
+        "name": "kernel.sessions.changes.changed",
+        "payload": {
+          "$ref": "#/components/schemas/ChangesState"
+        },
+        "summary": "A change of a running session's model, effort or auto-compact size began to wait, was withdrawn, or was made, refused or failed."
       },
       {
         "name": "kernel.sessions.chat.changed",

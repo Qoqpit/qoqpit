@@ -34,9 +34,10 @@
     <div class="session-heading">
       <div class="session-title">
         <h1 id="title">Choose a session</h1>
-        <span class="session-model" id="session-model" hidden></span>
+        <button type="button" class="session-model" id="session-model" aria-haspopup="dialog" aria-expanded="false" aria-controls="change-panel" hidden></button>
       </div>
       <p class="worktree-details" id="worktree-details" hidden></p>
+      <div class="change-panel" id="change-panel" role="dialog" aria-label="Model and effort of this session" hidden></div>
     </div>
     <nav class="note-bar" id="notes" data-slot="notes" aria-label="Notes" hidden>
       <div class="note-tabs" id="note-tabs"></div>
