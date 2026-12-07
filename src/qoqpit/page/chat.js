@@ -254,11 +254,11 @@ export class ChatView {
     const time = element('time', 'msg-time', clock(event.at));
     time.dateTime = event.at;
     foot.append(time);
-    if (waiting) foot.append(element('span', 'msg-mark', event.uncertain ? 'Receipt uncertain' : 'Waiting for the agent'));
+    if (waiting && !event.result) foot.append(element('span', 'msg-mark', event.uncertain ? 'Receipt uncertain' : 'Waiting for the agent'));
     if (kind === 'agent') this.voice?.decorate(foot, event);
     if (event.uncertain && !waiting) foot.append(element('span', 'msg-mark', 'May have been typed in the terminal'));
     if (event.notDeliveredReason) foot.append(element('span', 'msg-mark', 'Not delivered'));
-    if ((waiting || event.notDeliveredReason) && kind === 'person') foot.append(this.removeButton(event));
+    if (((waiting && !event.result) || event.notDeliveredReason) && kind === 'person') foot.append(this.removeButton(event));
     node.append(foot);
     if (waiting && (event.uncertain || event.waitingReason)) {
       const warning = element('p', 'msg-check-draft', event.waitingReason ?? 'Check the terminal before removing this message. A draft left there can join the next message. This message may still appear in the conversation.');

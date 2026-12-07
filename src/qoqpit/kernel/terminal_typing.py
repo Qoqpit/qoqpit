@@ -44,6 +44,7 @@ class TerminalTyping:
     read: Callable[[Attachment, str | None], Awaitable[str | None]]
     timeout: float
     input_order: TerminalInputOrder | None = None
+    submitted: Callable[[WaitingInput], Awaitable[None]] | None = field(default=None, kw_only=True)
     _revision: int | None = field(default=None, init=False, repr=False, compare=False)
 
     @asynccontextmanager
@@ -133,6 +134,8 @@ class TerminalTyping:
                     raise DraftUnconfirmedError(DRAFT_UNCONFIRMED)
                 await self._write(writer if writer is not None else client, b"\r", "Enter")
                 message.state = "accepted"
+                if self.submitted is not None:
+                    await self.submitted(message)
         except InputUncertainError:
             await message.unconfirmed()
             raise

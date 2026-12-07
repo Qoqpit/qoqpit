@@ -24,7 +24,7 @@ from qoqpit.kernel.chat_records import (
 from qoqpit.kernel.chat_state import Chat
 from qoqpit.kernel.data import DataWriter, KeptFiles
 from qoqpit.kernel.harnesses import HarnessError
-from qoqpit.kernel.input_confirmation import WaitingInput
+from qoqpit.kernel.input_confirmation import LocalResult, WaitingInput
 from qoqpit.kernel.message_records import CHAT_EVENT, attempt_of
 from qoqpit.kernel.operation_keys import fingerprint
 from qoqpit.kernel.session_records import refused
@@ -93,7 +93,13 @@ class ChatStore:
     async def restore(self, id: str, chat: Chat, *, stopped: bool = False) -> None:
         if chat.readonly:
             return
-        kept, started = chat.kept.restore_person_input()
+        kept = chat.kept
+        for waiting in kept.waiting:
+            if waiting.id in chat.index:
+                settled = chat.events[chat.index[waiting.id]]
+                if settled.result is not None and not settled.waiting:
+                    kept = chat_records.taken(kept, waiting, settled.id)
+        kept, started = kept.restore_person_input()
         if kept != chat.kept:
             await self.keep(id, chat, kept)
         chat.interrupted = set() if stopped else started
@@ -104,6 +110,9 @@ class ChatStore:
             waiting = next((row for row in kept.waiting if row.id == event), None)
             if waiting is None or chat.inputs.get(event) is not pending:
                 pending.state = "removed"
+                return
+            if (result := pending.local_result) is not None:
+                await self._local_result(id, chat, waiting, result)
                 return
             shown = waiting
             if pending.draft_blocked:
@@ -117,6 +126,39 @@ class ChatStore:
                 await self.keep(id, chat, kept.model_copy(update=update))
             if shown != waiting:
                 self.publish(CHAT_CHANGED, ChatChanged(session=id, event=shown))
+
+    async def _local_result(
+        self, id: str, chat: Chat, waiting: ChatEvent, result: LocalResult
+    ) -> None:
+        shown = waiting.model_copy(
+            update={
+                "result": result.text,
+                "waiting": result.waiting,
+                "uncertain": False,
+                "waiting_reason": None,
+            }
+        )
+        if result.waiting:
+            await self.keep(
+                id,
+                chat,
+                chat.kept.model_copy(
+                    update={
+                        "waiting": [shown if row is waiting else row for row in chat.kept.waiting]
+                    },
+                ),
+            )
+            self.publish(CHAT_CHANGED, ChatChanged(session=id, event=shown))
+            return
+        # The result's stable id also identifies its waiting row if interrupted between writes.
+        if self.data is not None and shown.id not in chat.index:
+            await self._write(partial(chat_records.append, self.data, id, [shown]), lambda _: None)
+        await self.keep(id, chat, chat_records.taken(chat.kept, waiting, shown.id))
+        if shown.id not in chat.index:
+            chat.add(shown)
+        chat.inputs.pop(waiting.id, None)
+        chat.interrupted.discard(waiting.id)
+        self.publish(CHAT_CHANGED, ChatChanged(session=id, event=shown, replaces=waiting.id))
 
     async def stopped(self, id: str, chat: Chat) -> None:
         async with chat.lock:

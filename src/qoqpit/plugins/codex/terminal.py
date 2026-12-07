@@ -2,9 +2,20 @@
 
 import json
 import re
+import runpy
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
 from unicodedata import combining, east_asian_width
 
 from qoqpit.plugin_api import WaitingFor
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+model_picker = cast(
+    "Callable[[list[str]], bool]",
+    runpy.run_path(str(Path(__file__).with_name("picker.py")))["model_picker"],
+)
 
 ASKING = re.compile(r"\benter\b\W{0,3}(?:to )?(?:confirm|continue)\b", re.IGNORECASE)
 """The footer of a question on Codex's screen: `Press enter to confirm or esc to cancel`,
@@ -28,6 +39,8 @@ def lines_of(screen: bytes) -> list[str]:
 
 def question_on(lines: list[str]) -> WaitingFor | None:
     """What a question Codex shows on the screen waits for, if it shows one."""
+    if model_picker(lines):
+        return "question"
     if not any(ASKING.search(line) for line in lines[-2:]):
         return None
     return "permission" if any(PERMISSION.search(line) for line in lines[-20:]) else "question"
