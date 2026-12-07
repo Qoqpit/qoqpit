@@ -124,6 +124,7 @@ class ClaudeSession:
         if running.terminal is None or "--settings" not in command:
             raise api.HarnessError("this is not a session the claude-code plugin launched")
         self.place, self.terminal, self.timing = place, running.terminal, timing
+        self.terminal_input = running.terminal_input
         launched = PurePosixPath(command[command.index("--settings") + 1]).parent
         self.state_file = f"{launched}/{STATE}"
         self.conversation_id = running.launch.conversation
@@ -353,7 +354,9 @@ class ClaudeSession:
                 and await self.input.start_paste(message)
             )
 
-        terminal = api.TerminalTyping(self.place, self.terminal, self._composer, timeout)
+        terminal = api.TerminalTyping(
+            self.place, self.terminal, self._composer, timeout, self.terminal_input
+        )
         typing = api.TypingText(text, self.timing.paste, bracketed="\n" in text or "\t" in text)
         async with self.typing:
             with anyio.CancelScope(shield=True):

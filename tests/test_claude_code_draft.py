@@ -1,0 +1,155 @@
+"""Verify the Claude Code draft in the terminal before submitting it."""
+
+from collections.abc import AsyncIterator
+
+import pytest
+
+from qoqpit.kernel.api.table import INPUT_UNCERTAIN, RpcError
+from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.harnesses import LaunchRequest, Running
+from qoqpit.kernel.places import PLACES, InputUncertainError
+from qoqpit.testing.fake_harness import Takes
+from qoqpit.testing.places import FakePlace
+from tests.claude_code import RULE, ClaudeDriver, claude_code
+from tests.test_claude_code import launched
+from tests.test_codex_local import chat
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@pytest.mark.parametrize("final_word", ["OK.", "Inaczej."])
+async def test_a_wrapped_draft_with_a_visible_cursor_is_checked_before_enter(
+    final_word: str,
+) -> None:
+    place, harness = FakePlace(), claude_code()
+    running, driver = await launched(harness, place, LaunchRequest("s1", "/work"))
+    assert running.terminal is not None
+    text = "Zażółć  gęślą jaźń. Odpowiedz tylko OK."
+
+    def capture(keys: bytes) -> bytes:
+        rows = ["Zażółć  gęślą jaźń.   ", f"  Odpowiedz tylko {final_word}"] if keys else [""]
+        draft = "\r\n".join(rows)
+        return f"{RULE}\r\n\u276f\xa0{draft}\x1b[7m \x1b[0m   \r\n{RULE}\r\n".encode()
+
+    place.terminals_by_name[running.terminal].capture = capture
+    async with harness.open(running, place) as session:
+        if final_word == "OK.":
+            assert await session.send(text) == "delivered"
+            assert driver.typed() == text.encode() + b"\r\n"
+        else:
+            with pytest.raises(InputUncertainError, match="unconfirmed draft"):
+                await session.send(text)
+            assert driver.typed() == text.encode()
+
+
+@pytest.fixture
+async def public_chat() -> AsyncIterator[tuple[Kernel, FakePlace, ClaudeDriver]]:
+    kernel, place = Kernel(), FakePlace()
+    kernel.contributions.add(PLACES, "test", place)
+    async with kernel.running():
+        session = await kernel.call(
+            "kernel.sessions.create",
+            {"harness": "claude-code", "place": place.id, "folder": "/work"},
+        )
+        record = kernel.sessions.record(session["id"])
+        assert record.launch is not None
+        running = Running(record.id, record.launch.launch(), record.terminal)
+        yield kernel, place, ClaudeDriver(place, running)
+
+
+def composer(*rows: str) -> bytes:
+    draft = "\r\n  ".join(rows)
+    return f"{RULE}\r\n\u276f\xa0{draft}\x1b[7m \x1b[0m\r\n{RULE}\r\n".encode()
+
+
+@pytest.mark.parametrize(
+    "shown",
+    [
+        pytest.param(
+            composer("Cześć  gęślą jaźń.   ", "Odpowiedz tylko OK."), id="earlier-row-edited"
+        ),
+        pytest.param(
+            composer("Zażółć  gęślą jaźń.   ", "Odpowiedz tylko OK.")
+            + " Enter to confirm · Esc to close\r\n".encode(),
+            id="question-after-paste",
+        ),
+    ],
+)
+async def test_an_unsafe_redraw_keeps_the_draft_without_enter(
+    public_chat: tuple[Kernel, FakePlace, ClaudeDriver], shown: bytes
+) -> None:
+    kernel, place, driver = public_chat
+    id, terminal = driver.running.session, driver.running.terminal
+    assert terminal is not None
+    text = "Zażółć  gęślą jaźń. Odpowiedz tylko OK."
+    place.terminals_by_name[terminal].capture = lambda keys: shown if keys else composer("")
+
+    with pytest.raises(RpcError) as failure:
+        await kernel.call("kernel.sessions.send", {"id": id, "text": text})
+    assert failure.value.code == INPUT_UNCERTAIN
+    assert driver.typed() == text.encode()
+    page = await kernel.call("kernel.sessions.chat", {"id": id})
+    assert page["events"] == []
+    [waiting] = page["waiting"]
+    assert (waiting["id"], waiting["text"], waiting["uncertain"]) == (
+        failure.value.data["event"],
+        text,
+        True,
+    )
+    removed = await kernel.call("kernel.sessions.removeWaiting", {"id": id, "event": waiting["id"]})
+    assert removed["outcome"] == "removed"
+    async with place.attach(terminal) as client:
+        assert (await client.read()).endswith(shown)
+    assert driver.typed() == text.encode()
+
+
+@pytest.mark.parametrize(
+    "shown",
+    [
+        pytest.param(composer("").removesuffix(f"{RULE}\r\n".encode()), id="incomplete-frame"),
+        pytest.param(
+            f"{RULE}\r\n  Compacting the conversation…\r\n{RULE}\r\n".encode(), id="no-prompt"
+        ),
+    ],
+)
+async def test_an_unrecognized_input_box_leaves_the_message_waiting(
+    public_chat: tuple[Kernel, FakePlace, ClaudeDriver], shown: bytes
+) -> None:
+    kernel, place, driver = public_chat
+    id, terminal = driver.running.session, driver.running.terminal
+    assert terminal is not None
+    text = "Odpowiedz tylko OK."
+    place.terminals_by_name[terminal].capture = lambda _keys: shown
+
+    result = await kernel.call("kernel.sessions.send", {"id": id, "text": text})
+    assert result["delivery"] == "queued"
+    assert driver.typed() == b""
+    page = await kernel.call("kernel.sessions.chat", {"id": id})
+    assert page["events"] == []
+    assert page["waiting"] == [result["event"]]
+    assert result["event"]["uncertain"] is False
+
+
+async def test_a_word_wrapped_at_the_edge_is_submitted_without_a_space(
+    public_chat: tuple[Kernel, FakePlace, ClaudeDriver],
+) -> None:
+    kernel, place, driver = public_chat
+    id, terminal = driver.running.session, driver.running.terminal
+    assert terminal is not None
+    first, second = "x" * (len(RULE) - 2), "y" * 10
+    text = first + second
+    place.terminals_by_name[terminal].capture = lambda keys: (
+        composer(first, second) if keys else composer("")
+    )
+
+    result = await kernel.call("kernel.sessions.send", {"id": id, "text": text})
+    assert result["delivery"] == "delivered"
+    assert driver.typed() == text.encode() + b"\r\n"
+    driver.step(Takes(text))
+    assert await chat(kernel, id, 1, messages_only=True) == [("person", text)]
+    assert (await kernel.call("kernel.sessions.chat", {"id": id}))["waiting"] == []

@@ -28,6 +28,7 @@ INTERRUPTED = "[Request interrupted by user"
 FOOTERS = ("Enter to confirm", "Esc to cancel", "Esc to exit", "Esc to close")
 """What the last lines of the screen show while Claude Code asks a question."""
 CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
+END_CURSOR = re.compile(rb"\x1b\[7m (?:\x1b\[0m)? *(?=\r?\n|\Z)")
 COLLAPSED = re.compile(r"\[Pasted text #\d+ \+(\d+) lines?\]")
 
 
@@ -51,7 +52,7 @@ def question_on(screen: bytes) -> WaitingFor | None:
 def box_text(screen: bytes) -> str | None:
     if question_on(screen):
         return None
-    rows = CODES.sub(b"", screen).decode(errors="replace").splitlines()
+    rows = CODES.sub(b"", END_CURSOR.sub(b"", screen)).decode(errors="replace").splitlines()
     borders = [at for at, row in enumerate(rows) if set(row.strip()) == {"─"}]
     match borders[-2:]:
         case [top, bottom] if bottom > top + 1 and not "".join(rows[bottom + 5 :]).strip():
@@ -64,19 +65,36 @@ def box_text(screen: bytes) -> str | None:
     return None
 
 
+def wrapped_line_matches(draft: str, expected: str) -> bool:
+    """Claude can draw one line as several indented rows before tmux sees it."""
+    if "\n" in expected or "\n" not in draft:
+        return False
+    *rows, last = draft.split("\n")
+    for row in rows:
+        text = row.rstrip(" ")
+        if not text or not expected.startswith(text):
+            return False
+        expected = expected[len(text) :]
+        if text != row:
+            expected = expected.removeprefix(" ")
+    return expected == last
+
+
 async def composer(client: Attachment, expected: str | None) -> str | None:
     if expected is not None and isinstance(client, JoinedScreen):
         screen = await client.read_joined()
     else:
         screen = await client.read()
     draft = box_text(screen)
-    if (
-        expected
-        and (summary := COLLAPSED.fullmatch(draft or ""))
-        and expected.count("\n") == int(summary[1])
-    ):
+    if expected and draft and draft_matches(draft, expected):
         return expected
     return draft
+
+
+def draft_matches(draft: str, expected: str) -> bool:
+    if summary := COLLAPSED.fullmatch(draft):
+        return expected.count("\n") == int(summary[1])
+    return wrapped_line_matches(draft, expected)
 
 
 def followed(record: bytes) -> bytes:
