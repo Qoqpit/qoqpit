@@ -266,12 +266,14 @@ class StandIn:
         self.state("idle")
         if (Path.home() / ".fixture-permission-mode").exists():
             tty.setraw(0)
-            show(
-                "\x1b[2J\x1b[H" + RULE,
+            rows = (
+                RULE,
                 "Make auto mode your default permission mode?",
                 "\u276f Yes, set auto mode as my default permission mode",
                 "  No, keep manual mode",
             )
+            sys.stdout.write("\x1b[2J\x1b[H" + "\r\n".join(rows))
+            sys.stdout.flush()
             (Path.home() / ".fixture-permission-input").write_bytes(os.read(0, 32))
             return
         if not (Path.home() / DRAFT_FIXTURE).exists():
