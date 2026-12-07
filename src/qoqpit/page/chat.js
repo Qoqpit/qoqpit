@@ -22,7 +22,7 @@ import {
   stopSession,
   toolLine,
 } from './chat-model.js';
-import { chatCompose, clock, toolDetail, element, iconButton, sendAlert, stopButton } from './chat-elements.js';
+import { chatCompose, clock, toolDetail, element, iconButton, messageResult, sendAlert, stopButton } from './chat-elements.js';
 import { markdown } from './markdown.js';
 import { errorText } from './sidebar.js';
 
@@ -249,7 +249,7 @@ export class ChatView {
     } else {
       body.textContent = event.text;
     }
-    node.append(body);
+    node.append(body, ...messageResult(event));
     const foot = element('div', 'msg-foot');
     const time = element('time', 'msg-time', clock(event.at));
     time.dateTime = event.at;

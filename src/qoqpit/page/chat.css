@@ -32,6 +32,8 @@
 .msg-mark { color: var(--text-muted); }
 .msg.waiting .msg-mark { color: var(--state-waiting); }
 .msg-remove { min-height: 22px; padding: 0 var(--space-4); font-size: var(--text-xs); }
+.msg-result { margin: 0; color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
+.msg-result.failed { color: var(--danger); }
 .msg-check-draft { margin: var(--space-4) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
 
 .markdown > :first-child { margin-top: 0; }

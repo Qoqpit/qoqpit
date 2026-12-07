@@ -22,7 +22,9 @@ from qoqpit.kernel.terminal_order import TerminalInputOrder
 
 Activity = Literal["working", "idle", "waiting", "ended"]
 WaitingFor = Literal["question", "permission"]
-EventKind = Literal["person", "assistant", "tool-call", "tool-result", "notice", "input-accepted"]
+EventKind = Literal[
+    "person", "assistant", "tool-call", "tool-result", "notice", "input-accepted", "command-result"
+]
 Delivery = Literal["delivered", "queued"]
 INPUT_RECOVERY = (
     "The message may have reached the terminal. Later messages wait for it. "
@@ -297,7 +299,9 @@ class ConversationEvent:
     error: bool = False
     """For a tool result: whether the tool failed."""
     position: InputPosition | None = None
-    """For a person's message: the start of its record in the followed transcript."""
+    """For input: the start of its record in the followed transcript."""
+    result: str | None = None
+    """For a command result: what the harness reported about the submitted text."""
 
 
 def uncertain_input_notice() -> ConversationEvent:

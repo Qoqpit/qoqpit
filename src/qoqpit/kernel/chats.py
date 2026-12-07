@@ -163,7 +163,7 @@ class Chats:
             changes = self._result(chat, event)
         elif event.id in chat.index:
             changes = []
-        elif event.kind == "person":
+        elif event.kind in ("person", "command-result"):
             await self._message(id, chat, event, place)
             return
         else:
@@ -232,8 +232,17 @@ class Chats:
             replaces = next(
                 (offer for offer, receipt in kept.taken.items() if receipt == event.id), None
             )
-        waiting = chat.match(text, event.position)
-        if sender is None and (possible := chat_records.consume(kept, event, text)) is not None:
+        command = event.kind == "command-result"
+        waiting = (
+            chat.match_command(text, event.position, event.at)
+            if command
+            else chat.match(text, event.position)
+        )
+        if (
+            not command
+            and sender is None
+            and (possible := chat_records.consume(kept, event, text)) is not None
+        ):
             await self.store.keep(id, chat, possible)
             sender = PERSON
         if sender is None and waiting is not None:
@@ -242,6 +251,8 @@ class Chats:
             chat.interrupted.discard(waiting.id)
             if (pending := chat.inputs.pop(waiting.id, None)) is not None:
                 pending.recorded = True
+        if command and sender is None:
+            return []
         twins = [] if sender is not None else chat.twins(text)
         uncertain = any(twin.sender.kind == "session" or twin.id in kept.senders for twin in twins)
         changes: list[Change] = []
@@ -257,6 +268,8 @@ class Chats:
             sender=sender or PERSON,
             text=without(event.text, chat.kept.instructions.get(event.id)),
             uncertain=uncertain,
+            result=event.result,
+            error=event.error,
         )
         return [*changes, (shown, replaces)]
 

@@ -5,7 +5,7 @@ import json
 import runpy
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
@@ -50,7 +50,15 @@ prompt_text: Callable[[list[str]], str] = TEXT["prompt_text"]
 tool_results: Callable[[str, list[dict[str, Any]], datetime], Iterator[ConversationEvent]] = TEXT[
     "tool_results"
 ]
+command_rejection: Callable[
+    [dict[str, Any], str | None, api.InputPosition | None], ConversationEvent | None
+] = TEXT["command_rejection"]
+command_arguments: Callable[[dict[str, Any], str | None, str], tuple[str, str] | None] = TEXT[
+    "command_arguments"
+]
 CAPABILITIES = api.Capabilities(terminal=True, resume=True, reports_state=True, login=LOGIN)
+# Claude Code can append the argument warning in a separate write.
+ARGUMENT_WAIT = 0.3
 REFERENCE = "Your reference material is in {}; read files there when you need them."
 
 
@@ -140,6 +148,9 @@ class ClaudeSession:
         self.reported = datetime.min.replace(tzinfo=UTC)
         """When the hooks last reported a state."""
         self.input = api.InputConfirmation()
+        self.rejection: ConversationEvent | None = None
+        self.rejection_since = 0.0
+        self.check_menu_until = 0.0
         self.sending = anyio.Lock()
         self.typing = anyio.Lock()
         self.following = anyio.CancelScope()
@@ -148,6 +159,7 @@ class ClaudeSession:
         self.tasks = tasks
         await self.reader.drain(self.state_file, self._take_hook)
         await self.input_history()
+        self.check_menu_until = anyio.current_time() + self.timing.quiet
         self.history.start(datetime.now(UTC))
         tasks.start_soon(self.reader.follow, self.state_file, self._take_hook)
         tasks.start_soon(self._follow_transcripts)
@@ -186,6 +198,7 @@ class ClaudeSession:
     def _move(self, path: str, conversation: object) -> None:
         """Follow the transcript the hooks name, as Claude Code begins another on `/clear`."""
         if path != self.transcript:
+            self._flush_rejection()
             self.transcript = path
             self.transcripts.add(path)
             if isinstance(conversation, str):
@@ -203,8 +216,26 @@ class ClaudeSession:
 
     def _take(self, path: str, _index: int, line: api.FileLine) -> None:
         self.input.read(path, line.data, offset=line.offset)
-        self._entry(parse(line.data))
+        entry = parse(line.data)
+        if self._flush_rejection(entry):
+            return
+        if outcome := command_rejection(entry, self.conversation_id, self.input.record):
+            self.rejection, self.rejection_since = outcome, anyio.current_time()
+        else:
+            self._entry(entry)
         self.history.wake()
+
+    def _flush_rejection(self, entry: dict[str, Any] | None = None) -> bool:
+        if (event := self.rejection) is None:
+            return False
+        self.rejection = None
+        arguments = command_arguments(entry, self.conversation_id, event.id) if entry else None
+        if arguments is not None:
+            text, warning = arguments
+            event = replace(event, text=f"{event.text} {text}", result=f"{event.result}\n{warning}")
+        self._add(event)
+        self.history.wake()
+        return arguments is not None
 
     def _entry(self, entry: dict[str, Any]) -> None:
         message, uuid = entry.get("message"), entry.get("uuid")
@@ -246,7 +277,7 @@ class ClaudeSession:
             )
 
     def _add(self, event: ConversationEvent) -> None:
-        if self.history.add(event) and event.kind in ("person", "input-accepted"):
+        if self.history.add(event) and event.kind in ("person", "input-accepted", "command-result"):
             self.input.observe(event.text)
 
     def _reply(self, uuid: str, message: dict[str, Any], at: datetime) -> None:
@@ -288,13 +319,22 @@ class ClaudeSession:
         """Take the rest of the transcript, then end the events."""
         self.following.cancel()
         await self.input_history()
+        self._flush_rejection()
         self.finished = True
         self.history.wake()
 
     async def input_history(self) -> list[ConversationEvent] | None:
         if (path := self.transcript) is not None and await self.reader.drain(path, self._take):
+            if self._rejection_ready():
+                self._flush_rejection()
             return self.history.snapshot()
         return None
+
+    def _rejection_ready(self) -> bool:
+        return (
+            self.rejection is not None
+            and anyio.current_time() - self.rejection_since >= ARGUMENT_WAIT
+        )
 
     async def _check(self) -> None:
         while not self.ended:
@@ -304,7 +344,9 @@ class ClaudeSession:
                 if info is None or not info.alive:
                     self._end(datetime.now(UTC))
                     return
-                if not self.prompted:
+                if self._rejection_ready():
+                    await self.input_history()
+                if not self.prompted or self.screen or anyio.current_time() < self.check_menu_until:
                     await self._look()
                 await self._quiet(info.pid)
             await anyio.sleep(self.timing.check)
@@ -314,7 +356,7 @@ class ClaudeSession:
         with anyio.move_on_after(self.timing.read_timeout):
             async with self.place.attach(self.terminal) as attachment:
                 screen = await attachment.read()
-        if (question := question_on(screen)) != self.screen:
+        if screen and (question := question_on(screen)) != self.screen:
             self.screen = question
             self._publish(datetime.now(UTC))
 
@@ -363,6 +405,10 @@ class ClaudeSession:
                 typed = await terminal.type(message, typing, prepare)
         if not working or not typed:
             self.input.finish()
+        if typed and text.startswith("/"):
+            self.check_menu_until = anyio.current_time() + self.timing.quiet
+            with suppress(api.PlaceError, OSError):
+                await self._look()
         return typed is True
 
     async def state(self) -> AgentState:
@@ -378,7 +424,7 @@ class ClaudeSession:
         self, events: AsyncIterator[ConversationEvent]
     ) -> AsyncIterator[ConversationEvent]:
         async for event in events:
-            if event.kind != "input-accepted":
+            if event.kind not in ("input-accepted", "command-result"):
                 yield event
 
     def events_with_input(self) -> AsyncIterator[ConversationEvent]:

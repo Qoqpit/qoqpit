@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO, Literal
+from uuid import uuid4
 
 import anyio
 import pytest
@@ -103,6 +104,99 @@ async def test_a_session_runs_answers_and_is_followed_again_leaving_the_settings
         assert (await again.state()).activity == "ended"
     assert machine.digest() == before
     await place.end("s1")
+
+
+async def test_rejected_command_releases_its_chat_submission_before_the_next_message(
+    machine: Machine,
+) -> None:
+    kernel = Kernel(machine.data)
+    async with kernel.running():
+        id = (await create(kernel, harness="claude-code", place="local", folder=str(machine.work)))[
+            "id"
+        ]
+        command = "/fixture-unsupported"
+        ordinary = "Explain /fixture-unsupported"
+        given = [f"{command} first second", command, command, ordinary]
+        submissions = [(await send(kernel, id, text))["event"]["id"] for text in given]
+        await wait_for_chat(kernel, id, 5, messages_only=True)
+        history = await chat(kernel, id)
+        assert history["waiting"] == []
+        assert texts(history["events"]) == [*given, f"Echo: {ordinary}"]
+        first, *same, last, _ = history["events"]
+        rejection = f"Unknown command: {command}"
+        assert first["result"] == f"{rejection}\nArgs from unknown skill: first second"
+        assert [event["result"] for event in same] == [rejection, rejection]
+        for submission, settled in zip(submissions[:3], [first, *same], strict=True):
+            result = await call(kernel, "kernel.sessions.removeWaiting", id=id, event=submission)
+            assert result["outcome"] == "alreadyTaken"
+            assert settled["error"] is True
+            assert not settled["uncertain"]
+        assert last["result"] is None
+        await call(kernel, "kernel.sessions.end", id=id)
+
+
+def append_warning(transcript: Path, text: str, **fields: object) -> str:
+    id = str(uuid4())
+    warning = {
+        "type": "system",
+        "subtype": "informational",
+        "level": "warning",
+        "isMeta": False,
+        "isSidechain": False,
+        "sessionId": transcript.stem,
+        "timestamp": datetime.now(UTC).isoformat(),
+        "uuid": id,
+        "content": text,
+    }
+    with transcript.open("a") as out:
+        print(json.dumps(warning | fields), file=out)
+    return id
+
+
+async def test_replay_reconciles_a_rejected_command_and_preserves_a_held_message(
+    machine: Machine,
+) -> None:
+    hold = machine.home / ".fixture-hold-rejection"
+    hold.touch()
+    command, next_message = "/fixture-unsupported", "The held /message"
+    notice = f"Unknown command: {command}"
+    first = Kernel(machine.data)
+    async with first.running():
+        session = await create(
+            first, harness="claude-code", place="local", folder=str(machine.work)
+        )
+        id = session["id"]
+        await send(first, id, f"Quote {notice}")
+        await wait_for_chat(first, id, 2, messages_only=True)
+        [transcript] = (machine.home / ".claude" / "projects").rglob("*.jsonl")
+        historical = append_warning(transcript, notice)
+        sent = await send(first, id, command)
+        assert sent["delivery"] == "delivered"
+        submission = sent["event"]["id"]
+        following = (await send(first, id, next_message))["event"]["id"]
+        assert [row["id"] for row in (await chat(first, id))["waiting"]] == [submission, following]
+
+    ignored = [historical]
+    ignored.append(append_warning(transcript, notice, type="assistant"))
+    ignored.append(append_warning(transcript, notice, sessionId=str(uuid4())))
+    ignored.append(append_warning(transcript, notice, isSidechain=True))
+    ignored.append(append_warning(transcript, notice, timestamp="2001-01-01T00:00:00+00:00"))
+    receipt = append_warning(transcript, notice)
+
+    restarted = Kernel(machine.data)
+    async with restarted.running():
+        await wait_for_chat(restarted, id, 3, messages_only=True)
+        history = await chat(restarted, id)
+        assert [row["id"] for row in history["waiting"]] == [following]
+        assert history["events"][-1]["id"] == receipt
+        assert history["events"][-1]["result"] == notice
+        assert not {event["id"] for event in history["events"]}.intersection(ignored)
+        hold.unlink()
+        await wait_for_chat(restarted, id, 5, messages_only=True)
+        history = await chat(restarted, id)
+        assert history["waiting"] == []
+        assert texts(history["events"])[-3:] == [command, next_message, f"Echo: {next_message}"]
+        await call(restarted, "kernel.sessions.end", id=id)
 
 
 async def test_native_queued_messages_remain_accepted_across_a_kernel_restart(
