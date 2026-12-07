@@ -45,7 +45,8 @@ HOOKS_FOOTER = "enter confirm · esc skip"
 
 def selection(lines: list[str], folder: str, root: str) -> bool | None:
     """Only recognize the complete native question about the verified folder, with Codex's note
-    naming the verified repository root when the folder is below it."""
+    naming the verified repository root when the trust is kept there, for a folder below it or a
+    linked worktree, whose root is the main repository's."""
     note = [] if root == folder else [SUBFOLDER, root]
     match lines:
         case [heading, shown, *body, trust, back, footer] if heading == HEADING and shown == folder:

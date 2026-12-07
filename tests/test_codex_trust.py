@@ -13,6 +13,7 @@ from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.workspace_trust import plain_lines
 from tests.chats import chat, send, texts
 from tests.codex import load
+from tests.git_folders import FOLDER_CASES, prepared, unknown_link
 from tests.test_codex_local import Machine, call, machine, state
 from tests.test_codex_local import chat as wait_for_chat
 from tests.test_codex_local import pytestmark as codex_marks
@@ -50,6 +51,7 @@ QUESTION = (
 )
 HOOKS_REVIEW = "Review hooks in the Codex terminal."
 WIDER = "Codex may trust a wider workspace."
+UNVERIFIED = "The workspace scope or configuration could not be verified."
 EVENTS = ("post_tool_use", "user_prompt_submit")
 REVIEW_SCREEN = (
     "\x1b[1m  Hooks need review\x1b[0m\r\n"
@@ -126,15 +128,12 @@ async def test_start_consents_to_the_selected_codex_folder_and_sends_the_first_m
         await call(kernel, "kernel.sessions.end", id=id)
 
 
-@pytest.mark.parametrize("case", ["git-subfolder", "project"])
+@pytest.mark.parametrize("case", [*FOLDER_CASES, "project"])
 async def test_start_trusts_the_repository_or_the_project_and_sends_the_first_message_once(
     codex_machine: Machine, case: str
 ) -> None:
     machine = codex_machine
-    root = machine.home / "repository"
-    folder = root / "inner" if case == "git-subfolder" else root
-    await anyio.run_process(["git", "init", "--quiet", str(root)])
-    folder.mkdir(exist_ok=True)
+    folder, root = await prepared(machine.home, "git-root" if case == "project" else case)
     if case == "project":
         (root / ".codex").mkdir()
         (root / ".codex" / "config.toml").write_text("# harmless\n")
@@ -166,7 +165,8 @@ async def test_start_trusts_the_repository_or_the_project_and_sends_the_first_me
         ("home", WIDER),
         ("configuration", WIDER),
         ("repository-at-home", WIDER),
-        ("variant", "The workspace scope or configuration could not be verified."),
+        ("variant", UNVERIFIED),
+        ("unknown-link", UNVERIFIED),
     ],
 )
 async def test_start_leaves_trust_to_the_person_when_consent_or_scope_differs(
@@ -181,8 +181,11 @@ async def test_start_leaves_trust_to_the_person_when_consent_or_scope_differs(
     }
     folder = folders.get(case, machine.home / "untrusted")
     root = folder if case in ("configuration", "without-consent", "variant") else machine.home
-    await anyio.run_process(["git", "init", "--quiet", str(root)])
-    folder.mkdir(exist_ok=True)
+    if case == "unknown-link":
+        unknown_link(folder)
+    else:
+        await anyio.run_process(["git", "init", "--quiet", str(root)])
+        folder.mkdir(exist_ok=True)
     if case == "variant":
         monkeypatch.setenv("QOQPIT_FIXTURE_TRUST_VARIANT", "1")
     kernel = Kernel(machine.data)

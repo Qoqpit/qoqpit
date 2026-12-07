@@ -1,5 +1,5 @@
 """Claude Code's native workspace dialog, for a folder, one with project settings or one inside a
-repository, which a consented launch answers once."""
+repository or a linked worktree, which a consented launch answers once."""
 
 from pathlib import Path
 
@@ -34,13 +34,14 @@ REPOSITORY = (
 
 def selection(lines: list[str], folder: str, root: str) -> bool | None:
     """Only recognize the complete native dialog that contains the verified path, as Claude Code
-    shows it for a folder, for one with project settings, or for one inside a repository."""
-    bodies: tuple[str, ...]
-    if root == folder:
-        warned = PLAIN_DIALOG.removesuffix(" Security guide")
-        bodies, yes_text = (PLAIN_DIALOG, f"{warned} {SETTINGS} Security guide"), YES
-    else:
-        bodies, yes_text = (f"{PLAIN_DIALOG} {REPOSITORY.format(root)}",), YES_REPOSITORY
+    shows it for a folder, with the line for its project settings, and with the paragraph naming
+    the repository, the main one for a linked worktree, that the trust then covers."""
+    guide = PLAIN_DIALOG.removesuffix(" Security guide")
+    repository = [] if root == folder else [REPOSITORY.format(root)]
+    bodies = [
+        " ".join([guide, *settings, "Security guide", *repository]) for settings in ([], [SETTINGS])
+    ]
+    yes_text = YES if root == folder else YES_REPOSITORY
     match lines:
         case [_, _, shown, *body, no, yes, footer] if shown == folder and footer == FOOTER:
             if " ".join(body) in bodies:

@@ -5,8 +5,9 @@ runs the settings' hooks with the events Claude Code gives them, keeps its trans
 and its status where Claude Code keeps them, under `$HOME/.claude`, and answers each
 message with `Echo: <message>`, ending on `/exit`. In a folder `$HOME/.claude.json` does
 not trust it shows the trust question and waits, as Claude Code does, before any hook: for a
-folder inside a Git repository it asks about the repository and keeps the trust for its root, and
-for a folder with `.claude/settings.json` it says that trusting loads them.
+folder inside a Git repository it asks about the repository and keeps the trust for its root, the
+main repository's for a linked worktree, and for a folder with `.claude/settings.json` it says
+that trusting loads them.
 """
 
 import hashlib
@@ -115,6 +116,17 @@ def composer_messages() -> Iterator[str]:
             composer(pending.replace(paste, b"").replace(end, b"").decode(errors="replace"))
 
 
+def main_root(path: Path) -> Path:
+    """The repository's root for a folder holding `.git`, the main one's for a linked worktree,
+    and the folder itself for another Git link, such as a submodule's."""
+    git = path / ".git"
+    if git.is_dir():
+        return path
+    gitdir = (path / git.read_text().removeprefix("gitdir: ").strip()).resolve()
+    common = gitdir / "commondir"
+    return (gitdir / common.read_text().strip()).resolve().parent if common.exists() else path
+
+
 class StandIn:
     def __init__(self) -> None:
         self.folder = str(Path.cwd())
@@ -131,13 +143,13 @@ class StandIn:
         folder = Path(self.folder)
         return any(
             projects.get(str(path), {}).get("hasTrustDialogAccepted")
-            for path in (folder, *folder.parents)
+            for path in (folder, *folder.parents, Path(self.repository()))
         )
 
     def repository(self) -> str:
         folder = Path(self.folder)
-        root = next((path for path in folder.parents if (path / ".git").exists()), folder)
-        return str(root)
+        found = next((path for path in (folder, *folder.parents) if (path / ".git").exists()), None)
+        return self.folder if found is None else str(main_root(found))
 
     def ask_trust(self) -> bool:
         tty.setraw(0)
@@ -149,7 +161,7 @@ class StandIn:
         )
         root = self.repository()
         answer = "Yes, I trust this folder" + (" and its repository" if root != self.folder else "")
-        loads = (Path(self.folder) / ".claude" / "settings.json").exists() and root == self.folder
+        loads = (Path(self.folder) / ".claude" / "settings.json").exists()
         yes = False
         while True:
             no_line = "   No, exit" if yes else " \u276f No, exit"

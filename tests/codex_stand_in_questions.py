@@ -1,5 +1,6 @@
 """The questions the Codex stand-in asks before its message box, in Codex 0.174.0's words: whether
-to trust a Git folder, in other words with `QOQPIT_FIXTURE_TRUST_VARIANT`, and with
+to trust a Git folder, naming the repository's root (the main one for a linked worktree) for a
+folder whose trust it keeps there, in other words with `QOQPIT_FIXTURE_TRUST_VARIANT`, and with
 `QOQPIT_FIXTURE_HOOKS_REVIEW` the review of its hooks. Keys typed into them are kept in
 `$CODEX_HOME/fixture-keys`."""
 
@@ -44,8 +45,20 @@ HOOKS_CHOICES = (
 HOOKS = ("post_tool_use", "user_prompt_submit")
 
 
+def main_root(path: Path) -> Path:
+    """The repository's root for a folder holding `.git`, the main one's for a linked worktree,
+    and the folder itself for another Git link, such as a submodule's."""
+    git = path / ".git"
+    if git.is_dir():
+        return path
+    gitdir = (path / git.read_text().removeprefix("gitdir: ").strip()).resolve()
+    common = gitdir / "commondir"
+    return (gitdir / common.read_text().strip()).resolve().parent if common.exists() else path
+
+
 def repository(folder: Path) -> Path | None:
-    return next((path for path in (folder, *folder.parents) if (path / ".git").exists()), None)
+    found = next((path for path in (folder, *folder.parents) if (path / ".git").exists()), None)
+    return None if found is None else main_root(found)
 
 
 def trusted(root: Path) -> bool:

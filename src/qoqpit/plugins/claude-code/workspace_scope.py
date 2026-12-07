@@ -2,8 +2,7 @@
 
 import json
 import os
-import shutil
-import subprocess
+import stat
 import sys
 from pathlib import Path
 
@@ -15,26 +14,41 @@ def mode(path: Path) -> int:
         return 0
 
 
+def repository_root(cwd: Path) -> Path:
+    """The folder, or the root of the Git repository it is in, the main repository's for a linked
+    worktree, found from the files alone."""
+    for path in (cwd, *cwd.parents):
+        git = mode(path / ".git")
+        if stat.S_ISDIR(git):
+            return path
+        if git:
+            return worktree_root(path / ".git")
+    return cwd
+
+
+def worktree_root(link: Path) -> Path:
+    # A linked worktree's `.git` file names its folder in the main repository's `.git/worktrees`.
+    if not stat.S_ISREG(mode(link)):
+        raise ValueError("Unknown Git link")
+    match link.read_text(encoding="utf-8").splitlines():
+        case [line] if line.startswith("gitdir: "):
+            gitdir = (link.parent / line.removeprefix("gitdir: ")).resolve(strict=True)
+        case _:
+            raise ValueError("Unknown Git link")
+    common = (gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip()).resolve(
+        strict=True
+    )
+    if common.name != ".git" or gitdir.parent != common / "worktrees":
+        raise ValueError("Unknown Git worktree")
+    return common.parent
+
+
 def status(cwd: Path, home: Path, config: Path) -> tuple[Path, str]:
     # Claude Code keeps trust for the root of the Git repository a folder is in.
-    inside = any(mode(path / ".git") for path in (cwd, *cwd.parents))
-    root = git_root(cwd) if inside else cwd
+    root = repository_root(cwd)
     if any(path in (home, config) or path.parent == path for path in (cwd, root)):
         return root, "scope"
     return root, "ordinary"
-
-
-def git_root(cwd: Path) -> Path:
-    git = shutil.which("git", path=os.defpath)
-    if git is None:
-        raise FileNotFoundError("Git is unavailable for checking the workspace")
-    result = subprocess.run(  # noqa: S603 - fixed Git operation, with the path passed to -C
-        [git, "-C", str(cwd), "rev-parse", "--show-toplevel"],
-        capture_output=True,
-        check=True,
-        timeout=1,
-    )
-    return Path(os.fsdecode(result.stdout.removesuffix(b"\n"))).resolve(strict=True)
 
 
 def inspect(pid: str, folder: str) -> tuple[str, str, str]:
@@ -61,13 +75,5 @@ def inspect(pid: str, folder: str) -> tuple[str, str, str]:
 if __name__ == "__main__":
     try:
         sys.stdout.write(json.dumps(inspect(sys.argv[1], sys.argv[2])))
-    except (
-        OSError,
-        ValueError,
-        RuntimeError,
-        AttributeError,
-        KeyError,
-        TypeError,
-        subprocess.SubprocessError,
-    ):
+    except (OSError, ValueError, RuntimeError, AttributeError, KeyError, TypeError):
         sys.exit(1)

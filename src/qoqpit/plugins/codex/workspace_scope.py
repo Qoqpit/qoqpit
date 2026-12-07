@@ -3,6 +3,7 @@ review."""
 
 import json
 import os
+import stat
 import sys
 from pathlib import Path
 
@@ -14,9 +15,38 @@ def mode(path: Path) -> int:
         return 0
 
 
+def repository_root(cwd: Path) -> Path:
+    """The folder, or the root of the Git repository it is in, the main repository's for a linked
+    worktree, found from the files alone."""
+    for path in (cwd, *cwd.parents):
+        git = mode(path / ".git")
+        if stat.S_ISDIR(git):
+            return path
+        if git:
+            return worktree_root(path / ".git")
+    return cwd
+
+
+def worktree_root(link: Path) -> Path:
+    # A linked worktree's `.git` file names its folder in the main repository's `.git/worktrees`.
+    if not stat.S_ISREG(mode(link)):
+        raise ValueError("Unknown Git link")
+    match link.read_text(encoding="utf-8").splitlines():
+        case [line] if line.startswith("gitdir: "):
+            gitdir = (link.parent / line.removeprefix("gitdir: ")).resolve(strict=True)
+        case _:
+            raise ValueError("Unknown Git link")
+    common = (gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip()).resolve(
+        strict=True
+    )
+    if common.name != ".git" or gitdir.parent != common / "worktrees":
+        raise ValueError("Unknown Git worktree")
+    return common.parent
+
+
 def status(cwd: Path, home: Path, config: Path) -> tuple[Path, str]:
     # Codex keeps trust for the root of the Git repository a folder is in, else for the folder.
-    root = next((path for path in (cwd, *cwd.parents) if mode(path / ".git")), cwd)
+    root = repository_root(cwd)
     if any(path in (home, config) or path.parent == path for path in (cwd, root)):
         return root, "scope"
     return root, "ordinary"

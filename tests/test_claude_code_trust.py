@@ -8,6 +8,7 @@ import pytest
 
 from qoqpit.kernel.core import Kernel
 from tests.chats import chat, send, texts
+from tests.git_folders import FOLDER_CASES, prepared, unknown_link
 from tests.sessions import listed
 from tests.test_claude_code_local import Machine, machine
 from tests.test_claude_code_local import pytestmark as claude_marks
@@ -58,17 +59,17 @@ async def test_start_consents_to_the_selected_claude_workspace_and_sends_the_fir
         await call(kernel, "kernel.sessions.end", id=id)
 
 
-@pytest.mark.parametrize("case", ["git-subfolder", "project"])
+@pytest.mark.parametrize("case", [*FOLDER_CASES, "project", "git-subfolder-project"])
 async def test_start_trusts_the_repository_or_the_project_settings_and_sends_the_first_message(
     claude_machine: Machine, case: str
 ) -> None:
     machine = claude_machine
-    root = machine.home / "repository"
-    folder = root / "inner" if case == "git-subfolder" else root
-    folder.mkdir(parents=True)
-    if case == "git-subfolder":
-        await anyio.run_process(["git", "init", "--quiet", str(root)])
+    if case == "project":
+        folder = root = machine.home / "project"
+        folder.mkdir()
     else:
+        folder, root = await prepared(machine.home, case.removesuffix("-project"))
+    if case.endswith("project"):
         (folder / ".claude").mkdir()
         (folder / ".claude" / "settings.json").write_text('{"permissions": {}}\n')
     kernel = Kernel(machine.data)
@@ -99,6 +100,7 @@ async def test_start_trusts_the_repository_or_the_project_settings_and_sends_the
         ("copy", None),
         ("home", "Claude Code may trust a wider workspace."),
         ("configuration", "Claude Code may trust a wider workspace."),
+        ("unknown-link", "The workspace scope or configuration could not be verified."),
     ],
 )
 async def test_start_leaves_trust_to_the_person_when_the_dialog_or_scope_differs(
@@ -109,6 +111,8 @@ async def test_start_leaves_trust_to_the_person_when_the_dialog_or_scope_differs
     original = config.read_bytes()
     folders = {"home": machine.home, "configuration": machine.home / ".claude"}
     folder = folders.get(case, machine.home / "untrusted")
+    if case == "unknown-link":
+        unknown_link(folder)
     (machine.home / ".fixture-workspace-screen").write_text(case)
     kernel = Kernel(machine.data)
     async with kernel.running():
