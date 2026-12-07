@@ -21,7 +21,9 @@ def test_a_picker_is_read_on_reconnect_and_its_result_replaces_the_wait(page: Pa
         const t = await fakeChat();
         const id = 'a';
         const reads = () => t.pending('kernel.sessions.chat');
-        const sends = () => t.pending('kernel.sessions.send');
+        const sends = () => t.kernel.sockets
+          .flatMap((socket) => socket.sent)
+          .filter((request) => request.method === 'kernel.sessions.send');
         const reconnect = async () => {
           t.kernel.socket().close();
           t.kernel.waits.at(-1).run();
