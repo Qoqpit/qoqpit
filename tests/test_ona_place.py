@@ -169,7 +169,9 @@ async def test_stop_and_restart_preserve_the_session_and_reads_never_wake_it(
         await kernel.call("kernel.places.start", {"id": id})
         ona.change(phase="RUNNING")
         await ona.refresh()
-        resumed = await kernel.call("kernel.sessions.resume", ref)
+        with anyio.fail_after(30):
+            while (resumed := await kernel.call("kernel.sessions.get", ref))["state"] != "idle":  # noqa: ASYNC110 - the API is polled
+                await anyio.sleep(0.1)
         assert resumed["id"] == session["id"]
         assert resumed["conversation"] == session["conversation"]
         assert resumed["state"] == "idle"

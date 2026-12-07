@@ -2695,6 +2695,18 @@
             "default": null,
             "title": "Reason"
           },
+          "resumeRefused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Resumerefused"
+          },
           "runInProot": {
             "default": false,
             "title": "Runinproot",

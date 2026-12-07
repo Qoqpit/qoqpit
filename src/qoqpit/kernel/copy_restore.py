@@ -144,15 +144,29 @@ def _stage(
     else:
         files.update(unlocked)
     files[PurePosixPath(INSTALLATION)] = CopyFile(json.dumps(state.record()).encode() + b"\n")
-    files[PurePosixPath(NATIVE_RESTORE)] = restored_sessions(
-        files.get(PurePosixPath(SESSIONS_FILE))
-    )
+    sessions = files.get(PurePosixPath(SESSIONS_FILE))
+    files[PurePosixPath(NATIVE_RESTORE)] = restored_sessions(sessions)
+    if sessions is not None:
+        files[PurePosixPath(SESSIONS_FILE)] = _not_running(sessions)
     folder = work / STAGING
     folder.mkdir(mode=0o700)
     hashes = {name.as_posix(): _stage_file(folder, name, file) for name, file in files.items()}
     validate_data_format(folder)
     write_json(work / READY, {"files": hashes})
     sync_directory(work)
+
+
+def _not_running(kept: CopyFile) -> CopyFile:
+    """The sessions without the mark that their agents ran: none ran on this machine, so a
+    restored session waits to be resumed by the person."""
+    try:
+        value = json.loads(kept.content)
+        for record in value.get("sessions", []):
+            if isinstance(record, dict):
+                record.pop("wasRunning", None)
+    except (ValueError, TypeError, AttributeError):
+        return kept
+    return CopyFile(json.dumps(value, indent=2, sort_keys=True).encode())
 
 
 def _copy_path(text: str, *, installed: bool = False) -> PurePosixPath:

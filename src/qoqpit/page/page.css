@@ -117,6 +117,12 @@ div.row-main { cursor: default; }
 .row-actions button.icon { width: 24px; height: 24px; min-height: 24px; }
 .row-actions button.icon svg { width: 14px; height: 14px; }
 @media (pointer: coarse) { .row-actions { display: flex; } }
+.row-actions button.icon[aria-disabled="true"] { opacity: .4; cursor: default; }
+/* The interrupted sessions of a place, resumed with one action, above the list. */
+.resume-places { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-4) 0; }
+.resume-place { display: flex; align-items: center; gap: var(--space-3); margin: 0; padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4); border-radius: var(--radius); background: var(--hover); color: var(--text-muted); font-size: var(--text-sm); }
+.resume-place-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.resume-place button { flex: none; min-height: 24px; padding: 0 var(--space-4); }
 
 .dot { position: absolute; left: 11px; top: 10px; width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--state-idle); }
 .dot[data-state="working"] { background: var(--state-working); }

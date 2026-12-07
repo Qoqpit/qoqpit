@@ -93,11 +93,13 @@ const sidebar = new Sidebar({
   storage,
   onChoose: (session) => {
     main.show(session, sidebar.harnesses ?? []);
+    sidebar.resumes.showChat(session);
     notes.show(session);
     host.setSession(session);
   },
   onPick: () => screens.open(null),
 });
+sidebar.resumes.attachChat(chat.status);
 
 const connection = document.getElementById('connection');
 kernel.onStatus((status) => {

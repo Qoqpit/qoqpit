@@ -128,6 +128,9 @@ class SessionRecord(Record):
     pending_terminal: PendingTerminal | None = None
     resolved_model: str | None = None
     """The model the replies name for `model`, when its harness said it differs."""
+    was_running: bool = False
+    """Whether its agent ran when the kernel last knew it; such a session found stopped
+    after the kernel or its machine starts again is resumed by itself."""
 
 
 def repeated_start(
@@ -212,6 +215,9 @@ class SessionInfo(ApiModel):
     """When the state began."""
     reason: str | None = None
     """Why the session needs attention or its state is unknown."""
+    resume_refused: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    """Why an interrupted session cannot be resumed now: another session runs or may run
+    its conversation, or its harness, place, machine, folder, model source or login is gone."""
     worktree: Worktree | None = Field(default=None, exclude_if=lambda value: value is None)
     run_in_proot: bool = False
 

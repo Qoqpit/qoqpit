@@ -149,6 +149,8 @@ def phase_changed(sessions: "Sessions", place: ManagedPlace) -> None:
                 if (live := sessions.live.pop(record.id, None)) is not None:
                     live.scope.cancel()
                 sessions.stopped.add(record.id)
+    elif place.machine.phase == "running":
+        sessions.resumes.place_started(place.id)
     for record in sessions.records.values():
         if record.place == place.id and record.ended is None:
             sessions.publish("kernel.sessions.changed", sessions.info(record.id))

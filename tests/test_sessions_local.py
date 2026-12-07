@@ -50,6 +50,8 @@ async def test_a_local_session_outlives_the_kernel_and_resumes_after_its_agent_s
             resumed = await kernel.call("kernel.sessions.get", id)
             assert resumed["state"] == "idle"
             assert resumed["runInProot"] is False
+            off = {"key": "kernel.sessions.autoResume", "value": False}
+            await kernel.call("kernel.settings.set", off)
         async with kernel_place(data) as place:
             await place.end(session["terminal"])
 

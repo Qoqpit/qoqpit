@@ -119,6 +119,7 @@ PAGE_FILES = (
     "session-preparation.js",
     "main-area.js",
     "session-name.js",
+    "session-resume.js",
     "model-name.js",
     "chat.css",
     "chat.js",

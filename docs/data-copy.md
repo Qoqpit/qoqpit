@@ -18,7 +18,7 @@ QOQPIT_HOME=/absolute/path/to/empty-data qoqpit serve --restore-from git@github.
 
 Restore runs before the server starts. An encrypted copy prompts for the passphrase in a terminal. Add `--copy-passphrase-stdin` for explicitly redirected input. An incorrect passphrase stops startup and leaves the data uninstalled. Retry with the correct passphrase. If you skip the passphrase, ordinary records are restored and private data is left out. This partial restore does not replace the source backup automatically.
 
-To resume a restored conversation, wait for the previous agent to stop. Make sure the place is reachable and the harness is installed. The original working folder must be available. If the session used a Git worktree, that worktree must be present at its original path.
+A restored session is not resumed by itself. To resume a restored conversation, wait for the previous agent to stop. Make sure the place is reachable and the harness is installed. The original working folder must be available. If the session used a Git worktree, that worktree must be present at its original path.
 
 In another terminal, list the sessions through the public JSON-RPC API. Use the port of the restored instance if it differs from `7800`.
 

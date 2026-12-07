@@ -88,6 +88,8 @@ async def test_proot_settings_belong_to_one_session_and_survive_a_resume(
     }
     with own_tmux(data):
         async with running_local(data, harness) as kernel:
+            off = {"key": "kernel.sessions.autoResume", "value": False}
+            await kernel.call("kernel.settings.set", off)
             ordinary = await kernel.call("kernel.sessions.create", params)
             isolated = await kernel.call("kernel.sessions.create", params | {"runInProot": True})
             await verify_isolation(kernel, work, ordinary, isolated)

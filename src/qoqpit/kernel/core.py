@@ -272,6 +272,7 @@ class Kernel:
 
     def place_changed(self, id: str, state: PlaceState) -> None:
         self.sessions.sources.place_states[id] = state, now()
+        self.sessions.resumes.forget(id)
         for record in self.sessions.records.values():
             if record.place == id and record.ended is None:
                 self.events.publish(SESSIONS_CHANGED, self.sessions.info(record.id))

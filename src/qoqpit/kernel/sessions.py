@@ -45,6 +45,7 @@ from qoqpit.kernel.session_records import (
     now,
     refused,
 )
+from qoqpit.kernel.session_resume import Resumes
 from qoqpit.kernel.session_sources import SessionSources, scrub
 from qoqpit.kernel.terminal_launch import mark_launch
 from qoqpit.kernel.terminals import Terminals
@@ -73,11 +74,13 @@ class Sessions:
     stopped: set[str] = field(default_factory=set)
     reasons: dict[str, tuple[str, datetime]] = field(default_factory=dict)
     chats: Chats = field(init=False)
+    resumes: Resumes = field(init=False)
     record_lock: anyio.Lock = field(default_factory=anyio.Lock)
     _tasks: TaskGroup | None = None
 
     def __post_init__(self) -> None:
         self.chats = Chats(self.data, self.publish, self.writer)
+        self.resumes = Resumes(self)
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
@@ -90,6 +93,7 @@ class Sessions:
             for record in list(self.records.values()):
                 if record.ended is None:
                     await self._recover(record)
+            self.resumes.recovered()
             try:
                 yield
             finally:
@@ -138,7 +142,8 @@ class Sessions:
             state, since, waiting_for, reason = astuple(live.state)
         elif id in self.reasons:
             reason, since = self.reasons[id]
-        return session_records.session_info(record, state, since, waiting_for, reason)
+        info = session_records.session_info(record, state, since, waiting_for, reason)
+        return self.resumes.shown(record, info)
 
     def record(self, id: str) -> SessionRecord:
         record = self.records.get(id)
@@ -147,8 +152,11 @@ class Sessions:
         return record
 
     def changed(self, id: str) -> None:
-        if id in self.records:
-            self.publish(CHANGED, self.info(id))
+        if (record := self.records.get(id)) is None:
+            return
+        self.publish(CHANGED, self.info(id))
+        for other in self.resumes.waiting_on(record):
+            self.publish(CHANGED, self.info(other.id))
 
     async def create(self, params: NewSession) -> SessionInfo:
         return await session_start.create(self, params)
@@ -238,6 +246,7 @@ class Sessions:
                     self.reasons.pop(record.id, None)
                     self.stopped.discard(record.id)
                     await self._touch(record.id)
+                    await self.resumes.opened(record, mine.state)
                     await self.chats.replay_input(record.id, session, opening.place)
                     started = True
                     task_status.started()
@@ -259,6 +268,8 @@ class Sessions:
                 self.stopped.add(record.id)
             self.reasons[record.id] = (reason, now())
             self.changed(record.id)
+            if ended:
+                await self.resumes.ended(record.id, mine.state if mine else None)
 
     async def _follow(self, id: str, session: HarnessSession) -> None:
         async for state in session.states():
@@ -351,7 +362,7 @@ class Sessions:
         self.changed(id)
         return self.info(id)
 
-    def _unknown(self, record: SessionRecord) -> bool:
+    def unknown(self, record: SessionRecord) -> bool:
         """Whether the session's agent may run without the kernel following it."""
         known = self.live.keys() | self.starting | self.ending | self.stopped
         return record.ended is None and record.id not in known
@@ -359,9 +370,9 @@ class Sessions:
     async def _look_again(self, record: SessionRecord) -> bool:
         """Look again for the agents of the session and of those sharing its conversation
         that may run unfollowed; true when the session's own is followed again."""
-        lost = self._unknown(record)
+        lost = self.unknown(record)
         for other in [record, *session_records.sharing(record, self.records.values())]:
-            if self._unknown(other):
+            if self.unknown(other):
                 await self._recover(other)
                 self.changed(other.id)
         return lost and record.id in self.live
@@ -391,6 +402,7 @@ class Sessions:
         except Exception as error:
             reason = scrub(f"the agent did not start: {error}", needs)
             self.reasons[id] = (reason, now())
+            await self.resumes.failed(id)
             raise refused(reason, id=id) from error
         finally:
             self.starting.discard(id)
@@ -398,7 +410,7 @@ class Sessions:
         await self.chats.notice(id, "The agent was started again in this conversation.")
         return self.info(id)
 
-    def _runs(self, id: str) -> bool:
+    def runs(self, id: str) -> bool:
         """Whether the session's agent is followed, starting or ending, and not known to
         have ended."""
         live = self.live.get(id)
@@ -406,26 +418,8 @@ class Sessions:
         return followed or id in self.starting or id in self.ending
 
     def _resumable(self, record: SessionRecord) -> tuple[Harness, Place]:
-        if record.ended is not None:
-            raise refused("the session has ended", id=record.id)
-        if self._runs(record.id):
-            raise refused("the session is running", id=record.id)
-        if self._unknown(record):
-            reason = self.reasons[record.id][0]
-            raise refused(f"it is not known whether the agent still runs: {reason}", id=record.id)
-        harness, place = self.sources.harness(record.harness), self.sources.place(record.place)
-        if not harness.capabilities.resume:
-            raise refused(f"{harness.name} cannot resume a conversation", id=record.id)
-        if record.conversation is None:
-            raise refused("the session has no conversation to resume yet", id=record.id)
-        for other in session_records.sharing(record, self.records.values()):
-            if self._runs(other.id):
-                raise refused(f"{other.name} runs this conversation", id=record.id, other=other.id)
-            if self._unknown(other):
-                why = self.reasons[other.id][0]
-                reason = f"it is not known whether {other.name} still runs this conversation: {why}"
-                raise refused(reason, id=record.id, other=other.id)
-        return harness, place
+        self.resumes.require(record)
+        return self.sources.harness(record.harness), self.sources.place(record.place)
 
     async def end(self, id: str) -> SessionInfo:
         """End the session's agent and keep its record as ended, once the end is

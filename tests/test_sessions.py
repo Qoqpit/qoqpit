@@ -91,6 +91,8 @@ async def test_after_a_restart_a_session_whose_terminal_is_gone_is_interrupted(
 ) -> None:
     harness, place = FakeHarness(capabilities=IN_A_TERMINAL), FakePlace()
     async with running(tmp_path, harness, place) as kernel:
+        off = {"key": "kernel.sessions.autoResume", "value": False}
+        await kernel.call("kernel.settings.set", off)
         session = await create(kernel)
     await place.end(session["terminal"])
 

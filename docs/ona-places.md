@@ -15,8 +15,10 @@ changes. Use `kernel.places.create` with provider `ona-place`, a name and option
 `source` (HTTPS URL or Ona project ID) and `classId` inside `options`. The ID
 returned by create is the place to use for sessions. Start, stop and delete use
 `kernel.places.start`, `kernel.places.stop` and `kernel.places.delete`.
-A stop keeps session records and conversations. Once the machine is running and
-SSH is reachable, call `kernel.sessions.resume` to resume a session explicitly.
+A stop keeps session records and conversations. Once the machine runs again, the
+kernel resumes the sessions whose agents ran when it stopped, each once, after
+waiting up to a minute for SSH, while `kernel.sessions.autoResume` is on. Resume
+the others explicitly with `kernel.sessions.resume` once SSH is reachable.
 Deleting a machine with active sessions requires `endSessions: true`.
 
 ## Manual check with one disposable environment
