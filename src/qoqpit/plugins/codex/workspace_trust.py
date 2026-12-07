@@ -87,10 +87,11 @@ def asked(lines: list[str]) -> bool:
     return folder_question(lines) or hooks_review(lines)
 
 
-def unanswered(lines: list[str], kept: str | None) -> str | None:
+def unanswered(lines: list[str], kept: str | None, *, ready: bool) -> str | None:
     """What the person is told about a question still on the screen that nobody answers: the
-    reason already given while it shows, else the hooks review's."""
-    if lines and not asked(lines):
+    reason already given while it shows, else the hooks review's; nothing once the message box
+    is back, even below a question still drawn above it."""
+    if ready or (lines and not asked(lines)):
         return None
     return kept or (HOOKS_REVIEW if hooks_review(lines) else None)
 

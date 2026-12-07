@@ -242,13 +242,13 @@ class CodexSession:
                         screen, composer=composer_text(screen, lines, None) is not None
                     )
         reason = None
-        if self.trust is not None and not keys and not self.started and self.pid is not None:
+        if self.trust is not None and not (keys or ready or self.started) and self.pid is not None:
             reason = await self.trust.look(self.terminal, self.pid, lambda: not self.started)
         self._screen_state(lines, ready=ready, reason=reason)
         return ready
 
     def _screen_state(self, lines: list[str], *, ready: bool, reason: str | None = None) -> None:
-        reason = reason or unanswered(lines, self.screen_reason)
+        reason = reason or unanswered(lines, self.screen_reason, ready=ready)
         question = "permission" if reason else question_on(lines) if lines else self.screen
         if (question, reason) != (self.screen, self.screen_reason) or (ready and not self.started):
             self.screen, self.screen_reason = question, reason
