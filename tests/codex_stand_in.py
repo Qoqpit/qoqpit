@@ -274,6 +274,11 @@ class UnframedStandIn(StandIn):
         self.key_log = Path(path)
         self.defer = os.environ.get("QOQPIT_FIXTURE_DEFERRED_TURN")
         self.deferred: list[str] = []
+        self.model_picker = 0
+        self.model_confirmations: list[str] = []
+        self.model = ("fixture-model", "low")
+        self.target = self.model
+        self.model_enabled = bool(os.environ.get("QOQPIT_FIXTURE_MODEL_PICKER"))
 
     def composer(self, *_above: str, draft: str | None = None) -> None:
         if draft is not None and len(draft) > 1000:
@@ -288,8 +293,13 @@ class UnframedStandIn(StandIn):
         footer = "  ← for agents · ? for shortcuts" if draft is None else ""
         column = 3 if draft is None else 3 + len(prompt_rows[-1])
         rows = [f"\u203a {prompt_rows[0]}", *(f"  {row}" for row in prompt_rows[1:])]
-        rows += ["", "  fixture-model low · /fixture/work · Standard", footer]
-        sys.stdout.write("\x1b[2J\x1b[999;1H" + "\r\n".join(rows) + f"\x1b[3A\x1b[{column}G")
+        rows += ["", f"  {' '.join(self.model)} · /fixture/work · Standard", footer]
+        history = ["\x1b[2m• \x1b[0m" + result for result in self.model_confirmations]
+        if self.model_enabled:
+            history.insert(0, "• Model changed to quoted low for this session only")
+        rows = [*history, *rows]
+        start = max(1, os.get_terminal_size(0).lines - len(rows) + 1)
+        sys.stdout.write(f"\x1b[2J\x1b[{start};1H" + "\r\n".join(rows) + f"\x1b[3A\x1b[{column}G")
         sys.stdout.flush()
 
     def presses(self) -> Iterator[bytes]:
@@ -299,14 +309,51 @@ class UnframedStandIn(StandIn):
                     key += byte
             with self.key_log.open("a", encoding="utf-8") as file:
                 file.write(key.hex() + "\n")
-            yield key
+            if self.model_picker:
+                self.choose_model(key)
+            else:
+                yield key
 
     def submit(self, draft: str) -> None:
-        if draft == self.defer:
+        if draft == "/model" and self.model_enabled:
+            self.picker(1)
+        elif draft == self.defer:
             self.deferred.append(draft)
             self.composer()
         else:
             self.take(draft)
+
+    def picker(self, step: int) -> None:
+        self.model_picker = step
+        title = (
+            "Select Model and Effort"
+            if step == 1
+            else f"Select Reasoning Level for {self.target[0]}"
+        )
+        footer = "enter select · esc back" if step == 1 else "enter default · s session · esc back"
+        show("\x1b[2J\x1b[H  " + title, f"\u203a 1. {self.target[0]}", "  " + footer)
+
+    def choose_model(self, key: bytes) -> None:
+        if key in (b"\r", b"\n") and self.model_picker == 1:
+            self.picker(2)
+        elif key == b"n" and self.model_picker == 1:
+            self.target = ("fixture-alternate", "high")
+            self.picker(1)
+        elif key == b"x" or (key == b"s" and self.model_picker == 2):
+            self.model_picker = 0
+            if key == b"s":
+                self.model = self.target
+                model, effort = self.model
+                self.model_confirmations.append(
+                    f"Model changed to {model} {effort} for this session only"
+                )
+                self.event(
+                    "thread_settings_applied",
+                    thread_id=Path(self.file.name).stem[-36:] if self.file is not None else "",
+                    thread_settings={"model": model, "reasoning_effort": effort},
+                )
+            self.target = self.model
+            self.composer()
 
     def run(self) -> None:
         self.composer()
@@ -336,7 +383,7 @@ class UnframedStandIn(StandIn):
             elif key.startswith(PASTE[0]) and key.endswith(PASTE[1]):
                 draft = key[len(PASTE[0]) : -len(PASTE[1])].decode()
                 self.composer(draft=draft)
-            elif draft is not None and key in (b"\r", b"\n"):
+            elif draft is not None and key in b"\r\n":
                 self.submit(draft)
                 draft = None
 

@@ -54,6 +54,12 @@ class InputPhaseError(OSError):
     """The queue could not record the start of input. No keys were written."""
 
 
+@dataclass(frozen=True)
+class LocalResult:
+    text: str
+    waiting: bool
+
+
 @dataclass
 class WaitingInput:
     """One attempt to type the kernel's waiting message in the terminal."""
@@ -65,6 +71,19 @@ class WaitingInput:
     ambiguous: bool = False
     recorded: bool = False
     draft_blocked: bool = False
+    local_result: LocalResult | None = None
+
+    async def report_local(self, text: str, *, waiting: bool = False) -> None:
+        result = LocalResult(text, waiting)
+        if not self.available or result == self.local_result:
+            return
+        previous, self.local_result = self.local_result, result
+        if self.changed is not None:
+            try:
+                await self.changed(self)
+            except OSError:
+                self.local_result = previous
+                raise
 
     @property
     def available(self) -> bool:

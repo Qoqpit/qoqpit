@@ -210,7 +210,13 @@ class Kept(ApiModel):
                 started.add(event.id)
                 checking[event.id] = boundary
                 kept.append(
-                    event.model_copy(update={"uncertain": True, "waiting_reason": DRAFT_MAY_REMAIN})
+                    event.model_copy(
+                        update={
+                            "uncertain": True,
+                            "waiting_reason": DRAFT_MAY_REMAIN,
+                            "result": None,
+                        }
+                    )
                 )
             else:
                 reason = "Qoqpit cannot tell whether typing had begun before it stopped."

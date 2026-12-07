@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -28,6 +29,10 @@ read_composer: Callable[[bytes, bytes], tuple[list[str], bool]] = TERMINAL["read
 composer_text: Callable[[bytes, list[str], str | None], str | None] = TERMINAL["composer_text"]
 matches_wrapped: Callable[[str, str, int], bool] = TERMINAL["matches_wrapped"]
 toml_string: Callable[[str], str] = TERMINAL["toml_string"]
+PICKER = runpy.run_path(str(Path(__file__).with_name("picker.py")))
+ModelChoice = PICKER["ModelChoice"]
+MODEL_COMMAND: str = PICKER["COMMAND"]
+PICKER_POLL: float = PICKER["POLL"]
 ROLLOUT = runpy.run_path(str(Path(__file__).with_name("rollout.py")))
 FIND: str = ROLLOUT["FIND"]
 input_source: Callable[
@@ -136,8 +141,16 @@ class CodexSession:
         self.heard = self.searched = datetime.min.replace(tzinfo=UTC)
         self.drafted = False
         self.input = api.InputConfirmation()
+        self.model_choice = ModelChoice(
+            partial(api.terminal_snapshot, place, self.terminal, timing.read_timeout), lines_of
+        )
         self.terminal_typing = api.TerminalTyping(
-            place, self.terminal, self._composer, timing.read_timeout, running.terminal_input
+            place,
+            self.terminal,
+            self._composer,
+            timing.read_timeout,
+            running.terminal_input,
+            submitted=self.model_choice.submitted,
         )
         self.pid: int | None = None
         self.typing = anyio.Lock()
@@ -152,7 +165,7 @@ class CodexSession:
 
     async def watch_terminal(self) -> None:
         while not self.ended:
-            with suppress(api.PlaceError):
+            with suppress(api.PlaceError, OSError):
                 alive = await self._alive()
                 await self._find()
                 if not alive:
@@ -162,7 +175,9 @@ class CodexSession:
                     await self._submit_draft_later()
                 elif self._looking():
                     await self._look()
-            await anyio.sleep(self.timing.check)
+            await anyio.sleep(
+                self.timing.check if self.model_choice.attempt is None else PICKER_POLL
+            )
 
     async def _alive(self) -> bool:
         terminals = await self.place.terminals()
@@ -194,7 +209,12 @@ class CodexSession:
 
     def _looking(self) -> bool:
         quiet = datetime.now(UTC) - self.heard >= timedelta(seconds=self.timing.quiet)
-        return not self.started or self.screen is not None or (self.base[0] == "working" and quiet)
+        return (
+            not self.started
+            or self.screen is not None
+            or self.model_choice.attempt is not None
+            or (self.base[0] == "working" and quiet)
+        )
 
     async def _look(self, keys: bytes = b"") -> bool:
         lines, ready, limit = list[str](), False, self.timing.read_timeout
@@ -206,6 +226,10 @@ class CodexSession:
                     scope.deadline, scope.shield = math.inf, True
                     await attachment.send(keys)
                 ready = has_composer
+                if not keys and self.model_choice.attempt is not None:
+                    await self.model_choice.observe(
+                        screen, composer=composer_text(screen, lines, None) is not None
+                    )
         self._screen_state(lines, ready=ready)
         return ready
 
@@ -237,6 +261,10 @@ class CodexSession:
             return
         at, kind = moment(entry.get("timestamp")), payload.get("type")
         match entry.get("type"), kind:
+            case "event_msg", "thread_settings_applied" if (
+                payload.get("thread_id") == self.conversation_id
+            ):
+                self.model_choice.applied(payload, self.input.record)
             case "event_msg", "task_started":
                 self._publish(at, (activity, None))
             case "event_msg", "task_complete":
@@ -348,6 +376,8 @@ class CodexSession:
         lines = lines_of(screen)
         draft = composer_text(screen, lines, expected)
         self._screen_state(lines, ready=draft is not None)
+        if expected == MODEL_COMMAND and draft == expected:
+            self.model_choice.before_enter(screen)
         if expected is not None and draft and draft != expected and "\n" in draft:
             terminals = await self.place.terminals()
             width = next((info.width for info in terminals if info.name == self.terminal), 0)
@@ -414,6 +444,8 @@ class CodexSession:
             if self.drafted or not await self.input.confirmed(self.place, self.timing.read_timeout):
                 return None
             working = self.history.state.activity == "working"
+            if self.model_choice.attempt is not None or (working and message.text == MODEL_COMMAND):
+                return None
             typing = api.TypingText(api.typed_text(message.text), self.timing.paste)
             sent = await self.terminal_typing.type(message, typing, self._prepare_paste, defer=True)
             if sent is not False:
