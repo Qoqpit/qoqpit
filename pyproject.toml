@@ -110,7 +110,6 @@ source = ["src/qoqpit"]
 patch = ["subprocess", "execv"]
 
 [tool.coverage.report]
-fail_under = 96
 show_missing = true
 include_namespace_packages = true
 

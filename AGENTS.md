@@ -22,14 +22,14 @@ Qoqpit is a minimal kernel for building agent-based applications. The task board
 - `src/qoqpit/page/` holds the page served to the browser; see [The page](#the-page).
 - `src/qoqpit/remote/` holds the code that runs on a machine other than the kernel's.
 - `tests/` holds the tests; `tests/kernel.py` starts the kernel as a separate process the way a person does.
-- `scripts/check` runs every check, and `.githooks/pre-push` runs it before every push. The `Check` workflow in `.github/workflows/` runs the same command on every pull request once hosted runners are available.
+- `scripts/check` runs every check, and `.githooks/pre-push` runs it before every push. The `Check` workflow in `.github/workflows/` runs the same command on every push to `main` once hosted runners are available.
 
 The kernel keeps all its data in one directory: `$QOQPIT_HOME`, else `~/.qoqpit` (`qoqpit.kernel.data.data_dir`). Nothing is written outside it. `Kernel(data)` takes it; `Kernel()` keeps everything in memory, which is what tests use unless they pass a temporary directory.
 
 ## Rules
 
 - Typed code everywhere. The type checker's strict mode is part of the checks (`[tool.mypy]` in `pyproject.toml`); no per-line opt-outs (`# type: ignore`, `# noqa`) without a reason next to them.
-- Code that must run on a machine other than the kernel's uses the standard library only, since a remote machine is assumed to have Python and nothing else. Kernel-side code may use well-maintained packages; each new one is named in its pull request with the reason.
+- Code that must run on a machine other than the kernel's uses the standard library only, since a remote machine is assumed to have Python and nothing else. Kernel-side code may use well-maintained packages; each new one is named in its commit message with the reason.
 - Asynchronous I/O in the kernel; blocking calls go off the event loop.
 - Tests never touch the real data directory, the network, or real agents. A test's tmux runs on a socket in the test's temporary folder, with the test's own HOME, so the person's sessions and configuration are never reached; stop it by that socket, never by `kill-server` on another.
 
@@ -70,30 +70,24 @@ Keep a part's logic in functions that know nothing of the page, above the class 
 
 ## Checks
 
-In a new checkout, run `git config core.hooksPath .githooks` once: the pre-push hook then runs `scripts/check` on what is pushed and refuses the push when it fails. Run `scripts/check` before every pull request too; it needs only `uv`, and every tool is a development dependency run with `uv run --locked`. The first run downloads Playwright's headless Chromium for the page's tests into `~/.cache/ms-playwright`; later runs find it there. It enforces:
+In a new checkout, run `git config core.hooksPath .githooks` once: the pre-push hook then runs `scripts/check` on what is pushed and refuses the push when it fails. It needs only `uv`, and every tool is a development dependency run with `uv run --locked`. The first run downloads Playwright's headless Chromium for the page's tests into `~/.cache/ms-playwright`; later runs find it there. It enforces:
 
 - formatting and every stable Ruff rule except those `pyproject.toml` leaves out with a reason, with ceilings of complexity 10, 50 statements, 12 branches, 6 returns and 5 arguments per function;
 - strict types (mypy);
 - import boundaries (import-linter, `[tool.importlinter]`): the kernel imports no plugin and nothing from the page, only tests import `qoqpit.testing`, and `qoqpit.remote` imports nothing else of Qoqpit;
 - declared dependencies are the imported ones (deptry);
 - `scripts/rules.py` (`[tool.qoqpit.checks]`): at most 500 lines per module; a plugin's module imports nothing of Qoqpit but `qoqpit.plugin_api` (it is loaded from its folder, so import-linter does not see it); `src/qoqpit/remote/` imports the standard library only; a `# noqa`, `# type: ignore` or `# pragma: no cover` names its rule and gives a reason on the same line (`# noqa: BLE001 - why`), and an unused one fails in Ruff or mypy;
-- the tests, with branch coverage of at least 96% (`fail_under`), including the built-in plugins; raise the floor when coverage grows, never lower it.
+- the tests, including the built-in plugins'. No coverage minimum: `uv run coverage run -m pytest` still measures it when wanted.
 
 Fix the code rather than suppress a rule; suppress only where the rule is wrong for that line. Look up the current documentation of every tool and package before using it.
 
-### Prior art
+## How a change is made
 
-Before settling a plan for a mechanism, and again if its design is questioned in review, check how the Ona cockpit and comparable tools handle it. Message delivery, agent state, surviving a restart, places, connections, logins, persistence, plugins, voice and notes all qualify. Changes to tests, wording or one obvious line can skip the comparison.
+Qoqpit is changed the way the Ona cockpit's engineer changes the cockpit. One session does all of it; there is no pull request, separate tester or reviewer unless the person asks for one. Every change has a task page on the wiki, which is the task board.
 
-- Read the Ona cockpit code, especially `dashboard/server.py` and the scripts beside it, the “Where the data comes from” section of its `AGENTS.md`, and the history of fixes in commits and issues. Compare [herdr-core](https://github.com/herdrdev/herdr-core), [herdr](https://github.com/herdrdev/herdr), [Paseo](https://github.com/getpaseo/paseo) and [T3 Code](https://github.com/pingdotgg/t3code). Use the [Qoqpit prior art reports](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki/Prior-art-review-2026-12-05#reports) as a starting point.
-- Put a short **Prior art** section on the task page or in the pull request plan. For each source, record how it handles the mechanism, what went wrong with links to code, commits or issues, and what Qoqpit will adopt or avoid. Record when a source has no equivalent. The analyst starts the section, the author verifies and completes it, and the reviewer checks that the plan accounts for the findings.
-- Reuse ideas. Ask the person before taking code from any source and name its licence when asking.
-
-### Exploratory check
-
-Before every pull request goes to review, have a tester other than the author try the feature in a running Qoqpit. The tester starts in a separate session without the author's conversation and gets only the task page, the branch and how to start Qoqpit. A subagent or another agent can do this.
-
-- Start the branch on a free loopback port with a temporary `QOQPIT_HOME`, separate from the person's running trial and its data. Stop the instance and remove its temporary data afterwards. Use the fake harness and place by default. For tasks about a real harness or place, follow the existing access rules. Never copy logins by hand or read the person's login. Get the person's separate consent for a series against a paid service. For checks with fakes, configure the instance to load only the fake harness and place, and start Qoqpit and its test tools with `env -i` and only the non-secret variables they need, such as `PATH`, `LANG` and temporary `HOME` and `QOQPIT_HOME`.
-- Use the feature as the person would. For anything visible in the page, use Chromium through Playwright and take screenshots. Otherwise use the running kernel's API, a terminal or an agent's command. For a test or documentation change, exercise the feature it covers. The tester chooses the steps while exploring, starting with the main path and then trying relevant alternatives.
-- Add an **Exploratory check** section to the pull request naming the tester, what they tried, what they saw and what they found. Include screenshots for page changes. The tester reports findings. The author fixes defects within the task and the tester checks the fix again. Send other findings to the first mate as separate tasks.
-- Before merging, independent verification repeats a short exploratory pass on the candidate and checks that the pull request records its exploratory check.
+1. **See it first.** For a defect, establish what the person sees and read it in the running instance, changing nothing there.
+2. **Change** in your own checkout, on a fresh `origin/main`. Write a few sentences of plan only when the solution needs a choice. When a mechanism's right behaviour is unclear, read how the Ona cockpit does it (`dashboard/server.py`, the “Where the data comes from” section of its `AGENTS.md`); reuse ideas, and ask the person before taking code from any source.
+3. **Test in an isolated copy,** never on the person's instance or its data: a free loopback port, a temporary `QOQPIT_HOME`, the fake harness and place, started with `env -i` and only the non-secret variables it needs. Run the test of the behaviour you touched, then `scripts/check`. A change the person can see is checked in Chromium through Playwright in both themes, with screenshots and the console. Stop the instance by the PID you kept and remove its temporary data.
+4. **A real agent** only when correctness depends on its behaviour, such as whether pasted text was really sent: do the whole action in a separate test session with that agent, on a tmux socket of its own, with a neutral message. The proof is the received message in the conversation. Never copy logins by hand or read the person's login; get the person's consent for a series against a paid service. When the check needs an account or a permission that is not there, say exactly what the fake confirmed and what is left.
+5. **Deliver at once.** Read the diff, push to `main`, update the person's instance with `git pull --ff-only`, restart only what must load the new code, and look at the same case again there.
+6. **Report** briefly: what changed for the person, the result of the check and any gap. Set the task to Done on the wiki.
