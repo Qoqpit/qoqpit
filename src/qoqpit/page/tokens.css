@@ -85,6 +85,7 @@
   --screen-icon: 16px;
   --toast-width: 420px;
   --note-tab-width: 200px;
+  --rename-width: 420px;
 }
 
 :root[data-theme="dark"] {

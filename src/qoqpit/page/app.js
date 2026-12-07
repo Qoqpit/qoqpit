@@ -49,7 +49,7 @@ const chat = new ChatView({
   voice,
 });
 const terminal = new TerminalView({ kernel, root: document.getElementById('terminal') });
-const main = new MainArea({ root: document.body, storage, chat, terminal });
+const main = new MainArea({ kernel, root: document.body, storage, chat, terminal });
 const notes = new NotesView({
   kernel,
   main,

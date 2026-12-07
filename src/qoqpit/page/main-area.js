@@ -1,10 +1,12 @@
-// The main area: the bar naming the chosen session and its model, with the choice of its
-// views, and the room for them. A view names the sections of the workspace it shows: the chat (chat.js),
+// The main area: the bar naming the chosen session and its model, where a click on the name
+// renames it (session-name.js), with the choice of its views, and the room for them. A view names the sections of the workspace it shows: the chat (chat.js),
 // the terminal (terminal.js) when the session's harness declares one, or both; more come
 // with `addView`. A sidebar tab's screen (screens.js) is shown in place of the session
 // while its tab is chosen.
 
 import { modelLine } from './model-name.js';
+import { NameField } from './session-name.js';
+import { errorText } from './sidebar.js';
 import { hasTerminal } from './terminal.js';
 
 const VIEWS_KEY = 'qoqpit.views';
@@ -45,8 +47,13 @@ export function viewOf(views, session, available) {
 }
 
 export class MainArea {
-  constructor({ root, storage, chat, terminal }) {
+  constructor({ kernel, root, storage, chat, terminal }) {
     this.title = root.querySelector('#title');
+    this.naming = new NameField({ kernel, redraw: () => this.draw(), describe: errorText });
+    this.title.addEventListener('click', () => this.rename());
+    this.title.addEventListener('keydown', (event) => {
+      if (event.code === 'Enter' || event.code === 'F2') this.rename();
+    });
     this.model = root.querySelector('#session-model');
     this.worktree = root.querySelector('#worktree-details');
     this.chatRoom = root.querySelector('#chat');
@@ -95,6 +102,10 @@ export class MainArea {
     this.draw();
   }
 
+  rename() {
+    if (this.tab === null && this.session !== null) this.naming.open(this.session);
+  }
+
   choose(id) {
     keepView(this.storage, this.session.id, id);
     this.draw();
@@ -102,7 +113,7 @@ export class MainArea {
 
   draw() {
     const tab = this.tab !== null;
-    this.title.textContent = tab ? this.tab.title : heading(this.session);
+    this.naming.keep(() => this.drawTitle(tab));
     this.drawModel(tab ? null : modelLine(this.session));
     this.worktree.textContent = tab ? '' : worktreeDetails(this.session);
     this.worktree.hidden = !this.worktree.textContent;
@@ -123,6 +134,20 @@ export class MainArea {
     const current = tab ? null : view;
     if (current !== this.current) current?.shown?.();
     this.current = current;
+  }
+
+  // The name, or the field renaming it; the field goes, keeping nothing, once its session is
+  // no longer the one shown.
+  drawTitle(tab) {
+    const named = !tab && this.session !== null;
+    if (this.naming.id !== (named ? this.session.id : null)) this.naming.id = null;
+    const renaming = this.naming.id !== null;
+    this.title.textContent = tab ? this.tab.title : heading(this.session);
+    this.title.hidden = renaming;
+    this.title.tabIndex = named ? 0 : -1;
+    this.title.title = named ? 'Rename' : '';
+    if (renaming) this.title.after(this.naming.input);
+    else this.naming.input.remove();
   }
 
   // The session's model and effort, as quiet text beside its name.

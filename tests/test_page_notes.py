@@ -279,7 +279,7 @@ def test_a_note_attached_to_a_second_session_is_listed_for_both_until_detached(
     page.locator("#notes .note-tab").click()
     expect(shown(page).locator("h1")).to_have_text("Plan")
 
-    page.get_by_role("button", name="Rename").focus()
+    page.get_by_role("button", name="Rename", exact=True).focus()
     page.keyboard.press("Tab")
     expect(page.get_by_role("button", name="Detach")).to_be_focused()
     page.keyboard.press("Enter")

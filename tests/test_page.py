@@ -118,6 +118,7 @@ PAGE_FILES = (
     "folder-picker.js",
     "session-preparation.js",
     "main-area.js",
+    "session-name.js",
     "model-name.js",
     "chat.css",
     "chat.js",

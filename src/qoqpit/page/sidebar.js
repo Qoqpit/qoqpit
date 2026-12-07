@@ -7,6 +7,7 @@ import { icon } from './icons.js';
 import { FolderPicker } from './folder-picker.js';
 import { modelName } from './model-name.js';
 import { ModelField, modelChoices } from './model-field.js';
+import { NameField } from './session-name.js';
 import { applyPlaceWorkspace, fill, fillHarnesses, newSession, placeChoices, SessionPreparation, showWorkspaceTrust, workspaceTrustFor } from './session-preparation.js';
 
 export { modelChoices, newSession, placeChoices };
@@ -114,6 +115,7 @@ export class Sidebar {
     this.loaded = false;
     this.synced = false;
     this.container = root.querySelector('#sessions');
+    this.naming = new NameField({ kernel, redraw: () => this.draw(), describe: errorText });
     kernel.on('kernel.sessions.changed', (session) => this.changed(() => this.list.change(session)));
     kernel.on('kernel.sessions.removed', ({ id }) => this.changed(() => this.list.remove(id)));
     kernel.onReady(({ reload }) => (reload || !this.synced) && this.load());
@@ -169,11 +171,12 @@ export class Sidebar {
     const sessions = this.list.ordered();
     const current = this.loaded ? chosen(this.choice, this.list) : null;
     this.root.querySelector('#session-count').textContent = sessions.length || '';
-    this.container.replaceChildren(
+    if (this.list.get(this.naming.id) === null) this.naming.id = null;
+    this.naming.keep(() => this.container.replaceChildren(
       ...(sessions.length
         ? sessions.map((session) => this.row(session, session.id === current))
         : [this.emptyNote()]),
-    );
+    ));
     if (this.loaded) this.onChoose(current === null ? null : this.list.get(current));
   }
 
@@ -190,10 +193,13 @@ export class Sidebar {
     row.dataset.id = session.id;
     row.classList.toggle('ended', shown.ended);
     if (isCurrent) row.setAttribute('aria-current', 'true');
-    const main = element('button', 'row-main');
-    main.type = 'button';
+    const renaming = this.naming.id === session.id;
+    const main = element(renaming ? 'div' : 'button', 'row-main');
     main.title = rowTitle(shown);
-    main.addEventListener('click', () => this.choose(session.id));
+    if (!renaming) {
+      main.type = 'button';
+      main.addEventListener('click', () => this.choose(session.id));
+    }
     const dot = element('span', 'dot');
     dot.dataset.state = shown.state;
     const state = element('span', 'state', shown.stateLabel);
@@ -205,7 +211,7 @@ export class Sidebar {
       model.classList.toggle('warning', shown.warning !== null);
       facts.append(model);
     }
-    main.append(dot, element('span', 'row-name', shown.name), facts);
+    main.append(dot, renaming ? this.naming.input : element('span', 'row-name', shown.name), facts);
     row.append(main, this.actions(session, shown));
     return row;
   }
@@ -216,7 +222,7 @@ export class Sidebar {
       ? iconButton('remove', `Remove ${shown.name}`, () => this.remove(session))
       : iconButton('stop', `End ${shown.name}`, () => this.askToEnd(session));
     action.classList.add('danger');
-    actions.append(action);
+    actions.append(iconButton('rename', `Rename ${shown.name}`, () => this.naming.open(session)), action);
     return actions;
   }
 

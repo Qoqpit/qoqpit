@@ -96,6 +96,22 @@ button.icon.danger:hover:not(:disabled) { color: var(--danger); }
 .row-facts > * { overflow: hidden; text-overflow: ellipsis; }
 .row-facts > .state { flex: none; }
 .row.ended .row-name { color: var(--text-muted); }
+div.row-main { cursor: default; }
+/* A name being renamed, in its row or in the bar: a field the size of the name it replaces. */
+.rename {
+  min-width: 0;
+  width: 100%;
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  line-height: 19px;
+}
+.rename:focus { outline: none; }
+.rename[aria-invalid] { border-color: var(--danger); }
 .row-actions { display: none; }
 .row:hover .row-actions, .row:focus-within .row-actions, .row[aria-current="true"] .row-actions { display: flex; }
 .row-actions button.icon { width: 24px; height: 24px; min-height: 24px; }
@@ -145,6 +161,10 @@ button.icon.danger:hover:not(:disabled) { color: var(--danger); }
 .session-heading { flex: 1; min-width: 0; }
 .session-title { display: flex; align-items: baseline; gap: var(--space-4); min-width: 0; }
 .bar h1 { min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-lg); text-overflow: ellipsis; white-space: nowrap; }
+.bar h1[tabindex="0"] { margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); border-radius: var(--radius); cursor: text; }
+.bar h1[tabindex="0"]:hover { background: var(--hover); }
+.bar h1:focus-visible { outline: 2px solid var(--accent); }
+.bar .rename { flex: 0 1 var(--rename-width); margin: 0 calc(-1 * var(--space-2)); font-size: var(--text-lg); font-weight: 600; }
 /* The model and effort: quiet text beside the name, which gives way first when space is short. */
 .session-model { flex: none; max-width: 60%; overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
 .session-model.warning { color: var(--warning); }
