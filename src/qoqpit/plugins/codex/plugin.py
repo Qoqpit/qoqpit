@@ -142,7 +142,9 @@ class CodexSession:
         self.drafted = False
         self.input = api.InputConfirmation()
         self.model_choice = ModelChoice(
-            partial(api.terminal_snapshot, place, self.terminal, timing.read_timeout), lines_of
+            partial(api.terminal_snapshot, place, self.terminal, timing.read_timeout),
+            lines_of,
+            timing.read_timeout,
         )
         self.terminal_typing = api.TerminalTyping(
             place,

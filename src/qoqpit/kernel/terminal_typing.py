@@ -15,6 +15,7 @@ from qoqpit.kernel.terminal_order import TerminalInputOrder
 PASTE = b"\x1b[200~", b"\x1b[201~"
 DRAFT_UNCONFIRMED = "Review or clear the unconfirmed draft in the terminal."
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+LOOK_AGAIN = 0.05
 
 
 def typed_text(text: str) -> str:
@@ -119,23 +120,14 @@ class TerminalTyping:
         defer: bool = False,
         writer: Attachment | None = None,
     ) -> bool:
+        # A slow agent shows an empty box until it draws the paste: look again until the timeout.
+        late = anyio.current_time() + (self.timeout if writer is not None else 0)
         try:
-            async with (
-                self.composer(expected) as (client, draft),
-                self.input_order.lock if self.input_order else nullcontext(),
-            ):
-                if not message.available:
-                    return False
-                if self.input_order is not None and self.input_order.revision != self._revision:
-                    raise DraftUnconfirmedError(DRAFT_UNCONFIRMED)
-                if defer and draft is None:
-                    return False
-                if not draft or draft != expected:
-                    raise DraftUnconfirmedError(DRAFT_UNCONFIRMED)
-                await self._write(writer if writer is not None else client, b"\r", "Enter")
-                message.state = "accepted"
-                if self.submitted is not None:
-                    await self.submitted(message)
+            while True:
+                entered = await self._enter(message, expected, late, writer=writer, defer=defer)
+                if entered is not None:
+                    return entered
+                await anyio.sleep(LOOK_AGAIN)
         except InputUncertainError:
             await message.unconfirmed()
             raise
@@ -146,6 +138,35 @@ class TerminalTyping:
                 return False
             await message.unconfirmed()
             raise DraftUnconfirmedError(DRAFT_UNCONFIRMED) from error
+
+    async def _enter(
+        self,
+        message: WaitingInput,
+        expected: str,
+        late: float,
+        *,
+        writer: Attachment | None,
+        defer: bool,
+    ) -> bool | None:
+        """True after Enter, False to leave the draft, or None to look again."""
+        async with (
+            self.composer(expected) as (client, draft),
+            self.input_order.lock if self.input_order else nullcontext(),
+        ):
+            if not message.available:
+                return False
+            if self.input_order is not None and self.input_order.revision != self._revision:
+                raise DraftUnconfirmedError(DRAFT_UNCONFIRMED)
+            if defer and draft is None:
+                return False
+            if draft == "" and anyio.current_time() < late:
+                return None
+            if not draft or draft != expected:
+                raise DraftUnconfirmedError(DRAFT_UNCONFIRMED)
+            await self._write(writer if writer is not None else client, b"\r", "Enter")
+            message.state = "accepted"
+            if self.submitted is not None:
+                await self.submitted(message)
         return True
 
     @staticmethod

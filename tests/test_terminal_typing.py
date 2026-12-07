@@ -24,8 +24,9 @@ pytestmark = pytest.mark.anyio
         (None, None, False, False),
         ("", None, True, False),
         ("", "Edited", False, False),
+        ("", "", False, False),
     ],
-    ids=["occupied", "dialog", "paste-unconfirmed", "draft-mismatch"],
+    ids=["occupied", "dialog", "paste-unconfirmed", "draft-mismatch", "paste-not-shown"],
 )
 async def test_typing_only_presses_enter_for_the_expected_draft(
     monkeypatch: pytest.MonkeyPatch,

@@ -47,9 +47,12 @@ def confirmations(screen: bytes) -> Counter[str]:
 
 class ModelChoice:
     def __init__(
-        self, snapshot: Callable[[], Awaitable[bytes]], lines: Callable[[bytes], list[str]]
+        self,
+        snapshot: Callable[[], Awaitable[bytes]],
+        lines: Callable[[bytes], list[str]],
+        timeout: float,
     ) -> None:
-        self.snapshot, self.lines = snapshot, lines
+        self.snapshot, self.lines, self.timeout = snapshot, lines, timeout
         self.attempt: WaitingInput | None = None
         self.earlier: Counter[str] = Counter()
         self.settings = False
@@ -62,7 +65,7 @@ class ModelChoice:
         if message.text != COMMAND:
             return
         # Observe the transition while the normal terminal writer still owns its input lock.
-        with anyio.move_on_after(0.9):
+        with anyio.move_on_after(self.timeout):
             while True:
                 screen = await self.snapshot()
                 if model_picker(self.lines(screen)):

@@ -232,6 +232,43 @@ async def test_a_confirmed_enter_cannot_be_removed_while_the_transcript_is_delay
         await call(kernel, "kernel.sessions.end", id=id)
 
 
+async def test_a_paste_the_agent_draws_late_is_submitted_once(
+    codex_machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "Drawn after the paste wait"
+    keys = codex_machine.work / "keys.hex"
+    monkeypatch.setenv("QOQPIT_FIXTURE_UNFRAMED_KEYS", str(keys))
+    monkeypatch.setenv("QOQPIT_FIXTURE_LATE_PASTE", "0.6")
+    kernel = Kernel(codex_machine.data)
+    async with kernel.running():
+        harness: Any = kernel.contributions.of(HARNESSES)["codex"].implementation
+        harness.timing = type(harness.timing)(
+            check=0.1, find=FIND_TIMEOUT, paste=0.3, read_timeout=5
+        )
+        session = await call(
+            kernel,
+            "kernel.sessions.create",
+            harness="codex",
+            place="local",
+            folder=str(codex_machine.work),
+        )
+        id = session["id"]
+        place = kernel.contributions.of(PLACES)["local"].implementation
+        await codex_prompt(place, session["terminal"])
+        sent = await call(kernel, "kernel.sessions.send", id=id, text=text)
+        assert await chat(kernel, id, 2, messages_only=True) == [
+            ("person", text),
+            ("agent", f"Echo: {text}"),
+        ]
+        page = await call(kernel, "kernel.sessions.chat", id=id)
+        typed = keys.read_text().splitlines()
+        await call(kernel, "kernel.sessions.end", id=id)
+
+    assert sent["delivery"] == "delivered"
+    assert page["waiting"] == []
+    assert typed == [(b"\x1b[200~" + text.encode() + b"\x1b[201~").hex(), b"\n".hex()]
+
+
 async def test_a_second_lost_enter_ack_requires_its_own_turn_before_the_queue_moves(
     codex_machine: Machine, monkeypatch: pytest.MonkeyPatch
 ) -> None:

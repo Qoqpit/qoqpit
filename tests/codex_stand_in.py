@@ -16,6 +16,7 @@ import os
 import runpy
 import sys
 import termios
+import time
 import tomllib
 import tty
 from collections.abc import Iterator
@@ -279,6 +280,7 @@ class UnframedStandIn(StandIn):
         self.chosen = ("fixture-model", "low")
         self.target = self.chosen
         self.model_enabled = bool(os.environ.get("QOQPIT_FIXTURE_MODEL_PICKER"))
+        self.late_paste = float(os.environ.get("QOQPIT_FIXTURE_LATE_PASTE") or 0)
 
     def composer(self, *_above: str, draft: str | None = None) -> None:
         if draft is not None and len(draft) > 1000:
@@ -381,6 +383,7 @@ class UnframedStandIn(StandIn):
                 return
             elif key.startswith(PASTE[0]) and key.endswith(PASTE[1]):
                 draft = key[len(PASTE[0]) : -len(PASTE[1])].decode()
+                time.sleep(self.late_paste)
                 self.composer(draft=draft)
             elif draft is not None and key in b"\r\n":
                 self.submit(draft)
