@@ -1,6 +1,6 @@
 # Qoqpit: instructions for agents
 
-Qoqpit is a minimal kernel for building agent-based applications. The task board is the repository's wiki. The Ona cockpit is the model for behaviour and looks: read it as a specification, copy no code from it.
+Qoqpit is a minimal kernel for building agent-based applications. The task board is the repository's wiki. The Ona cockpit is the model for behaviour: read it as a specification, copy no code from it. The model for looks and user experience is the Codex app of ChatGPT: every visible change brings the page closer to it, using current best practice in user experience design.
 
 ## Layout
 
