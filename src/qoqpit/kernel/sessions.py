@@ -46,6 +46,7 @@ from qoqpit.kernel.session_records import (
     refused,
 )
 from qoqpit.kernel.session_sources import SessionSources, scrub
+from qoqpit.kernel.terminal_launch import mark_launch
 from qoqpit.kernel.terminals import Terminals
 
 log = logging.getLogger(__name__)
@@ -174,12 +175,14 @@ class Sessions:
                 if home is not None:
                     spec = in_proot(spec, home)
                 with anyio.CancelScope(shield=True):
+                    spec = await mark_launch(self, record, place, spec)
                     terminal = (await self.terminals.start_in(place, spec, login)).name
             fields: dict[str, Any] = {
                 "launch": StoredLaunch.of(launch, secret, record.launch),
                 "command_instructions": instructions,
                 "proot_home": home,
                 "terminal": terminal,
+                "pending_terminal": None,
                 "active": now(),
             }
             if launch.conversation is not None:
@@ -431,15 +434,14 @@ class Sessions:
             harness, place = available
             following = self.live.get(id)
             worker = await session_worker(self, place, record)
-            if worker is not None:
-                await end_agent(record, harness, worker, following.session if following else None)
+            await end_agent(record, harness, worker, following.session if following else None)
             live = self.live.pop(id, None)
             if live is not None:
                 live.scope.cancel()
             if worker is not None and place is not worker:
                 await discard(worker, record)
             await release(self, place, record)
-            await self.update(id, ended=now(), active=now())
+            await self.update(id, ended=now(), active=now(), pending_terminal=None)
             if record.worktree is not None:
                 tree = await end_workspace(
                     worktree_host(place), record.worktree, record, self.records.values()

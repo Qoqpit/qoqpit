@@ -285,6 +285,8 @@ class WorkerPlace(ABC):
                     "secrets": dict(spec.secrets),
                     "width": spec.width,
                     "height": spec.height,
+                    "owner": spec.launch_owner,
+                    "witness": spec.launch_witness,
                 },
             )
         terminal = TerminalInfo(

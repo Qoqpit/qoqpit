@@ -7,6 +7,7 @@ from contextlib import suppress
 import anyio
 
 from qoqpit.kernel.api.table import RpcError
+from qoqpit.kernel.container_worker import ContainerWorker
 from qoqpit.kernel.harnesses import Harness, HarnessSession, Running, SourceLaunch
 from qoqpit.kernel.message_records import message_launch
 from qoqpit.kernel.places import (
@@ -20,6 +21,7 @@ from qoqpit.kernel.session_kinds import kind_launch
 from qoqpit.kernel.session_logins import login_folder
 from qoqpit.kernel.session_records import SessionRecord, refused
 from qoqpit.kernel.session_sources import launch_folder, scrub
+from qoqpit.kernel.terminal_launch import end_pending, needs_pending_end, witness_folder
 from qoqpit.kernel.worktrees import Worktree, WorktreeError, physical_folder
 from qoqpit.kernel.worktrees import finish as finish_worktree
 
@@ -50,10 +52,18 @@ def start_refusal(
 
 
 async def end_agent(
-    record: SessionRecord, harness: Harness, place: Place, live: HarnessSession | None
+    record: SessionRecord,
+    harness: Harness,
+    place: Place | None,
+    live: HarnessSession | None,
 ) -> None:
     """End the agent and return once that is confirmed: its terminal is gone, or its
     harness, followed now (`live`) or opened again for it, has ended it."""
+    if needs_pending_end(record):
+        await end_pending(record, place)
+        return
+    if place is None:
+        return
     try:
         if record.terminal is not None:
             await remove_terminal(place, record.terminal)
@@ -94,6 +104,8 @@ async def discard(place: Place, record: SessionRecord) -> None:
     """Remove the session's launch folders and any isolated settings."""
     id = record.id
     folders = [id, kind_launch(id), launch_folder(id), message_launch(id), login_folder(id)]
+    if record.start_operation is not None and not isinstance(place, ContainerWorker):
+        folders.append(witness_folder(id))
     if record.run_in_proot:
         folders.append(isolation_folder(id))
     for launch in folders:

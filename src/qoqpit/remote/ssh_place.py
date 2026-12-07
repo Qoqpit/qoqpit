@@ -28,8 +28,8 @@ FOLLOW_WAIT = 20.0
 FOLLOW_POLL = 0.15
 PEER = struct.Struct("iII")
 EXEC = (
-    "import base64, json, os, socket, sys\n"
-    "command, environment = json.loads(base64.b64decode(sys.argv[1]))\n"
+    "import base64, json, os, runpy, socket, sys\n"
+    "command, environment, witness = json.loads(base64.b64decode(sys.argv[1]))\n"
     "os.environ.update(environment)\n"
     "if len(sys.argv) > 2:\n"
     "    try:\n"
@@ -40,6 +40,8 @@ EXEC = (
     "                os.environ.update(json.load(stream))\n"
     "    except (OSError, ValueError):\n"
     "        sys.exit('Could not receive the private launch environment.')\n"
+    "    if witness:\n"
+    "        runpy.run_path(witness)\n"
     "os.execvp(command[0], command)\n"
 )
 
@@ -52,7 +54,7 @@ def b64(data: bytes) -> str:
 
 
 def environment() -> dict[str, str]:
-    excluded = {"TMUX", "TMUX_PANE", "LC_ALL", "LC_CTYPE"}
+    excluded = {"TMUX", "TMUX_PANE", "LC_ALL", "LC_CTYPE", "QOQPIT_TERMINAL_OWNER"}
     return {key: value for key, value in os.environ.items() if key not in excluded} | {
         "LANG": "C.UTF-8",
         "PATH": f"{Path.home() / '.local/bin'}{os.pathsep}{os.environ.get('PATH', os.defpath)}",
@@ -245,26 +247,24 @@ class Worker:
         executable = str(folder / command[0]) if "/" in command[0] else command[0]
         if shutil.which(executable, path=env["PATH"]) is None:
             raise WorkerError("missing_program", command[0])
-        payload = b64(json.dumps([command, env]).encode())
-        launch = shlex.join([sys.executable, "-I", "-c", EXEC, payload])
-        if secrets := spec.get("secrets"):
-            return await self.start_private(spec, folder, launch, secrets)
+        payload = b64(json.dumps([command, env, spec.get("witness")]).encode())
+        launch = "exec " + shlex.join([sys.executable, "-I", "-c", EXEC, payload])
+        if spec.get("secrets") or (spec.get("witness") and hasattr(socket, "SO_PEERCRED")):
+            return await self.start_private(spec, folder, launch)
         return await self.start_terminal(spec, folder, launch)
 
-    async def start_private(
-        self, spec: dict[str, Any], folder: Path, launch: str, secrets: Mapping[str, str]
-    ) -> int:
+    async def start_private(self, spec: dict[str, Any], folder: Path, launch: str) -> int:
         with private_socket() as (listener, path):
-            opening = asyncio.create_task(
-                self.start_terminal(spec, folder, f"exec {launch} {shlex.quote(path)}")
-            )
+            launch = f"{launch} {shlex.quote(path)}"
+            opening = asyncio.create_task(self.start_terminal(spec, folder, launch))
             try:
                 pid = await asyncio.shield(opening)
-                await hand_over(listener, pid, secrets)
+                await hand_over(listener, pid, spec.get("secrets", {}))
             except BaseException:
                 with suppress(WorkerError, OSError):
                     await opening
-                    await self.end(spec["name"])
+                    if not spec.get("witness"):
+                        await self.end(spec["name"])
                 raise
             return pid
 
@@ -275,6 +275,7 @@ class Worker:
             pid = await self.tmux(
                 *("new-session", "-d", "-P", "-F", "#{pane_pid}", "-s", name),
                 *("-x", str(spec["width"]), "-y", str(spec["height"]), "-c", str(folder)),
+                *(("-e", "QOQPIT_TERMINAL_OWNER=" + spec["owner"]) if spec.get("owner") else ()),
                 launch,
                 *(*set_option, "remain-on-exit", "on", *set_option, "remain-on-exit-format", ""),
                 *(*set_option, "window-size", "manual"),
@@ -431,7 +432,7 @@ class Channel:
             result = await self.worker.action(operation, args)
         except WorkerError as error:
             await self.send(id, error.kind, error.reason)
-        except FileNotFoundError as error:
+        except (FileNotFoundError, ProcessLookupError) as error:
             await self.send(id, "file", str(error.filename or error))
         except (OSError, ValueError) as error:
             await self.send(id, "place", str(error))

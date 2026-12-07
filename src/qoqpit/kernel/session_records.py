@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import anyio
-from pydantic import Field, StringConstraints
+from pydantic import ConfigDict, Field, StringConstraints
 
 from qoqpit.kernel import worktrees
 from qoqpit.kernel.api.table import REFUSED, ApiModel, RpcError
@@ -76,6 +76,19 @@ class StartOperation(ApiModel):
     finished: bool = False
 
 
+class TerminalProcess(ApiModel):
+    pid: int = Field(gt=1)
+    boot: str = Field(pattern=r"^[a-f0-9-]{36}$")
+    started: str = Field(pattern=r"^[0-9]+$")
+
+
+class PendingTerminal(ApiModel):
+    model_config = ConfigDict(extra="allow")
+
+    owner: str = Field(pattern=r"^[a-f0-9]{32}$")
+    witness: str | None = None
+
+
 class SessionRecord(Record):
     """What is kept of a session."""
 
@@ -108,6 +121,7 @@ class SessionRecord(Record):
     run_in_proot: bool = False
     proot_home: str | None = None
     start_operation: StartOperation | None = None
+    pending_terminal: PendingTerminal | None = None
 
 
 def repeated_start(

@@ -73,6 +73,9 @@ class TerminalSpec:
     """Environment variables that reach the command's process only: the place keeps them
     in no terminal's environment, no command line and no file once the command runs."""
 
+    launch_owner: str | None = field(default=None, kw_only=True, repr=False)
+    launch_witness: str | None = field(default=None, kw_only=True, repr=False)
+
     def __post_init__(self) -> None:
         if not TERMINAL_NAME.fullmatch(self.name):
             raise ValueError(f"a terminal name is 1 to 64 of A-Z, a-z, 0-9, _ and -: {self.name!r}")
