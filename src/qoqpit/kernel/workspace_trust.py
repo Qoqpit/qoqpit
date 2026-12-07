@@ -1,6 +1,6 @@
 """Answer each native question a harness asks while it starts in a folder, such as whether to
 trust it, once, during a consented launch, only for the complete question in the verified
-folder."""
+folder, which may be inside a repository the trust then covers."""
 
 import json
 import re
@@ -22,20 +22,19 @@ class WorkspaceDialog:
 
     shown: Callable[[list[str]], bool]
     """Whether the screen's plain lines show the question, complete or not."""
-    selection: Callable[[list[str], str], bool | None]
-    """For the complete question, about exactly this folder where it names one: whether the
-    answer is selected."""
+    selection: Callable[[list[str], str, str], bool | None]
+    """For the complete question about exactly this folder, whose trust the harness keeps for
+    the root, where it names them: whether the answer is selected."""
     scope: str
     """A Python script run as `python3 -I -c <scope> <pid> <folder>` that prints the
-    terminal's working folder and its kind, `ordinary`, `scope` or `project`."""
+    terminal's working folder, the root its trust is kept for (the folder itself, or the root of
+    the repository it is in) and its kind: `ordinary`, or `scope` when it stays with the person."""
     reasons: Mapping[str, str]
-    """Why the question is left to the person, for the kinds `project`, `scope` and `unknown`."""
+    """Why the question is left to the person, for the kinds `scope` and `unknown`."""
     review: str
     """What the person is told while the answer is under way or left to them."""
     move: bytes | None = None
     """The key that selects the answer, when the question selects another choice first."""
-    scope_arguments: tuple[str, ...] = ()
-    """More arguments for `scope`, after the folder."""
 
 
 def plain_lines(screen: bytes) -> list[str]:
@@ -46,17 +45,18 @@ def plain_lines(screen: bytes) -> list[str]:
     ]
 
 
-async def scope(place: Place, dialog: WorkspaceDialog, pid: int, folder: str) -> tuple[str, str]:
+async def scope(
+    place: Place, dialog: WorkspaceDialog, pid: int, folder: str
+) -> tuple[str, str, str]:
     try:
-        command = ["python3", "-I", "-c", dialog.scope, str(pid), folder, *dialog.scope_arguments]
-        result = await place.run(command, 2)
+        result = await place.run(["python3", "-I", "-c", dialog.scope, str(pid), folder], 2)
         if result.exit_code == 0 and not result.timed_out:
-            folder, kind = json.loads(result.stdout)
-            if isinstance(folder, str) and kind in ("ordinary", "scope", "project"):
-                return folder, kind
+            folder, root, kind = json.loads(result.stdout)
+            if isinstance(folder, str) and isinstance(root, str) and kind in ("ordinary", "scope"):
+                return folder, root, kind
     except (PlaceError, OSError, ValueError, TypeError):
         pass
-    return "", "unknown"
+    return "", "", "unknown"
 
 
 class WorkspaceTrust:
@@ -100,11 +100,11 @@ class WorkspaceTrust:
             reason = dialog.reasons["unknown"]
             if pid is None:
                 return reason
-            folder, kind = await scope(self.place, dialog, pid, self.folder)
+            folder, root, kind = await scope(self.place, dialog, pid, self.folder)
             if kind != "ordinary":
                 return dialog.reasons[kind]
             verified = await self._lines(client)
-            selected = dialog.selection(verified, folder) if verified == lines else None
+            selected = dialog.selection(verified, folder, root) if verified == lines else None
             if selected is None or not startup() or (self.order and self.order.interacted):
                 return reason
             if selected and (at in self.moved or dialog.move is None):

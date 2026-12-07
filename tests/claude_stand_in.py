@@ -4,7 +4,9 @@ It takes what the plugin gives Claude Code (`--session-id` or `--resume`, `--set
 runs the settings' hooks with the events Claude Code gives them, keeps its transcript
 and its status where Claude Code keeps them, under `$HOME/.claude`, and answers each
 message with `Echo: <message>`, ending on `/exit`. In a folder `$HOME/.claude.json` does
-not trust it shows the trust question and waits, as Claude Code does, before any hook.
+not trust it shows the trust question and waits, as Claude Code does, before any hook: for a
+folder inside a Git repository it asks about the repository and keeps the trust for its root, and
+for a folder with `.claude/settings.json` it says that trusting loads them.
 """
 
 import hashlib
@@ -126,7 +128,16 @@ class StandIn:
     def trusted(self) -> bool:
         known = Path.home() / ".claude.json"
         projects = json.loads(known.read_text()).get("projects", {}) if known.exists() else {}
-        return bool(projects.get(self.folder, {}).get("hasTrustDialogAccepted"))
+        folder = Path(self.folder)
+        return any(
+            projects.get(str(path), {}).get("hasTrustDialogAccepted")
+            for path in (folder, *folder.parents)
+        )
+
+    def repository(self) -> str:
+        folder = Path(self.folder)
+        root = next((path for path in folder.parents if (path / ".git").exists()), folder)
+        return str(root)
 
     def ask_trust(self) -> bool:
         tty.setraw(0)
@@ -136,10 +147,13 @@ class StandIn:
         prefix = (
             ("The following was copied from an earlier terminal.",) if fixture == "copy" else ()
         )
+        root = self.repository()
+        answer = "Yes, I trust this folder" + (" and its repository" if root != self.folder else "")
+        loads = (Path(self.folder) / ".claude" / "settings.json").exists() and root == self.folder
         yes = False
         while True:
             no_line = "   No, exit" if yes else " \u276f No, exit"
-            yes_line = " \u276f Yes, I trust this folder" if yes else "   Yes, I trust this folder"
+            yes_line = f" \u276f {answer}" if yes else f"   {answer}"
             rows = (
                 *prefix,
                 RULE,
@@ -151,7 +165,18 @@ class StandIn:
                 " (Like your own code, a well-known open source project, or work from your team).",
                 " If not, take a moment to review what's in this folder first.",
                 " Claude Code'll be able to read, edit, and execute files here.",
+                *((" Trusting this folder loads .claude/settings.json.",) if loads else ()),
                 " Security guide",
+                *(
+                    (
+                        " This folder is part of the repository at:",
+                        f" {root}",
+                        " Saying yes trusts that whole repository, including anything added there",
+                        " later, and its settings can run commands.",
+                    )
+                    if root != self.folder
+                    else ()
+                ),
                 "",
                 no_line,
                 yes_line,
@@ -168,9 +193,8 @@ class StandIn:
             elif keys == b"\r" and yes:
                 known = Path.home() / ".claude.json"
                 config = json.loads(known.read_text()) if known.exists() else {}
-                config.setdefault("projects", {}).setdefault(self.folder, {})[
-                    "hasTrustDialogAccepted"
-                ] = True
+                projects = config.setdefault("projects", {})
+                projects.setdefault(root, {})["hasTrustDialogAccepted"] = True
                 known.write_text(json.dumps(config))
                 sys.stdout.write("\x1b[2J\x1b[H")
                 return True

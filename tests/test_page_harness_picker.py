@@ -152,6 +152,7 @@ def test_start_explains_workspace_trust_and_sends_it_with_the_selected_scope(
             expect(scope).to_be_hidden()
             picker.select_option("fake")
             expect(scope).to_contain_text("selected computer and account")
+            expect(scope).to_contain_text("inside a repository, the whole repository")
             expect(scope).to_contain_text("trust the hooks it asks to review")
             expect(scope).to_be_visible()
             expect(start).to_have_attribute("aria-describedby", "workspace-trust")

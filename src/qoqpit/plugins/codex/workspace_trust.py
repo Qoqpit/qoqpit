@@ -1,5 +1,5 @@
 """Codex's native questions at start, answered once each on a consented start: whether to trust a
-Git folder, and its review of the hooks that are new or changed."""
+Git folder or the repository it is in, and its review of the hooks that are new or changed."""
 
 import re
 from pathlib import Path
@@ -9,7 +9,6 @@ from qoqpit.plugin_api import WorkspaceDialog
 SCOPE = Path(__file__).with_name("workspace_scope.py").read_text(encoding="utf-8")
 REVIEW = "Review workspace trust in the Codex terminal."
 REASONS = {
-    "project": "Project configuration can load permissions, hooks or helpers. " + REVIEW,
     "scope": "Codex may trust a wider workspace. " + REVIEW,
     "unknown": "The workspace scope or configuration could not be verified. " + REVIEW,
 }
@@ -18,6 +17,10 @@ TRUST = "1. Trust and continue"
 BACK = "2. Back to Agent Command Center"
 POINTER = "\u203a "
 FOOTER = "enter continue · esc back · ^c quit"
+SUBFOLDER = (
+    "Note: You\u2019re in a subdirectory of a Git project. Trusting will apply to the "
+    "repository root:"
+)
 QUESTION = (
     "Trust this folder? Codex can read, edit, and run files here, subject to your "
     "permission settings. Folder settings can run code automatically, even "
@@ -26,7 +29,6 @@ QUESTION = (
 )
 HOOKS_REVIEW = "Review hooks in the Codex terminal."
 HOOKS_REASONS = {
-    "project": "Project configuration can load permissions, hooks or helpers. " + HOOKS_REVIEW,
     "scope": "Codex may trust a wider workspace. " + HOOKS_REVIEW,
     "unknown": HOOKS_REVIEW,
 }
@@ -41,11 +43,13 @@ HOOKS_CHOICES = (
 HOOKS_FOOTER = "enter confirm · esc skip"
 
 
-def selection(lines: list[str], folder: str) -> bool | None:
-    """Only recognize the complete native question that names the verified folder alone."""
+def selection(lines: list[str], folder: str, root: str) -> bool | None:
+    """Only recognize the complete native question about the verified folder, with Codex's note
+    naming the verified repository root when the folder is below it."""
+    note = [] if root == folder else [SUBFOLDER, root]
     match lines:
         case [heading, shown, *body, trust, back, footer] if heading == HEADING and shown == folder:
-            if footer == FOOTER and " ".join(body) == QUESTION:
+            if footer == FOOTER and " ".join(body) == " ".join([*note, QUESTION]):
                 if (trust, back) == (POINTER + TRUST, BACK):
                     return True
                 if (trust, back) == (TRUST, POINTER + BACK):
@@ -61,7 +65,7 @@ def marked(chosen: int) -> list[str]:
     return [(POINTER if at == chosen else "") + text for at, text in enumerate(HOOKS_CHOICES)]
 
 
-def hooks_selection(lines: list[str], _folder: str) -> bool | None:
+def hooks_selection(lines: list[str], _folder: str, _root: str) -> bool | None:
     """Only recognize the complete review with `Trust all and continue` or `Review hooks`
     selected; the folder decides nothing, since Codex keeps hook trust for the account."""
     match lines:
@@ -92,12 +96,6 @@ def unanswered(lines: list[str], kept: str | None) -> str | None:
 
 DIALOG = WorkspaceDialog(folder_question, selection, SCOPE, REASONS, REVIEW)
 HOOKS = WorkspaceDialog(
-    hooks_review,
-    hooks_selection,
-    SCOPE,
-    HOOKS_REASONS,
-    HOOKS_REVIEW,
-    move=b"\x1b[B",
-    scope_arguments=("hooks",),
+    hooks_review, hooks_selection, SCOPE, HOOKS_REASONS, HOOKS_REVIEW, move=b"\x1b[B"
 )
 DIALOGS = (DIALOG, HOOKS)

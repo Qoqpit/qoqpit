@@ -1,6 +1,7 @@
 """The questions the Codex stand-in asks before its message box, in Codex 0.174.0's words: whether
-to trust a Git folder, and with `QOQPIT_FIXTURE_HOOKS_REVIEW` the review of its hooks. Keys typed
-into them are kept in `$CODEX_HOME/fixture-keys`."""
+to trust a Git folder, in other words with `QOQPIT_FIXTURE_TRUST_VARIANT`, and with
+`QOQPIT_FIXTURE_HOOKS_REVIEW` the review of its hooks. Keys typed into them are kept in
+`$CODEX_HOME/fixture-keys`."""
 
 import json
 import os
@@ -75,6 +76,7 @@ def ask_trust(folder: Path, root: Path) -> bool:
         f"  {root}",
     )
     tty.setraw(0)
+    variant = os.environ.get("QOQPIT_FIXTURE_TRUST_VARIANT")
     chosen = 0
     while True:
         choices = [
@@ -85,6 +87,7 @@ def ask_trust(folder: Path, root: Path) -> bool:
             "\x1b[2J\x1b[H  Folder access",
             f"  {folder}",
             *(note if root != folder else ()),
+            *(("  Folder settings changed since you last trusted it.",) if variant else ()),
             *TRUST_QUESTION,
             *choices,
             "  enter continue · esc back · ^c quit",

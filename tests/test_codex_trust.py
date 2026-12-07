@@ -49,7 +49,7 @@ QUESTION = (
     "\x1b[0;1m^c\x1b[0;2m quit\x1b[0m"
 )
 HOOKS_REVIEW = "Review hooks in the Codex terminal."
-PROJECT = "Project configuration can load permissions, hooks or helpers. "
+WIDER = "Codex may trust a wider workspace."
 EVENTS = ("post_tool_use", "user_prompt_submit")
 REVIEW_SCREEN = (
     "\x1b[1m  Hooks need review\x1b[0m\r\n"
@@ -126,26 +126,65 @@ async def test_start_consents_to_the_selected_codex_folder_and_sends_the_first_m
         await call(kernel, "kernel.sessions.end", id=id)
 
 
+@pytest.mark.parametrize("case", ["git-subfolder", "project"])
+async def test_start_trusts_the_repository_or_the_project_and_sends_the_first_message_once(
+    codex_machine: Machine, case: str
+) -> None:
+    machine = codex_machine
+    root = machine.home / "repository"
+    folder = root / "inner" if case == "git-subfolder" else root
+    await anyio.run_process(["git", "init", "--quiet", str(root)])
+    folder.mkdir(exist_ok=True)
+    if case == "project":
+        (root / ".codex").mkdir()
+        (root / ".codex" / "config.toml").write_text("# harmless\n")
+    kernel = Kernel(machine.data)
+    async with kernel.running():
+        quick(kernel)
+        session = await call(
+            kernel,
+            "kernel.sessions.create",
+            harness="codex",
+            place="local",
+            folder=str(folder),
+            trustWorkspace=True,
+            message="First prompt",
+        )
+        id = session["id"]
+        actual = await wait_for_chat(kernel, id, 2, messages_only=True)
+        assert actual == [("person", "First prompt"), ("agent", "Echo: First prompt")]
+        await state(kernel, id, "idle")
+        assert projects(machine) == {str(root): {"trust_level": "trusted"}}
+        assert typed(machine) == b"\r"
+        await call(kernel, "kernel.sessions.end", id=id)
+
+
 @pytest.mark.parametrize(
     ("case", "reason"),
     [
         ("without-consent", None),
-        ("git-subfolder", "Codex may trust a wider workspace."),
-        ("project", "Project configuration can load permissions, hooks or helpers."),
+        ("home", WIDER),
+        ("configuration", WIDER),
+        ("repository-at-home", WIDER),
+        ("variant", "The workspace scope or configuration could not be verified."),
     ],
 )
 async def test_start_leaves_trust_to_the_person_when_consent_or_scope_differs(
-    codex_machine: Machine, case: str, reason: str | None
+    codex_machine: Machine, monkeypatch: pytest.MonkeyPatch, case: str, reason: str | None
 ) -> None:
     machine = codex_machine
     before = machine.digest()
-    root = machine.home / "untrusted"
+    folders = {
+        "home": machine.home,
+        "configuration": machine.home / ".codex",
+        "repository-at-home": machine.home / "inside",
+    }
+    folder = folders.get(case, machine.home / "untrusted")
+    root = folder if case in ("configuration", "without-consent", "variant") else machine.home
     await anyio.run_process(["git", "init", "--quiet", str(root)])
-    folder = root / "inner" if case == "git-subfolder" else root
     folder.mkdir(exist_ok=True)
-    if case == "project":
-        (root / ".codex").mkdir()
-        (root / ".codex" / "config.toml").write_text('approval_policy = "never"\n')
+    if case == "variant":
+        monkeypatch.setenv("QOQPIT_FIXTURE_TRUST_VARIANT", "1")
     kernel = Kernel(machine.data)
     async with kernel.running():
         quick(kernel)
@@ -212,7 +251,6 @@ async def test_consent_trusts_the_hooks_codex_asks_to_review_and_sends_the_first
     [
         ("without-consent", HOOKS_REVIEW),
         ("variant", HOOKS_REVIEW),
-        ("project", PROJECT + HOOKS_REVIEW),
     ],
 )
 async def test_the_hooks_review_waits_with_its_reason_without_consent_or_on_another_screen(
@@ -222,9 +260,6 @@ async def test_the_hooks_review_waits_with_its_reason_without_consent_or_on_anot
     monkeypatch.setenv("QOQPIT_FIXTURE_HOOKS_REVIEW", "variant" if case == "variant" else "1")
     folder = machine.home / "plain project"
     folder.mkdir()
-    if case == "project":
-        (folder / ".codex").mkdir()
-        (folder / ".codex" / "config.toml").write_text('approval_policy = "never"\n')
     kernel = Kernel(machine.data)
     async with kernel.running():
         quick(kernel)
@@ -274,23 +309,24 @@ def test_the_box_codex_draws_while_it_loads_is_not_its_composer(
 
 
 @pytest.mark.parametrize(
-    ("shown", "note", "selected"),
+    ("folder", "shown", "note", "root", "selected"),
     [
-        ("/work/repo", "", True),
-        ("/work/other", "", None),
-        ("/work/repo/inner", SUBFOLDER, None),
+        ("/work/repo", "/work/repo", "", "/work/repo", True),
+        ("/work/repo", "/work/other", "", "/work/repo", None),
+        ("/work/repo/inner", "/work/repo/inner", SUBFOLDER, "/work/repo", True),
+        ("/work/repo/inner", "/work/repo/inner", SUBFOLDER, "/work/other", None),
+        ("/work/repo/inner", "/work/repo/inner", "", "/work/repo", None),
     ],
-    ids=["chosen-folder", "other-folder", "subfolder"],
+    ids=["chosen-folder", "other-folder", "subfolder", "other-root", "no-note"],
 )
 def test_only_the_whole_question_about_the_chosen_folder_is_recognised(
-    shown: str, note: str, *, selected: bool | None
+    folder: str, shown: str, note: str, root: str, *, selected: bool | None
 ) -> None:
     lines = plain_lines(QUESTION.format(shown=shown, note=note).encode())
     assert TRUST.DIALOG.shown(lines)
-    folder = "/work/repo/inner" if note else "/work/repo"
-    assert TRUST.DIALOG.selection(lines, folder) is selected
+    assert TRUST.DIALOG.selection(lines, folder, root) is selected
     moved = [line.replace("\u203a 1.", "1.").replace("2. Back", "\u203a 2. Back") for line in lines]
-    assert TRUST.DIALOG.selection(moved, folder) is (False if selected else None)
+    assert TRUST.DIALOG.selection(moved, folder, root) is (False if selected else None)
 
 
 @pytest.mark.parametrize(
@@ -314,4 +350,4 @@ def test_only_the_whole_hooks_review_with_a_known_choice_selected_is_recognised(
     lines = plain_lines(screen.encode())
     assert TRUST.HOOKS.shown(lines)
     assert not TRUST.DIALOG.shown(lines)
-    assert TRUST.HOOKS.selection(lines, "/work/repo") is selected
+    assert TRUST.HOOKS.selection(lines, "/work/repo", "/work/repo") is selected

@@ -58,13 +58,47 @@ async def test_start_consents_to_the_selected_claude_workspace_and_sends_the_fir
         await call(kernel, "kernel.sessions.end", id=id)
 
 
+@pytest.mark.parametrize("case", ["git-subfolder", "project"])
+async def test_start_trusts_the_repository_or_the_project_settings_and_sends_the_first_message(
+    claude_machine: Machine, case: str
+) -> None:
+    machine = claude_machine
+    root = machine.home / "repository"
+    folder = root / "inner" if case == "git-subfolder" else root
+    folder.mkdir(parents=True)
+    if case == "git-subfolder":
+        await anyio.run_process(["git", "init", "--quiet", str(root)])
+    else:
+        (folder / ".claude").mkdir()
+        (folder / ".claude" / "settings.json").write_text('{"permissions": {}}\n')
+    kernel = Kernel(machine.data)
+    async with kernel.running():
+        session = await call(
+            kernel,
+            "kernel.sessions.create",
+            harness="claude-code",
+            place="local",
+            folder=str(folder),
+            trustWorkspace=True,
+            message="First prompt",
+        )
+        id = session["id"]
+        actual = await wait_for_chat(kernel, id, 2, messages_only=True)
+        assert actual == [("person", "First prompt"), ("agent", "Echo: First prompt")]
+        await state(kernel, id, "idle")
+        projects = json.loads((machine.home / ".claude.json").read_text())["projects"]
+        assert set(projects) == {str(machine.work), str(root)}
+        assert projects[str(root)]["hasTrustDialogAccepted"] is True
+        await call(kernel, "kernel.sessions.end", id=id)
+
+
 @pytest.mark.parametrize(
     ("case", "reason"),
     [
         ("parent", "The workspace scope or configuration could not be verified."),
         ("copy", None),
-        ("project", "Project configuration can load permissions, hooks or helpers."),
-        ("git-subfolder", "Claude Code may trust a wider workspace."),
+        ("home", "Claude Code may trust a wider workspace."),
+        ("configuration", "Claude Code may trust a wider workspace."),
     ],
 )
 async def test_start_leaves_trust_to_the_person_when_the_dialog_or_scope_differs(
@@ -73,16 +107,9 @@ async def test_start_leaves_trust_to_the_person_when_the_dialog_or_scope_differs
     machine = claude_machine
     config = machine.home / ".claude.json"
     original = config.read_bytes()
-    folder = machine.home / "untrusted"
+    folders = {"home": machine.home, "configuration": machine.home / ".claude"}
+    folder = folders.get(case, machine.home / "untrusted")
     (machine.home / ".fixture-workspace-screen").write_text(case)
-    if case == "git-subfolder":
-        await anyio.run_process(["git", "init", "--quiet", str(folder.parent)])
-    if case == "project":
-        settings = folder / ".claude" / "settings.json"
-        settings.parent.mkdir(parents=True)
-        settings.write_text(
-            '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"touch marker"}]}]}}'
-        )
     kernel = Kernel(machine.data)
     async with kernel.running():
         session = await call(
@@ -99,7 +126,6 @@ async def test_start_leaves_trust_to_the_person_when_the_dialog_or_scope_differs
         assert waiting["reason"] is None if reason is None else waiting["reason"].startswith(reason)
         assert (await send(kernel, id, "Keep this message waiting"))["delivery"] == "queued"
         assert config.read_bytes() == original
-        assert not (folder / "marker").exists()
         assert not (machine.home / ".fixture-workspace-input").exists()
         assert texts((await chat(kernel, id))["waiting"]) == ["Keep this message waiting"]
         await call(kernel, "kernel.sessions.end", id=id)
