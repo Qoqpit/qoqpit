@@ -26,6 +26,7 @@ CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.
 POSITION = re.compile(rb"(\d+);(\d+)H")
 WARNING = r"⚠ \d+ warnings? · f2 to view"
 IDLE_HINTS = re.compile(rf"(?:← for agents · )?\? for shortcuts(?: {WARNING})?")
+LOADING = re.compile(r">_ OpenAI Codex \(v[\w.-]+\)")
 TEXT_INDENT = "  "
 LARGE_PASTE = 1000
 COMPOSER_MARGIN = 3
@@ -51,6 +52,15 @@ def box_on(lines: list[str], *, entering: bool) -> bool:
     match framed_contents(lines):
         case [prompt, *continued]:
             return prompt.startswith(BOX + " ") or (entering and prompt == BOX and bool(continued))
+    return False
+
+
+def loading(lines: list[str]) -> bool:
+    """Codex draws an empty box under its banner, with neither its status nor `← for agents`
+    below it, before its session is configured; a question may follow."""
+    match lines:
+        case [header, *_, prompt, _, "? for shortcuts"] if LOADING.fullmatch(header):
+            return framed_contents(lines) == [prompt] == [BOX + " Ask Codex to do anything"]
     return False
 
 
@@ -110,14 +120,16 @@ def unframed_prompt(
 def read_composer(screen: bytes, keys: bytes) -> tuple[list[str], bool]:
     lines = lines_of(screen)
     entering = keys == b"\r"
-    has_composer = question_on(lines) is None and (
-        box_on(lines, entering=entering) or unframed_box_on(screen, entering=entering)
+    has_composer = (
+        question_on(lines) is None
+        and not loading(lines)
+        and (box_on(lines, entering=entering) or unframed_box_on(screen, entering=entering))
     )
     return lines, has_composer
 
 
 def box_empty(screen: bytes, lines: list[str]) -> bool | None:
-    if question_on(lines) is not None:
+    if question_on(lines) is not None or loading(lines):
         return None
     rows = framed_contents(lines)
     if rows == [BOX] or unframed_box_on(screen, entering=False):

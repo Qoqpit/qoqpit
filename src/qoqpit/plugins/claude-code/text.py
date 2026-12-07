@@ -58,14 +58,6 @@ def question_on(screen: bytes) -> WaitingFor | None:
     return "permission" if any("trust" in line.lower() for line in lines[-15:]) else "question"
 
 
-def plain_lines(screen: bytes) -> list[str]:
-    return [
-        line
-        for row in CODES.sub(b"", screen).decode(errors="replace").splitlines()
-        if (line := row.strip())
-    ]
-
-
 def box_text(screen: bytes) -> str | None:
     if question_on(screen):
         return None

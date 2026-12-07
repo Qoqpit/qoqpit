@@ -106,6 +106,7 @@ from qoqpit.kernel.terminal_typing import (
 )
 from qoqpit.kernel.tmux import TmuxAttachment, TmuxError
 from qoqpit.kernel.tmux_shared import SharedTmux
+from qoqpit.kernel.workspace_trust import WorkspaceDialog, WorkspaceTrust
 from qoqpit.remote.agent_text import asks
 
 __all__ = [
@@ -206,6 +207,8 @@ __all__ = [
     "WaitingFor",
     "WaitingInput",
     "WaitingInputSession",
+    "WorkspaceDialog",
+    "WorkspaceTrust",
     "WorktreePlace",
     "asks",
     "file_boundary",

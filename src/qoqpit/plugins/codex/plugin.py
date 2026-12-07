@@ -29,6 +29,7 @@ read_composer: Callable[[bytes, bytes], tuple[list[str], bool]] = TERMINAL["read
 composer_text: Callable[[bytes, list[str], str | None], str | None] = TERMINAL["composer_text"]
 matches_wrapped: Callable[[str, str, int], bool] = TERMINAL["matches_wrapped"]
 toml_string: Callable[[str], str] = TERMINAL["toml_string"]
+WORKSPACE = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))["DIALOG"]
 PICKER = runpy.run_path(str(Path(__file__).with_name("picker.py")))
 ModelChoice = PICKER["ModelChoice"]
 MODEL_COMMAND: str = PICKER["COMMAND"]
@@ -44,10 +45,14 @@ moment: Callable[[object], datetime] = ROLLOUT["moment"]
 words: Callable[[object], str] = ROLLOUT["words"]
 tool_input: Callable[[str, dict[str, Any]], str] = ROLLOUT["tool_input"]
 output_of: Callable[[object], str] = ROLLOUT["output_of"]
+usage_of: Callable[[dict[str, Any], datetime], Usage | None] = ROLLOUT["usage_of"]
 State = tuple[Activity, WaitingFor | None]
 RESULTS = ("function_call_output", "custom_tool_call_output")
 STOP, EXIT = b"\x1b", "/exit"
 REFERENCE = "Your reference material is in {}; read files there when you need them."
+CAPABILITIES = api.Capabilities(
+    terminal=True, resume=True, reports_state=False, login=LOGIN, workspace_trust_on_start=True
+)
 
 
 @dataclass(frozen=True)
@@ -75,9 +80,7 @@ class Codex(api.NativeFileHistory):
 
     @property
     def capabilities(self) -> api.Capabilities:
-        return api.Capabilities(
-            terminal=True, resume=True, reports_state=False, models=tuple(self.catalog), login=LOGIN
-        )
+        return replace(CAPABILITIES, models=tuple(self.catalog))
 
     async def launch(self, request: api.LaunchRequest, place: Place) -> api.Launch:
         offered = {model.id for model in self.catalog}
@@ -133,10 +136,12 @@ class CodexSession:
         self.pending: list[ConversationEvent] = []
         self.failed: set[object] = set()
         self.history = api.HarnessHistory()
-        self.history.start(datetime.now(UTC))
         self.reader = api.JsonlReader(place)
         self.base: State = ("idle", None)
         self.screen: WaitingFor | None = None
+        self.screen_reason: str | None = None
+        self.starting = running.trust_workspace
+        self.trust = api.WorkspaceTrust(running, place, WORKSPACE) if self.starting else None
         self.started = self.ended = self.draining = False
         self.heard = self.searched = datetime.min.replace(tzinfo=UTC)
         self.drafted = False
@@ -157,13 +162,16 @@ class CodexSession:
         self.pid: int | None = None
         self.typing = anyio.Lock()
         self.following = anyio.CancelScope()
+        self._publish(datetime.now(UTC))
 
     def _publish(self, at: datetime, state: State | None = None) -> None:
         self.base = state or self.base
         activity, waiting = ("ended", None) if self.ended else self.base
         if self.screen is not None and not self.ended:
             activity, waiting = "waiting", self.screen
-        self.history.publish(activity, at, waiting)
+        if self.starting and activity == "idle":
+            activity = "starting"
+        self.history.publish(activity, at, waiting, reason=self.screen_reason if waiting else None)
 
     async def watch_terminal(self) -> None:
         while not self.ended:
@@ -232,13 +240,20 @@ class CodexSession:
                     await self.model_choice.observe(
                         screen, composer=composer_text(screen, lines, None) is not None
                     )
-        self._screen_state(lines, ready=ready)
+        reason = None
+        if self.trust is not None and not keys and not self.started and self.pid is not None:
+            reason = await self.trust.look(self.terminal, self.pid, lambda: not self.started)
+        self._screen_state(lines, ready=ready, reason=reason)
         return ready
 
-    def _screen_state(self, lines: list[str], *, ready: bool) -> None:
-        question = question_on(lines) if lines else self.screen
-        if question != self.screen or (ready and not self.started):
-            self.screen, self.started = question, self.started or ready
+    def _screen_state(self, lines: list[str], *, ready: bool, reason: str | None = None) -> None:
+        if reason is None and (not lines or WORKSPACE.shown(lines)):
+            reason = self.screen_reason
+        question = "permission" if reason else question_on(lines) if lines else self.screen
+        if (question, reason) != (self.screen, self.screen_reason) or (ready and not self.started):
+            self.screen, self.screen_reason = question, reason
+            self.started = self.started or ready
+            self.starting = self.starting and not self.started
             self._publish(datetime.now(UTC))
 
     async def follow_rollout(self) -> None:
@@ -280,8 +295,9 @@ class CodexSession:
                 self._call(id, kind, payload, at)
             case "response_item", str() if kind in RESULTS:
                 self._result(id, payload, at)
-            case "token_usage_record", _:
-                self._usage(payload, at)
+            case "token_usage_record", _ if (usage := usage_of(payload, at)) is not None:
+                self.replies[usage.reply] = usage
+                self._flush(usage.reply)
 
     def _add(self, event: ConversationEvent) -> None:
         if self.history.add(event) and event.kind == "person":
@@ -316,18 +332,6 @@ class CodexSession:
         call = call if isinstance(call, str) else None
         text = output_of(output)
         self._add(ConversationEvent(id, "tool-result", at, text, None, None, call, error))
-
-    def _usage(self, payload: dict[str, Any], at: datetime) -> None:
-        reply, model, usage = payload.get("response_id"), payload.get("model"), payload.get("usage")
-        if not (isinstance(reply, str) and isinstance(model, str) and isinstance(usage, dict)):
-            return
-        names = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens")
-        given, cached, written, output = (
-            value if isinstance(value := usage.get(name), int) else 0 for name in names
-        )
-        fresh = max(0, given - cached - written)
-        self.replies[reply] = Usage(reply, model, fresh, written, cached, output, at)
-        self._flush(reply)
 
     def _finish(self, id: str, payload: dict[str, Any], at: datetime) -> None:
         """End the turn, showing any failure as an agent message."""
@@ -377,7 +381,8 @@ class CodexSession:
         screen = await client.read()
         lines = lines_of(screen)
         draft = composer_text(screen, lines, expected)
-        self._screen_state(lines, ready=draft is not None)
+        if not (self.trust is not None and self.starting and WORKSPACE.shown(lines)):
+            self._screen_state(lines, ready=draft is not None)
         if expected == MODEL_COMMAND and draft == expected:
             self.model_choice.before_enter(screen)
         if expected is not None and draft and draft != expected and "\n" in draft:

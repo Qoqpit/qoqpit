@@ -36,9 +36,7 @@ TEXT = runpy.run_path(str(Path(__file__).with_name("text.py")))
 person_text: Callable[[str], str] = TEXT["person_text"]
 question_on: Callable[[bytes], WaitingFor | None] = TEXT["question_on"]
 box_text: Callable[[bytes], str | None] = TEXT["box_text"]
-WORKSPACE_TRUST = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))[
-    "WorkspaceTrust"
-]
+WORKSPACE = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))["DIALOG"]
 composer: Callable[[api.Attachment, str | None], Awaitable[str | None]] = TEXT["composer"]
 MOVES: tuple[str, ...] = TEXT["MOVES"]
 followed: Callable[[bytes], bytes] = TEXT["followed"]
@@ -151,7 +149,7 @@ class ClaudeSession:
         self.screen: WaitingFor | None = None
         self.screen_reason: str | None = None
         self.starting = running.trust_workspace
-        self.trust = WORKSPACE_TRUST(running, place, TEXT["plain_lines"]) if self.starting else None
+        self.trust = api.WorkspaceTrust(running, place, WORKSPACE) if self.starting else None
         self.started: datetime | None = None
         self.asking = self.prompted = self.ended = self.finished = False
         self.reported = datetime.min.replace(tzinfo=UTC)

@@ -9,6 +9,7 @@ QOQPIT = Path(__file__).resolve().parents[1] / "src" / "qoqpit"
 PLUGINS = QOQPIT / "plugins"
 INLINE = (
     PLUGINS / "codex" / "find.py",
+    PLUGINS / "codex" / "workspace_scope.py",
     PLUGINS / "claude-code" / "usage_source.py",
     PLUGINS / "claude-code" / "workspace_scope.py",
     QOQPIT / "remote" / "native_files.py",

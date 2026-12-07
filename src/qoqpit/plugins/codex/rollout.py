@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from qoqpit.plugin_api import FileBoundary, Place
+from qoqpit.plugin_api import FileBoundary, Place, Usage
 
 FIND = Path(__file__).with_name("find.py").read_text()
 TOOLS = {"function_call": "arguments", "custom_tool_call": "input", "local_shell_call": "action"}
@@ -60,3 +60,15 @@ def tool_input(kind: str, payload: dict[str, Any]) -> str:
 def output_of(output: object) -> str:
     output = output.get("content") if isinstance(output, dict) else output
     return output if isinstance(output, str) else words(output)
+
+
+def usage_of(payload: dict[str, Any], at: datetime) -> Usage | None:
+    reply, model, usage = payload.get("response_id"), payload.get("model"), payload.get("usage")
+    if not (isinstance(reply, str) and isinstance(model, str) and isinstance(usage, dict)):
+        return None
+    names = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens")
+    given, cached, written, output = (
+        value if isinstance(value := usage.get(name), int) else 0 for name in names
+    )
+    fresh = max(0, given - cached - written)
+    return Usage(reply, model, fresh, written, cached, output, at)

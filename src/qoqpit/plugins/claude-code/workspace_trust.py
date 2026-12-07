@@ -1,13 +1,8 @@
-"""Answer the ordinary native workspace dialog once, during a consented launch."""
+"""Claude Code's ordinary native workspace dialog, which a consented launch answers once."""
 
-import json
-from collections.abc import Callable
-from contextlib import nullcontext, suppress
 from pathlib import Path
 
-import anyio
-
-from qoqpit.plugin_api import Attachment, JoinedScreen, Place, PlaceError, Running
+from qoqpit.plugin_api import WorkspaceDialog
 
 SCOPE = Path(__file__).with_name("workspace_scope.py").read_text(encoding="utf-8")
 REVIEW = "Review workspace trust in the Claude Code terminal."
@@ -29,18 +24,6 @@ PLAIN_DIALOG = (
 )
 
 
-async def scope(place: Place, pid: int, folder: str) -> tuple[str, str]:
-    try:
-        result = await place.run(["python3", "-I", "-c", SCOPE, str(pid), folder], 2)
-        if result.exit_code == 0 and not result.timed_out:
-            folder, kind = json.loads(result.stdout)
-            if isinstance(folder, str) and kind in ("ordinary", "scope", "project"):
-                return folder, kind
-    except (PlaceError, OSError, ValueError, TypeError):
-        pass
-    return "", "unknown"
-
-
 def selection(lines: list[str], folder: str) -> bool | None:
     """Only recognize the complete native dialog that contains the verified path."""
     match lines:
@@ -60,61 +43,4 @@ def workspace_dialog(lines: list[str]) -> bool:
     return False
 
 
-class WorkspaceTrust:
-    def __init__(self, running: Running, place: Place, plain: Callable[[bytes], list[str]]) -> None:
-        self.place = place
-        self.folder = running.launch.folder
-        self.order = running.terminal_input
-        self.plain = plain
-        self.moved = False
-        self.done = False
-
-    async def look(self, terminal: str, pid: int, startup: Callable[[], bool]) -> str | None:
-        """Read the terminal and answer the dialog; the reason it is left to the person, if so."""
-        reason = None
-        with anyio.move_on_after(4), suppress(PlaceError, OSError):
-            async with self.place.attach(terminal) as attachment:
-                reason = await self.consider(attachment, pid, startup)
-        return reason
-
-    async def consider(
-        self, client: Attachment, pid: int | None, startup: Callable[[], bool]
-    ) -> str | None:
-        if self.done:
-            return None
-        async with self.order.lock if self.order else nullcontext():
-            return await self._consider(client, pid, startup)
-
-    async def _consider(
-        self,
-        client: Attachment,
-        pid: int | None,
-        startup: Callable[[], bool],
-    ) -> str | None:
-        with anyio.move_on_after(3):
-            lines = await self._lines(client)
-            if not workspace_dialog(lines):
-                return None
-            if pid is None:
-                return REASONS["unknown"]
-            folder, kind = await scope(self.place, pid, self.folder)
-            if kind != "ordinary":
-                return REASONS[kind]
-            verified = await self._lines(client)
-            selected = selection(verified, folder) if verified == lines else None
-            if selected is None or not startup() or (self.order and self.order.interacted):
-                return REASONS["unknown"]
-            if selected and self.moved:
-                self.done = True
-                await client.send(b"\r")
-            elif not selected and not self.moved:
-                self.moved = True
-                await client.send(b"\x1b[B")
-            return REVIEW
-        return REASONS["unknown"]
-
-    async def _lines(self, client: Attachment) -> list[str]:
-        raw = (
-            await client.read_joined() if isinstance(client, JoinedScreen) else await client.read()
-        )
-        return self.plain(raw)
+DIALOG = WorkspaceDialog(workspace_dialog, selection, SCOPE, REASONS, REVIEW, move=b"\x1b[B")
