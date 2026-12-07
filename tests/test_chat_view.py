@@ -191,7 +191,8 @@ def test_a_command_rejection_replaces_its_waiting_row_and_survives_reload(page: 
         const following = event('p', { text: 'next message', sender, waiting: true });
         const taken = event('m', { text: '/missing', sender, result: warning, error: true });
         t.chat.show(session('a'));
-        await t.reply(t.pending('kernel.sessions.chat')[0], { ...EMPTY, waiting: [waiting, following] });
+        const first = { ...EMPTY, waiting: [waiting, following] };
+        await t.reply(t.pending('kernel.sessions.chat')[0], first);
         await t.change({ session: 'a', event: taken, replaces: waiting.id });
         const rendered = () => ({
           shown: t.shown(),
@@ -202,7 +203,8 @@ def test_a_command_rejection_replaces_its_waiting_row_and_survives_reload(page: 
         t.chat.show(session('b'));
         await t.reply(t.pending('kernel.sessions.chat')[1], EMPTY);
         t.chat.show(session('a'));
-        await t.reply(t.pending('kernel.sessions.chat')[2], { ...EMPTY, events: [taken], waiting: [following] });
+        const reloaded = { ...EMPTY, events: [taken], waiting: [following] };
+        await t.reply(t.pending('kernel.sessions.chat')[2], reloaded);
         return [beforeReload, rendered()];
         """,
     )
