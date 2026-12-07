@@ -5,7 +5,7 @@ import hashlib
 import json
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -66,6 +66,12 @@ def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Machine
         yield Machine(home, tmp_path / "data", work)
 
 
+@pytest.fixture
+async def place(machine: Machine) -> AsyncIterator[Place]:
+    async with kernel_place(machine.data) as local:
+        yield local
+
+
 async def started(harness: Harness, place: Place, request: LaunchRequest) -> Running:
     launch = await harness.launch(request, place)
     await place.start(launch.terminal(request.session))
@@ -74,9 +80,10 @@ async def started(harness: Harness, place: Place, request: LaunchRequest) -> Run
 
 async def test_a_session_runs_answers_and_is_followed_again_leaving_the_settings(
     machine: Machine,
+    place: Place,
 ) -> None:
     before = machine.digest()
-    harness, place = claude_code(start=10), await kernel_place(machine.data)
+    harness = claude_code(start=10)
     running = await started(harness, place, LaunchRequest("s1", str(machine.work)))
 
     async with harness.open(running, place) as session:
@@ -264,11 +271,12 @@ async def test_subagent_usage_reaches_the_parent_only_as_counts_and_survives_reo
 
 async def test_an_untrusted_folder_waits_for_the_person_and_nothing_answers_it(
     machine: Machine,
+    place: Place,
 ) -> None:
     before = machine.digest()
     new = machine.work.parent / "new"
     new.mkdir()
-    harness, place = claude_code(start=0.5), await kernel_place(machine.data)
+    harness = claude_code(start=0.5)
     running = await started(harness, place, LaunchRequest("s2", str(new)))
 
     async with harness.open(running, place) as session:

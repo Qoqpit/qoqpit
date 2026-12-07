@@ -23,7 +23,7 @@ from tests.claude_stand_in import DRAFT_FIXTURE
 from tests.codex_stand_in import PASTE
 from tests.messages import listed, reached
 from tests.test_codex_local import call, chat, state
-from tests.test_waiting_broker import screen_contains, start, wait_for_uncertainty
+from tests.test_waiting_broker import codex_prompt, screen_contains, start, wait_for_uncertainty
 from tests.test_waiting_drafts import OCCUPIED, LostPaste, terminal_client, waiting_reason
 from tests.test_waiting_removal import Machine, machine
 
@@ -253,14 +253,14 @@ async def test_resume_waits_until_it_can_check_the_previous_rollout(
         assert (offered["id"], offered["state"], offered["offers"]) == (message_id, "offered", 1)
         if not recorded:
             draft = b"My private draft"
+            await codex_prompt(host.place, terminal)
             await terminal_client(host, terminal, PASTE[0] + draft + PASTE[1])
             with anyio.fail_after(5):
                 await screen_contains(host.place, terminal, draft.decode(), expected=True)
         key_count = len(loss.keys)
         rollout.available.set()
         if not recorded:
-            [retrying] = await reached(kernel, id, "offered", 2)
-            assert retrying["id"] == message_id
+            assert [item["id"] for item in await reached(kernel, id, "offered", 2)] == [message_id]
             await waiting_reason(host, id, OCCUPIED)
             assert len(loss.keys) == key_count
             await terminal_client(host, terminal, b"\x15")

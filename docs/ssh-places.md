@@ -23,7 +23,8 @@ password, private key or separately saved host key.
 
 The far computer needs a Linux user account with shell access, Python 3.11
 or later, tmux in its PATH and the `C.UTF-8` locale. Install the harness there
-before starting a session. The place reports missing prerequisites. Qoqpit
+before starting a session. The worker adds `~/.local/bin` to the front of its
+PATH for commands and harness launches. The place reports missing prerequisites. Qoqpit
 sends the launch's instructions and hooks, with separate storage and a tmux
 socket under `~/.local/share/qoqpit/ssh/`. Agent messaging is local.
 

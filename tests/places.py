@@ -2,12 +2,9 @@
 
 import shutil
 import subprocess
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
-from typing import Any
-
-import anyio
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.places import PLACES, Place
@@ -17,16 +14,12 @@ def socket_of(data: Path) -> Path:
     return data / "plugin-data" / "local-place" / "tmux.sock"
 
 
-async def kernel_place(data: Path | None) -> Any:
+@asynccontextmanager
+async def kernel_place(data: Path | None) -> AsyncIterator[Place]:
     """The local place of a newly started kernel."""
     kernel = Kernel(data)
-    await kernel.start()
-    place: Place = kernel.contributions.of(PLACES)["local"].implementation
-    return place
-
-
-def local_place(data: Path) -> Any:
-    return anyio.run(kernel_place, data)
+    async with kernel.running():
+        yield kernel.contributions.of(PLACES)["local"].implementation
 
 
 @contextmanager

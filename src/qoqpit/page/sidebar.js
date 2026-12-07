@@ -296,13 +296,15 @@ export class Sidebar {
   }
 
   async createSession(dialog, form) {
-    if (this.submissions.active(START)) return;
+    const pending = this.submissions.pending(START);
+    if (this.creating || this.submissions.active(START) ||
+        (pending === null && !form.elements.place.value)) return;
     clearTimeout(this.workspaceTimer);
     const opening = this.opening;
-    const pending = this.submissions.pending(START);
     const values = pending === null ? Object.fromEntries(new FormData(form)) : null;
     const current = this.preparation.watch('start', dialog, (pending ?? values).place);
     showError(form, null);
+    this.creating = true;
     try {
       await this.submit(dialog, form, async () => {
         if (values !== null && !this.workspaceChosen) {
@@ -312,6 +314,7 @@ export class Sidebar {
         return this.submissions.run(START, START, values === null ? null : newSession(values));
       }, (session) => { if (session) this.choose(session.id); });
     } finally {
+      this.creating = false;
       this.preparation.done('start', current);
       this.drawCreating(form);
     }
@@ -346,6 +349,7 @@ export class Sidebar {
     const choices = placeChoices(this.places);
     fill(select, choices);
     if (choices.some((choice) => choice.value === current && !choice.disabled)) select.value = current;
+    this.drawCreating(form);
     if (select.value !== current) this.loadModels(form);
     this.loadWorkspace(dialog, form);
   }
@@ -387,7 +391,8 @@ export class Sidebar {
     for (const field of form.querySelectorAll('input, select')) field.disabled = pending;
     const button = form.querySelector('[type="submit"]');
     button.textContent = pending ? 'Retry start' : 'Start';
-    button.disabled = this.submissions.active(START);
+    button.disabled = this.creating || this.submissions.active(START) ||
+      (!pending && !form.elements.place.value);
     form.querySelector('.dismiss-retry').hidden = !this.submissions.uncertain(START);
   }
 

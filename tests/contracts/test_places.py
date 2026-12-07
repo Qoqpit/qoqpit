@@ -9,7 +9,7 @@ from qoqpit.kernel.place_lifecycle import MachineDescription
 from qoqpit.kernel.places import Place
 from qoqpit.testing.places import FakeFiles, FakePlace, PlaceContract, PlaceFiles
 from tests.ona_place import configured
-from tests.places import LocalFiles, local_place, own_tmux
+from tests.places import LocalFiles, kernel_place, own_tmux
 from tests.ssh_place import Computer, computer, connected
 
 
@@ -29,9 +29,10 @@ class TestFakePlace(PlaceContract):
 
 class TestLocalPlace(PlaceContract):
     @pytest.fixture
-    def place(self, tmp_path: Path) -> Iterator[Place]:
+    async def place(self, tmp_path: Path) -> AsyncIterator[Place]:
         with own_tmux(tmp_path / "data"):
-            yield local_place(tmp_path / "data")
+            async with kernel_place(tmp_path / "data") as place:
+                yield place
 
     @pytest.fixture
     def files(self, tmp_path: Path) -> PlaceFiles:

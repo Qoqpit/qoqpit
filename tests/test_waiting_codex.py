@@ -13,6 +13,7 @@ from qoqpit.kernel.places import PLACES, InputUncertainError
 from qoqpit.kernel.tmux import TmuxAttachment
 from tests.test_codex_local import FIND_TIMEOUT, Machine, call, chat, machine, state
 from tests.test_codex_local import pytestmark as codex_marks
+from tests.test_waiting_broker import codex_prompt
 
 pytestmark = codex_marks
 codex_machine = machine
@@ -208,6 +209,8 @@ async def test_a_confirmed_enter_cannot_be_removed_while_the_transcript_is_delay
             folder=str(codex_machine.work),
         )
         id, terminal = session["id"], session["terminal"]
+        place = kernel.contributions.of(PLACES)["local"].implementation
+        await codex_prompt(place, terminal)
         sent = await call(kernel, "kernel.sessions.send", id=id, text=text)
         assert sent["delivery"] == "delivered"
         waiting = await call(kernel, "kernel.sessions.chat", id=id)

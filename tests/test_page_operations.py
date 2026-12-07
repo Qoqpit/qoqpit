@@ -20,6 +20,53 @@ SEND = "kernel.sessions.send"
 TEXT = "Check the synthetic draft"
 
 
+def test_start_waits_for_places_on_a_cold_page(browser: Browser, tmp_path: Path) -> None:
+    held: list[tuple[WebSocketRoute, str | bytes]] = []
+    release = False
+
+    def route(socket: WebSocketRoute) -> None:
+        kernel = socket.connect_to_server()
+        reading: set[int] = set()
+
+        def request(message: str | bytes) -> None:
+            call = json.loads(message)
+            if call["method"] == "kernel.terminals.list":
+                reading.add(call["id"])
+            kernel.send(message)
+
+        def reply(message: str | bytes) -> None:
+            if not release and json.loads(message).get("id") in reading:
+                held.append((socket, message))
+            else:
+                socket.send(message)
+
+        socket.on_message(request)
+        kernel.on_message(reply)
+
+    with served(tmp_path / "data", free_port(), FakeHarness()) as kernel:
+        context = browser.new_context()
+        context.route_web_socket("**/api/v1/ws", route)
+        opened = Opened(context, kernel.address)
+        try:
+            opened.page.locator("#new-session").click()
+            dialog = opened.page.get_by_role("dialog", name="New session")
+            start = dialog.get_by_role("button", name="Start", exact=True)
+            expect(dialog.get_by_label("Place")).to_have_value("")
+            expect(start).to_be_disabled()
+            dialog.get_by_role("textbox", name="Folder").fill(str(tmp_path))
+            dialog.get_by_label("Harness").select_option("fake")
+            dialog.get_by_role("checkbox", name="Run in PRoot").check()
+            expect(dialog.get_by_label("Place")).to_have_attribute("aria-busy", "true")
+            release = True
+            for socket, answer in held:
+                socket.send(answer)
+            expect(start).to_be_enabled()
+            start.click()
+            expect(dialog.get_by_role("alert")).to_contain_text("cannot use PRoot")
+        finally:
+            opened.close()
+
+
 @dataclass
 class LostReplies:
     requests: dict[str, list[dict[str, Any]]] = field(default_factory=lambda: {START: [], SEND: []})

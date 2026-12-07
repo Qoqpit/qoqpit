@@ -8,10 +8,8 @@ import subprocess
 import sys
 import time
 from contextlib import _AsyncGeneratorContextManager
-from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any, TextIO
+from typing import Any
 
 import anyio
 import pytest
@@ -22,10 +20,8 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES, Capabilities, Running
 from qoqpit.kernel.model_sources import MODEL_SOURCES, ModelSource
 from qoqpit.kernel.places import (
-    PLACES,
     Place,
     TerminalExistsError,
-    TerminalNotFoundError,
     TerminalSpec,
 )
 from qoqpit.kernel.session_records import SESSIONS_FILE
@@ -38,7 +34,7 @@ from tests.model_sources import (
     configure_endpoint,
     silent_endpoint,
 )
-from tests.places import own_tmux, socket_of
+from tests.places import kernel_place, own_tmux, socket_of
 from tests.sessions import CHANGED, listed, received, refusal
 
 pytestmark = pytest.mark.anyio
@@ -185,91 +181,15 @@ async def test_a_start_that_fails_after_its_terminal_leaves_no_key_and_a_retry_w
     assert KEY not in caplog.text + json.dumps(failed.data)
 
 
-def local_place(kernel: Kernel) -> Place:
-    place: Place = kernel.contributions.of(PLACES)["local"].implementation
-    return place
-
-
-def pending(data: Path) -> list[Path]:
-    """The files of secrets that wait for a terminal's command."""
-    return sorted((socket_of(data).parent / "secrets").glob("*"))
-
-
-async def test_the_local_place_removes_secrets_its_command_never_took(tmp_path: Path) -> None:
+async def test_a_refused_private_launch_keeps_the_existing_local_terminal(tmp_path: Path) -> None:
     data = tmp_path / "data"
     with own_tmux(data):
-        kernel = Kernel(data)
-        await kernel.start()
-        place = local_place(kernel)
-        await place.start(TerminalSpec("taken", ["sh", "-c", "exec cat"]))
-        with pytest.raises(TerminalExistsError):
-            await place.start(TerminalSpec("taken", ["cat"], secrets={"QOQPIT_TEST_KEY": KEY}))
-        after_refusal = in_any_file(data, KEY)
-        hand_over = sys.modules[type(place).__module__]._hand_over  # noqa: SLF001 - the file a start writes
-        await anyio.to_thread.run_sync(
-            hand_over, socket_of(data).parent, "taken", {"QOQPIT_TEST_KEY": KEY}
-        )
-        await place.end("taken")
-
-    assert (after_refusal, in_any_file(data, KEY)) == (False, False)
-
-
-async def test_two_terminals_whose_names_begin_alike_keep_their_own_secrets(
-    tmp_path: Path,
-) -> None:
-    data, work = tmp_path / "data", tmp_path / "work"
-    work.mkdir()
-    other = "synthetic-other-key-9876543210"
-    writes = 'printf "%s\\n%s\\n%s\\n" "$QOQPIT_TEST_KEY" - - > received; exec cat'
-    with own_tmux(data):
-        kernel = Kernel(data)
-        await kernel.start()
-        place = local_place(kernel)
-        spec = TerminalSpec("task", ["sh", "-c", writes], str(work))
-        await place.start(replace(spec, secrets={"QOQPIT_TEST_KEY": KEY}))
-        got = await anyio.to_thread.run_sync(received_by, work / "received")
-        hand_over = sys.modules[type(place).__module__]._hand_over  # noqa: SLF001 - the file a start writes
-        waiting = await anyio.to_thread.run_sync(
-            hand_over, socket_of(data).parent, "task-2", {"QOQPIT_TEST_KEY": other}
-        )
-        await place.end("task")
-        kept_after_the_other_end = waiting.is_file()
-        with pytest.raises(TerminalNotFoundError):
-            await place.end("task-2")
-
-    assert (got[0] == KEY, kept_after_the_other_end, waiting.exists()) == (True, True, False)
-
-
-async def test_a_start_that_fails_to_write_or_run_leaves_no_secrets(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    data = tmp_path / "data"
-
-    def half_written(secrets: dict[str, str], file: TextIO) -> None:
-        file.write(json.dumps(secrets)[:12])
-        raise OSError("no space left on the device")
-
-    async def no_tmux(*_arguments: str) -> str:
-        raise FileNotFoundError("tmux")
-
-    with own_tmux(data):
-        kernel = Kernel(data)
-        await kernel.start()
-        place = local_place(kernel)
-        module = sys.modules[type(place).__module__]
-        spec = TerminalSpec("task", ["cat"], secrets={"QOQPIT_TEST_KEY": KEY})
-        with monkeypatch.context() as patched:
-            patched.setattr(module, "json", SimpleNamespace(dump=half_written))
-            with pytest.raises(OSError, match="no space"):
-                await place.start(spec)
-        after_writing = pending(data)
-        with monkeypatch.context() as patched:
-            patched.setattr(place, "_tmux", no_tmux)
-            with pytest.raises(FileNotFoundError):
-                await place.start(spec)
-        after_running = pending(data)
-
-    assert (after_writing, after_running) == ([], [])
+        async with kernel_place(data) as place:
+            existing = await place.start(TerminalSpec("taken", ["cat"]))
+            with pytest.raises(TerminalExistsError):
+                await place.start(TerminalSpec("taken", ["cat"], secrets={"QOQPIT_TEST_KEY": KEY}))
+            assert await place.terminals() == [existing]
+            assert not in_any_file(data, KEY)
 
 
 async def endpoint_kernel(tmp_path: Path, address: str) -> tuple[Kernel, ModelSource]:

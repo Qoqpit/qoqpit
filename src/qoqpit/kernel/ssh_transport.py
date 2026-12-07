@@ -27,6 +27,12 @@ ERRORS = {
 
 
 class Transport:
+    connection = "the SSH connection"
+    computer = "the SSH computer"
+    worker = "the SSH worker"
+    wait_for_cancel = False
+    missing_program_error: type[PlaceError] = PlaceError
+
     @classmethod
     async def open(
         cls, command: Sequence[str], environment: Mapping[str, str] | None, *, private_errors: bool
@@ -53,7 +59,7 @@ class Transport:
         private_errors: bool,
     ) -> None:
         if process.stdin is None or process.stdout is None or process.stderr is None:
-            raise ValueError("the SSH worker needs three pipes")
+            raise ValueError("the place worker needs three pipes")
         self.process, self.stdin, self.stdout = process, process.stdin, process.stdout
         self.pipes = pipes
         self.stderr_tail = b""
@@ -85,7 +91,7 @@ class Transport:
             self.stdin.transport.abort()
 
     async def _read(self) -> None:
-        reason = "the SSH connection closed"
+        reason = f"{self.connection} closed"
         clock = asyncio.get_running_loop().time
         try:
             while line := await self.stdout.readline():
@@ -98,6 +104,12 @@ class Transport:
                 if (future := self.pending.pop(id, None)) is not None and not future.done():
                     if kind == "ok":
                         future.set_result(value)
+                    elif kind == "missing_program":
+                        future.set_exception(
+                            self.missing_program_error(
+                                f"{value} is not installed on {self.computer}"
+                            )
+                        )
                     else:
                         future.set_exception(ERRORS.get(kind, PlaceError)(value))
             await asyncio.sleep(
@@ -106,7 +118,7 @@ class Transport:
             if not self.private_errors:
                 reason = self.stderr_tail.decode(errors="replace").strip() or reason
         except (ValueError, TypeError) as error:
-            reason = f"invalid reply from the SSH computer: {error}"
+            reason = f"invalid reply from {self.computer}: {error}"
         finally:
             self._fail(reason)
 
@@ -123,16 +135,32 @@ class Transport:
             await self.stdin.drain()
             return await future
         except (BrokenPipeError, ConnectionResetError) as error:
-            self._fail("the SSH connection closed")
+            self._fail(f"{self.connection} closed")
             raise PlaceUnreachableError(self.failure) from error
         finally:
             if self.pending.pop(id, None) is not None:
                 future.cancel()
                 if not self.stdin.is_closing():
-                    self._send(id, "cancel", ())
+                    await self._cancel_request(id)
             elif not future.cancelled():
                 # The reader can finish the reply while drain fails or is cancelled.
                 future.exception()
+
+    async def _cancel_request(self, id: int) -> None:
+        if not self.wait_for_cancel:
+            self._send(id, "cancel", ())
+            return
+        # Local cancellation returns after the worker has reaped the command and closed its pipes.
+        receipt = next(self.ids)
+        completion = self.pending[receipt] = asyncio.get_running_loop().create_future()
+        self._send(id, "cancel", (receipt,))
+        with anyio.CancelScope(shield=True), suppress(PlaceUnreachableError):
+            while not completion.done():
+                try:
+                    await asyncio.shield(completion)
+                except asyncio.CancelledError:
+                    continue
+            completion.result()
 
     async def close(self) -> None:
         self.stdin.close()
@@ -159,7 +187,7 @@ class Transport:
             except PlaceUnreachableError:
                 return
             except (TimeoutError, PlaceError):
-                self._fail("the SSH worker did not answer a ping")
+                self._fail(f"{self.worker} did not answer a ping")
 
     async def wait_for_change(self, activity: asyncio.Event, limit: float | None) -> None:
         change = asyncio.create_task(activity.wait())

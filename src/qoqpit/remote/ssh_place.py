@@ -55,6 +55,7 @@ def environment() -> dict[str, str]:
     excluded = {"TMUX", "TMUX_PANE", "LC_ALL", "LC_CTYPE"}
     return {key: value for key, value in os.environ.items() if key not in excluded} | {
         "LANG": "C.UTF-8",
+        "PATH": f"{Path.home() / '.local/bin'}{os.pathsep}{os.environ.get('PATH', os.defpath)}",
     }
 
 
@@ -86,7 +87,7 @@ class Command(asyncio.subprocess.Process):
         self.transport, self.streams = transport, streams
 
 
-async def spawn_command(argv: Sequence[str], folder: Path, *, stdin: int, stderr: int) -> Command:
+async def spawn_command(argv: Sequence[str], folder: Path, *, attach: bool = False) -> Command:
     loop = asyncio.get_running_loop()
     streams = CommandStreams(CHUNK, loop)
     transport, _ = await loop.subprocess_exec(
@@ -94,9 +95,9 @@ async def spawn_command(argv: Sequence[str], folder: Path, *, stdin: int, stderr
         *argv,
         cwd=folder,
         env=environment(),
-        stdin=stdin,
+        stdin=asyncio.subprocess.PIPE if attach else asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
-        stderr=stderr,
+        stderr=asyncio.subprocess.DEVNULL if attach else asyncio.subprocess.PIPE,
         start_new_session=True,
     )
     return Command(transport, streams, loop)
@@ -146,11 +147,7 @@ async def start_command(spawn: Coroutine[object, object, Command]) -> Command:
 
 
 async def run(argv: Sequence[str], folder: Path, limit: float) -> tuple[int | None, str, str, bool]:
-    process = await start_command(
-        spawn_command(
-            argv, folder, stdin=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
-        )
-    )
+    process = await start_command(spawn_command(argv, folder))
     try:
         async with asyncio.timeout(limit):
             output, error = await process.communicate()
@@ -241,14 +238,13 @@ class Worker:
         return base64.b64decode(stdout).decode()
 
     async def start(self, spec: dict[str, Any]) -> int:
-        command, env = spec["command"], spec["environment"]
+        command = spec["command"]
+        env = {"PATH": environment()["PATH"], **spec["environment"]}
         if not (folder := self.workdir(spec["folder"])).is_dir():
             raise FileNotFoundError(str(folder))
-        executable = command[0]
-        if "/" in executable:
-            executable = str(folder / executable)
-        if shutil.which(executable, path=env.get("PATH")) is None:
-            raise WorkerError("place", f"{command[0]} is not installed on the SSH computer")
+        executable = str(folder / command[0]) if "/" in command[0] else command[0]
+        if shutil.which(executable, path=env["PATH"]) is None:
+            raise WorkerError("missing_program", command[0])
         payload = b64(json.dumps([command, env]).encode())
         launch = shlex.join([sys.executable, "-I", "-c", EXEC, payload])
         if secrets := spec.get("secrets"):
@@ -310,14 +306,8 @@ class Worker:
     async def attach(self, handle: str, name: str) -> None:
         if name not in {terminal[0] for terminal in await self.terminals()}:
             raise WorkerError("terminal", name)
-        self.clients[handle] = await start_command(
-            spawn_command(
-                [*TMUX, "-C", "attach-session", "-t", f"={name}"],
-                self.root,
-                stdin=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-        )
+        command = [*TMUX, "-C", "attach-session", "-t", f"={name}"]
+        self.clients[handle] = await start_command(spawn_command(command, self.root, attach=True))
 
     async def input(self, handle: str, data: str) -> None:
         client = self.client(handle)
@@ -387,6 +377,8 @@ class Worker:
                 start = stat.st_size if tail else (0 if reset else offset)
                 file.seek(max(0, start - 64))
                 prefix = file.read(min(start, 64))
+                if tail:
+                    return identity, start, b64(prefix), reset, ""
                 data = file.read(CHUNK)
                 return identity, file.tell(), b64((prefix + data)[-64:]), reset, b64(data)
         except FileNotFoundError:
@@ -470,6 +462,8 @@ class Channel:
             if operation == "cancel":
                 if (task := self.tasks.get(id)) is not None:
                     task.cancel()
+                if args:
+                    group.create_task(self.acknowledge_cancel(args[0], task))
             else:
                 task = group.create_task(self.answer(id, operation, args))
                 self.tasks[id] = task
@@ -477,6 +471,11 @@ class Channel:
 
     def finished(self, id: int, _task: asyncio.Task[None]) -> None:
         self.tasks.pop(id, None)
+
+    async def acknowledge_cancel(self, id: int, task: asyncio.Task[None] | None) -> None:
+        if task is not None:
+            await asyncio.wait((task,))
+        await self.send(id, "ok", None)
 
 
 async def main() -> None:

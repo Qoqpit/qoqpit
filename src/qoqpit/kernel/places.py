@@ -37,6 +37,10 @@ class TerminalNotFoundError(PlaceError):
     pass
 
 
+class TerminalProgramMissingError(PlaceError):
+    """The place confirmed that the program was missing before creating a terminal."""
+
+
 class InputUncertainError(OSError):
     """Some input may have reached the terminal before confirmation was lost."""
 

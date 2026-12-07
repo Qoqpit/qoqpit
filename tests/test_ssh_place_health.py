@@ -6,7 +6,7 @@ import os
 import signal
 import sys
 from collections.abc import AsyncGenerator, Iterator
-from contextlib import aclosing, suppress
+from contextlib import AsyncExitStack, aclosing, suppress
 from pathlib import Path
 
 import pytest
@@ -14,13 +14,17 @@ import pytest
 from qoqpit.kernel import ssh_place
 from qoqpit.kernel.api.events import Connection
 from qoqpit.kernel.api.rpc import answer
-from qoqpit.kernel.api.table import INPUT_UNCERTAIN, Caller, RpcError
+from qoqpit.kernel.api.table import INPUT_UNCERTAIN, REFUSED, Caller, RpcError
 from qoqpit.kernel.core import Kernel
-from qoqpit.kernel.places import PLACES, PlaceState, PlaceUnreachableError
+from qoqpit.kernel.harnesses import HARNESSES
+from qoqpit.kernel.places import PLACES, PlaceState, PlaceUnreachableError, TerminalSpec
 from qoqpit.kernel.ssh_place import CONNECT, SshEndpoint, SshPlace
 from qoqpit.kernel.ssh_transport import Transport
+from qoqpit.testing.fake_harness import FakeHarness
+from qoqpit.testing.places import read_until
 from tests.ona_place import NEW, PROVIDER, configured
-from tests.ssh_place import Computer, computer, connected
+from tests.sessions import IN_A_TERMINAL, listed, refusal
+from tests.ssh_place import Computer, computer, connected, script
 from tests.test_terminals import outputs, texts
 
 pytestmark = pytest.mark.anyio
@@ -118,6 +122,53 @@ async def test_lost_worker_replies_fail_pending_requests_even_while_following(
 def remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Computer]:
     with computer(tmp_path, monkeypatch) as machine:
         yield machine
+
+
+async def test_a_harness_installed_in_local_bin_starts_over_ssh(
+    remote: Computer, tmp_path: Path
+) -> None:
+    bin_folder = remote.home / ".local" / "bin"
+    bin_folder.mkdir(parents=True)
+    script(bin_folder / "qoqpit-test-harness", "printf 'ready from local bin\\n'\nexec cat")
+    async with connected(tmp_path / "kernel", remote) as (_, place):
+        await place.start(TerminalSpec("harness", ["qoqpit-test-harness"]))
+        async with place.attach("harness") as attachment:
+            await read_until(attachment, "ready from local bin")
+
+
+@pytest.mark.parametrize("kind", ["ssh", "ona"])
+async def test_a_missing_remote_program_keeps_the_existing_start_refusal(
+    tmp_path: Path, remote: Computer, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    async with AsyncExitStack() as stack:
+        if kind == "ona":
+            ona = await stack.enter_async_context(configured(tmp_path / "ona", remote, monkeypatch))
+            kernel = ona.kernel
+            await kernel.call("kernel.places.create", {"provider": PROVIDER, "name": "Disposable"})
+            ona.change(visible=True, phase="RUNNING")
+            await ona.refresh()
+            place = ona.place()
+        else:
+            kernel, place = await stack.enter_async_context(connected(tmp_path / "kernel", remote))
+        harness = FakeHarness(capabilities=IN_A_TERMINAL)
+        harness.program = ["missing-harness"]
+        kernel.contributions.add(HARNESSES, "test", harness)
+        params = {
+            "harness": "fake",
+            "place": place.id,
+            "folder": ".",
+            "operationKey": "remote-start",
+        }
+        method = "kernel.sessions.create"
+        failed = await refusal(kernel, method, params)
+        assert failed.code == REFUSED
+        reason = "missing-harness is not installed on the SSH computer"
+        assert failed.data["reason"] == f"the result of starting the session is uncertain: {reason}"
+        (session,) = await listed(kernel)
+        assert (session["id"], session["state"]) == (failed.data["id"], "unknown")
+        repeated = await refusal(kernel, method, params)
+        assert (repeated.data["id"], repeated.data["operation"]) == (session["id"], "uncertain")
+        assert await place.terminals() == []
 
 
 async def test_ona_passes_ssh_keepalives_and_allows_a_longer_handshake(

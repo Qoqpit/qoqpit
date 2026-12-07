@@ -124,3 +124,8 @@ async def screen_contains(place: Place, terminal: str, text: str, *, expected: b
         if (text.encode() in screen) is expected:
             return
         await anyio.sleep(0.01)
+
+
+async def codex_prompt(place: Place, terminal: str) -> None:
+    with anyio.fail_after(5):
+        await screen_contains(place, terminal, "Ask Codex to do anything", expected=True)

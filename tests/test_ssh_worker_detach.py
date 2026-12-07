@@ -21,8 +21,7 @@ async def test_detach_reaps_a_client_that_does_not_read_stdin(
     client = await spawn_command(
         [sys.executable, "-I", "-c", "import time; time.sleep(20)"],
         tmp_path,
-        stdin=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
+        attach=True,
     )
     worker.clients["held"] = client
     detach = asyncio.create_task(worker.detach("held"))
@@ -38,6 +37,12 @@ async def test_detach_reaps_a_client_that_does_not_read_stdin(
             else:
                 await detach
         assert client.returncode == -signal.SIGKILL
+        assert client.stdin is not None
+        assert client.stdin.is_closing()
+        assert client.stdout is not None
+        assert client.stdout.at_eof()
+        assert client.streams.reaped.is_set()
+        assert client.streams.closed.is_set()
         assert worker.clients == {}
     finally:
         if not detach.done():

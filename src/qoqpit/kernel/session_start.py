@@ -7,6 +7,7 @@ import anyio
 
 from qoqpit.kernel import session_records, worktrees
 from qoqpit.kernel.harnesses import HarnessError
+from qoqpit.kernel.places import TerminalProgramMissingError
 from qoqpit.kernel.session_end import discard, start_refusal
 from qoqpit.kernel.session_isolation import require_proot
 from qoqpit.kernel.session_kinds import KindSnapshot
@@ -91,7 +92,9 @@ async def start(
         if record.start_operation is not None:
             await finish(sessions, record, message)
     except (Exception, anyio.get_cancelled_exc_class()) as error:
-        if record.start_operation is not None:
+        if record.start_operation is not None and not isinstance(
+            error, TerminalProgramMissingError
+        ):
             reason = scrub(f"the result of starting the session is uncertain: {error}", needs)
             sessions.reasons[record.id] = (reason, now())
             sessions.starting.discard(record.id)

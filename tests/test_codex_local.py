@@ -15,8 +15,9 @@ import pytest
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES, Harness, LaunchRequest, Running
-from qoqpit.kernel.places import PLACES, Attachment, Place, TerminalInfo
+from qoqpit.kernel.places import PLACES, Attachment, Place
 from qoqpit.testing.harness_events import offer, take, to_the_end, until
+from qoqpit.testing.places import read_until
 from tests.chats import changes, subscribed
 from tests.codex import PLUGIN, codex, stand_in
 from tests.places import kernel_place, own_tmux
@@ -64,6 +65,12 @@ def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Machine
         yield Machine(home, tmp_path / "data", work)
 
 
+@pytest.fixture
+async def place(machine: Machine) -> AsyncIterator[Place]:
+    async with kernel_place(machine.data) as local:
+        yield local
+
+
 async def started(harness: Harness, place: Place, request: LaunchRequest) -> Running:
     launch = await harness.launch(request, place)
     await place.start(launch.terminal(request.session))
@@ -71,11 +78,11 @@ async def started(harness: Harness, place: Place, request: LaunchRequest) -> Run
 
 
 async def test_a_session_runs_answers_and_is_followed_again_leaving_the_defaults(
-    machine: Machine, monkeypatch: pytest.MonkeyPatch
+    machine: Machine, place: Place, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     before = machine.digest()
     harness = codex(start=10, check=0.1, find=FIND_TIMEOUT)
-    place: Place = await kernel_place(machine.data)
+
     running = await started(harness, place, LaunchRequest("s1", str(machine.work)))
 
     async with harness.open(running, place) as session:
@@ -121,17 +128,19 @@ async def test_a_session_runs_answers_and_is_followed_again_leaving_the_defaults
 
 
 async def test_a_timed_out_read_does_not_type_a_message_until_the_screen_can_be_read(
-    machine: Machine, monkeypatch: pytest.MonkeyPatch
+    machine: Machine, place: Place, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     harness = codex(start=10, check=0.1, find=FIND_TIMEOUT)
-    place: Place = await kernel_place(machine.data)
+
     running = await started(harness, place, LaunchRequest("s1", str(machine.work)))
-    terminals = place.terminals
+    attach = place.attach
     readable = anyio.Event()
 
-    async def slow_terminals() -> list[TerminalInfo]:
+    @asynccontextmanager
+    async def slow_attach(name: str) -> AsyncIterator[Attachment]:
         await readable.wait()
-        return await terminals()
+        async with attach(name) as terminal:
+            yield terminal
 
     async with harness.open(running, place) as session:
         assert await session.send("Hello") == "delivered"
@@ -139,7 +148,7 @@ async def test_a_timed_out_read_does_not_type_a_message_until_the_screen_can_be_
         await until(session, "idle")
 
         text = "one\ntwo"
-        monkeypatch.setattr(place, "terminals", slow_terminals)
+        monkeypatch.setattr(place, "attach", slow_attach)
         assert await offer(session, text) is None
 
         readable.set()
@@ -157,10 +166,10 @@ async def test_a_timed_out_read_does_not_type_a_message_until_the_screen_can_be_
 
 
 async def test_a_resumed_process_does_not_keep_the_turn_that_was_cut_short(
-    machine: Machine, monkeypatch: pytest.MonkeyPatch
+    machine: Machine, place: Place, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("QOQPIT_FIXTURE_OPEN_ON_RESUME", "1")
-    harness, place = codex(check=0.1, find=FIND_TIMEOUT), await kernel_place(machine.data)
+    harness = codex(check=0.1, find=FIND_TIMEOUT)
     running = await started(harness, place, LaunchRequest("s1", str(machine.work)))
     async with harness.open(running, place) as session:
         assert await session.send("work on the report") == "delivered"
@@ -181,7 +190,7 @@ async def test_a_resumed_process_does_not_keep_the_turn_that_was_cut_short(
 
 @pytest.mark.parametrize("question", ["trust", "sign-in"])
 async def test_a_start_up_question_waits_for_the_person_and_nothing_answers_it(
-    machine: Machine, question: str
+    machine: Machine, place: Place, question: str
 ) -> None:
     before = machine.digest()
     folder = machine.work
@@ -190,7 +199,7 @@ async def test_a_start_up_question_waits_for_the_person_and_nothing_answers_it(
         (folder / ".git").mkdir(parents=True)
     else:
         (machine.home / ".codex" / "auth.json").unlink()
-    harness, place = codex(start=1, check=0.1), await kernel_place(machine.data)
+    harness = codex(start=1, check=0.1)
     running = await started(harness, place, LaunchRequest("s2", str(folder)))
 
     async with harness.open(running, place) as session:
@@ -206,8 +215,9 @@ async def test_a_start_up_question_waits_for_the_person_and_nothing_answers_it(
 
 async def test_a_model_the_account_does_not_offer_waits_with_the_reason(
     machine: Machine,
+    place: Place,
 ) -> None:
-    harness, place = codex(check=0.1, find=FIND_TIMEOUT), await kernel_place(machine.data)
+    harness = codex(check=0.1, find=FIND_TIMEOUT)
     running = await started(harness, place, LaunchRequest("s3", str(machine.work), "model-luna"))
 
     async with harness.open(running, place) as session:
@@ -321,6 +331,9 @@ async def test_a_recorded_codex_turn_clears_its_waiting_message_after_one_enter(
             folder=str(machine.work),
         )
         id = session["id"]
+        place = kernel.contributions.of(PLACES)["local"].implementation
+        async with place.attach(session["terminal"]) as terminal:
+            await read_until(terminal, "Ask Codex to do anything")
         connection = subscribed(kernel)
         sent = await call(kernel, "kernel.sessions.send", id=id, text=text)
         assert await chat(kernel, id, 2, messages_only=True) == [

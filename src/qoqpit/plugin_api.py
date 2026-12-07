@@ -49,6 +49,7 @@ from qoqpit.kernel.input_confirmation import (
     file_boundary,
     terminal_snapshot,
 )
+from qoqpit.kernel.local_worker import LocalWorkerPlace
 from qoqpit.kernel.model_sources import MODEL_SOURCES, ModelSource, SourceCheck
 from qoqpit.kernel.native_history import (
     NativeConversation,
@@ -151,6 +152,7 @@ __all__ = [
     "LifecycleError",
     "LifecycleProvider",
     "LineBuffer",
+    "LocalWorkerPlace",
     "Login",
     "LoginPlace",
     "LoginTransfer",

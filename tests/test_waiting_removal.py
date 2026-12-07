@@ -169,6 +169,9 @@ async def test_removing_one_identical_waiting_message_only_delivers_the_other(
         await state(kernel, id, "idle")
         resume = await pause(host, harness, session)
         assert (await state(kernel, id, "waiting"))["waitingFor"] == "permission"
+        if harness == "copilot":
+            recorded = await chat(kernel, id, len(before) + 1, messages_only=True)
+            assert recorded == [*before, ("person", "permission")]
         first, second = [
             await call(kernel, "kernel.sessions.send", id=id, text=MESSAGE) for _ in range(2)
         ]

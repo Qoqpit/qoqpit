@@ -1,8 +1,9 @@
-"""One SSH process per place, with independently cancellable requests over its pipes."""
+"""One worker per place, with independently cancellable requests over its pipes."""
 
 import asyncio
 import base64
 import re
+from abc import ABC, abstractmethod
 from collections.abc import (
     AsyncGenerator,
     AsyncIterator,
@@ -37,6 +38,7 @@ from qoqpit.kernel.ssh_bootstrap import SshPreparation, start_worker
 from qoqpit.kernel.ssh_transport import Control, Transport
 from qoqpit.kernel.tmux import TmuxAttachment
 from qoqpit.kernel.tmux_shared import SharedTmux
+from qoqpit.remote.ssh_place import FollowCursor
 
 CONNECT = ssh_bootstrap.CONNECT
 SshEndpoint = ssh_bootstrap.SshEndpoint
@@ -72,21 +74,25 @@ SSH_OPTIONS = (
 )
 
 
-class SshPlace:
-    credential_scope = "remote"
-    receives_login = True
+class WorkerPlace(ABC):
+    connection = "the SSH connection"
+    computer = "the SSH computer"
+    description = "the SSH place"
 
-    def __init__(
-        self, endpoint: SshEndpoint, worker: bytes, report: Callable[[str, PlaceState], None]
-    ) -> None:
-        self.endpoint = endpoint
-        self.root = sha256(endpoint.key.encode()).hexdigest()[:32]
-        self.worker = worker
+    @property
+    @abstractmethod
+    def id(self) -> str: ...
+
+    @property
+    @abstractmethod
+    def name(self) -> str: ...
+
+    def __init__(self, report: Callable[[str, PlaceState], None]) -> None:
         self.transport: Transport | None = None
         self.lock = asyncio.Lock()
         self.failed_until = 0.0
         self.delay = RETRY
-        self.health = PlaceState(reachable=False, reason="the SSH connection has not opened")
+        self.health = PlaceState(reachable=False, reason=f"{self.connection} has not opened")
         self.report = report
         self.monitor: asyncio.Task[None] | None = None
         self._shutdown: asyncio.Task[None] | None = None
@@ -95,52 +101,21 @@ class SshPlace:
         self._users = 0
         self._activity = asyncio.Event()
         self._idle_closing = False
-        self._preparing: PlaceState | None = None
         self._known: dict[str, TerminalInfo] = {}
         self.terminal_clients = SharedTmux(self, self._open_control)
 
-    @property
-    def id(self) -> str:
-        return self.endpoint.id
-
-    @property
-    def name(self) -> str:
-        return self.endpoint.name
-
     def check_connection(self) -> None:
-        """A provider can require that its machine is running before SSH is attempted."""
+        """A provider can require that its machine is running before opening the worker."""
+        return
 
     def _check_open(self) -> None:
         self.check_connection()
         if self.closed:
-            raise PlaceUnreachableError("the SSH place is closed")
+            raise PlaceUnreachableError(f"{self.description} is closed")
 
-    async def prepare_connection(self) -> SshPreparation | None:
-        """An eligible provider can prepare the machine before the worker starts."""
-        return None
-
-    def _begin_preparing(self, reason: str) -> None:
-        self._preparing = PlaceState(reachable=False, reason=reason)
-        self._report(self._preparing)
-
+    @abstractmethod
     async def _open(self) -> Transport:
-        preparation = await self.prepare_connection()
-        self._check_open()
-        previous = self.health
-        try:
-            return await start_worker(
-                self.endpoint, self.root, self.worker, preparation, self._begin_preparing
-            )
-        except PlaceUnreachableError as error:
-            if preparation is not None:
-                preparation.refused(str(error))
-            raise
-        except BaseException:
-            if self._preparing is not None:
-                self._report(previous)
-            raise
-        finally:
-            self._preparing = None
+        """Open a ready worker over the place's connection."""
 
     async def connect(self) -> Transport:
         async with self.lock:
@@ -180,7 +155,7 @@ class SshPlace:
 
     async def _dropped(self, transport: Transport) -> None:
         self._reset_healthy_delay()
-        self._retry_after(transport.failure or "the SSH connection closed")
+        self._retry_after(transport.failure or f"{self.connection} closed")
         await self._discard_transport()
 
     @contextmanager
@@ -239,7 +214,7 @@ class SshPlace:
     async def close(self) -> None:
         if self._shutdown is None:
             self.closed = True
-            self._report(PlaceState(reachable=False, reason="the SSH place is closed"))
+            self._report(PlaceState(reachable=False, reason=f"{self.description} is closed"))
             self._shutdown = asyncio.create_task(self._finish_close())
         await asyncio.shield(self._shutdown)
 
@@ -260,12 +235,10 @@ class SshPlace:
         return PlaceState(reachable=True), [self._known[name] for name in sorted(self._known)]
 
     def _reconnecting(self) -> PlaceState:
-        if self._preparing is not None:
-            return self._preparing
-        reason = f"reconnecting to the SSH computer ({self.health.reason})"
+        reason = f"reconnecting to {self.computer} ({self.health.reason})"
         return PlaceState(reachable=False, reason=reason)
 
-    async def list_known(self) -> tuple[PlaceState, list[TerminalInfo]]:
+    async def _list_known(self) -> tuple[PlaceState, list[TerminalInfo]]:
         try:
             self.check_connection()
         except PlaceUnreachableError as error:
@@ -286,8 +259,6 @@ class SshPlace:
             and (failure := self.transport.failure) is not None
         ):
             return PlaceState(reachable=False, reason=failure)
-        if self.lock.locked() and self.transport is None:
-            return self._reconnecting()
         try:
             with self._using():
                 await self.connect()
@@ -303,7 +274,7 @@ class SshPlace:
         with self._using():
             transport = await self.connect()
             if spec.secrets and (await transport.ready) is not True:
-                raise PlaceError("the SSH computer cannot verify a private launch socket's peer")
+                raise PlaceError(f"{self.computer} cannot verify a private launch socket's peer")
             pid = await transport.ask(
                 "start",
                 {
@@ -392,11 +363,14 @@ class SshPlace:
     def follow(self, path: str, *, from_start: bool = False) -> AsyncIterator[bytes]:
         return line_bytes(self.follow_lines(path, from_start=from_start))
 
+    async def _follow_origin(self, _path: str) -> tuple[FollowCursor, bool]:
+        return (None, 0, ""), True
+
     async def follow_lines(
         self, path: str, *, from_start: bool = False
     ) -> AsyncGenerator[FileLine]:
-        cursor: tuple[list[int] | None, int, str] = (None, 0, "")
-        buffer, tail = LineBuffer(), not from_start
+        cursor, tail = ((None, 0, ""), False) if from_start else await self._follow_origin(path)
+        buffer = LineBuffer()
         with self._using():
             while not self.closed:
                 try:
@@ -417,6 +391,68 @@ class SshPlace:
                         yield line
 
 
+class SshPlace(WorkerPlace):
+    credential_scope = "remote"
+    receives_login = True
+
+    def __init__(
+        self, endpoint: SshEndpoint, worker: bytes, report: Callable[[str, PlaceState], None]
+    ) -> None:
+        super().__init__(report)
+        self.endpoint = endpoint
+        self.root = sha256(endpoint.key.encode()).hexdigest()[:32]
+        self.worker = worker
+        self._preparing: PlaceState | None = None
+
+    @property
+    def id(self) -> str:
+        return self.endpoint.id
+
+    @property
+    def name(self) -> str:
+        return self.endpoint.name
+
+    async def list_known(self) -> tuple[PlaceState, list[TerminalInfo]]:
+        return await self._list_known()
+
+    async def state(self) -> PlaceState:
+        if self.lock.locked() and self.transport is None:
+            return self._reconnecting()
+        return await super().state()
+
+    async def prepare_connection(self) -> SshPreparation | None:
+        """An eligible provider can prepare the machine before the worker starts."""
+        return None
+
+    def _begin_preparing(self, reason: str) -> None:
+        self._preparing = PlaceState(reachable=False, reason=reason)
+        self._report(self._preparing)
+
+    async def _open(self) -> Transport:
+        preparation = await self.prepare_connection()
+        self._check_open()
+        previous = self.health
+        try:
+            return await start_worker(
+                self.endpoint, self.root, self.worker, preparation, self._begin_preparing
+            )
+        except PlaceUnreachableError as error:
+            if preparation is not None:
+                preparation.refused(str(error))
+            raise
+        except BaseException:
+            if self._preparing is not None:
+                self._report(previous)
+            raise
+        finally:
+            self._preparing = None
+
+    def _reconnecting(self) -> PlaceState:
+        if self._preparing is not None:
+            return self._preparing
+        return super()._reconnecting()
+
+
 def _machine_id(text: str) -> str | None:
     # The full text is part of the existing endpoint's root.
     return text if re.fullmatch(r"[0-9a-fA-F]{32}", text.strip()) else None
@@ -431,7 +467,10 @@ def ssh_identity(folder: Path | None, files: KeptFiles | None = None) -> str:
     return value
 
 
+def worker_path() -> Path:
+    return Path(__file__).parents[1] / "remote" / "ssh_place.py"
+
+
 async def ssh_worker() -> bytes:
-    path = Path(__file__).parents[1] / "remote" / "ssh_place.py"
-    source = await anyio.to_thread.run_sync(path.read_bytes)
+    source = await anyio.to_thread.run_sync(worker_path().read_bytes)
     return source.hex().encode() + b"\n"
