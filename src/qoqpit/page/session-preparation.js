@@ -1,3 +1,13 @@
+// Form values for starting a session. A browsed path is already the computer's path.
+export function newSession({ harness, place, folder, name, model = '', workspace, runInProot, pickedFolder }) {
+  const params = { harness, place, folder: pickedFolder ?? folder.trim() };
+  if (name.trim() !== '') params.name = name.trim();
+  if (model !== '') Object.assign(params, JSON.parse(model));
+  if (workspace === 'worktree') params.workspace = workspace;
+  if (runInProot === 'on') params.runInProot = true;
+  return params;
+}
+
 export class SessionPreparation {
   constructor(kernel, status) {
     this.kernel = kernel;

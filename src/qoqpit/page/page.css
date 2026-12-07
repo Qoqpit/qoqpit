@@ -255,6 +255,15 @@ button.icon.danger:hover:not(:disabled) { color: var(--danger); }
 .error { margin: 0; color: var(--danger); font-size: var(--text-md); }
 #create-form .error { overflow-wrap: anywhere; }
 .actions { display: flex; justify-content: flex-end; gap: var(--space-4); }
+.folder-field { display: flex; align-items: end; gap: var(--space-4); }
+.folder-field .field { min-width: 0; flex: 1; }
+.folder-picker { padding: var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-group); }
+.folder-picker h3 { margin: 0 0 var(--space-3); font-size: var(--text-md); }
+.folder-locations { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.folder-path { color: var(--text-muted); overflow-wrap: anywhere; margin: var(--space-3) 0; }
+.folder-error { overflow-wrap: anywhere; }
+.folder-entries { display: grid; max-height: 10rem; overflow: auto; margin: var(--space-3) 0; }
+.folder-entries button { text-align: left; overflow-wrap: anywhere; }
 
 /* Small buttons beside a control. */
 button.small { min-height: 28px; padding: var(--space-2) var(--space-5); font-size: var(--text-sm); }

@@ -236,6 +236,32 @@
         "title": "AgentKindList",
         "type": "object"
       },
+      "BrowseFolders": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folder"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place"
+        ],
+        "title": "BrowseFolders",
+        "type": "object"
+      },
       "CapabilitiesInfo": {
         "additionalProperties": false,
         "properties": {
@@ -635,6 +661,25 @@
           "id"
         ],
         "title": "DeletePlace",
+        "type": "object"
+      },
+      "FolderLocation": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path"
+        ],
+        "title": "FolderLocation",
         "type": "object"
       },
       "HarnessInfo": {
@@ -2015,6 +2060,53 @@
           "reachable"
         ],
         "title": "PlaceEntry",
+        "type": "object"
+      },
+      "PlaceFolders": {
+        "additionalProperties": false,
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/FolderLocation"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "computer": {
+            "title": "Computer",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "locations": {
+            "items": {
+              "$ref": "#/components/schemas/FolderLocation"
+            },
+            "title": "Locations",
+            "type": "array"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          }
+        },
+        "required": [
+          "folder",
+          "parent",
+          "locations",
+          "children",
+          "computer"
+        ],
+        "title": "PlaceFolders",
         "type": "object"
       },
       "PlaceID": {
@@ -4746,6 +4838,43 @@
         }
       },
       "summary": "Request deletion of a machine, ending active sessions only if requested."
+    },
+    {
+      "name": "kernel.places.folders",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "place",
+          "required": true,
+          "schema": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        {
+          "name": "folder",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folder"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PlaceFolders"
+        }
+      },
+      "summary": "List child directories and starting locations on the place's repository host."
     },
     {
       "name": "kernel.places.phase",

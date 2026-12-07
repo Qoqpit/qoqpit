@@ -114,6 +114,7 @@ PAGE_FILES = (
     "app.js",
     "api.js",
     "sidebar.js",
+    "folder-picker.js",
     "session-preparation.js",
     "main-area.js",
     "chat.css",
@@ -156,7 +157,8 @@ def test_a_refused_creation_says_why_in_the_dialog(opened: Opened) -> None:
     page.fill("#create-dialog input[name=folder]", "/work")
     page.click("#create-dialog button[type=submit]")
 
-    expect(page.locator("#create-dialog .error")).to_have_text("Unknown place")
+    dialog = page.get_by_role("dialog", name="New session")
+    expect(dialog.get_by_role("alert")).to_have_text("Unknown place")
     page.click("#create-dialog .cancel")
     expect(page.locator("#create-dialog")).not_to_be_visible()
 

@@ -55,11 +55,26 @@
     <label class="field">Harness <select name="harness" required></select></label>
     <label class="field">Place <select name="place" required></select></label>
     <label class="field">Model <select name="model"></select></label>
-    <div class="field">
-      <label for="session-folder">Folder</label>
-      <input id="session-folder" name="folder" aria-describedby="folder-help" required autofocus autocomplete="off" spellcheck="false" placeholder="/path/to/the/work">
-      <span id="folder-help">Enter a path on the selected computer. “This computer” is where Qoqpit runs.</span>
+    <div class="folder-field">
+      <div class="field">
+        <label for="session-folder">Folder</label>
+        <input id="session-folder" name="folder" aria-describedby="folder-help" required autofocus autocomplete="off" spellcheck="false" placeholder="/path/to/the/work">
+        <span id="folder-help">Enter a path on the selected computer. “This computer” is where Qoqpit runs.</span>
+      </div>
+      <button type="button" class="ghost folder-browse" aria-controls="session-folders" aria-expanded="false">Browse folders</button>
     </div>
+    <section class="folder-picker" id="session-folders" aria-label="Choose a folder" hidden>
+      <h3></h3>
+      <div class="folder-locations" role="group" aria-label="Starting locations"></div>
+      <p class="folder-path" tabindex="-1"></p>
+      <p class="folder-status note-text" role="status" hidden></p>
+      <p class="folder-error error" role="alert" hidden></p>
+      <div class="folder-entries" role="group" aria-label="Folders"></div>
+      <div class="actions">
+        <button type="button" class="ghost folder-cancel">Cancel browsing</button>
+        <button type="button" class="primary folder-use" disabled>Use this folder</button>
+      </div>
+    </section>
     <label class="field">Work in <select name="workspace">
       <option value="folder">This folder</option>
       <option value="worktree">A separate Git worktree</option>

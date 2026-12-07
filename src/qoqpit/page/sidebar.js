@@ -4,9 +4,10 @@
 
 import { Submissions, pageStorage } from './api.js';
 import { icon } from './icons.js';
-import { applyPlaceWorkspace, fill, fillHarnesses, placeChoices, SessionPreparation } from './session-preparation.js';
+import { FolderPicker } from './folder-picker.js';
+import { applyPlaceWorkspace, fill, fillHarnesses, newSession, placeChoices, SessionPreparation } from './session-preparation.js';
 
-export { placeChoices };
+export { newSession, placeChoices };
 
 export const TOPICS = ['kernel.sessions.changed', 'kernel.sessions.removed'];
 const CHOSEN = 'qoqpit.session';
@@ -89,17 +90,6 @@ export function rowTitle(shown) {
 // The session to show: the one chosen before, while it is listed.
 export function chosen(stored, list) {
   return stored !== null && list.get(stored) !== null ? stored : null;
-}
-
-// The params of kernel.sessions.create from the form's values; an empty name is left
-// for the kernel to choose, and so are the source and model when none was offered.
-export function newSession({ harness, place, folder, name, model = '', workspace, runInProot }) {
-  const params = { harness, place, folder: folder.trim() };
-  if (name.trim() !== '') params.name = name.trim();
-  if (model !== '') Object.assign(params, JSON.parse(model));
-  if (workspace === 'worktree') params.workspace = workspace;
-  if (runInProot === 'on') params.runInProot = true;
-  return params;
 }
 
 // The models offered for a new session, one group per model source of the harness: its
@@ -262,6 +252,7 @@ export class Sidebar {
     const dialog = document.getElementById('create-dialog');
     this.createDialog = dialog;
     const form = dialog.querySelector('form');
+    this.folders = new FolderPicker(this.kernel, dialog, form);
     const button = this.root.querySelector('#new-session');
     this.preparation = new SessionPreparation(this.kernel, form.querySelector('.creation-progress'));
     button.append(icon('plus'));
@@ -297,7 +288,8 @@ export class Sidebar {
         (pending === null && (!harness.value || !place.value))) return;
     clearTimeout(this.workspaceTimer);
     const opening = this.opening;
-    const values = pending === null ? Object.fromEntries(new FormData(form)) : null;
+    const values = pending === null
+      ? { ...Object.fromEntries(new FormData(form)), pickedFolder: this.folders.selection() } : null;
     const current = this.preparation.watch('start', dialog, (pending ?? values).place);
     showError(form, null);
     this.creating = true;
@@ -369,7 +361,7 @@ export class Sidebar {
       workspace.value = 'folder';
       return;
     }
-    const request = this.workspaceFor({ place: place.value, folder: folder.value });
+    const request = this.workspaceFor({ place: place.value, folder: folder.value, pickedFolder: this.folders.selection() });
     const reading = this.workspaceReading;
     const current = this.preparation.watch('workspace', dialog, place.value);
     try {
@@ -382,8 +374,8 @@ export class Sidebar {
     }
   }
 
-  workspaceFor({ place, folder }) {
-    const params = { place, folder: folder.trim() };
+  workspaceFor({ place, folder, pickedFolder }) {
+    const params = { place, folder: pickedFolder ?? folder.trim() };
     if (!place || !params.folder) return Promise.resolve(false);
     const key = JSON.stringify(params);
     if (this.workspaceReading?.key !== key) {
@@ -399,6 +391,7 @@ export class Sidebar {
     for (const field of form.querySelectorAll('input, select')) field.disabled = pending;
     const { harness, place } = form.elements;
     harness.disabled = pending || !harness.value;
+    this.folders.draw();
     const button = form.querySelector('[type="submit"]');
     button.textContent = pending ? 'Retry start' : 'Start';
     button.disabled = this.creating || this.submissions.active(START) ||
@@ -491,7 +484,7 @@ function fillGroups(select, { groups, chosen: first }) {
 }
 
 function showError(form, text) {
-  const error = form.querySelector('.error');
+  const error = form.querySelector(':scope > .error');
   error.hidden = text === null;
   error.textContent = text ?? '';
 }

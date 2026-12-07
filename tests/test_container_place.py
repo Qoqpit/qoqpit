@@ -15,9 +15,10 @@ podman = pytest.fixture(run_podman, name="podman")
 
 
 def test_container_form_and_visible_conflict(
-    tmp_path: Path, podman: Path, browser: Browser
+    tmp_path: Path, podman: Path, browser: Browser, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = new_repo(tmp_path)
+    monkeypatch.chdir(tmp_path)
     with served(tmp_path / "data", free_port(), fake_terminal()) as server:
         context = browser.new_context(
             viewport={"width": 1080, "height": 800},
@@ -30,7 +31,12 @@ def test_container_form_and_visible_conflict(
             page.get_by_role("button", name="New session").click()
             dialog.get_by_label("Harness").select_option("fake")
             dialog.get_by_label("Place").select_option("container")
-            dialog.get_by_label("Folder", exact=True).fill(str(repo))
+            dialog.get_by_role("button", name="Browse folders").click()
+            picker = dialog.get_by_role("region", name="Choose a folder")
+            expect(picker.get_by_role("heading")).to_have_text("Folders on This computer")
+            picker.get_by_role("button", name=repo.name, exact=True).click()
+            picker.get_by_role("button", name="Use this folder").click()
+            expect(dialog.get_by_label("Folder", exact=True)).to_have_value(str(repo))
             expect(dialog.get_by_label("Work in")).to_have_value("worktree")
             expect(dialog.locator('option[value="folder"]')).to_be_disabled()
             expect(dialog.get_by_role("checkbox", name="Run in PRoot")).to_be_hidden()
@@ -43,6 +49,7 @@ def test_container_form_and_visible_conflict(
             expect(page.get_by_text("Echo hello", exact=True)).to_be_visible()
             (session,) = server.call("kernel.sessions.list")["sessions"]
             assert session["place"] == "container"
+            assert session["worktree"]["repository"] == str(repo)
             folder = Path(session["folder"])
             (folder / "data.txt").write_text("host version")
             run(folder, "add", "data.txt")
