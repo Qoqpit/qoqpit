@@ -10,6 +10,10 @@ export function toolDetail(event) {
   return parts;
 }
 
+export function messageResult(event) {
+  return event.result == null ? [] : [element('p', `msg-result${event.error ? ' failed' : ''}`, event.result)];
+}
+
 export function clock(at) {
   return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }

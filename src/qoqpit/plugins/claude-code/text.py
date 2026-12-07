@@ -4,10 +4,11 @@ import json
 import re
 from collections.abc import Iterator
 from contextlib import suppress
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
-from qoqpit.plugin_api import Attachment, ConversationEvent, JoinedScreen, WaitingFor
+from qoqpit.plugin_api import Attachment, ConversationEvent, InputPosition, JoinedScreen, WaitingFor
 
 MOVES = ("SessionStart", "Kept")
 PASTED = re.compile(
@@ -28,7 +29,7 @@ INTERRUPTED = "[Request interrupted by user"
 FOOTERS = ("Enter to confirm", "Esc to cancel", "Esc to exit", "Esc to close")
 """What the last lines of the screen show while Claude Code asks a question."""
 CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
-END_CURSOR = re.compile(rb"\x1b\[7m (?:\x1b\[0m)? *(?=\r?\n|\Z)")
+END_CURSOR = re.compile(rb"\x1b\[7m(?:\x1b\[[0-9;]*m)* (?:\x1b\[0m)? *(?=\r?\n|\Z)")
 COLLAPSED = re.compile(r"\[Pasted text #\d+ \+(\d+) lines?\]")
 
 
@@ -120,6 +121,53 @@ def moment(value: object) -> datetime:
     with suppress(ValueError, TypeError):
         return datetime.fromisoformat(str(value))
     return datetime.now(UTC)
+
+
+UNKNOWN_COMMAND = re.compile(r"Unknown command: (/[^\s]+)")
+
+
+def command_warning(entry: dict[str, Any], conversation: str | None) -> str | None:
+    if (
+        not conversation
+        or entry.get("sessionId") != conversation
+        or entry.get("type") != "system"
+        or entry.get("subtype") != "informational"
+        or entry.get("level") != "warning"
+        or entry.get("isMeta") is not False
+        or entry.get("isSidechain") is not False
+    ):
+        return None
+    content = entry.get("content")
+    return content if isinstance(content, str) else None
+
+
+def command_rejection(
+    entry: dict[str, Any], conversation: str | None, position: InputPosition | None
+) -> ConversationEvent | None:
+    warning = command_warning(entry, conversation)
+    uuid, stamp = entry.get("uuid"), entry.get("timestamp")
+    if warning is None or not isinstance(uuid, str) or not isinstance(stamp, str):
+        return None
+    if (match := UNKNOWN_COMMAND.fullmatch(warning)) is None:
+        return None
+    with suppress(ValueError):
+        at = datetime.fromisoformat(stamp)
+        if at.tzinfo is not None:
+            return ConversationEvent(
+                uuid, "command-result", at, match[1], error=True, position=position, result=warning
+            )
+    return None
+
+
+def with_arguments(
+    rejection: ConversationEvent, entry: dict[str, Any], conversation: str | None
+) -> ConversationEvent | None:
+    """The rejection joined with the warning Claude Code writes next for its arguments."""
+    warning, prefix = command_warning(entry, conversation), "Args from unknown skill: "
+    if entry.get("parentUuid") != rejection.id or not warning or not warning.startswith(prefix):
+        return None
+    text = f"{rejection.text} {warning.removeprefix(prefix)}"
+    return replace(rejection, text=text, result=f"{rejection.result}\n{warning}")
 
 
 def blocks(content: object) -> list[dict[str, Any]]:
