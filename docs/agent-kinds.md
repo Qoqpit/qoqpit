@@ -7,7 +7,7 @@ A kind of agent is a specialised agent: an analyst, a reviewer, a planner, or an
 - **Your own kinds** are files in the `agent-kinds` folder of the data directory: `~/.qoqpit/agent-kinds/`, or `$QOQPIT_HOME/agent-kinds/`. Drop a file there and it is listed within a second, without a restart; change or remove it and the list follows.
 - **A plugin's kinds** are files named in its manifest, under `[contributes.agent-kinds]` (see [Writing a plugin](plugins.md)). A kind that needs code is a plugin's Python object; the same guide shows one.
 
-The built-in plugin `basic-agents` gives one kind, `general`, in `src/qoqpit/plugins/basic-agents/agents/general.md`: a worked example to copy.
+The built-in plugin `basic-agents` gives two kinds, worked examples to copy. `general`, in `src/qoqpit/plugins/basic-agents/agents/general.md`, is a kind in one file. `helpful-assistant`, named Helpful assistant, in `src/qoqpit/plugins/basic-agents/agents/helpful-assistant/`, is a kind with reference material: a generic assistant for one person whose `AGENT.md` points to its one reference file, `reporting.md`. Roles belong to the application built on Qoqpit, not to Qoqpit, so copy the Helpful assistant to write an application's own roles.
 
 ## A kind in one file
 

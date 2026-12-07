@@ -57,6 +57,8 @@ Review the change you are given. Report each bug with the line and the reason,
 most serious first, and say plainly when you found none.
 ```
 
+The built-in plugin `basic-agents` gives two kinds this way and names them with `files = ["agents/*.md", "agents/*/AGENT.md"]`: `general`, in one file, and `helpful-assistant`, named Helpful assistant, a folder whose `AGENT.md` points to its reference file `reporting.md`. Roles belong to the application built on Qoqpit, not to Qoqpit, so copy the Helpful assistant to write an application's own roles in its plugin.
+
 ## A kind of agent, by Python code
 
 The module's `setup(plugin)` is called when the plugin is enabled; `setup` may also be `async`. Import only from `qoqpit.plugin_api`. A kind of agent is any object with an `id`, a `name`, a `description`, a `use` (when to use it), a `harness` (or None), an `async def instructions(self) -> str` and an `async def files(self)` giving its reference material by relative path, as described by `AgentKind` there.

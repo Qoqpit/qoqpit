@@ -5,4 +5,4 @@ api = "v1"
 description = "The kinds of agents every Qoqpit starts with."
 
 [contributes.agent-kinds]
-files = ["agents/*.md"]
+files = ["agents/*.md", "agents/*/AGENT.md"]

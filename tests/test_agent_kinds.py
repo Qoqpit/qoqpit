@@ -239,7 +239,7 @@ async def test_an_unknown_kind_is_invalid_params() -> None:
         await kernel.call("kernel.agentKinds.get", {"id": "nobody"})
 
     assert raised.value.code == INVALID_PARAMS
-    assert (await kinds(kernel)).keys() == {"general"}
+    assert (await kinds(kernel)).keys() == {"general", "helpful-assistant"}
 
 
 async def test_an_unreadable_folder_is_logged_and_followed_again(

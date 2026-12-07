@@ -15,6 +15,7 @@ from tests.plugin_folders import manifest, write_guide_examples, write_plugin
 pytestmark = pytest.mark.anyio
 
 AGENT_FILE = "---\nname: Helper\n---\nHelp.\n"
+BUILT_IN_KINDS = ["general", "helpful-assistant"]
 
 
 async def started(data: Path) -> Kernel:
@@ -43,7 +44,7 @@ async def test_the_guide_examples_load_and_give_what_they_say(tmp_path: Path) ->
     assert plugins["reviewers"]["contributes"] == {"agent-kinds": ["code-reviewer"]}
     assert plugins["reviewers"]["kinds"] == ["agent-kinds"]
     assert plugins["overview"]["contributes"] == {"screens": ["overview", "overview-details"]}
-    assert await agent_kind_ids(kernel) == ["code-reviewer", "general", "standup"]
+    assert await agent_kind_ids(kernel) == ["code-reviewer", *BUILT_IN_KINDS, "standup"]
     assert len((await kernel.call("standup.questions"))["questions"]) == 3
 
 
@@ -89,9 +90,9 @@ async def test_disabling_withdraws_and_enabling_brings_back_without_a_restart(
     assert len((await kernel.call("standup.questions"))["questions"]) == 3
 
     await kernel.call("kernel.plugins.disable", {"id": "reviewers"})
-    assert await agent_kind_ids(kernel) == ["general", "standup"]
+    assert await agent_kind_ids(kernel) == [*BUILT_IN_KINDS, "standup"]
     await kernel.call("kernel.plugins.enable", {"id": "reviewers"})
-    assert await agent_kind_ids(kernel) == ["code-reviewer", "general", "standup"]
+    assert await agent_kind_ids(kernel) == ["code-reviewer", *BUILT_IN_KINDS, "standup"]
 
 
 @pytest.mark.parametrize(
@@ -146,7 +147,7 @@ async def test_an_invalid_plugin_is_listed_as_failed_with_the_file_and_the_reaso
     assert failed["state"] == "failed"
     assert str(folder) in failed["reason"]
     assert reason in failed["reason"]
-    assert await agent_kind_ids(kernel) == ["general"]
+    assert await agent_kind_ids(kernel) == BUILT_IN_KINDS
 
 
 async def test_a_plugin_whose_setup_fails_leaves_nothing_behind(tmp_path: Path) -> None:
@@ -178,7 +179,7 @@ async def test_a_plugin_whose_setup_fails_leaves_nothing_behind(tmp_path: Path) 
     assert package
     assert all(name != package and not name.startswith(f"{package}.") for name in sys.modules)
     assert "half.early" not in kernel.table.methods
-    assert await agent_kind_ids(kernel) == ["general"]
+    assert await agent_kind_ids(kernel) == BUILT_IN_KINDS
 
 
 async def test_a_module_gives_only_the_kinds_its_manifest_names(tmp_path: Path) -> None:
@@ -258,7 +259,7 @@ async def test_files_that_lead_outside_the_plugin_folder_are_refused(tmp_path: P
     assert plugins["linked"]["reason"].endswith("agents/stolen.md leads outside the plugin folder")
     assert plugins["module"]["state"] == "failed"
     assert plugins["module"]["reason"].endswith("plugin.py leads outside the plugin folder")
-    assert await agent_kind_ids(kernel) == ["general"]
+    assert await agent_kind_ids(kernel) == BUILT_IN_KINDS
 
 
 async def test_an_unknown_plugin_is_invalid_params(tmp_path: Path) -> None:

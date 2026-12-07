@@ -13,6 +13,7 @@ from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES, Launch, LaunchRequest
 from qoqpit.kernel.places import Place
+from qoqpit.kernel.plugins import BUILT_IN
 from qoqpit.kernel.session_kinds import VERSIONS, kind_launch
 from qoqpit.kernel.session_records import SESSIONS_FILE
 from qoqpit.testing.fake_harness import Ends, FakeHarness
@@ -72,6 +73,30 @@ async def test_a_session_in_a_kind_starts_with_its_instructions_and_files(tmp_pa
     assert session["kind"] == "analyst"
     assert len(session["kindVersion"]) == 64
     assert not any(path.endswith(("/qoqpit-note", "/qoqpit-message")) for path in place.files)
+
+
+async def test_the_helpful_assistant_starts_with_its_instructions_and_reference(
+    tmp_path: Path,
+) -> None:
+    harness, place = Noting(), FakePlace()
+    folder = BUILT_IN / "basic-agents" / "agents" / "helpful-assistant"
+    async with running(tmp_path, harness, place) as kernel:
+        listed = (await kernel.call("kernel.agentKinds.list"))["agentKinds"]
+        session = await create(kernel, kind="helpful-assistant")
+        kept = await kernel.call("kernel.sessions.instructions", {"id": session["id"]})
+        files = handed(place, session["id"])
+
+    kind = next(kind for kind in listed if kind["id"] == "helpful-assistant")
+    assert kind["name"] == "Helpful assistant"
+    assert (kind["plugin"], kind["harness"]) == ("basic-agents", None)
+    assert kept["text"].startswith("You are a helpful assistant working for one person.")
+    assert "`reporting.md` in your reference material" in kept["text"]
+    assert kept["files"] == ["reporting.md"]
+    assert harness.requests[0].instructions == kept["text"]
+    assert files == {
+        "instructions.md": kept["text"].encode(),
+        "reference/reporting.md": (folder / "reporting.md").read_bytes(),
+    }
 
 
 @pytest.mark.parametrize("kind", ["general", "analyst", None])

@@ -11,6 +11,8 @@ from qoqpit.kernel.plugins import BUILT_IN
 from qoqpit.testing.agent_kinds import AgentKindContract, FakeAgentKind
 from tests.plugin_folders import write_guide_examples
 
+BASIC_AGENTS = BUILT_IN / "basic-agents" / "agents"
+
 
 class TestFakeAgentKind(AgentKindContract):
     @pytest.fixture
@@ -21,7 +23,15 @@ class TestFakeAgentKind(AgentKindContract):
 class TestMarkdownAgentKind(AgentKindContract):
     @pytest.fixture
     def kind(self) -> AgentKind:
-        return MarkdownAgentKind.read(BUILT_IN / "basic-agents" / "agents" / "general.md")
+        return MarkdownAgentKind.read(BASIC_AGENTS / "general.md")
+
+
+class TestTheHelpfulAssistant(AgentKindContract):
+    """The built-in kind with reference material, the example of an application's role."""
+
+    @pytest.fixture
+    def kind(self) -> AgentKind:
+        return MarkdownAgentKind.read(BASIC_AGENTS / "helpful-assistant" / "AGENT.md")
 
 
 class TestTheGuidesPythonAgentKind(AgentKindContract):
