@@ -1,5 +1,6 @@
 """Ending a session whose place started the agent but lost its launch reply."""
 
+import base64
 import json
 import os
 import signal
@@ -201,6 +202,89 @@ async def test_end_refuses_a_same_named_terminal_without_launch_identity(
             assert (await kernel.call("kernel.sessions.end", ref))["state"] == "ended"
             assert not await terminals(kernel)
             assert process_started(target_pid) is None
+
+
+@pytest.mark.parametrize(
+    ("read_path", "observed", "reason"),
+    [
+        (
+            "/proc/sys/kernel/random/boot_id",
+            b"00000000-0000-0000-0000-000000000000\n",
+            "the worker is on a different boot from the recorded process",
+        ),
+        (
+            "/proc/{pid}/stat",
+            b"truncated process information",
+            "the worker could not read the agent's process identity",
+        ),
+    ],
+)
+async def test_end_preserves_the_agent_until_the_worker_can_verify_its_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, read_path: str, observed: bytes, reason: str
+) -> None:
+    data = tmp_path / "data"
+    folder = tmp_path / "new project" / "nested"
+    harness = FakeHarness(capabilities=IN_A_TERMINAL)
+    harness.program = ["sh", "-c", "exec sleep 60"]
+    with own_tmux(data) as socket:
+        async with running(data, harness) as (kernel, _):
+            target = await start_without_reply(kernel, folder, monkeypatch)
+            pid = await pane_pid(socket, target)
+            birth = process_started(pid)
+            assert birth is not None
+            cwd = await anyio.Path(f"/proc/{pid}/cwd").resolve(strict=True)
+            assert cwd == await anyio.Path(folder).resolve()
+            path = read_path.format(pid=pid)
+
+            async def read_unverifiable(
+                transport: LocalTransport, operation: str, *args: object
+            ) -> object:
+                if operation == "read" and args == (path,):
+                    return base64.b64encode(observed).decode("ascii")
+                return await original_ask(transport, operation, *args)
+
+            ref = {"id": target}
+            before = await kernel.call("kernel.sessions.get", ref)
+            with monkeypatch.context() as unreadable:
+                unreadable.setattr(LocalTransport, "ask", read_unverifiable)
+                error = await refusal(kernel, "kernel.sessions.end", ref)
+            assert reason in error.data["reason"]
+            assert "retry End" in error.data["reason"]
+            assert await kernel.call("kernel.sessions.get", ref) == before
+            assert await terminals(kernel) == {target}
+            assert process_started(pid) == birth
+
+            ended = await kernel.call("kernel.sessions.end", ref)
+            assert ended["state"] == "ended"
+            assert await kernel.call("kernel.sessions.end", ref) == ended
+            assert not await terminals(kernel)
+            assert process_started(pid) is None
+            assert await anyio.Path(folder).is_dir()
+
+
+async def test_end_confirms_a_stopped_agent_after_its_only_terminal_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = tmp_path / "data"
+    harness = FakeHarness(capabilities=IN_A_TERMINAL)
+    harness.program = ["sh", "-c", "exec sleep 60"]
+    with own_tmux(data) as socket:
+        async with running(data, harness) as (kernel, _):
+            target = await start_without_reply(kernel, tmp_path, monkeypatch)
+            pid = await pane_pid(socket, target)
+            server = int(await tmux(socket, "display-message", "-t", f"={target}:", "-p", "#{pid}"))
+            assert process_started(pid) is not None
+            assert process_started(server) is not None
+            ref = {"id": target}
+            assert (await kernel.call("kernel.sessions.get", ref))["state"] != "ended"
+
+            await tmux(socket, "kill-session", "-t", f"={target}")
+            await until(lambda: process_started(pid) is None and process_started(server) is None)
+
+            ended = await kernel.call("kernel.sessions.end", ref)
+            assert ended["state"] == "ended"
+            assert await kernel.call("kernel.sessions.get", ref) == ended
+            assert not await terminals(kernel)
 
 
 async def lose_terminal_listing(transport: LocalTransport, operation: str, *args: object) -> object:

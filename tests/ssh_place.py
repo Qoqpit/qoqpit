@@ -303,11 +303,18 @@ def computer(
 
 @asynccontextmanager
 async def connected(
-    folder: Path, machine: Computer, *, refused: bool = False
+    folder: Path, machine: Computer, *, refused: bool = False, starting_folder: Path | None = None
 ) -> AsyncIterator[tuple[Kernel, Place]]:
     kernel = Kernel(folder)
     await kernel.start()
-    hosts = [{"id": "test", "name": "SSH test", "host": ALIAS, "folder": str(machine.home)}]
+    hosts = [
+        {
+            "id": "test",
+            "name": "SSH test",
+            "host": ALIAS,
+            "folder": str(starting_folder or machine.home),
+        }
+    ]
     if refused:
         hosts.append({"id": "refused", "name": "Wrong key", "host": "qoqpit-refused"})
     await kernel.settings.write(SETTING, value=json.dumps(hosts))

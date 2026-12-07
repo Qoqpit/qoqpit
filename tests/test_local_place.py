@@ -146,10 +146,12 @@ async def test_a_missing_local_program_refuses_the_start_and_allows_retry(tmp_pa
             assert (await kernel.call(method, params))["id"] == started["id"]
 
 
-async def test_a_missing_local_folder_refuses_the_start_without_keeping_the_key(
+@pytest.mark.usefixtures("measure_plugin_launchers")
+async def test_start_refuses_a_file_as_the_working_folder_without_keeping_the_key(
     tmp_path: Path,
 ) -> None:
-    data, missing = tmp_path / "data", tmp_path / "missing"
+    data, folder = tmp_path / "data", tmp_path / "work"
+    folder.write_text("original")
     kernel = Kernel(data)
     harness = FakeHarness(capabilities=IN_A_TERMINAL)
     harness.program = ["sh", "-c", "exec cat"]
@@ -157,7 +159,7 @@ async def test_a_missing_local_folder_refuses_the_start_without_keeping_the_key(
     params = {
         "harness": "fake",
         "place": "local",
-        "folder": str(missing),
+        "folder": str(folder),
         "operationKey": "start-after-correcting-folder",
     }
 
@@ -165,7 +167,10 @@ async def test_a_missing_local_folder_refuses_the_start_without_keeping_the_key(
         async with kernel.running():
             method = "kernel.sessions.create"
             error = await refusal(kernel, method, params)
-            reason = f"the agent did not start: no directory at {str(missing)!r} on This computer"
+            reason = (
+                f"the agent did not start: could not prepare the folder on This computer: "
+                f"{str(folder)!r} is not a directory"
+            )
             terminals = (await kernel.call("kernel.terminals.list"))["terminals"]
             saved = json.loads((data / "sessions.json").read_text())["sessions"]
             assert (error.code, error.data, len(await listed(kernel)), len(saved), terminals) == (
@@ -176,12 +181,50 @@ async def test_a_missing_local_folder_refuses_the_start_without_keeping_the_key(
                 [],
             )
 
-            corrected = {**params, "folder": str(tmp_path)}
-            started = await kernel.call(method, corrected)
-            assert (await kernel.call(method, corrected))["id"] == started["id"]
+            assert folder.read_text() == "original"
+            folder.unlink()
+            folder.mkdir()
+            kept = folder / "existing.txt"
+            kept.write_text("keep this")
+            started = await kernel.call(method, params)
+            assert kept.read_text() == "keep this"
+            assert (await kernel.call(method, params))["id"] == started["id"]
             assert [row["id"] for row in await listed(kernel)] == [started["id"]]
             terminals = (await kernel.call("kernel.terminals.list"))["terminals"]
             assert [row["name"] for row in terminals] == [started["terminal"]]
+
+
+@pytest.mark.usefixtures("measure_plugin_launchers")
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can create folders without write permissions")
+async def test_start_refuses_a_folder_that_the_session_account_cannot_create(
+    tmp_path: Path,
+) -> None:
+    data, parent = tmp_path / "data", tmp_path / "restricted"
+    parent.mkdir(mode=0o500)
+    folder = parent / "missing"
+    kernel = Kernel(data)
+    harness = FakeHarness(capabilities=IN_A_TERMINAL)
+    kernel.contributions.add(HARNESSES, "test", harness)
+    params = {
+        "harness": "fake",
+        "place": "local",
+        "folder": str(folder),
+        "operationKey": "start-without-write-permission",
+    }
+
+    try:
+        with own_tmux(data):
+            async with kernel.running():
+                error = await refusal(kernel, "kernel.sessions.create", params)
+                assert error.code == REFUSED
+                assert "Permission denied" in error.data["reason"]
+                assert str(folder) in error.data["reason"]
+                assert "operation" not in error.data
+                assert await listed(kernel) == []
+                assert (await kernel.call("kernel.terminals.list"))["terminals"] == []
+                assert not folder.exists()
+    finally:
+        parent.chmod(0o700)
 
 
 async def test_a_terminal_outlives_the_kernel(tmp_path: Path) -> None:

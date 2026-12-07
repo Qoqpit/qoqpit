@@ -365,6 +365,19 @@ async def test_create_refuses_worktree_outside_a_repository(tmp_path: Path) -> N
         assert await listed(kernel) == []
 
 
+async def test_a_worktree_start_does_not_create_its_missing_source_folder(tmp_path: Path) -> None:
+    folder = tmp_path / "missing repository"
+    async with running(tmp_path / "data", FakeHarness()) as (kernel, _place):
+        error = await refusal(
+            kernel,
+            "kernel.sessions.create",
+            {"harness": "fake", "place": "local", "folder": str(folder), "workspace": "worktree"},
+        )
+        assert error.code == REFUSED
+        assert await listed(kernel) == []
+        assert not folder.exists()
+
+
 async def test_create_refuses_worktree_without_git(tmp_path: Path) -> None:
     async with running_fake(tmp_path / "data", FakeHarness(), NoGitPlace()) as kernel:
         error = await refusal(

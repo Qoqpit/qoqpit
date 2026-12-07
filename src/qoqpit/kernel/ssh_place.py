@@ -48,6 +48,9 @@ HEALTHY_FOR = 60.0
 IDLE = 60.0
 PING_INTERVAL = 12.0
 PING_TIMEOUT = 5.0
+SESSION_FOLDER = (Path(__file__).parents[1] / "remote" / "session_folder.py").read_text(
+    encoding="utf-8"
+)
 SSH_OPTIONS = (
     "-T",
     "-oBatchMode=yes",
@@ -341,6 +344,16 @@ class WorkerPlace(ABC):
     ) -> CommandResult:
         code, stdout, stderr, timed_out = await self.ask("run", list(command), folder, time_limit)
         return CommandResult(code, base64.b64decode(stdout), base64.b64decode(stderr), timed_out)
+
+    async def ensure_session_folder(self, folder: str) -> None:
+        """Use the worker's default directory, also for the local place."""
+        command = ["python3", "-I", "-c", SESSION_FOLDER, folder]
+        result = await WorkerPlace.run(self, command, 10)
+        if result.timed_out:
+            raise PlaceError(f"preparing the folder on {self.name} timed out")
+        if result.exit_code != 0:
+            reason = result.stderr.decode(errors="replace").strip() or "folder preparation failed"
+            raise PlaceError(f"could not prepare the folder on {self.name}: {reason}")
 
     async def prepare(
         self, launch: str, files: Mapping[str, bytes], executable: Collection[str] = ()

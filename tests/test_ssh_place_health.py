@@ -136,26 +136,36 @@ async def test_a_harness_installed_in_local_bin_starts_over_ssh(
             await read_until(attachment, "ready from local bin")
 
 
-async def test_a_missing_ssh_folder_names_the_selected_place_and_its_resolved_path(
+async def test_start_creates_a_nested_folder_on_the_selected_ssh_computer(
     remote: Computer, tmp_path: Path
 ) -> None:
-    async with connected(tmp_path / "kernel", remote) as (kernel, place):
+    workspace = tmp_path / "configured SSH workspace"
+    workspace.mkdir()
+    async with connected(tmp_path / "kernel", remote, starting_folder=workspace) as (kernel, place):
         harness = FakeHarness(capabilities=IN_A_TERMINAL)
+        harness.program = ["sh", "-c", "pwd -P > cwd.txt && echo 'Folder ready'; exec cat"]
         kernel.contributions.add(HARNESSES, "test", harness)
         params = {
             "harness": "fake",
             "place": place.id,
-            "folder": "missing-work",
-            "operationKey": "missing-remote-folder",
+            "folder": "new project/nested",
+            "operationKey": "new-remote-folder",
         }
-        error = await refusal(kernel, "kernel.sessions.create", params)
-        folder = str(remote.home / "missing-work")
-        assert error.code == REFUSED
-        assert error.data == {
-            "reason": f"the agent did not start: no directory at {folder!r} on SSH test"
-        }
-        assert await listed(kernel) == []
-        assert (await kernel.call("kernel.terminals.list"))["terminals"] == []
+        folder = workspace / "new project" / "nested"
+        assert not folder.exists()
+
+        started = await kernel.call("kernel.sessions.create", params)
+        assert folder.is_dir()
+        assert not (remote.home / "new project").exists()
+        async with place.attach(started["terminal"]) as attachment:
+            await read_until(attachment, "Folder ready")
+        assert (folder / "cwd.txt").read_text().strip() == str(folder.resolve())
+
+        repeated = await kernel.call("kernel.sessions.create", params)
+        assert repeated["id"] == started["id"]
+        assert [row["id"] for row in await listed(kernel)] == [started["id"]]
+        terminals = (await kernel.call("kernel.terminals.list"))["terminals"]
+        assert [row["name"] for row in terminals] == [started["terminal"]]
 
 
 @pytest.mark.parametrize("kind", ["ssh", "ona"])

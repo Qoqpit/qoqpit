@@ -164,9 +164,9 @@ def test_the_page_retries_a_start_and_send_then_allows_a_deliberate_repeat(
 
 @pytest.fixture
 def trusted_claude_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    home, work = tmp_path / "home", tmp_path / "work"
+    home = tmp_path / "home"
+    work = home / "new work" / "nested"
     home.mkdir()
-    work.mkdir()
     (home / ".claude.json").write_text(
         json.dumps({"projects": {str(work): {"hasTrustDialogAccepted": True}}})
     )
@@ -174,7 +174,7 @@ def trusted_claude_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pa
         (sys.executable, "-I", str(Path(__file__).with_name("claude_stand_in.py")))
     )
     claude = home / "claude"
-    claude.write_text(f'#!/bin/sh\nexec {command} "$@"\n')
+    claude.write_text(f'#!/bin/sh\npwd -P > "$HOME/agent-cwd"\nexec {command} "$@"\n')
     claude.chmod(0o700)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("PATH", f"{home}{os.pathsep}{os.environ['PATH']}")
@@ -199,12 +199,38 @@ def previous_start(data: Path) -> str:
     return id
 
 
-def test_the_form_explains_a_missing_folder_and_can_retry_the_corrected_start(
+def test_cancelling_new_session_does_not_create_the_folder(
+    browser: Browser, tmp_path: Path
+) -> None:
+    data = tmp_path / "data"
+    folder = tmp_path / "not created"
+    with own_tmux(data), served(data, free_port(), FakeHarness()) as kernel:
+        opened = Opened(browser.new_context(), kernel.address)
+        try:
+            opened.page.locator("#new-session").click()
+            dialog = opened.page.get_by_role("dialog", name="New session")
+            dialog.get_by_label("Place").select_option(label="This computer")
+            dialog.get_by_role("textbox", name="Folder").fill(str(folder))
+            options = kernel.call(
+                "kernel.sessions.workspaceOptions", {"place": "local", "folder": str(folder)}
+            )
+            assert options == {"worktree": False}
+            dialog.get_by_role("button", name="Cancel").click()
+            expect(dialog).to_be_hidden()
+            assert not folder.exists()
+            assert kernel.call("kernel.sessions.list")["sessions"] == []
+        finally:
+            opened.close()
+
+
+def test_the_form_creates_the_folder_once_even_if_the_start_reply_is_lost(
     browser: Browser, tmp_path: Path, trusted_claude_folder: Path
 ) -> None:
     data = tmp_path / "data"
     earlier = previous_start(data)
     losses = LostReplies()
+    blocked = tmp_path / "ordinary file"
+    blocked.write_text("keep this")
 
     with own_tmux(data), served(data, free_port(), FakeHarness()) as kernel:
         context = browser.new_context()
@@ -218,28 +244,37 @@ def test_the_form_explains_a_missing_folder_and_can_retry_the_corrected_start(
             dialog.get_by_label("Place").select_option(label="This computer")
             dialog.get_by_label("Work in").select_option(label="This folder")
             folder = dialog.get_by_role("textbox", name="Folder")
-            missing = str(tmp_path / "from-a-different-computer")
-            folder.fill(missing)
+            folder.fill(str(blocked))
             dialog.get_by_label("Name").fill("Corrected folder fixture")
             start = dialog.get_by_role("button", name="Start", exact=True)
             start.click()
 
             alert = dialog.get_by_role("alert")
-            expect(alert).to_contain_text(f"no directory at {missing!r} on This computer")
+            expect(alert).to_contain_text(f"{str(blocked)!r} is not a directory")
             expect(folder).to_have_accessible_description(
                 "Enter a path on the selected computer. “This computer” is where Qoqpit runs."
             )
             expect(folder).to_be_editable()
-            expect(folder).to_have_value(missing)
+            expect(folder).to_have_value(str(blocked))
+            assert blocked.read_text() == "keep this"
             assert [row["id"] for row in kernel.call("kernel.sessions.list")["sessions"]] == [
                 earlier
             ]
             assert kernel.call("kernel.terminals.list")["terminals"] == []
 
-            folder.fill(str(trusted_claude_folder))
+            folder.fill("new work/nested")
             start.click()
             retry = dialog.get_by_role("button", name="Retry start")
             expect(retry).to_be_visible(timeout=10_000)
+            assert trusted_claude_folder.is_dir()
+            cwd = trusted_claude_folder.parents[1] / "agent-cwd"
+            opened.page.expose_function(
+                "readAgentFolder", lambda: cwd.read_text().strip() if cwd.is_file() else ""
+            )
+            opened.page.wait_for_function(
+                "folder => window.readAgentFolder().then(actual => actual === folder)",
+                arg=str(trusted_claude_folder.resolve()),
+            )
             _, accepted = kernel.call("kernel.sessions.list")["sessions"]
             expect(opened.page.locator("body")).to_have_attribute("data-connection", "connected")
             retry.click()

@@ -23,6 +23,7 @@ from qoqpit.kernel.session_records import (
     refused,
 )
 from qoqpit.kernel.session_sources import Choice, scrub
+from qoqpit.kernel.ssh_place import WorkerPlace
 
 if TYPE_CHECKING:
     from qoqpit.kernel.sessions import Sessions
@@ -96,9 +97,14 @@ async def start(
     needs = None
     added = False
     worker = None if isinstance(place, ContainerPlace) else place
+    preparing_folder = False
     attempted = False
     host = worktree_host(place)
     try:
+        if worktree is None and harness.capabilities.terminal and isinstance(place, WorkerPlace):
+            preparing_folder = True
+            await place.ensure_session_folder(record.folder)
+            preparing_folder = False
         added = await worktrees.add(host, worktree)
         sessions.changed(record.id)
         worker = await launch_worker(sessions, place, record)
@@ -108,7 +114,7 @@ async def start(
         if record.start_operation is not None:
             await finish(sessions, record, message)
     except (Exception, anyio.get_cancelled_exc_class()) as error:
-        uncertain = attempted or not isinstance(place, ContainerPlace)
+        uncertain = not preparing_folder and (attempted or not isinstance(place, ContainerPlace))
         if (
             record.start_operation is not None
             and uncertain
@@ -122,7 +128,7 @@ async def start(
                 raise
             raise refused(reason, id=record.id, operation="uncertain") from error
         with anyio.CancelScope(shield=True):
-            if worker is not None:
+            if worker is not None and not preparing_folder:
                 await discard(worker, record)
             await release(sessions, place, record)
             retained = await worktrees.rollback(

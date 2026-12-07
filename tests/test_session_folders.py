@@ -1,18 +1,21 @@
 """Browse the selected computer and launch a session in the chosen folder."""
 
+import base64
 import json
 import os
 from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Browser, WebSocketRoute, expect
+from playwright.sync_api import Browser, Locator, WebSocketRoute, expect
 
 from qoqpit.kernel.api.table import INVALID_PARAMS
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.places import PlaceUnreachableError
+from qoqpit.kernel.ssh_transport import Transport
 from qoqpit.testing.fake_harness import FakeHarness
 from tests.kernel import free_port
-from tests.page import Opened, served
+from tests.page import Opened, Served, served
 from tests.places import own_tmux
 from tests.sessions import refusal
 from tests.ssh_place import ALIAS, SETTING, computer, connected
@@ -81,6 +84,46 @@ async def test_public_folders_list_directories_through_the_selected_ssh_account(
             assert shown["children"] == [{"name": PROJECT, "path": str(root / PROJECT)}]
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        ("disconnected", "the worker lost its connection"),
+        ("invalid-listing", "the computer did not return folders"),
+    ],
+)
+async def test_public_folders_retries_an_unavailable_directory_listing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str, reason: str
+) -> None:
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    request = Transport.ask
+    with computer(remote, monkeypatch) as machine:
+        root = machine.home / "Remote workspace"
+        project = root / PROJECT
+        project.mkdir(parents=True)
+        async with connected(tmp_path / "data", machine) as (kernel, _):
+            params = {"place": "ssh-test", "folder": str(root)}
+            shown = await kernel.call(BROWSE, params)
+            assert shown["children"] == [{"name": PROJECT, "path": str(project)}]
+
+            async def lost_listing(transport: Transport, operation: str, *args: object) -> object:
+                if operation == "run":
+                    if failure == "disconnected":
+                        raise PlaceUnreachableError("the worker lost its connection")
+                    return 0, base64.b64encode(b'{"children": null}').decode("ascii"), "", False
+                return await request(transport, operation, *args)
+
+            with monkeypatch.context() as outage:
+                outage.setattr(Transport, "ask", lost_listing)
+                failed = await refusal(kernel, BROWSE, params)
+            assert failed.data["place"] == "ssh-test"
+            assert failed.data["reason"] == reason
+            assert (await kernel.call("kernel.sessions.list"))["sessions"] == []
+            assert set(root.iterdir()) == {project}
+            assert await kernel.call(BROWSE, params) == shown
+
+
 def test_browsing_selects_the_working_directory_of_a_running_session(
     browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -135,16 +178,18 @@ def test_browsing_selects_the_working_directory_of_a_running_session(
             opened.close()
 
 
-def test_a_folder_removed_after_selection_refuses_start_and_can_be_replaced(
-    browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("obstacle", ["missing", "file", "permissions"])
+def test_start_after_the_browsed_ssh_folder_disappears(
+    browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, obstacle: str
 ) -> None:
+    if obstacle == "permissions" and os.geteuid() == 0:
+        pytest.skip("root can create folders without write permissions")
     remote = tmp_path / "remote"
     remote.mkdir()
     with computer(remote, monkeypatch):
         workspace = remote / "Workspace outside home"
-        chosen, replacement = workspace / "Projekt do usunięcia", workspace / PROJECT
+        chosen = workspace / "Projekt do usunięcia"
         chosen.mkdir(parents=True)
-        replacement.mkdir()
 
         async def configure(kernel: Kernel) -> None:
             hosts = [{"id": "test", "name": "SSH test", "host": ALIAS, "folder": str(workspace)}]
@@ -152,7 +197,8 @@ def test_a_folder_removed_after_selection_refuses_start_and_can_be_replaced(
             await kernel.plugins.disable("ssh-place")
             await kernel.plugins.enable("ssh-place")
 
-        with served(tmp_path / "data", free_port(), shell(), prepare=configure) as server:
+        harness = shell(("sh", "-c", "pwd -P > workdir.txt; exec cat"))
+        with served(tmp_path / "data", free_port(), harness, prepare=configure) as server:
             opened = Opened(browser.new_context(), server.address)
             try:
                 opened.page.get_by_role("button", name="New session").click()
@@ -172,28 +218,51 @@ def test_a_folder_removed_after_selection_refuses_start_and_can_be_replaced(
                 use.click()
                 expect(folder).to_have_value(str(chosen))
                 chosen.rmdir()
+                if obstacle == "file":
+                    chosen.write_text("unchanged")
+                elif obstacle == "permissions":
+                    workspace.chmod(0o500)
                 start.click()
 
-                expect(dialog.get_by_role("alert")).to_contain_text(
-                    f"no directory at {str(chosen)!r} on SSH test"
-                )
-                expect(folder).to_be_editable()
-                expect(folder).to_have_value(str(chosen))
-                expect(dialog.get_by_role("button", name="Dismiss retry")).to_be_hidden()
-                assert server.call("kernel.sessions.list")["sessions"] == []
-                assert server.call("kernel.terminals.list")["terminals"] == []
-
-                browse.click()
-                picker.get_by_role("button", name=replacement.name).click()
-                use.click()
-                expect(folder).to_have_value(str(replacement))
-                start.click()
-                expect(opened.page.locator("#title")).to_have_text("Recover from a missing folder")
-                (session,) = server.call("kernel.sessions.list")["sessions"]
-                assert (session["place"], session["folder"]) == ("ssh-test", str(replacement))
-                server.call("kernel.sessions.end", {"id": session["id"]})
+                check_browsed_start(server, opened, dialog, chosen, obstacle)
             finally:
+                workspace.chmod(0o700)
                 opened.close()
+
+
+def check_browsed_start(
+    server: Served, opened: Opened, dialog: Locator, chosen: Path, obstacle: str
+) -> None:
+    folder = dialog.get_by_label("Folder", exact=True)
+    if obstacle == "missing":
+        expect(opened.page.locator("#title")).to_have_text("Recover from a missing folder")
+        (session,) = server.call("kernel.sessions.list")["sessions"]
+        assert (session["place"], session["folder"]) == ("ssh-test", str(chosen))
+        (terminal,) = server.call("kernel.terminals.list")["terminals"]
+        assert terminal["name"] == session["terminal"]
+        cwd = chosen / "workdir.txt"
+        opened.page.expose_function(
+            "readAgentFolder", lambda: cwd.read_text().strip() if cwd.is_file() else ""
+        )
+        opened.page.wait_for_function(
+            "folder => window.readAgentFolder().then(actual => actual === folder)",
+            arg=str(chosen.resolve()),
+        )
+        server.call("kernel.sessions.end", {"id": session["id"]})
+        return
+
+    reason = "not a directory" if obstacle == "file" else "Permission denied"
+    expect(dialog.get_by_role("alert")).to_contain_text(reason)
+    expect(dialog.get_by_role("alert")).to_contain_text("SSH test")
+    expect(folder).to_be_editable()
+    expect(folder).to_have_value(str(chosen))
+    expect(dialog.get_by_role("button", name="Dismiss retry")).to_be_hidden()
+    assert server.call("kernel.sessions.list")["sessions"] == []
+    assert server.call("kernel.terminals.list")["terminals"] == []
+    if obstacle == "file":
+        assert chosen.read_text() == "unchanged"
+    else:
+        assert not chosen.exists()
 
 
 class Listings:
