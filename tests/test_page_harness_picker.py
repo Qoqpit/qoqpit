@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import Browser, WebSocketRoute, expect
 
-from qoqpit.testing.fake_harness import FakeHarness
+from qoqpit.testing.fake_harness import CAPABILITIES, FakeHarness
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 
@@ -128,8 +128,7 @@ def test_harnesses_arriving_late_update_the_open_form(
 def test_start_explains_workspace_trust_and_sends_it_with_the_selected_scope(
     browser: Browser, tmp_path: Path
 ) -> None:
-    harness = FakeHarness()
-    harness.capabilities = replace(harness.capabilities, workspace_trust_on_start=True)
+    harness = FakeHarness(capabilities=replace(CAPABILITIES, workspace_trust_on_start=True))
     wire = HarnessList()
     wire.release()
     with served(tmp_path / "data", free_port(), harness) as kernel:
