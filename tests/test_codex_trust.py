@@ -1,5 +1,5 @@
-"""Starting Codex with the person's consent to trust the chosen folder, against the stand-in's
-native folder question and its hooks review."""
+"""Starting Codex with the person's consent to trust the chosen folder and the hooks it asks to
+review, against the stand-in's native folder question and hooks review."""
 
 import base64
 import tomllib
@@ -48,6 +48,23 @@ QUESTION = (
     "  \x1b[1menter\x1b[0;2m continue \u00b7 \x1b[0;1mesc\x1b[0;2m back \u00b7 "
     "\x1b[0;1m^c\x1b[0;2m quit\x1b[0m"
 )
+HOOKS_REVIEW = "Review hooks in the Codex terminal."
+PROJECT = "Project configuration can load permissions, hooks or helpers. "
+EVENTS = ("post_tool_use", "user_prompt_submit")
+REVIEW_SCREEN = (
+    "\x1b[1m  Hooks need review\x1b[0m\r\n"
+    "  \x1b[33m2 hooks are new or changed.\x1b[0m\r\n"
+    "  \x1b[2mHooks can run outside the sandbox after you trust them.\x1b[0m\r\n"
+    "{status}"
+    "{choices}"
+    "  {footer}"
+)
+REVIEW_CHOICES = (
+    "1. Review hooks",
+    "2. Trust all and continue",
+    "3. Continue without trusting (hooks won't run)",
+)
+REVIEW_FOOTER = "\x1b[1menter\x1b[0;2m confirm \u00b7 \x1b[0;1mesc\x1b[0;2m skip\x1b[0m"
 SUBFOLDER = (
     "  Note: You\u2019re in a subdirectory of a Git project. Trusting will apply to the\r\n"
     "  repository root:\r\n"
@@ -63,6 +80,12 @@ def quick(kernel: Kernel) -> None:
 def projects(machine: Machine) -> dict[str, Any]:
     trusted: dict[str, Any] = tomllib.loads(machine.config.read_text()).get("projects", {})
     return trusted
+
+
+def hooks(machine: Machine) -> dict[str, Any]:
+    trusted: dict[str, Any] = tomllib.loads(machine.config.read_text()).get("hooks", {})
+    state: dict[str, Any] = trusted.get("state", {})
+    return state
 
 
 def typed(machine: Machine) -> bytes:
@@ -146,15 +169,19 @@ async def test_start_leaves_trust_to_the_person_when_consent_or_scope_differs(
         assert texts((await chat(kernel, id))["waiting"]) == ["Keep this message waiting"]
 
 
-@pytest.mark.parametrize("trusted", [False, True], ids=["answered-folder", "trusted-folder"])
-async def test_folder_consent_leaves_the_hooks_review_waiting(
-    codex_machine: Machine, monkeypatch: pytest.MonkeyPatch, *, trusted: bool
+@pytest.mark.parametrize(
+    ("kind", "keys"),
+    [("plain", b"\x1b[B\r"), ("git-root", b"\r\x1b[B\r"), ("trusted-git-root", b"\x1b[B\r")],
+)
+async def test_consent_trusts_the_hooks_codex_asks_to_review_and_sends_the_first_message_once(
+    codex_machine: Machine, monkeypatch: pytest.MonkeyPatch, kind: str, keys: bytes
 ) -> None:
     machine = codex_machine
     monkeypatch.setenv("QOQPIT_FIXTURE_HOOKS_REVIEW", "1")
     folder = machine.home / "reviewed"
-    await anyio.run_process(["git", "init", "--quiet", str(folder)])
-    if trusted:
+    if kind != "plain":
+        await anyio.run_process(["git", "init", "--quiet", str(folder)])
+    if kind == "trusted-git-root":
         with machine.config.open("a", encoding="utf-8") as config:
             config.write(f'\n[projects."{folder}"]\ntrust_level = "trusted"\n')
     kernel = Kernel(machine.data)
@@ -165,27 +192,39 @@ async def test_folder_consent_leaves_the_hooks_review_waiting(
             "kernel.sessions.create",
             harness="codex",
             place="local",
-            folder=str(folder),
+            folder="reviewed",
             trustWorkspace=True,
-            message="Hold my first message",
+            message="First prompt",
         )
         id = session["id"]
-        with anyio.fail_after(10):
-            while (await state(kernel, id, "waiting"))["reason"] is not None:  # noqa: ASYNC110 - poll the public API for the separate question
-                await anyio.sleep(0.1)
-        await anyio.sleep(1)
-        waiting = await call(kernel, "kernel.sessions.get", id=id)
-        assert (waiting["state"], waiting["waitingFor"]) == ("waiting", "permission")
-        assert projects(machine) == {str(folder): {"trust_level": "trusted"}}
-        assert typed(machine) == (b"" if trusted else b"\r")
-        assert texts((await chat(kernel, id))["waiting"]) == ["Hold my first message"]
+        actual = await wait_for_chat(kernel, id, 2, messages_only=True)
+        assert actual == [("person", "First prompt"), ("agent", "Echo: First prompt")]
+        await state(kernel, id, "idle")
+        listed = machine.home / ".codex" / "hooks.json"
+        assert sorted(hooks(machine)) == [f"{listed}:{event}:0:0" for event in EVENTS]
+        assert typed(machine) == keys
+        assert (str(folder) in projects(machine)) is (kind != "plain")
+        await call(kernel, "kernel.sessions.end", id=id)
 
 
-async def test_a_new_plain_folder_starts_once_the_person_continues_past_the_hooks_review(
-    codex_machine: Machine, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("without-consent", HOOKS_REVIEW),
+        ("variant", HOOKS_REVIEW),
+        ("project", PROJECT + HOOKS_REVIEW),
+    ],
+)
+async def test_the_hooks_review_waits_with_its_reason_without_consent_or_on_another_screen(
+    codex_machine: Machine, monkeypatch: pytest.MonkeyPatch, case: str, reason: str
 ) -> None:
     machine = codex_machine
-    monkeypatch.setenv("QOQPIT_FIXTURE_HOOKS_REVIEW", "1")
+    monkeypatch.setenv("QOQPIT_FIXTURE_HOOKS_REVIEW", "variant" if case == "variant" else "1")
+    folder = machine.home / "plain project"
+    folder.mkdir()
+    if case == "project":
+        (folder / ".codex").mkdir()
+        (folder / ".codex" / "config.toml").write_text('approval_policy = "never"\n')
     kernel = Kernel(machine.data)
     async with kernel.running():
         quick(kernel)
@@ -194,13 +233,22 @@ async def test_a_new_plain_folder_starts_once_the_person_continues_past_the_hook
             "kernel.sessions.create",
             harness="codex",
             place="local",
-            folder="plain project",
-            trustWorkspace=True,
+            folder=str(folder),
+            trustWorkspace=case != "without-consent",
             message="First prompt",
         )
         id = session["id"]
-        waiting = await state(kernel, id, "waiting")
-        assert (waiting["waitingFor"], waiting["reason"]) == ("permission", None)
+        with anyio.fail_after(10):
+            while (await state(kernel, id, "waiting"))["reason"] != reason:  # noqa: ASYNC110 - poll the public API until the check is done
+                await anyio.sleep(0.1)
+        await anyio.sleep(1)
+        waiting = await call(kernel, "kernel.sessions.get", id=id)
+        assert (waiting["state"], waiting["waitingFor"], waiting["reason"]) == (
+            "waiting",
+            "permission",
+            reason,
+        )
+        assert (typed(machine), hooks(machine)) == (b"", {})
         assert texts((await chat(kernel, id))["waiting"]) == ["First prompt"]
         await call(
             kernel,
@@ -211,10 +259,7 @@ async def test_a_new_plain_folder_starts_once_the_person_continues_past_the_hook
         )
         actual = await wait_for_chat(kernel, id, 2, messages_only=True)
         assert actual == [("person", "First prompt"), ("agent", "Echo: First prompt")]
-        await state(kernel, id, "idle")
-        assert (machine.home / "plain project").is_dir()
-        assert projects(machine) == {}
-        assert typed(machine) == b"3"
+        assert (typed(machine), hooks(machine)) == (b"3", {})
 
 
 @pytest.mark.parametrize(("screen", "ready"), [(LOADING, False), (READY, True)])
@@ -246,3 +291,27 @@ def test_only_the_whole_question_about_the_chosen_folder_is_recognised(
     assert TRUST.DIALOG.selection(lines, folder) is selected
     moved = [line.replace("\u203a 1.", "1.").replace("2. Back", "\u203a 2. Back") for line in lines]
     assert TRUST.DIALOG.selection(moved, folder) is (False if selected else None)
+
+
+@pytest.mark.parametrize(
+    ("chosen", "status", "footer", "selected"),
+    [
+        (0, "", REVIEW_FOOTER, False),
+        (1, "", REVIEW_FOOTER, True),
+        (2, "", REVIEW_FOOTER, None),
+        (1, "  \x1b[2mTrusting hooks...\x1b[0m\r\n", "", None),
+    ],
+    ids=["review-hooks", "trust-all", "continue-without", "trusting"],
+)
+def test_only_the_whole_hooks_review_with_a_known_choice_selected_is_recognised(
+    chosen: int, status: str, footer: str, *, selected: bool | None
+) -> None:
+    choices = "".join(
+        ("\x1b[1;7m\u203a " if at == chosen else "\x1b[0m  ") + text + "\r\n"
+        for at, text in enumerate(REVIEW_CHOICES)
+    )
+    screen = REVIEW_SCREEN.format(status=status, choices=choices, footer=footer)
+    lines = plain_lines(screen.encode())
+    assert TRUST.HOOKS.shown(lines)
+    assert not TRUST.DIALOG.shown(lines)
+    assert TRUST.HOOKS.selection(lines, "/work/repo") is selected

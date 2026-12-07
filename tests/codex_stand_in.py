@@ -6,8 +6,10 @@ box. It first draws the empty box Codex shows while it loads. Without `$CODEX_HO
 it asks the person to sign in, and it then waits. In a Git folder its `config.toml` does not
 trust it asks whether to trust the repository's root, in Codex's words, and keeps the answer
 there; a folder outside any Git repository is not asked about. With
-`QOQPIT_FIXTURE_HOOKS_REVIEW` it then asks to review hooks and waits until `3` continues without
-trusting them. Keys typed into either question are kept in `$CODEX_HOME/fixture-keys`. It keeps
+`QOQPIT_FIXTURE_HOOKS_REVIEW` it then asks to review its hooks until they are trusted: Enter on
+`Trust all and continue` keeps their trust in `config.toml`, and `3` or Esc continues without
+it; set to `variant`, the review is in other words. Keys typed into either question are kept in
+`$CODEX_HOME/fixture-keys` (`codex_stand_in_questions.py`). It keeps
 its session file where Codex keeps it, opened at the first message and held open, in the shapes
 Codex 0.174.0 writes.
 It answers each message with `Echo: <message>`, works on a message that begins with `work on`
@@ -57,38 +59,7 @@ def instructions() -> str | None:
     return tomllib.loads(given[0])["developer_instructions"] if given else None
 
 
-TRUST_QUESTION = (
-    "  Trust this folder? Codex can read, edit, and run files here, subject to your",
-    "  permission settings. Folder settings can run code automatically, even",
-    "  without a model request. Continue only if you trust these files. Your trust",
-    "  decision will be saved.",
-)
-TRUST_CHOICES = ("1. Trust and continue", "2. Back to Agent Command Center")
-HOOKS_REVIEW = (
-    "  Hooks need review",
-    "  2 hooks are new or changed.",
-    "  Hooks can run outside the sandbox after you trust them.",
-    "\x1b[1;7m\u203a 1. Review hooks",
-    "\x1b[0m  2. Trust all and continue",
-    "  3. Continue without trusting (hooks won't run)",
-    "  enter confirm · esc skip",
-)
-
-
-def repository(folder: Path) -> Path | None:
-    return next((path for path in (folder, *folder.parents) if (path / ".git").exists()), None)
-
-
-def trusted(root: Path) -> bool:
-    level: object = settings().get("projects", {}).get(str(root), {}).get("trust_level")
-    return level == "trusted"
-
-
-def kept_keys() -> Iterator[bytes]:
-    while keys := os.read(0, 32):
-        with (HOME / "fixture-keys").open("ab") as file:
-            file.write(keys)
-        yield keys
+QUESTIONS = runpy.run_path(str(Path(__file__).with_name("codex_stand_in_questions.py")))
 
 
 def login_status() -> None:
@@ -283,43 +254,6 @@ class StandIn:
         )
         time.sleep(0.3)
 
-    def ask_trust(self, root: Path) -> bool:
-        note = (
-            "  Note: You\u2019re in a subdirectory of a Git project. Trusting will apply to the",
-            "  repository root:",
-            f"  {root}",
-        )
-        tty.setraw(0)
-        chosen = 0
-        while True:
-            choices = [
-                ("\x1b[1;7m\u203a " if at == chosen else "\x1b[0m  ") + text
-                for at, text in enumerate(TRUST_CHOICES)
-            ]
-            show(
-                "\x1b[2J\x1b[H  Folder access",
-                f"  {self.folder}",
-                *(note if root != self.folder else ()),
-                *TRUST_QUESTION,
-                *choices,
-                "  enter continue · esc back · ^c quit",
-            )
-            keys = next(kept_keys(), b"")
-            if keys in (b"\x1b[A", b"\x1b[B"):
-                chosen = int(keys == b"\x1b[B")
-            elif keys == b"\r" and chosen == 0:
-                with (HOME / "config.toml").open("a", encoding="utf-8") as config:
-                    config.write(f'\n[projects.{json.dumps(str(root))}]\ntrust_level = "trusted"\n')
-                return True
-            elif keys in (b"", b"\r", b"\x1b"):
-                return False
-
-    def review_hooks(self) -> bool:
-        """Only `3. Continue without trusting` goes on, since it writes nothing."""
-        tty.setraw(0)
-        show("\x1b[2J\x1b[H" + HOOKS_REVIEW[0], *HOOKS_REVIEW[1:])
-        return any(keys == b"3" for keys in kept_keys())
-
     def run(self) -> None:
         if not (
             (HOME / "auth.json").exists()
@@ -331,10 +265,7 @@ class StandIn:
             os.read(0, 1)
             return
         self.loading()
-        root = repository(self.folder)
-        if root is not None and not trusted(root) and not self.ask_trust(root):
-            return
-        if os.environ.get("QOQPIT_FIXTURE_HOOKS_REVIEW") and not self.review_hooks():
+        if not QUESTIONS["answered"](self.folder):
             return
         sys.stdout.write("\x1b[2J\x1b[H")
         if self.resumed and os.environ.get("QOQPIT_FIXTURE_OPEN_ON_RESUME"):

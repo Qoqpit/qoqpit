@@ -1,5 +1,7 @@
-"""Codex's native question whether to trust a Git folder, answered once on a consented start."""
+"""Codex's native questions at start, answered once each on a consented start: whether to trust a
+Git folder, and its review of the hooks that are new or changed."""
 
+import re
 from pathlib import Path
 
 from qoqpit.plugin_api import WorkspaceDialog
@@ -22,6 +24,21 @@ QUESTION = (
     "without a model request. Continue only if you trust these files. Your trust "
     "decision will be saved."
 )
+HOOKS_REVIEW = "Review hooks in the Codex terminal."
+HOOKS_REASONS = {
+    "project": "Project configuration can load permissions, hooks or helpers. " + HOOKS_REVIEW,
+    "scope": "Codex may trust a wider workspace. " + HOOKS_REVIEW,
+    "unknown": HOOKS_REVIEW,
+}
+HOOKS_HEADING = "Hooks need review"
+HOOKS_COUNT = re.compile(r"1 hook is new or changed\.|[1-9]\d* hooks are new or changed\.")
+HOOKS_NOTE = "Hooks can run outside the sandbox after you trust them."
+HOOKS_CHOICES = (
+    "1. Review hooks",
+    "2. Trust all and continue",
+    "3. Continue without trusting (hooks won't run)",
+)
+HOOKS_FOOTER = "enter confirm · esc skip"
 
 
 def selection(lines: list[str], folder: str) -> bool | None:
@@ -40,4 +57,47 @@ def folder_question(lines: list[str]) -> bool:
     return lines[:1] == [HEADING]
 
 
+def marked(chosen: int) -> list[str]:
+    return [(POINTER if at == chosen else "") + text for at, text in enumerate(HOOKS_CHOICES)]
+
+
+def hooks_selection(lines: list[str], _folder: str) -> bool | None:
+    """Only recognize the complete review with `Trust all and continue` or `Review hooks`
+    selected; the folder decides nothing, since Codex keeps hook trust for the account."""
+    match lines:
+        case [heading, count, note, *choices, footer] if heading == HOOKS_HEADING:
+            if (note, footer) == (HOOKS_NOTE, HOOKS_FOOTER) and HOOKS_COUNT.fullmatch(count):
+                if choices == marked(1):
+                    return True
+                if choices == marked(0):
+                    return False
+    return None
+
+
+def hooks_review(lines: list[str]) -> bool:
+    return lines[:1] == [HOOKS_HEADING]
+
+
+def asked(lines: list[str]) -> bool:
+    return folder_question(lines) or hooks_review(lines)
+
+
+def unanswered(lines: list[str], kept: str | None) -> str | None:
+    """What the person is told about a question still on the screen that nobody answers: the
+    reason already given while it shows, else the hooks review's."""
+    if lines and not asked(lines):
+        return None
+    return kept or (HOOKS_REVIEW if hooks_review(lines) else None)
+
+
 DIALOG = WorkspaceDialog(folder_question, selection, SCOPE, REASONS, REVIEW)
+HOOKS = WorkspaceDialog(
+    hooks_review,
+    hooks_selection,
+    SCOPE,
+    HOOKS_REASONS,
+    HOOKS_REVIEW,
+    move=b"\x1b[B",
+    scope_arguments=("hooks",),
+)
+DIALOGS = (DIALOG, HOOKS)

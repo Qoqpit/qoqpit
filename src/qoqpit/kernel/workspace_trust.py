@@ -1,5 +1,6 @@
-"""Answer a harness's native question whether to trust its folder once, during a consented
-launch, only for the complete question about exactly the verified folder."""
+"""Answer each native question a harness asks while it starts in a folder, such as whether to
+trust it, once, during a consented launch, only for the complete question in the verified
+folder."""
 
 import json
 import re
@@ -17,12 +18,13 @@ CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.
 
 @dataclass(frozen=True)
 class WorkspaceDialog:
-    """How a harness asks whether to trust the folder it starts in."""
+    """How a harness asks a question while it starts in a folder, such as whether to trust it."""
 
     shown: Callable[[list[str]], bool]
     """Whether the screen's plain lines show the question, complete or not."""
     selection: Callable[[list[str], str], bool | None]
-    """For the complete question about exactly this folder: whether trust is selected."""
+    """For the complete question, about exactly this folder where it names one: whether the
+    answer is selected."""
     scope: str
     """A Python script run as `python3 -I -c <scope> <pid> <folder>` that prints the
     terminal's working folder and its kind, `ordinary`, `scope` or `project`."""
@@ -31,7 +33,9 @@ class WorkspaceDialog:
     review: str
     """What the person is told while the answer is under way or left to them."""
     move: bytes | None = None
-    """The key that selects trust, when the question selects refusal first."""
+    """The key that selects the answer, when the question selects another choice first."""
+    scope_arguments: tuple[str, ...] = ()
+    """More arguments for `scope`, after the folder."""
 
 
 def plain_lines(screen: bytes) -> list[str]:
@@ -44,7 +48,8 @@ def plain_lines(screen: bytes) -> list[str]:
 
 async def scope(place: Place, dialog: WorkspaceDialog, pid: int, folder: str) -> tuple[str, str]:
     try:
-        result = await place.run(["python3", "-I", "-c", dialog.scope, str(pid), folder], 2)
+        command = ["python3", "-I", "-c", dialog.scope, str(pid), folder, *dialog.scope_arguments]
+        result = await place.run(command, 2)
         if result.exit_code == 0 and not result.timed_out:
             folder, kind = json.loads(result.stdout)
             if isinstance(folder, str) and kind in ("ordinary", "scope", "project"):
@@ -55,16 +60,16 @@ async def scope(place: Place, dialog: WorkspaceDialog, pid: int, folder: str) ->
 
 
 class WorkspaceTrust:
-    def __init__(self, running: Running, place: Place, dialog: WorkspaceDialog) -> None:
+    def __init__(self, running: Running, place: Place, *dialogs: WorkspaceDialog) -> None:
         self.place = place
-        self.dialog = dialog
+        self.dialogs = dialogs
         self.folder = running.launch.folder
         self.order = running.terminal_input
-        self.moved = False
-        self.done = False
+        self.moved: set[int] = set()
+        self.done: set[int] = set()
 
     async def look(self, terminal: str, pid: int, startup: Callable[[], bool]) -> str | None:
-        """Read the terminal and answer the dialog; the reason it is left to the person, if so."""
+        """Read the terminal and answer a dialog; the reason it is left to the person, if so."""
         reason = None
         with anyio.move_on_after(4), suppress(PlaceError, OSError):
             async with self.place.attach(terminal) as attachment:
@@ -74,7 +79,7 @@ class WorkspaceTrust:
     async def consider(
         self, client: Attachment, pid: int | None, startup: Callable[[], bool]
     ) -> str | None:
-        if self.done:
+        if len(self.done) == len(self.dialogs):
             return None
         async with self.order.lock if self.order else nullcontext():
             return await self._consider(client, pid, startup)
@@ -85,29 +90,31 @@ class WorkspaceTrust:
         pid: int | None,
         startup: Callable[[], bool],
     ) -> str | None:
-        reasons = self.dialog.reasons
+        reason = self.dialogs[0].reasons["unknown"]
         with anyio.move_on_after(3):
             lines = await self._lines(client)
-            if not self.dialog.shown(lines):
+            shown = (at for at, dialog in enumerate(self.dialogs) if dialog.shown(lines))
+            if (at := next(shown, None)) is None or at in self.done:
                 return None
+            dialog = self.dialogs[at]
+            reason = dialog.reasons["unknown"]
             if pid is None:
-                return reasons["unknown"]
-            folder, kind = await scope(self.place, self.dialog, pid, self.folder)
+                return reason
+            folder, kind = await scope(self.place, dialog, pid, self.folder)
             if kind != "ordinary":
-                return reasons[kind]
+                return dialog.reasons[kind]
             verified = await self._lines(client)
-            selected = self.dialog.selection(verified, folder) if verified == lines else None
+            selected = dialog.selection(verified, folder) if verified == lines else None
             if selected is None or not startup() or (self.order and self.order.interacted):
-                return reasons["unknown"]
-            move = self.dialog.move
-            if selected and (self.moved or move is None):
-                self.done = True
+                return reason
+            if selected and (at in self.moved or dialog.move is None):
+                self.done.add(at)
                 await client.send(b"\r")
-            elif not selected and not self.moved and move is not None:
-                self.moved = True
-                await client.send(move)
-            return self.dialog.review
-        return reasons["unknown"]
+            elif not selected and at not in self.moved and dialog.move is not None:
+                self.moved.add(at)
+                await client.send(dialog.move)
+            return dialog.review
+        return reason
 
     async def _lines(self, client: Attachment) -> list[str]:
         raw = (

@@ -1,4 +1,5 @@
-"""Verify the folder and account of the terminal waiting for Codex's folder trust."""
+"""Verify the folder and account of the terminal waiting for Codex's folder trust or its hooks
+review."""
 
 import json
 import os
@@ -27,7 +28,16 @@ def status(cwd: Path, home: Path, config: Path) -> str:
     return "ordinary"
 
 
-def inspect(pid: str, folder: str) -> tuple[str, str]:
+def hooks_status(cwd: Path, home: Path, config: Path) -> str:
+    # Codex keeps hook trust for the account, but a project's `.codex` folder can bring hooks.
+    if cwd in (home, config) or cwd.parent == cwd:
+        return "scope"
+    if any(mode(path / ".codex") and path / ".codex" != config for path in (cwd, *cwd.parents)):
+        return "project"
+    return "ordinary"
+
+
+def inspect(pid: str, folder: str, question: str = "folder") -> tuple[str, str]:
     proc = Path("/proc") / pid
     cwd = (proc / "cwd").resolve(strict=True)
     # Read only the account's path settings from its environment, and return no values from it.
@@ -44,11 +54,11 @@ def inspect(pid: str, folder: str) -> tuple[str, str]:
     if expected.is_absolute() and expected.resolve(strict=True) != cwd:
         return str(cwd), "scope"
     config = (cwd / (paths.get("CODEX_HOME") or home / ".codex")).resolve()
-    return str(cwd), status(cwd, home, config)
+    return str(cwd), (hooks_status if question == "hooks" else status)(cwd, home, config)
 
 
 if __name__ == "__main__":
     try:
-        sys.stdout.write(json.dumps(inspect(sys.argv[1], sys.argv[2])))
+        sys.stdout.write(json.dumps(inspect(*sys.argv[1:4])))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError):
         sys.exit(1)

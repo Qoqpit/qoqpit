@@ -29,7 +29,8 @@ read_composer: Callable[[bytes, bytes], tuple[list[str], bool]] = TERMINAL["read
 composer_text: Callable[[bytes, list[str], str | None], str | None] = TERMINAL["composer_text"]
 matches_wrapped: Callable[[str, str, int], bool] = TERMINAL["matches_wrapped"]
 toml_string: Callable[[str], str] = TERMINAL["toml_string"]
-WORKSPACE = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))["DIALOG"]
+WORKSPACE = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))
+asked, unanswered, DIALOGS = WORKSPACE["asked"], WORKSPACE["unanswered"], WORKSPACE["DIALOGS"]
 PICKER = runpy.run_path(str(Path(__file__).with_name("picker.py")))
 ModelChoice = PICKER["ModelChoice"]
 MODEL_COMMAND: str = PICKER["COMMAND"]
@@ -141,7 +142,7 @@ class CodexSession:
         self.screen: WaitingFor | None = None
         self.screen_reason: str | None = None
         self.starting = running.trust_workspace
-        self.trust = api.WorkspaceTrust(running, place, WORKSPACE) if self.starting else None
+        self.trust = api.WorkspaceTrust(running, place, *DIALOGS) if self.starting else None
         self.started = self.ended = self.draining = False
         self.heard = self.searched = datetime.min.replace(tzinfo=UTC)
         self.drafted = False
@@ -247,8 +248,7 @@ class CodexSession:
         return ready
 
     def _screen_state(self, lines: list[str], *, ready: bool, reason: str | None = None) -> None:
-        if reason is None and (not lines or WORKSPACE.shown(lines)):
-            reason = self.screen_reason
+        reason = reason or unanswered(lines, self.screen_reason)
         question = "permission" if reason else question_on(lines) if lines else self.screen
         if (question, reason) != (self.screen, self.screen_reason) or (ready and not self.started):
             self.screen, self.screen_reason = question, reason
@@ -382,7 +382,7 @@ class CodexSession:
         screen = await client.read()
         lines = lines_of(screen)
         draft = composer_text(screen, lines, expected)
-        if not (self.trust is not None and self.starting and WORKSPACE.shown(lines)):
+        if not (self.trust is not None and self.starting and asked(lines)):
             self._screen_state(lines, ready=draft is not None)
         if expected == MODEL_COMMAND and draft == expected:
             self.model_choice.before_enter(screen)
