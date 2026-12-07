@@ -35,6 +35,10 @@ LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 TEXT = runpy.run_path(str(Path(__file__).with_name("text.py")))
 person_text: Callable[[str], str] = TEXT["person_text"]
 question_on: Callable[[bytes], WaitingFor | None] = TEXT["question_on"]
+box_text: Callable[[bytes], str | None] = TEXT["box_text"]
+WORKSPACE_TRUST = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))[
+    "WorkspaceTrust"
+]
 composer: Callable[[api.Attachment, str | None], Awaitable[str | None]] = TEXT["composer"]
 MOVES: tuple[str, ...] = TEXT["MOVES"]
 followed: Callable[[bytes], bytes] = TEXT["followed"]
@@ -56,7 +60,9 @@ command_rejection: Callable[
 with_arguments: Callable[
     [ConversationEvent, dict[str, Any], str | None], ConversationEvent | None
 ] = TEXT["with_arguments"]
-CAPABILITIES = api.Capabilities(terminal=True, resume=True, reports_state=True, login=LOGIN)
+CAPABILITIES = api.Capabilities(
+    terminal=True, resume=True, reports_state=True, login=LOGIN, workspace_trust_on_start=True
+)
 # Claude Code can append the argument warning in a separate write.
 ARGUMENT_WAIT = 0.3
 REFERENCE = "Your reference material is in {}; read files there when you need them."
@@ -143,6 +149,9 @@ class ClaudeSession:
         self.reader = api.JsonlReader(place)
         self.base: State = ("idle", None)
         self.screen: WaitingFor | None = None
+        self.screen_reason: str | None = None
+        self.starting = running.trust_workspace
+        self.trust = WORKSPACE_TRUST(running, place, TEXT["plain_lines"]) if self.starting else None
         self.started: datetime | None = None
         self.asking = self.prompted = self.ended = self.finished = False
         self.reported = datetime.min.replace(tzinfo=UTC)
@@ -160,6 +169,8 @@ class ClaudeSession:
         await self.reader.drain(self.state_file, self._take_hook)
         await self.input_history()
         self.check_menu_until = anyio.current_time() + self.timing.quiet
+        if self.starting:
+            self._publish(datetime.now(UTC))
         self.history.start(datetime.now(UTC))
         tasks.start_soon(self.reader.follow, self.state_file, self._take_hook)
         tasks.start_soon(self._follow_transcripts)
@@ -169,7 +180,9 @@ class ClaudeSession:
         activity, waiting = ("ended", None) if self.ended else self.base
         if self.screen is not None and not self.ended:
             activity, waiting = "waiting", self.screen
-        self.history.publish(activity, at, waiting)
+        if self.starting and activity == "idle":
+            activity = "starting"
+        self.history.publish(activity, at, waiting, reason=self.screen_reason if waiting else None)
 
     def _set(self, state: State, at: datetime, *, asking: bool) -> None:
         self.base, self.asking = state, asking
@@ -188,6 +201,8 @@ class ClaudeSession:
         self.reported = max(self.reported, at) if event in MOVES else self.reported
         self.started = at if event == "SessionStart" else self.started
         self.prompted = self.prompted or event == "UserPromptSubmit"
+        if self.prompted:
+            self.starting = False
         state = tuple(line.get("state") or ())
         if state == ("ended", None):
             self._end(at)
@@ -344,17 +359,25 @@ class ClaudeSession:
                 if self._rejection_ready():
                     await self.input_history()
                 if not self.prompted or self.screen or anyio.current_time() < self.check_menu_until:
-                    await self._look()
+                    await self._look(info.pid)
                 await self._quiet(info.pid)
             await anyio.sleep(self.timing.check)
 
-    async def _look(self) -> None:
+    async def _look(self, pid: int | None = None) -> None:
         screen = b""
+        reason = None
         with anyio.move_on_after(self.timing.read_timeout):
             async with self.place.attach(self.terminal) as attachment:
                 screen = await attachment.read()
-        if screen and (question := question_on(screen)) != self.screen:
-            self.screen = question
+        if self.trust is not None and self.started is None and pid is not None:
+            reason = await self.trust.look(self.terminal, pid, lambda: self.started is None)
+        if not screen and reason is None:
+            return
+        question: WaitingFor | None = "permission" if reason is not None else question_on(screen)
+        ready = self.starting and self.started is not None and box_text(screen) is not None
+        if ready or (question, reason) != (self.screen, self.screen_reason):
+            self.starting = self.starting and not ready
+            self.screen, self.screen_reason = question, reason
             self._publish(datetime.now(UTC))
 
     async def _quiet(self, pid: int | None) -> None:
@@ -377,7 +400,7 @@ class ClaudeSession:
             settled = self.started + timedelta(seconds=self.timing.settle)
             await anyio.sleep(max(0, (settled - datetime.now(UTC)).total_seconds()))
             await self._look()
-        return self.screen is None
+        return self.screen is None and not self.starting
 
     async def _composer(self, client: api.Attachment, expected: str | None) -> str | None:
         draft = await composer(client, expected)

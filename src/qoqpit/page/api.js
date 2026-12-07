@@ -125,7 +125,7 @@ export class Submissions {
   async call(scope, method, submission) {
     try {
       const result = await this.kernel.call(method, { ...submission.params, operationKey: submission.key });
-      if (method === 'kernel.sessions.create' && result.state === 'starting') {
+      if (method === 'kernel.sessions.create' && (result.startPending ?? (result.state === 'starting'))) {
         throw new RpcError(UNREACHABLE, 'The session is still starting. Try the same start again shortly.');
       }
       this.updateHead(scope, null);

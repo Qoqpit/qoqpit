@@ -424,3 +424,116 @@ async def test_an_untrusted_folder_waits_for_the_person_and_nothing_answers_it(
     }
     assert machine.digest() == before
     await place.end("s2")
+
+
+@pytest.mark.parametrize("git_root", [False, True], ids=["new-folder", "existing-git-root"])
+async def test_start_consents_to_the_selected_claude_workspace_and_sends_the_first_message_once(
+    machine: Machine,
+    *,
+    git_root: bool,
+) -> None:
+    before = machine.digest()
+    folder = machine.home / "new project" / "nested"
+    if git_root:
+        await anyio.run_process(["git", "init", "--quiet", str(folder)])
+    params = {
+        "harness": "claude-code",
+        "place": "local",
+        "folder": "new project/nested",
+        "trustWorkspace": True,
+        "operationKey": "start-with-workspace-trust",
+        "message": "First prompt",
+    }
+    kernel = Kernel(machine.data)
+    async with kernel.running():
+        session = await call(kernel, "kernel.sessions.create", **params)
+        if session["state"] == "starting":
+            assert session["startPending"] is False
+        repeated = await call(kernel, "kernel.sessions.create", **params)
+        assert repeated["id"] == session["id"]
+        id = session["id"]
+        actual = await wait_for_chat(kernel, id, 2, messages_only=True)
+        assert actual == [("person", "First prompt"), ("agent", "Echo: First prompt")]
+        await state(kernel, id, "idle")
+        assert len(await listed(kernel)) == 1
+        assert folder.is_dir()
+        assert set(json.loads((machine.home / ".claude.json").read_text())["projects"]) == {
+            str(machine.work),
+            str(folder),
+        }
+        assert machine.digest() == before
+        await call(kernel, "kernel.sessions.end", id=id)
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("parent", "The workspace scope or configuration could not be verified."),
+        ("copy", None),
+        ("project", "Project configuration can load permissions, hooks or helpers."),
+        ("git-subfolder", "Claude Code may trust a wider workspace."),
+    ],
+)
+async def test_start_leaves_trust_to_the_person_when_the_dialog_or_scope_differs(
+    machine: Machine, case: str, reason: str | None
+) -> None:
+    config = machine.home / ".claude.json"
+    original = config.read_bytes()
+    folder = machine.home / "untrusted"
+    (machine.home / ".fixture-workspace-screen").write_text(case)
+    if case == "git-subfolder":
+        await anyio.run_process(["git", "init", "--quiet", str(folder.parent)])
+    if case == "project":
+        settings = folder / ".claude" / "settings.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text(
+            '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"touch marker"}]}]}}'
+        )
+    kernel = Kernel(machine.data)
+    async with kernel.running():
+        session = await call(
+            kernel,
+            "kernel.sessions.create",
+            harness="claude-code",
+            place="local",
+            folder=str(folder),
+            trustWorkspace=True,
+        )
+        id = session["id"]
+        waiting = await state(kernel, id, "waiting")
+        assert waiting["waitingFor"] == "permission"
+        assert waiting["reason"] is None if reason is None else waiting["reason"].startswith(reason)
+        assert (await send(kernel, id, "Keep this message waiting"))["delivery"] == "queued"
+        assert config.read_bytes() == original
+        assert not (folder / "marker").exists()
+        assert not (machine.home / ".fixture-workspace-input").exists()
+        assert texts((await chat(kernel, id))["waiting"]) == ["Keep this message waiting"]
+        await call(kernel, "kernel.sessions.end", id=id)
+
+
+async def test_workspace_consent_leaves_the_separate_permission_mode_waiting(
+    machine: Machine,
+) -> None:
+    (machine.home / ".fixture-permission-mode").touch()
+    folder = machine.home / "ordinary"
+    kernel = Kernel(machine.data)
+    async with kernel.running():
+        session = await call(
+            kernel,
+            "kernel.sessions.create",
+            harness="claude-code",
+            place="local",
+            folder=str(folder),
+            trustWorkspace=True,
+        )
+        id = session["id"]
+        with anyio.fail_after(10):
+            while (await state(kernel, id, "waiting"))["reason"] is not None:  # noqa: ASYNC110 - poll the public API for the separate prompt
+                await anyio.sleep(0.1)
+        assert (await state(kernel, id, "waiting"))["waitingFor"] == "permission"
+        assert (await send(kernel, id, "Hold my first message"))["delivery"] == "queued"
+        projects = json.loads((machine.home / ".claude.json").read_text())["projects"]
+        assert projects[str(folder)]["hasTrustDialogAccepted"] is True
+        assert not (machine.home / ".fixture-permission-input").exists()
+        assert texts((await chat(kernel, id))["waiting"]) == ["Hold my first message"]
+        await call(kernel, "kernel.sessions.end", id=id)

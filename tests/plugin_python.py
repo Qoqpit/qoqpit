@@ -10,6 +10,7 @@ PLUGINS = QOQPIT / "plugins"
 INLINE = (
     PLUGINS / "codex" / "find.py",
     PLUGINS / "claude-code" / "usage_source.py",
+    PLUGINS / "claude-code" / "workspace_scope.py",
     QOQPIT / "remote" / "native_files.py",
     QOQPIT / "remote" / "proot_agent.py",
     QOQPIT / "remote" / "session_folder.py",

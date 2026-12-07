@@ -128,6 +128,55 @@ class StandIn:
         projects = json.loads(known.read_text()).get("projects", {}) if known.exists() else {}
         return bool(projects.get(self.folder, {}).get("hasTrustDialogAccepted"))
 
+    def ask_trust(self) -> bool:
+        tty.setraw(0)
+        override = Path.home() / ".fixture-workspace-screen"
+        fixture = override.read_text() if override.exists() else ""
+        shown = str(Path(self.folder).parent) if fixture == "parent" else self.folder
+        prefix = (
+            ("The following was copied from an earlier terminal.",) if fixture == "copy" else ()
+        )
+        yes = False
+        while True:
+            no_line = "   No, exit" if yes else " \u276f No, exit"
+            yes_line = " \u276f Yes, I trust this folder" if yes else "   Yes, I trust this folder"
+            rows = (
+                *prefix,
+                RULE,
+                " Accessing workspace:",
+                "",
+                f" {shown}",
+                "",
+                " Quick safety check: Is this a project you created or one you trust?",
+                " (Like your own code, a well-known open source project, or work from your team).",
+                " If not, take a moment to review what's in this folder first.",
+                " Claude Code'll be able to read, edit, and execute files here.",
+                " Security guide",
+                "",
+                no_line,
+                yes_line,
+                "",
+                " Enter to confirm · Esc to cancel",
+            )
+            sys.stdout.write("\x1b[2J\x1b[H" + "\r\n".join(rows))
+            sys.stdout.flush()
+            keys = os.read(0, 32)
+            if fixture and keys:
+                (Path.home() / ".fixture-workspace-input").write_bytes(keys)
+            if keys == b"\x1b[B":
+                yes = True
+            elif keys == b"\r" and yes:
+                known = Path.home() / ".claude.json"
+                config = json.loads(known.read_text()) if known.exists() else {}
+                config.setdefault("projects", {}).setdefault(self.folder, {})[
+                    "hasTrustDialogAccepted"
+                ] = True
+                known.write_text(json.dumps(config))
+                sys.stdout.write("\x1b[2J\x1b[H")
+                return True
+            elif keys in {b"", b"\r", b"\x1b"}:
+                return False
+
     def hook(self, name: str, **fields: Any) -> None:
         event = {
             "session_id": self.conversation,
@@ -206,17 +255,8 @@ class StandIn:
                 show_prompt()
 
     def run(self) -> None:
-        if not self.trusted():
-            show(
-                " Accessing workspace:",
-                f" {self.folder}",
-                " Quick safety check: Is this a project you created or one you trust?",
-                " > No, exit",
-                "   Yes, I trust this folder",
-                " Enter to confirm · Esc to cancel",
-            )
-            while True:
-                time.sleep(60)
+        if not self.trusted() and not self.ask_trust():
+            return
         if key := os.environ.get("QOQPIT_TEST_KEY"):
             marker = "resumed" if option("--resume") else "started"
             (Path.home() / f"model-key-{marker}").write_text(
@@ -224,6 +264,16 @@ class StandIn:
             )
         self.hook("SessionStart", source="resume" if option("--resume") else "startup")
         self.state("idle")
+        if (Path.home() / ".fixture-permission-mode").exists():
+            tty.setraw(0)
+            show(
+                "\x1b[2J\x1b[H" + RULE,
+                "Make auto mode your default permission mode?",
+                "\u276f Yes, set auto mode as my default permission mode",
+                "  No, keep manual mode",
+            )
+            (Path.home() / ".fixture-permission-input").write_bytes(os.read(0, 32))
+            return
         if not (Path.home() / DRAFT_FIXTURE).exists():
             show_prompt()
         if (Path.home() / ".fixture-native-queue").exists():

@@ -36,6 +36,8 @@ async def create(sessions: "Sessions", params: NewSession) -> SessionInfo:
     snapshot = None if params.kind is None else await sessions.kinds.take(params.kind)
     kind_harness = snapshot.harness if snapshot else None
     harness, place, choice = await sessions.sources.for_creation(params, kind_harness)
+    if params.trust_workspace and not harness.capabilities.workspace_trust_on_start:
+        raise refused("this harness does not accept workspace trust on Start")
     if isinstance(place, ContainerPlace):
         if params.run_in_proot:
             raise refused("PRoot cannot be selected for a container session")
@@ -76,7 +78,8 @@ async def create(sessions: "Sessions", params: NewSession) -> SessionInfo:
         )
         await sessions.keep_records({**sessions.records, id: record})
         sessions.starting.add(id)
-    await start(sessions, Opening(record, harness, place), snapshot, choice, params.message)
+    opening = Opening(record, harness, place, trust_workspace=params.trust_workspace)
+    await start(sessions, opening, snapshot, choice, params.message)
     return sessions.info(id)
 
 
@@ -110,7 +113,8 @@ async def start(
         worker = await launch_worker(sessions, place, record)
         needs = await sessions.sources.needs(choice, harness.id, worker, record.id)
         attempted = True
-        await sessions.launch(Opening(record, harness, worker), snapshot, needs)
+        awaiting = Opening(record, harness, worker, trust_workspace=opening.trust_workspace)
+        await sessions.launch(awaiting, snapshot, needs)
         if record.start_operation is not None:
             await finish(sessions, record, message)
     except (Exception, anyio.get_cancelled_exc_class()) as error:

@@ -5,7 +5,7 @@
 import { Submissions, pageStorage } from './api.js';
 import { icon } from './icons.js';
 import { FolderPicker } from './folder-picker.js';
-import { applyPlaceWorkspace, fill, fillHarnesses, newSession, placeChoices, SessionPreparation } from './session-preparation.js';
+import { applyPlaceWorkspace, fill, fillHarnesses, newSession, placeChoices, SessionPreparation, showWorkspaceTrust, workspaceTrustFor } from './session-preparation.js';
 
 export { newSession, placeChoices };
 
@@ -289,7 +289,12 @@ export class Sidebar {
     clearTimeout(this.workspaceTimer);
     const opening = this.opening;
     const values = pending === null
-      ? { ...Object.fromEntries(new FormData(form)), pickedFolder: this.folders.selection() } : null;
+      ? {
+          ...Object.fromEntries(new FormData(form)),
+          pickedFolder: this.folders.selection(),
+          trustWorkspace: workspaceTrustFor(this.harnesses, harness.value),
+        }
+      : null;
     const current = this.preparation.watch('start', dialog, (pending ?? values).place);
     showError(form, null);
     this.creating = true;
@@ -387,10 +392,12 @@ export class Sidebar {
   }
 
   drawCreating(form) {
-    const pending = this.submissions.pending(START) !== null;
+    const submission = this.submissions.pending(START);
+    const pending = submission !== null;
     for (const field of form.querySelectorAll('input, select')) field.disabled = pending;
     const { harness, place } = form.elements;
     harness.disabled = pending || !harness.value;
+    showWorkspaceTrust(form, pending ? submission.trustWorkspace : workspaceTrustFor(this.harnesses, harness.value));
     this.folders.draw();
     const button = form.querySelector('[type="submit"]');
     button.textContent = pending ? 'Retry start' : 'Start';
@@ -402,6 +409,7 @@ export class Sidebar {
   // Read the model sources of the chosen harness in the chosen place. A reading that
   // fails, or that a newer one overtook, leaves the field as it is, empty at first.
   async loadModels(form) {
+    this.drawCreating(form);
     const select = form.elements.model;
     const { harness, place } = form.elements;
     const reading = (this.modelReading ?? 0) + 1;
