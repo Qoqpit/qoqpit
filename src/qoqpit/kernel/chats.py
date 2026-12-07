@@ -341,8 +341,15 @@ class Chats:
         return Sent(delivery=delivery, event=visible)
 
     def _pending(self, id: str, chat: Chat, waiting: ChatEvent) -> WaitingInput:
-        changed = partial(self.store.input_changed, id, chat, waiting.id)
-        return chat.inputs.setdefault(waiting.id, WaitingInput(chat.kept.given(waiting), changed))
+        if (pending := chat.inputs.get(waiting.id)) is None:
+            kept, text = chat.kept, chat.kept.given(waiting)
+            changed = partial(self.store.input_changed, id, chat, waiting.id)
+            pending = chat.inputs[waiting.id] = WaitingInput(text, changed)
+            pending.pasted_before = any(
+                kept.boundary(copy.id) is not None and kept.given(copy) == text
+                for copy in kept.expected
+            )
+        return pending
 
     async def dispatch(self, id: str, session: TerminalInputSession) -> None:
         chat = await self.open(id)

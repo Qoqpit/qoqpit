@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import runpy
 import sys
 import tty
@@ -14,6 +15,7 @@ LOGIN_FILE = ".copilot/config.json"
 SAVED_LOGIN = b'{"test":"remote-copilot-login"}\n'
 RULE = "─" * 60
 PROMPT = "\u276f"
+COLLAPSE = 10
 IDLE = "Interactive · Manual Approval · / commands · ? help"
 WORKING = "Working ctrl+c interrupt"
 PERMISSION = (
@@ -111,8 +113,29 @@ def event(
     ).encode()
 
 
+def wrapped(line: str, width: int) -> list[str]:
+    """The rows Copilot draws a line in: broken at a space, which it leaves out, and inside a
+    word longer than the row; spaces at the end of the line stay."""
+    rows, row = [], ""
+    for word in re.findall(r" *[^ ]+| +\Z", line) or [""]:
+        if row and len(row) + len(word) > width:
+            rows.append(row)
+            row = ""
+        row += word.lstrip(" ") if not row and rows else word
+        while len(row) > width:
+            rows.append(row[:width])
+            row = row[width:]
+    return [*rows, row]
+
+
 def draw(footer: str = IDLE, draft: str = "") -> None:
-    composed = "\r\n  ".join(draft.split("\n"))
+    lines = draft.split("\n")
+    if len(lines) > COLLAPSE:
+        lines = [f"[Paste #1 - {len(lines)} lines]"]
+    size = os.get_terminal_size(0)
+    rows = [row for line in lines for row in wrapped(line, size.columns - 4)]
+    # The box grows to about half the terminal's height and then shows only its last rows.
+    composed = "\r\n  ".join(rows[-max(1, size.lines // 2 - 2) :])
     body = (
         PERMISSION.replace("\n", "\r\n")
         if footer == PERMISSION

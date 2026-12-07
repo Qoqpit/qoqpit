@@ -28,6 +28,8 @@ MESSAGE = "qa-restart-held-draft-001"
 OCCUPIED = "The agent's input box holds text."
 INTERRUPTED = "Your message may still be in the agent's input box."
 CLEAR = b"\x15"
+CHANGED = "Edited by the terminal client"
+EDIT = b"\x1b[200~" + CHANGED.encode() + b"\x1b[201~"
 PROMPTS = {
     "claude-code": "Fixture status",
     "codex": "Ask Codex to do anything",
@@ -145,6 +147,9 @@ async def test_restart_leaves_the_draft_to_the_terminal_client(
                     )
                     if sender is not None:
                         await wait_for_uncertainty(before, recipient, MESSAGE)
+                        # The earlier paste itself would be sent after the restart.
+                        await terminal_client(before, terminal, EDIT)
+                        await screen_contains(before.place, terminal, CHANGED, expected=True)
             async with prepared.running() as after:
                 if sender is None:
                     await exercise_person(after, recipient, terminal, loss)
@@ -155,19 +160,11 @@ async def test_restart_leaves_the_draft_to_the_terminal_client(
 async def exercise_broker(
     machine: Machine, recipient: str, terminal: str, sender: str, loss: LostPaste
 ) -> None:
-    [paste] = loss.keys
+    paste, edit = loss.keys
     [offered] = await reached(machine.kernel, recipient, state="offered", offers=2)
     assert offered["id"] == MESSAGE
     held = await waiting_reason(machine, recipient, OCCUPIED)
     assert not held["uncertain"]
-    assert loss.keys == [paste]
-
-    changed = "Edited by the terminal client"
-    edit = b"\x1b[200~" + changed.encode() + b"\x1b[201~"
-    await terminal_client(machine, terminal, edit)
-    with anyio.fail_after(5):
-        await screen_contains(machine.place, terminal, changed, expected=True)
-    assert await waiting_reason(machine, recipient, OCCUPIED) == held
     assert loss.keys == [paste, edit]
     page = await call(machine.kernel, "kernel.sessions.chat", id=recipient)
     assert not [event for event in page["events"] if event["kind"] == "message"]

@@ -30,6 +30,8 @@ LOADING = re.compile(r">_ OpenAI Codex \(v[\w.-]+\)")
 TEXT_INDENT = "  "
 LARGE_PASTE = 1000
 COMPOSER_MARGIN = 3
+HYPHEN_END = re.compile(r"\w-\Z")
+WORD = re.compile(r"\w")
 
 
 def lines_of(screen: bytes) -> list[str]:
@@ -187,17 +189,27 @@ def matches_wrapped(draft: str, expected: str, width: int) -> bool:
     for row in rows:
         if not expected.startswith(row):
             return False
-        expected = expected[len(row) :]
-        if expected.startswith("\n"):
-            expected = expected[1:]
-        elif columns(row) != room:
-            tail = expected.lstrip(" ")
-            word = tail.partition(" ")[0].partition("\n")[0]
-            spaces = len(expected) - len(tail)
-            if not (row and word and spaces and columns(row) + spaces + columns(word) > room):
-                return False
-            expected = tail
+        rest = after_row(row, expected[len(row) :], room)
+        if rest is None:
+            return False
+        expected = rest
     return expected == last
+
+
+def after_row(row: str, rest: str, room: int) -> str | None:
+    """The text after a row Codex ended: a new line of the text; or, where the rest of the line
+    did not fit, a break at spaces, which it leaves out, or after a hyphen inside a word. Codex
+    balances the rows of a paragraph, so a break may come before a word that would fit."""
+    if rest.startswith("\n"):
+        return rest[1:]
+    tail = rest.lstrip(" ")
+    if columns(row) == room:
+        return tail
+    if not row or columns(row) + columns(rest.partition("\n")[0]) <= room:
+        return None
+    if tail != rest:
+        return tail if tail and not tail.startswith("\n") else None
+    return rest if HYPHEN_END.search(row) and WORD.match(rest) else None
 
 
 def toml_string(text: str) -> str:

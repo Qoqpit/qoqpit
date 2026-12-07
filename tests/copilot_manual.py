@@ -11,9 +11,7 @@ from tempfile import TemporaryDirectory
 from typing import ClassVar
 
 import anyio
-import pytest
 
-from qoqpit.kernel.api.table import REFUSED, RpcError
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.places import PLACES
 from tests.places import own_tmux
@@ -85,7 +83,7 @@ async def lifecycle(kernel: Kernel, folder: Path) -> None:
         await kernel.call("kernel.sessions.send", {"id": id, "text": first})
         assert ("agent", "Fixture complete.") in await chat(kernel, id, 2)
         await state(kernel, id, "idle")
-        await clear_wrapped_draft(kernel, id, started["terminal"])
+        await send_wrapped_message(kernel, id)
         await kernel.call("kernel.sessions.send", {"id": id, "text": "QOQPIT_SLOW"})
         await state(kernel, id, "working")
         await kernel.call("kernel.sessions.stop", {"id": id})
@@ -106,13 +104,13 @@ async def lifecycle(kernel: Kernel, folder: Path) -> None:
         await kernel.call("kernel.sessions.send", {"id": id, "text": "QOQPIT_RESUMED"})
         await state(kernel, id, "idle")
         with anyio.fail_after(10):
-            while (await usage_of(kernel, id))["tokens"]["input"] != 180:  # noqa: ASYNC110 - poll the public API
+            while (await usage_of(kernel, id))["tokens"]["input"] != 240:  # noqa: ASYNC110 - poll the public API
                 await anyio.sleep(0.1)
-        assert len(Fixture.seen) == 4
+        assert len(Fixture.seen) == 5
         assert all(Fixture.seen)
         sys.stdout.write(
             "PASS: native CLI, stop, permission cancellation, "
-            "same conversation and kind, 180 input tokens\n"
+            "same conversation and kind, 240 input tokens\n"
         )
     except TimeoutError:
         place = kernel.contributions.of(PLACES)["local"].implementation
@@ -162,25 +160,15 @@ async def run(root: Path, port: int) -> None:
             await lifecycle(kernel, folder)
 
 
-async def clear_wrapped_draft(kernel: Kernel, id: str, name: str) -> None:
+async def send_wrapped_message(kernel: Kernel, id: str) -> None:
     text = (
         "This is an ordinary sentence with several words followed by a second phrase on "
         "the same logical line. It exceeds the native terminal width."
     )
-    place = kernel.contributions.of(PLACES)["local"].implementation
-    with anyio.fail_after(5):
-        while True:
-            async with place.attach(name) as terminal:
-                if b"Manual Approval" in await terminal.read():
-                    break
-            await anyio.sleep(0.1)
-    with pytest.raises(RpcError) as raised:
-        await kernel.call("kernel.sessions.send", {"id": id, "text": text})
-    assert raised.value.code == REFUSED
-    assert "Review or clear" in raised.value.data["reason"]
-    async with place.attach(name) as terminal:
-        assert b"It exceeds the native terminal width." in await terminal.read()
-        await terminal.send(b"\x03")
+    await kernel.call("kernel.sessions.send", {"id": id, "text": text})
+    shown = await chat(kernel, id, 4, messages_only=True)
+    assert shown[2:] == [("person", text), ("agent", "Fixture complete.")]
+    await state(kernel, id, "idle")
 
 
 def main() -> None:

@@ -72,6 +72,10 @@ class WaitingInput:
     recorded: bool = False
     draft_blocked: bool = False
     local_result: LocalResult | None = None
+    pasted_before: bool = False
+    """An earlier copy of this text began typing, so a draft that shows it is that paste."""
+    shown: str | None = None
+    """What the input box showed instead of the paste when its receipt became uncertain."""
 
     async def report_local(self, text: str, *, waiting: bool = False) -> None:
         result = LocalResult(text, waiting)
@@ -130,8 +134,8 @@ class WaitingInput:
         self.boundary, self.ambiguous = None, False
         return False
 
-    async def unconfirmed(self) -> None:
-        self.state = "uncertain"
+    async def unconfirmed(self, shown: str | None = None) -> None:
+        self.state, self.shown = "uncertain", shown
         if self.changed is not None:
             await self.changed(self)
 

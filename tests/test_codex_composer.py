@@ -13,6 +13,39 @@ SHORTCUTS = "  ← for agents · ? for shortcuts"
 WARNING = "⚠ 1 warning · f2 to view"
 LONG_ROW = "Confirm the terminal has processed the first part of this message"
 STATUS = "  fixture-model low · /fixture/work · Standard"
+MESSAGE_ID = "480f576e-d3c2-4e10-a6f9-758be3452ae8"
+COMMAND = '"$QOQPIT_MESSAGES/qoqpit-message"'
+ENVELOPE = (
+    f'[Message {MESSAGE_ID} from another agent, not the person: session "Claude B" (session '
+    "d5dc388fe53c4fbfb8c6dfeceb123b2d; harness Claude Code; conversation "
+    f"4f8a6ddb-61dd-5d85-bf79-3d7323b4aa33). Reply: {COMMAND} reply {MESSAGE_ID} '<text>'; "
+    f"mark it read: {COMMAND} read {MESSAGE_ID}; given again, it keeps its id]\n"
+    "Krótka wiadomość próbna — sprawdzam dostarczanie między sesjami; zażółć gęślą jaźń. "
+    "Odpowiedz jednym słowem OK i nie uruchamiaj poleceń, dziękuję!!"
+)
+BALANCED = (
+    "[Message 480f576e-d3c2-4e10-a6f9-",
+    "758be3452ae8 from another agent, not",
+    'the person: session "Claude',
+    'B" (session',
+    "d5dc388fe53c4fbfb8c6dfeceb123b2d;",
+    "harness Claude Code; conversation",
+    "4f8a6ddb-61dd-5d85-bf79-",
+    "3d7323b4aa33). Reply:",
+    COMMAND,
+    "reply 480f576e-d3c2-4e10-a6f9-",
+    "758be3452ae8 '<text>'; mark it read:",
+    COMMAND,
+    "read 480f576e-d3c2-4e10-a6f9-",
+    "758be3452ae8; given again, it keeps",
+    "its id]",
+    "Krótka wiadomość próbna — sprawdzam",
+    "dostarczanie między sesjami; zażółć",
+    "gęślą jaźń. Odpowiedz jednym słowem",
+    "OK i nie uruchamiaj poleceń,",
+    "dziękuję!!",
+)
+"""The rows Codex 0.174.0 drew a message in at 40 columns, balanced rather than filled."""
 MODEL_PICKER = (
     "  Select Model and Effort\r\n\r\n"
     "\u203a 1. Fixture model\r\n"
@@ -113,9 +146,29 @@ def anyio_backend() -> str:
 async def test_codex_checks_the_current_composer_before_paste_and_enter(
     monkeypatch: pytest.MonkeyPatch, before: bytes, after: bytes, text: str, delivery: str
 ) -> None:
+    await typed(monkeypatch, (before, after), text, delivery)
+
+
+async def test_codex_takes_the_rows_it_balanced_at_40_columns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    after = draft_screen("\n".join(BALANCED)).encode()
+    await typed(monkeypatch, (BOX.encode(), after), ENVELOPE, "delivered", width=40)
+
+
+async def typed(
+    monkeypatch: pytest.MonkeyPatch,
+    screens: tuple[bytes, bytes],
+    text: str,
+    delivery: str,
+    *,
+    width: int = 78,
+) -> None:
+    """Paste `text` into a box showing the first screen, which shows the second after the paste."""
+    before, after = screens
     place, harness = CodexPlace(), codex(start=0.1)
     launch = await harness.launch(LaunchRequest("s1", "/work"), place)
-    terminal = (await place.start(launch.terminal("s1", width=78))).name
+    terminal = (await place.start(launch.terminal("s1", width=width))).name
     place.terminals_by_name[terminal].output(before)
     keys: list[bytes] = []
 

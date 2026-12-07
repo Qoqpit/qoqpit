@@ -21,6 +21,7 @@ and ends on `/exit`.
 import ctypes
 import json
 import os
+import re
 import runpy
 import sys
 import termios
@@ -39,11 +40,33 @@ MODELS = Path(__file__).parent / "fixtures" / "codex" / "models.json"
 UNAVAILABLE = "model-luna"
 HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
 CHOOSING_KEYS = {b"\x1b": "escape", b"\r": "enter", b"\n": "enter", b"s": "s"}
+PIECES = re.compile(r" +|[^ ]*?\w-(?=\w)|[^ ]+")
 
 
 def show(*lines: str) -> None:
     sys.stdout.write("\r\n".join(lines) + "\r\n")
     sys.stdout.flush()
+
+
+def wrapped(text: str, width: int) -> list[str]:
+    """The rows Codex draws a draft in: a line broken where its next word, or the next part of
+    a hyphenated word, does not fit, the spaces there left out, and a longer word cut."""
+    rows = []
+    for line in text.split("\n"):
+        row = gap = ""
+        for piece in PIECES.findall(line):
+            if piece.startswith(" "):
+                gap = piece
+                continue
+            if row and len(row) + len(gap) + len(piece) > width:
+                rows.append(row)
+                row = gap = ""
+            row, gap = row + gap + piece, ""
+            while len(row) > width:
+                rows.append(row[:width])
+                row = row[width:]
+        rows.append(row)
+    return rows
 
 
 def option(name: str) -> str | None:
@@ -108,7 +131,10 @@ class StandIn:
     def composer(self, *above: str, draft: str | None = None) -> None:
         if draft is not None and len(draft) > 1000:
             draft = f"[Pasted Content {len(draft)} chars]"
-        rows = ["\x1b[2mAsk Codex to do anything\x1b[0m"] if draft is None else draft.split("\n")
+        width = max(1, os.get_terminal_size(0).columns - 3)
+        rows = (
+            ["\x1b[2mAsk Codex to do anything\x1b[0m"] if draft is None else wrapped(draft, width)
+        )
         first, *continued = rows
         show(
             *above,
@@ -337,11 +363,7 @@ class UnframedStandIn(StandIn):
             draft = f"[Pasted Content {len(draft)} chars]"
         prompt = "Ask Codex to do anything" if draft is None else draft
         width = max(1, os.get_terminal_size(0).columns - 3)
-        prompt_rows = [
-            row[start : start + width]
-            for row in prompt.split("\n")
-            for start in range(0, max(1, len(row)), width)
-        ]
+        prompt_rows = wrapped(prompt, width)
         footer = "  ← for agents · ? for shortcuts" if draft is None else ""
         column = 3 if draft is None else 3 + len(prompt_rows[-1])
         rows = [f"\u203a {prompt_rows[0]}", *(f"  {row}" for row in prompt_rows[1:])]

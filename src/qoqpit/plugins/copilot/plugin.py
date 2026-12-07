@@ -21,7 +21,7 @@ from qoqpit.plugin_api import AgentState, ConversationEvent, Usage, WaitingFor
 WRAPPER = Path(__file__).with_name("launch.py").read_bytes()
 NATIVE = runpy.run_path(str(Path(__file__).with_name("native.py")))
 CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
-COMPACT_PASTE = re.compile(r"\[Paste #\d+ - \d+ lines\]")
+COMPACT_PASTE = re.compile(r"\[Paste #\d+ - (\d+) lines\]")
 STOP, CANCEL = b"\x03", b"\x1b"
 WRAPPER_COMMAND = ("python3", "-I")
 PASTE_WAIT = 0.3
@@ -279,9 +279,11 @@ class Session:
         )
         if working:
             return None
-        if expected is not None and COMPACT_PASTE.search(screen.draft or ""):
-            return None
-        return screen.draft
+        if expected is None or not screen.draft:
+            return screen.draft
+        if summary := COMPACT_PASTE.fullmatch(screen.draft):
+            return expected if expected.count("\n") + 1 == int(summary[1]) else screen.draft
+        return expected if api.wrapped_rows_match(screen.draft, expected) else screen.draft
 
     async def _prepare_keys(self, message: api.WaitingInput) -> bool:
         boundary = None

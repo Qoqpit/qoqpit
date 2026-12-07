@@ -110,6 +110,7 @@ from qoqpit.kernel.terminal_typing import (
     TypingText,
     paste_keys,
     typed_text,
+    wrapped_rows_match,
 )
 from qoqpit.kernel.tmux import TmuxAttachment, TmuxError
 from qoqpit.kernel.tmux_shared import SharedTmux
@@ -241,4 +242,5 @@ __all__ = [
     "terminal_snapshot",
     "typed_text",
     "uncertain_input_notice",
+    "wrapped_rows_match",
 ]

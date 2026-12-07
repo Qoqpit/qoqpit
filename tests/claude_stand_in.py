@@ -146,12 +146,28 @@ def option(name: str) -> str | None:
     return arguments[arguments.index(name) + 1] if name in arguments else None
 
 
+def wrapped(line: str, width: int) -> list[str]:
+    """The rows Claude Code draws a line in: broken at a space, which it leaves out, and inside
+    a word longer than the row."""
+    rows, row = [], ""
+    for word in re.findall(r" *[^ ]+", line) or [""]:
+        if row and len(row) + len(word) > width:
+            rows.append(row)
+            row = ""
+        row += word.lstrip(" ") if not row and rows else word
+        while len(row) > width:
+            rows.append(row[:width])
+            row = row[width:]
+    return [*rows, row]
+
+
 def composer(draft: str) -> None:
-    height = os.get_terminal_size(0).lines
+    height, width = os.get_terminal_size(0).lines, os.get_terminal_size(0).columns
     lines = draft.split("\n")
     if len(lines) > 3:
         lines = [f"[Pasted text #1 +{len(lines) - 1} lines]"]
-    rows = [f"\u276f\xa0{lines[0]}", *(f"  {line}" for line in lines[1:])]
+    shown = [row for line in lines for row in wrapped(line, width - 4)]
+    rows = [f"\u276f\xa0{shown[0]}", *(f"  {row}" for row in shown[1:])]
     rows = [row.rstrip(" ") for row in rows[:-1]] + rows[-1:]
     top = height - len(rows) - 2
     contents = "\r\n".join([RULE, *rows, RULE, "  Fixture status"])

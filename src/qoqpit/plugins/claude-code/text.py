@@ -8,7 +8,14 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
-from qoqpit.plugin_api import Attachment, ConversationEvent, InputPosition, JoinedScreen, WaitingFor
+from qoqpit.plugin_api import (
+    Attachment,
+    ConversationEvent,
+    InputPosition,
+    JoinedScreen,
+    WaitingFor,
+    wrapped_rows_match,
+)
 
 MOVES = ("SessionStart", "Kept")
 PASTED = re.compile(
@@ -74,21 +81,6 @@ def box_text(screen: bytes) -> str | None:
     return None
 
 
-def wrapped_line_matches(draft: str, expected: str) -> bool:
-    """Claude can draw one line as several indented rows before tmux sees it."""
-    if "\n" in expected or "\n" not in draft:
-        return False
-    *rows, last = draft.split("\n")
-    for row in rows:
-        text = row.rstrip(" ")
-        if not text or not expected.startswith(text):
-            return False
-        expected = expected[len(text) :]
-        if text != row:
-            expected = expected.removeprefix(" ")
-    return expected == last
-
-
 async def composer(client: Attachment, expected: str | None) -> str | None:
     if expected is not None and isinstance(client, JoinedScreen):
         screen = await client.read_joined()
@@ -103,7 +95,7 @@ async def composer(client: Attachment, expected: str | None) -> str | None:
 def draft_matches(draft: str, expected: str) -> bool:
     if summary := COLLAPSED.fullmatch(draft):
         return expected.count("\n") == int(summary[1])
-    return wrapped_line_matches(draft, expected)
+    return wrapped_rows_match(draft, expected, padded=True)
 
 
 def followed(record: bytes) -> bytes:

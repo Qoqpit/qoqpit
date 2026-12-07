@@ -16,10 +16,31 @@ PASTE = b"\x1b[200~", b"\x1b[201~"
 DRAFT_UNCONFIRMED = "Review or clear the unconfirmed draft in the terminal."
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 LOOK_AGAIN = 0.05
+SHOWN = 80
 
 
 def typed_text(text: str) -> str:
     return CONTROL.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+
+
+def wrapped_rows_match(draft: str, expected: str, *, padded: bool = False) -> bool:
+    """An agent that draws its input box itself shows each line of a draft as rows of its own:
+    it breaks a long line at spaces, which it leaves out, or inside a word longer than the row,
+    and starts every line of the text on a new row. A `padded` box may also end a row with
+    spaces of its own."""
+    rows = iter(draft.split("\n"))
+    for line in expected.split("\n"):
+        rest = line.rstrip(" ") if padded else line
+        while (row := next(rows, None)) is not None:
+            shown = row.rstrip(" ") if padded else row
+            if not rest.startswith(shown) or (rest and not shown):
+                return False
+            if not (rest := rest[len(shown) :]):
+                break
+            rest = rest.lstrip(" ")
+        else:
+            return False
+    return next(rows, None) is None
 
 
 def paste_keys(text: str, *, bracketed: bool = True) -> bytes:
@@ -29,6 +50,23 @@ def paste_keys(text: str, *, bracketed: bool = True) -> bytes:
 
 class DraftUnconfirmedError(InputUncertainError):
     """The terminal did not show the expected draft after pasting."""
+
+    def __init__(self, message: str = DRAFT_UNCONFIRMED, *, shown: str | None = None) -> None:
+        super().__init__(message)
+        self.shown = shown
+
+
+def box_reason(draft: str | None) -> str:
+    """What the person is told when the input box did not show the paste."""
+    if draft is None:
+        seen = "the terminal showed no input box"
+    elif not draft:
+        seen = "the input box stayed empty"
+    else:
+        line = " ".join(draft.split())
+        cut = f"{line[:SHOWN]}…" if len(line) > SHOWN else line
+        seen = f"the input box showed other text: \u201c{cut}\u201d"
+    return f"After the paste {seen}. Check the terminal before removing this message."
 
 
 @dataclass(frozen=True)
@@ -71,6 +109,8 @@ class TerminalTyping:
                 draft = visible
         except (PlaceError, OSError):
             return None
+        if draft and message.pasted_before:
+            return await self._submit_earlier(message, typing, prepare, defer=defer)
         if draft != "":
             if draft:
                 await message.report_draft()
@@ -79,6 +119,32 @@ class TerminalTyping:
         with anyio.CancelScope(shield=True) as writing:
             if await prepare(message):
                 outcome = await self._paste(message, typing, writing, defer=defer)
+        return outcome
+
+    async def _submit_earlier(
+        self,
+        message: WaitingInput,
+        typing: TypingText,
+        prepare: Callable[[WaitingInput], Awaitable[bool]],
+        *,
+        defer: bool,
+    ) -> bool | None:
+        """Submit an earlier copy's paste left in the box when the box shows exactly this text,
+        so that the message is given once and no new paste joins the old one."""
+        try:
+            async with self.composer(typing.text) as (_, draft):
+                own = draft == typing.text
+        except (PlaceError, OSError):
+            return None
+        if not own:
+            await message.report_draft()
+            return None
+        outcome = None
+        with anyio.CancelScope(shield=True):
+            if await prepare(message):
+                if self.input_order is not None:
+                    self._revision = self.input_order.revision
+                outcome = await self.submit(message, typing.text, defer=defer)
         return outcome
 
     async def _paste(
@@ -128,8 +194,9 @@ class TerminalTyping:
                 if entered is not None:
                     return entered
                 await anyio.sleep(LOOK_AGAIN)
-        except InputUncertainError:
-            await message.unconfirmed()
+        except InputUncertainError as error:
+            shown = error.shown if isinstance(error, DraftUnconfirmedError) else None
+            await message.unconfirmed(shown)
             raise
         except (PlaceError, OSError) as error:
             if message.state == "accepted":
@@ -162,7 +229,7 @@ class TerminalTyping:
             if draft == "" and anyio.current_time() < late:
                 return None
             if not draft or draft != expected:
-                raise DraftUnconfirmedError(DRAFT_UNCONFIRMED)
+                raise DraftUnconfirmedError(shown=box_reason(draft))
             await self._write(writer if writer is not None else client, b"\r", "Enter")
             message.state = "accepted"
             if self.submitted is not None:

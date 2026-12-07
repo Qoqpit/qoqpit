@@ -115,7 +115,9 @@ class ChatStore:
                 await self._local_result(id, chat, waiting, result)
                 return
             shown = waiting
-            if pending.draft_blocked:
+            if pending.state == "uncertain" and pending.shown is not None:
+                shown = waiting.model_copy(update={"waiting_reason": pending.shown})
+            elif pending.draft_blocked:
                 shown = waiting.model_copy(update={"waiting_reason": BOX_HAS_TEXT})
             elif waiting.waiting_reason == BOX_HAS_TEXT:
                 shown = waiting.model_copy(update={"waiting_reason": None})
