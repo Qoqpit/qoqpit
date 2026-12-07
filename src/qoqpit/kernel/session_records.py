@@ -22,6 +22,7 @@ from qoqpit.kernel.record_files import Record, Remainder, load_records, save_rec
 from qoqpit.kernel.worktrees import Worktree
 
 SESSIONS_FILE = "sessions.json"
+START_UNCERTAIN = "the result of starting the session is uncertain"
 
 SessionState = Literal["starting", "working", "idle", "waiting", "interrupted", "unknown", "ended"]
 Name = Annotated[str, StringConstraints(min_length=1, max_length=200, pattern=r"^[^\n]*\S[^\n]*$")]
@@ -122,7 +123,7 @@ def repeated_start(
             raise refused("the operation key was already used with different input", id=record.id)
         if not previous.finished and record.id not in starting and record.ended is None:
             raise refused(
-                "the result of starting the session is uncertain",
+                START_UNCERTAIN,
                 id=record.id,
                 operation="uncertain",
             )

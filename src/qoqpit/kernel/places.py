@@ -41,6 +41,13 @@ class TerminalProgramMissingError(PlaceError):
     """The place confirmed that the program was missing before creating a terminal."""
 
 
+class TerminalFolderMissingError(PlaceError):
+    """The place confirmed that this path was unavailable as a directory before starting."""
+
+    def __init__(self, folder: str) -> None:
+        super().__init__(f"no directory at {folder!r}")
+
+
 class InputUncertainError(OSError):
     """Some input may have reached the terminal before confirmation was lost."""
 
@@ -200,7 +207,8 @@ class Place(Protocol):
     async def state(self) -> PlaceState: ...
 
     async def start(self, spec: TerminalSpec) -> TerminalInfo:
-        """Start a terminal; `TerminalExistsError` when the name is taken."""
+        """Start a terminal; `TerminalExistsError` when the name is taken, and
+        `TerminalFolderMissingError` on a confirmed folder refusal before starting."""
         ...
 
     async def terminals(self) -> list[TerminalInfo]:

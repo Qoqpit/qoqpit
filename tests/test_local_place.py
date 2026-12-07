@@ -1,6 +1,7 @@
 """What the local place does beyond the contract: tmux on its own socket only."""
 
 import asyncio
+import json
 import os
 import socket
 import stat
@@ -143,6 +144,44 @@ async def test_a_missing_local_program_refuses_the_start_and_allows_retry(tmp_pa
             started = await kernel.call(method, params)
             assert started["state"] == "idle"
             assert (await kernel.call(method, params))["id"] == started["id"]
+
+
+async def test_a_missing_local_folder_refuses_the_start_without_keeping_the_key(
+    tmp_path: Path,
+) -> None:
+    data, missing = tmp_path / "data", tmp_path / "missing"
+    kernel = Kernel(data)
+    harness = FakeHarness(capabilities=IN_A_TERMINAL)
+    harness.program = ["sh", "-c", "exec cat"]
+    kernel.contributions.add(HARNESSES, "test", harness)
+    params = {
+        "harness": "fake",
+        "place": "local",
+        "folder": str(missing),
+        "operationKey": "start-after-correcting-folder",
+    }
+
+    with own_tmux(data):
+        async with kernel.running():
+            method = "kernel.sessions.create"
+            error = await refusal(kernel, method, params)
+            reason = f"the agent did not start: no directory at {str(missing)!r} on This computer"
+            terminals = (await kernel.call("kernel.terminals.list"))["terminals"]
+            saved = json.loads((data / "sessions.json").read_text())["sessions"]
+            assert (error.code, error.data, len(await listed(kernel)), len(saved), terminals) == (
+                REFUSED,
+                {"reason": reason},
+                0,
+                0,
+                [],
+            )
+
+            corrected = {**params, "folder": str(tmp_path)}
+            started = await kernel.call(method, corrected)
+            assert (await kernel.call(method, corrected))["id"] == started["id"]
+            assert [row["id"] for row in await listed(kernel)] == [started["id"]]
+            terminals = (await kernel.call("kernel.terminals.list"))["terminals"]
+            assert [row["name"] for row in terminals] == [started["terminal"]]
 
 
 async def test_a_terminal_outlives_the_kernel(tmp_path: Path) -> None:

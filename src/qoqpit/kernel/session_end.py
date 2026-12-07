@@ -9,7 +9,12 @@ import anyio
 from qoqpit.kernel.api.table import RpcError
 from qoqpit.kernel.harnesses import Harness, HarnessSession, Running, SourceLaunch
 from qoqpit.kernel.message_records import message_launch
-from qoqpit.kernel.places import Place, PlaceError, TerminalNotFoundError
+from qoqpit.kernel.places import (
+    Place,
+    PlaceError,
+    TerminalFolderMissingError,
+    TerminalNotFoundError,
+)
 from qoqpit.kernel.session_isolation import isolation_folder
 from qoqpit.kernel.session_kinds import kind_launch
 from qoqpit.kernel.session_logins import login_folder
@@ -34,9 +39,11 @@ async def terminal_alive(record: SessionRecord, place: Place) -> bool:
 
 
 def start_refusal(
-    error: Exception, retained: Worktree | None, needs: SourceLaunch | None
+    error: Exception, retained: Worktree | None, needs: SourceLaunch | None, place: str
 ) -> RpcError:
     why = str(error) if isinstance(error, WorktreeError) else f"the agent did not start: {error}"
+    if isinstance(error, TerminalFolderMissingError):
+        why = f"{why} on {place}"
     if retained is None:
         return refused(scrub(why, needs))
     return refused(scrub(f"{why}. The worktree remains at {retained.path}", needs))

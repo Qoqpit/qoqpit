@@ -289,8 +289,11 @@ class Sessions:
             self.stopped.add(record.id)
             return
         if record.launch is None:
-            self.reasons[record.id] = ("the agent never started", now())
-            self.stopped.add(record.id)
+            reason = session_records.START_UNCERTAIN
+            if record.start_operation is None or record.start_operation.finished:
+                reason = "the agent never started"
+                self.stopped.add(record.id)
+            self.reasons[record.id] = (reason, now())
             return
         try:
             worker = await session_worker(self, place, record)

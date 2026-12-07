@@ -15,6 +15,7 @@ from qoqpit.kernel.places import (
     PlaceError,
     PlaceUnreachableError,
     TerminalExistsError,
+    TerminalFolderMissingError,
     TerminalNotFoundError,
 )
 
@@ -22,6 +23,7 @@ ERRORS = {
     "unreachable": PlaceUnreachableError,
     "file": FileNotFoundError,
     "exists": TerminalExistsError,
+    "missing_folder": TerminalFolderMissingError,
     "terminal": TerminalNotFoundError,
 }
 

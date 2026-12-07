@@ -8,7 +8,7 @@ import anyio
 from qoqpit.kernel import session_records, worktrees
 from qoqpit.kernel.container_place import ContainerPlace
 from qoqpit.kernel.harnesses import HarnessError
-from qoqpit.kernel.places import PlaceError, TerminalProgramMissingError
+from qoqpit.kernel.places import PlaceError, TerminalFolderMissingError, TerminalProgramMissingError
 from qoqpit.kernel.session_end import discard, start_refusal
 from qoqpit.kernel.session_isolation import require_proot
 from qoqpit.kernel.session_kinds import KindSnapshot
@@ -112,9 +112,9 @@ async def start(
         if (
             record.start_operation is not None
             and uncertain
-            and not isinstance(error, TerminalProgramMissingError)
+            and not isinstance(error, (TerminalFolderMissingError, TerminalProgramMissingError))
         ):
-            reason = scrub(f"the result of starting the session is uncertain: {error}", needs)
+            reason = scrub(f"{session_records.START_UNCERTAIN}: {error}", needs)
             sessions.reasons[record.id] = (reason, now())
             sessions.starting.discard(record.id)
             sessions.changed(record.id)
@@ -136,7 +136,7 @@ async def start(
         sessions.removed(record.id)
         if not isinstance(error, Exception):
             raise
-        raise start_refusal(error, retained, needs) from error
+        raise start_refusal(error, retained, needs, place.name) from error
     finally:
         sessions.starting.discard(record.id)
     if record.start_operation is None and message is not None:

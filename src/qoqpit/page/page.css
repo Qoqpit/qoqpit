@@ -253,6 +253,7 @@ button.icon.danger:hover:not(:disabled) { color: var(--danger); }
 .proot-option label { display: flex; align-items: center; gap: var(--space-2); }
 .proot-option .note-text { margin-top: var(--space-2); }
 .error { margin: 0; color: var(--danger); font-size: var(--text-md); }
+#create-form .error { overflow-wrap: anywhere; }
 .actions { display: flex; justify-content: flex-end; gap: var(--space-4); }
 
 /* Small buttons beside a control. */

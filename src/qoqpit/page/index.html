@@ -55,7 +55,11 @@
     <label class="field">Harness <select name="harness" required></select></label>
     <label class="field">Place <select name="place" required></select></label>
     <label class="field">Model <select name="model"></select></label>
-    <label class="field">Folder <input name="folder" required autofocus autocomplete="off" spellcheck="false" placeholder="/path/to/the/work"></label>
+    <div class="field">
+      <label for="session-folder">Folder</label>
+      <input id="session-folder" name="folder" aria-describedby="folder-help" required autofocus autocomplete="off" spellcheck="false" placeholder="/path/to/the/work">
+      <span id="folder-help">Enter a path on the selected computer. “This computer” is where Qoqpit runs.</span>
+    </div>
     <label class="field">Work in <select name="workspace">
       <option value="folder">This folder</option>
       <option value="worktree">A separate Git worktree</option>

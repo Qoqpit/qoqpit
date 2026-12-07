@@ -1,5 +1,6 @@
 """Retries through the public session methods using private fake agents."""
 
+import json
 from asyncio import gather
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -10,17 +11,17 @@ import anyio
 import pytest
 from starlette.testclient import TestClient, WebSocketTestSession
 
-from qoqpit.kernel.api.table import INPUT_UNCERTAIN, RpcError
+from qoqpit.kernel.api.table import INPUT_UNCERTAIN, REFUSED, RpcError
 from qoqpit.kernel.api.web import create_app
 from qoqpit.kernel.chat_state import Chat
 from qoqpit.kernel.chat_store import Change, ChatStore
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import Delivery, Running, Usage
 from qoqpit.kernel.input_confirmation import FileBoundary, WaitingInput
-from qoqpit.kernel.places import InputUncertainError, Place
+from qoqpit.kernel.places import InputUncertainError, Place, TerminalInfo, TerminalSpec
 from qoqpit.testing.fake_harness import FakeHarness, FakeSession, Finishes, Says
 from qoqpit.testing.places import FakePlace
-from tests.sessions import create, listed, refusal, running
+from tests.sessions import IN_A_TERMINAL, create, listed, refusal, running
 from tests.test_web import PORT, http_answer, request
 from tests.test_web_calls import Gate, app_kernel
 
@@ -331,3 +332,71 @@ async def test_an_incomplete_start_keeps_its_identity_across_restart_until_remov
         assert (await kernel.call(START, start))["id"] == session
         await kernel.call("kernel.sessions.remove", {"id": session})
         assert (await kernel.call(START, start))["id"] != session
+
+
+@pytest.mark.anyio
+async def test_a_start_without_confirmation_stays_unknown_across_kernel_restarts(
+    tmp_path: Path,
+) -> None:
+    class UnconfirmedPlace(FakePlace):
+        async def start(self, spec: TerminalSpec) -> TerminalInfo:
+            await super().start(spec)
+            raise FileNotFoundError("the worker lost a file after starting the terminal")
+
+    harness, place = FakeHarness(capabilities=IN_A_TERMINAL), UnconfirmedPlace()
+    start = SESSION | {"operationKey": "unconfirmed-terminal"}
+    stored = tmp_path / "sessions.json"
+    async with running(tmp_path, harness, place) as kernel:
+        failure = await refusal(kernel, START, start)
+        assert failure.code == REFUSED
+        assert failure.data["operation"] == "uncertain"
+        id = failure.data["id"]
+        (record,) = await listed(kernel)
+        assert (record["id"], record["state"]) == (id, "unknown")
+        (terminal,) = (await kernel.call("kernel.terminals.list"))["terminals"]
+        assert (terminal["name"], terminal["alive"]) == (id, True)
+    original = stored.read_bytes()
+
+    async with running(tmp_path, harness, place) as kernel:
+        recovered = await kernel.call("kernel.sessions.get", {"id": id})
+        assert (recovered["state"], recovered["reason"]) == (
+            "unknown",
+            "the result of starting the session is uncertain",
+        )
+        again = await refusal(kernel, START, start)
+        assert (again.data["id"], again.data["operation"]) == (id, "uncertain")
+        assert (await kernel.call("kernel.terminals.list"))["terminals"] == [terminal]
+        await kernel.call("kernel.terminals.end", {"place": place.id, "name": id})
+
+    async with running(tmp_path, harness, place) as kernel:
+        (historical,) = await listed(kernel)
+        assert (historical["id"], historical["state"]) == (id, "unknown")
+        assert (await kernel.call("kernel.terminals.list"))["terminals"] == []
+    assert stored.read_bytes() == original
+
+
+@pytest.mark.anyio
+async def test_records_without_an_incomplete_start_still_report_that_the_agent_never_started(
+    tmp_path: Path,
+) -> None:
+    moment = "2026-01-01T10:00:00Z"
+    record = SESSION | {"name": "Earlier attempt", "created": moment, "active": moment}
+    records = [
+        record | {"id": "no-operation"},
+        record
+        | {
+            "id": "finished-operation",
+            "startOperation": {
+                "key": "earlier-start",
+                "intent": "earlier-intent",
+                "finished": True,
+            },
+        },
+    ]
+    (tmp_path / "sessions.json").write_text(json.dumps({"sessions": records}))
+
+    async with running(tmp_path, FakeHarness(), FakePlace()) as kernel:
+        assert [(row["id"], row["state"], row["reason"]) for row in await listed(kernel)] == [
+            ("no-operation", "interrupted", "the agent never started"),
+            ("finished-operation", "interrupted", "the agent never started"),
+        ]

@@ -241,7 +241,7 @@ class Worker:
         command = spec["command"]
         env = {"PATH": environment()["PATH"], **spec["environment"]}
         if not (folder := self.workdir(spec["folder"])).is_dir():
-            raise FileNotFoundError(str(folder))
+            raise WorkerError("missing_folder", str(folder))
         executable = str(folder / command[0]) if "/" in command[0] else command[0]
         if shutil.which(executable, path=env["PATH"]) is None:
             raise WorkerError("missing_program", command[0])

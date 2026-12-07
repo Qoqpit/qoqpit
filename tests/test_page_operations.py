@@ -1,6 +1,9 @@
 """The normal forms retry an accepted operation over a fresh WebSocket."""
 
 import json
+import os
+import shlex
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -14,6 +17,7 @@ from qoqpit.kernel.places import InputUncertainError
 from qoqpit.testing.fake_harness import FakeHarness, Finishes, Says
 from tests.kernel import free_port
 from tests.page import Opened, served
+from tests.places import own_tmux
 
 START = "kernel.sessions.create"
 SEND = "kernel.sessions.send"
@@ -70,22 +74,24 @@ def test_start_waits_for_places_on_a_cold_page(browser: Browser, tmp_path: Path)
 @dataclass
 class LostReplies:
     requests: dict[str, list[dict[str, Any]]] = field(default_factory=lambda: {START: [], SEND: []})
+    lost: set[str] = field(default_factory=set)
 
     def route(self, socket: WebSocketRoute) -> None:
         kernel = socket.connect_to_server()
-        drop: set[int] = set()
+        awaiting: dict[int, str] = {}
 
         def request(message: str | bytes) -> None:
             call = json.loads(message)
             if (method := call["method"]) in self.requests:
-                if not self.requests[method]:
-                    drop.add(call["id"])
+                awaiting[call["id"]] = method
                 self.requests[method].append(call["params"])
             kernel.send(message)
 
         def reply(message: str | bytes) -> None:
             answer = json.loads(message)
-            if answer.get("id") in drop and "result" in answer:
+            method = awaiting.pop(answer.get("id"), None)
+            if method is not None and method not in self.lost and "result" in answer:
+                self.lost.add(method)
                 socket.close()
             else:
                 socket.send(message)
@@ -154,6 +160,104 @@ def test_the_page_retries_a_start_and_send_then_allows_a_deliberate_repeat(
     assert send == retried_send
     assert deliberate_send["operationKey"] != send["operationKey"]
     assert harness.session(original["id"]).received == [TEXT, TEXT]
+
+
+@pytest.fixture
+def trusted_claude_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    home, work = tmp_path / "home", tmp_path / "work"
+    home.mkdir()
+    work.mkdir()
+    (home / ".claude.json").write_text(
+        json.dumps({"projects": {str(work): {"hasTrustDialogAccepted": True}}})
+    )
+    command = shlex.join(
+        (sys.executable, "-I", str(Path(__file__).with_name("claude_stand_in.py")))
+    )
+    claude = home / "claude"
+    claude.write_text(f'#!/bin/sh\nexec {command} "$@"\n')
+    claude.chmod(0o700)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", f"{home}{os.pathsep}{os.environ['PATH']}")
+    return work
+
+
+def previous_start(data: Path) -> str:
+    id = "historical-fixture"
+    moment = "2026-01-01T10:00:00Z"
+    record = {
+        "id": id,
+        "name": "Earlier attempt",
+        "harness": "claude-code",
+        "place": "local",
+        "folder": str(data.parent / "historically-missing"),
+        "created": moment,
+        "active": moment,
+        "startOperation": {"key": "earlier-start", "intent": "earlier-intent", "finished": False},
+    }
+    data.mkdir()
+    (data / "sessions.json").write_text(json.dumps({"sessions": [record]}))
+    return id
+
+
+def test_the_form_explains_a_missing_folder_and_can_retry_the_corrected_start(
+    browser: Browser, tmp_path: Path, trusted_claude_folder: Path
+) -> None:
+    data = tmp_path / "data"
+    earlier = previous_start(data)
+    losses = LostReplies()
+
+    with own_tmux(data), served(data, free_port(), FakeHarness()) as kernel:
+        context = browser.new_context()
+        context.route_web_socket("**/api/v1/ws", losses.route)
+        opened = Opened(context, kernel.address)
+        try:
+            expect(opened.row("Earlier attempt").locator(".harness")).to_have_text("Claude Code")
+            opened.page.locator("#new-session").click()
+            dialog = opened.page.get_by_role("dialog", name="New session")
+            dialog.get_by_label("Harness").select_option("claude-code")
+            dialog.get_by_label("Place").select_option(label="This computer")
+            dialog.get_by_label("Work in").select_option(label="This folder")
+            folder = dialog.get_by_role("textbox", name="Folder")
+            missing = str(tmp_path / "from-a-different-computer")
+            folder.fill(missing)
+            dialog.get_by_label("Name").fill("Corrected folder fixture")
+            start = dialog.get_by_role("button", name="Start", exact=True)
+            start.click()
+
+            alert = dialog.get_by_role("alert")
+            expect(alert).to_contain_text(f"no directory at {missing!r} on This computer")
+            expect(folder).to_have_accessible_description(
+                "Enter a path on the selected computer. “This computer” is where Qoqpit runs."
+            )
+            expect(folder).to_be_editable()
+            expect(folder).to_have_value(missing)
+            assert [row["id"] for row in kernel.call("kernel.sessions.list")["sessions"]] == [
+                earlier
+            ]
+            assert kernel.call("kernel.terminals.list")["terminals"] == []
+
+            folder.fill(str(trusted_claude_folder))
+            start.click()
+            retry = dialog.get_by_role("button", name="Retry start")
+            expect(retry).to_be_visible(timeout=10_000)
+            _, accepted = kernel.call("kernel.sessions.list")["sessions"]
+            expect(opened.page.locator("body")).to_have_attribute("data-connection", "connected")
+            retry.click()
+            expect(dialog).to_be_hidden()
+            expect(opened.page.locator("#title")).to_have_text("Corrected folder fixture")
+            assert [row["id"] for row in kernel.call("kernel.sessions.list")["sessions"]] == [
+                earlier,
+                accepted["id"],
+            ]
+            assert [row["name"] for row in kernel.call("kernel.terminals.list")["terminals"]] == [
+                accepted["terminal"]
+            ]
+        finally:
+            opened.close()
+
+    refused, started, retried = losses.requests[START]
+    assert refused["operationKey"] != started["operationKey"]
+    assert started == retried
 
 
 @dataclass

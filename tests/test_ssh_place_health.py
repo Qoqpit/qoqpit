@@ -136,6 +136,28 @@ async def test_a_harness_installed_in_local_bin_starts_over_ssh(
             await read_until(attachment, "ready from local bin")
 
 
+async def test_a_missing_ssh_folder_names_the_selected_place_and_its_resolved_path(
+    remote: Computer, tmp_path: Path
+) -> None:
+    async with connected(tmp_path / "kernel", remote) as (kernel, place):
+        harness = FakeHarness(capabilities=IN_A_TERMINAL)
+        kernel.contributions.add(HARNESSES, "test", harness)
+        params = {
+            "harness": "fake",
+            "place": place.id,
+            "folder": "missing-work",
+            "operationKey": "missing-remote-folder",
+        }
+        error = await refusal(kernel, "kernel.sessions.create", params)
+        folder = str(remote.home / "missing-work")
+        assert error.code == REFUSED
+        assert error.data == {
+            "reason": f"the agent did not start: no directory at {folder!r} on SSH test"
+        }
+        assert await listed(kernel) == []
+        assert (await kernel.call("kernel.terminals.list"))["terminals"] == []
+
+
 @pytest.mark.parametrize("kind", ["ssh", "ona"])
 async def test_a_missing_remote_program_keeps_the_existing_start_refusal(
     tmp_path: Path, remote: Computer, monkeypatch: pytest.MonkeyPatch, kind: str
