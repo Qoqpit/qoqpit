@@ -213,6 +213,52 @@ async def test_explicit_lifecycle_rejects_an_invalid_exact_lookup_when_inventory
         assert not any(set(args) & {"stop", "start", "delete", "ssh"} for args in ona.calls())
 
 
+@pytest.mark.parametrize("confirmed", [True, False], ids=["found", "not-found"])
+async def test_stop_confirms_a_place_omitted_from_inventory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, confirmed: bool
+) -> None:
+    async with configured(tmp_path / "ona", None, monkeypatch) as ona:
+        kernel = ona.kernel
+        await admit_manually(kernel, NEW)
+        ona.change(name="Existing", visible=True, phase="RUNNING", desired="RUNNING")
+        await ona.refresh()
+        params = {"id": CREATED}
+        assert (await kernel.call("kernel.places.phase", params))["machine"]["phase"] == "running"
+
+        ona.change(visible=False, direct=confirmed)
+        before_refresh = len(ona.calls())
+        await ona.refresh()
+        omitted = await kernel.call("kernel.places.phase", params)
+        assert (omitted["id"], omitted["name"], omitted["machine"]["phase"]) == (
+            CREATED,
+            "Existing",
+            "unknown",
+        )
+        assert [args[2:] for args in ona.calls()[before_refresh:]] == [
+            ["environment", "list", "-o", "json"]
+        ]
+
+        before_stop = len(ona.calls())
+        if confirmed:
+            result = await kernel.call("kernel.places.stop", params)
+            assert (result["id"], result["machine"]["phase"]) == (CREATED, "stopping")
+            assert await kernel.call("kernel.places.phase", params) == result
+            after_lookup = ["environment", "stop", NEW, "--dont-wait"]
+        else:
+            error = await refusal(kernel, "kernel.places.stop", params)
+            assert error.code == REFUSED
+            assert error.data["reason"] == "Ona could not confirm the environment"
+            assert await kernel.call("kernel.places.phase", params) == omitted
+            after_lookup = ["whoami", "-o", "json"]
+
+        assert [args[2:] for args in ona.calls()[before_stop:]] == [
+            ["whoami", "-o", "json"],
+            ["environment", "list", "-o", "json"],
+            ["environment", "get", NEW, "-o", "json"],
+            after_lookup,
+        ]
+
+
 async def test_a_start_quota_refusal_rechecks_the_account_and_keeps_the_provider_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
