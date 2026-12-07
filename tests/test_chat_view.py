@@ -178,3 +178,38 @@ def test_a_message_sent_shows_once_waiting_and_an_ended_session_takes_none(page:
         "disabled": True,
         "placeholder": "This session has ended",
     }
+
+
+def test_a_command_rejection_replaces_its_waiting_row_and_survives_reload(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const t = await fakeChat();
+        const sender = { kind: 'person' };
+        const warning = 'Unknown command: /missing';
+        const waiting = event('w', { text: '/missing', sender, waiting: true });
+        const following = event('p', { text: 'next message', sender, waiting: true });
+        const taken = event('m', { text: '/missing', sender, result: warning, error: true });
+        t.chat.show(session('a'));
+        await t.reply(t.pending('kernel.sessions.chat')[0], { ...EMPTY, waiting: [waiting, following] });
+        await t.change({ session: 'a', event: taken, replaces: waiting.id });
+        const rendered = () => ({
+          shown: t.shown(),
+          warning: t.root.querySelector('.msg[data-id="m"] .msg-result.failed')?.textContent,
+          warnings: t.root.querySelectorAll('.msg-result').length,
+        });
+        const beforeReload = rendered();
+        t.chat.show(session('b'));
+        await t.reply(t.pending('kernel.sessions.chat')[1], EMPTY);
+        t.chat.show(session('a'));
+        await t.reply(t.pending('kernel.sessions.chat')[2], { ...EMPTY, events: [taken], waiting: [following] });
+        return [beforeReload, rendered()];
+        """,
+    )
+
+    expected = {
+        "shown": ["msg person:/missing", "msg person waiting:next message"],
+        "warning": "Unknown command: /missing",
+        "warnings": 1,
+    }
+    assert result == [expected, expected]

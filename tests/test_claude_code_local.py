@@ -1,6 +1,7 @@
 """The claude-code plugin on the local place, in the test's own tmux, with a stand-in for
 Claude Code (`tests/claude_stand_in.py`) and a home of the test's own."""
 
+import base64
 import hashlib
 import json
 import os
@@ -132,6 +133,43 @@ async def test_rejected_command_releases_its_chat_submission_before_the_next_mes
             assert settled["error"] is True
             assert not settled["uncertain"]
         assert last["result"] is None
+        await call(kernel, "kernel.sessions.end", id=id)
+
+
+async def test_a_local_command_menu_holds_the_next_message_until_it_closes(
+    machine: Machine,
+) -> None:
+    kernel = Kernel(machine.data)
+    async with kernel.running():
+        session = await create(
+            kernel, harness="claude-code", place="local", folder=str(machine.work)
+        )
+        id = session["id"]
+        await send(kernel, id, "Say hello")
+        await wait_for_chat(kernel, id, 2, messages_only=True)
+        await state(kernel, id, "idle")
+
+        await send(kernel, id, "/help")
+        opened = await state(kernel, id, "waiting")
+        assert opened["waitingFor"] == "question"
+        message = "After the menu"
+        await send(kernel, id, message)
+        page = await chat(kernel, id)
+        assert texts(page["waiting"]) == ["/help", message]
+        assert texts(page["events"]) == ["Say hello", "Echo: Say hello"]
+
+        await call(
+            kernel,
+            "kernel.terminals.send",
+            place="local",
+            name=session["terminal"],
+            data=base64.b64encode(b"\x1b").decode(),
+        )
+        await wait_for_chat(kernel, id, 4, messages_only=True)
+        page = await chat(kernel, id)
+        assert texts(page["events"])[-2:] == [message, f"Echo: {message}"]
+        assert all(event["result"] is None for event in page["events"])
+        assert [row["text"] for row in page["waiting"] if row["text"] == message] == []
         await call(kernel, "kernel.sessions.end", id=id)
 
 

@@ -253,6 +253,12 @@ class StandIn:
                 "system", parentUuid=id, content=f"Args from unknown skill: {args}", **warning
             )
 
+    def help(self) -> None:
+        show("\x1b[2J\x1b[HClaude Code help", "←/→ to switch · Esc to close")
+        while os.read(0, 1) != b"\x1b":
+            pass
+        show_prompt()
+
     def echo(self) -> None:
         show_reply = not (Path.home() / DRAFT_FIXTURE).exists()
         for number, message in enumerate(composer_messages()):
@@ -261,6 +267,8 @@ class StandIn:
             if message.partition(" ")[0] == "/fixture-unsupported":
                 self.reject(message)
                 show_prompt()
+            elif message == "/help":
+                self.help()
             else:
                 self.answer(message, number, show_reply=show_reply)
 
