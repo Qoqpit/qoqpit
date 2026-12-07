@@ -121,6 +121,53 @@ def test_what_changed_is_marked_by_block_and_by_word(page: Page) -> None:
     assert result["firstMarked"] == 0
 
 
+def test_changes_between_paragraphs_inside_a_cell_are_kept_separate(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const table = (first, second) =>
+          `<table><tr><td><p>${first}</p><p>${second}</p></td><td>Keep</td></tr></table>`;
+        const { html } = doc.noteDocument(table('AB', 'C'), { previous: table('A', 'BC') });
+        const shown = parsed(html);
+        const texts = (selector) => [...shown.querySelectorAll(selector)]
+          .map((node) => node.textContent);
+        return {
+          inserted: texts('td:first-child p > ins.q-ins'),
+          deleted: texts('td:first-child p > del.q-del'),
+          other: texts('td:last-child'),
+          markedOther: texts('td:last-child.q-changed, td:last-child .q-changed'),
+        };
+        """,
+    )
+    assert result == {
+        "inserted": ["AB", "C"],
+        "deleted": ["A ", "BC "],
+        "other": ["Keep"],
+        "markedOther": [],
+    }
+
+
+def test_each_nested_table_compares_its_own_cells(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const table = (first, second) =>
+          `<table><tr><td>${first}</td><td>${second}</td></tr></table>`;
+        const nested = (first, second) => table('Summary', `Totals ${table(first, second)}`);
+        const { html } = doc.noteDocument(nested('12', '3'), { previous: nested('1', '23') });
+        const shown = parsed(html);
+        const text = (selector) => [...shown.querySelectorAll(selector)]
+          .map((node) => node.textContent.trim());
+        return {
+          inserted: text('table table td > ins.q-ins'),
+          deleted: text('table table td > del.q-del'),
+          changed: text('td.q-changed'),
+        };
+        """,
+    )
+    assert result == {"inserted": ["12", "3"], "deleted": ["1", "23"], "changed": ["1 12", "23 3"]}
+
+
 def test_blocks_that_only_moved_words_or_vanished_are_marked_and_huge_ones_are_not(
     page: Page,
 ) -> None:

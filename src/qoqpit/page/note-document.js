@@ -2,8 +2,8 @@
 // tokens in its theme, with what changed since an earlier version marked. Agents write a
 // note's content, not its look, so the style's rules have no weight (:where) and a note's
 // own style wins. Blocks are matched by their text, and within a block that changed, the
-// words. Nothing here touches the page; the content is parsed into a document of its own,
-// which runs no script and loads nothing.
+// words within each table cell or other block. Nothing here touches the page; the
+// content is parsed into a document of its own, which runs no script and loads nothing.
 
 const BLOCKS = 'p,li,h1,h2,h3,h4,h5,h6,tr,pre,blockquote,dt,dd,figcaption,summary,caption';
 const LIMIT = 4_000_000; // pairs of blocks or words compared at most; past it, nothing is marked
@@ -39,6 +39,7 @@ export const MARK_STYLE = [
   'ins.q-ins{background:var(--note-added);text-decoration:none;border-radius:2px}',
   'del.q-del{background:var(--note-removed-surface);color:var(--note-removed);text-decoration:line-through;user-select:none}',
   '.q-added,.q-changed{background:var(--note-changed);box-shadow:-6px 0 0 var(--note-changed),-9px 0 0 var(--note-changed-edge);border-radius:0 var(--radius-sm) var(--radius-sm) 0}',
+  ':is(th,td).q-changed{box-shadow:inset 3px 0 var(--note-changed-edge);border-radius:0}',
   '.q-removed{color:var(--note-removed);text-decoration:line-through;opacity:.7;user-select:none}',
 ].join('');
 
@@ -88,25 +89,96 @@ function runs(pairs, n, m) {
   return found;
 }
 
-function leaves(doc) {
-  return [...doc.body.querySelectorAll(BLOCKS)].filter((node) => node.querySelector(BLOCKS) === null);
+function leaves(root) {
+  // Each row owns its descendants until the comparison reaches its individual cells.
+  return [...root.querySelectorAll(BLOCKS)].filter((node) =>
+    !root.contains(node.parentElement.closest('tr')) &&
+    (node.localName === 'tr' || !node.querySelector(BLOCKS)));
+}
+
+function cellLayout(cell) {
+  return `${cell.localName}:${cell.colSpan}:${cell.rowSpan}`;
+}
+
+function cellBlocks(cell) {
+  const blocks = leaves(cell);
+  if (!blocks.length || blocks.some((node) => node.localName === 'tr')) return blocks;
+  const characters = (node) => node.textContent.replace(/\s/g, '').length;
+  // Keep the block diff when these blocks account for all the text in the cell.
+  return blocks.reduce((total, node) => total + characters(node), 0) === characters(cell) ? blocks : [];
+}
+
+function cellKey(cell) {
+  const blocks = cellBlocks(cell);
+  const text = blocks.length ? readText(cell, blocks).text : cell.textContent;
+  return [cellLayout(cell), normal(text), blocks.map(blockValue)];
+}
+
+function blockValue(node) {
+  return node.localName === 'tr'
+    ? [...node.cells].map(cellKey)
+    : normal(node.textContent);
+}
+
+function blockKey(node) {
+  return JSON.stringify(blockValue(node));
+}
+
+function markCell(cell, previous) {
+  const now = cellBlocks(cell);
+  const was = cellBlocks(previous);
+  if (now.length && was.length) {
+    const textChanged = markWords(cell, normal(readText(previous, was).text), now);
+    return markBlocks(cell, now, was) > 0 || textChanged;
+  }
+  return markWords(cell, normal(previous.textContent));
+}
+
+function markBlock(node, previous) {
+  if (node.localName !== 'tr') return markWords(node, normal(previous.textContent));
+  const now = [...node.cells];
+  const was = previous.cells;
+  // When the grid changed, mark the row without guessing which columns correspond.
+  if (!was || now.length !== was.length ||
+    now.some((cell, index) => cellLayout(cell) !== cellLayout(was[index]))) {
+    node.classList.add('q-changed');
+    return true;
+  }
+  let changed = false;
+  for (const [index, cell] of now.entries()) {
+    if (markCell(cell, was[index])) changed = true;
+  }
+  return changed;
 }
 
 function words(text) {
   return [...text.matchAll(/\S+/g)].map((match) => ({ word: match[0], from: match.index, to: match.index + match[0].length }));
 }
 
-// Mark the words of `block` that are not in `before`, and put back those gone, struck out.
-// Whether anything in it changed.
-export function markWords(block, before) {
-  const doc = block.ownerDocument;
+function readText(block, excluded) {
+  const skip = new Set(excluded);
+  const walker = block.ownerDocument.createTreeWalker(
+    block, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (skip.has(node)) return NodeFilter.FILTER_REJECT;
+        return node.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      },
+    },
+  );
   const nodes = [];
   let text = '';
-  const walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     nodes.push({ node: walker.currentNode, at: text.length });
     text += walker.currentNode.data;
   }
+  return { nodes, text };
+}
+
+// Mark the words of `block` that are not in `before`, and put back those gone, struck out.
+// Whether anything in it changed.
+export function markWords(block, before, excluded = []) {
+  const doc = block.ownerDocument;
+  const { nodes, text } = readText(block, excluded);
   const now = words(text);
   const was = words(before);
   const pairs = common(was.map((each) => each.word), now.map((each) => each.word));
@@ -155,9 +227,11 @@ function strike(nodes, offset, gone) {
 // Mark in `doc` what changed since `previous`: blocks added, blocks changed with their words,
 // and blocks gone, put back struck out. The number of blocks marked.
 export function markChanges(doc, previous) {
-  const now = leaves(doc);
-  const was = leaves(previous);
-  const pairs = common(was.map((node) => normal(node.textContent)), now.map((node) => normal(node.textContent)));
+  return markBlocks(doc.body, leaves(doc.body), leaves(previous.body));
+}
+
+function markBlocks(root, now, was) {
+  const pairs = common(was.map(blockKey), now.map(blockKey));
   if (pairs === null) return 0;
   let marked = 0;
   for (const { gone, came } of runs(pairs, was.length, now.length)) {
@@ -165,18 +239,18 @@ export function markChanges(doc, previous) {
     const added = now.slice(...came);
     added.forEach((node, index) => {
       if (index < removed.length) {
-        if (markWords(node, normal(removed[index].textContent))) marked += 1;
+        if (markBlock(node, removed[index])) marked += 1;
       } else {
         node.classList.add('q-added');
         marked += 1;
       }
     });
     for (const node of removed.slice(added.length)) {
-      const copy = doc.importNode(node, true);
+      const copy = root.ownerDocument.importNode(node, true);
       copy.classList.add('q-removed');
       if (came[1] < now.length) now[came[1]].before(copy);
       else if (now.length > 0) now[now.length - 1].after(copy);
-      else doc.body.append(copy);
+      else root.append(copy);
       marked += 1;
     }
   }
