@@ -176,6 +176,25 @@ def test_a_long_answer_is_read_in_pieces_and_a_reading_stops_at_once(page: Page)
     assert result["longest"] <= 200
 
 
+def test_the_reader_keeps_a_decimal_and_a_version_whole_at_utterance_boundaries(page: Page) -> None:
+    decimal_lead = "word " * 39 + "is"
+    version_lead = "word " * 38 + "Version"
+    spoken = run(
+        page,
+        """
+        const speaker = standInSpeaker();
+        const options = () => ({ rate: 1, chosen: {}, fallback: 'en' });
+        const reader = new Reader({ speaker, options });
+        reader.read(arg);
+        speaker.finish();
+        return speaker.utterances.map((utterance) => utterance.text);
+        """,
+        f"{decimal_lead} 0.05 percent. {version_lead} 2.1.337 is installed.",
+    )
+
+    assert spoken == [decimal_lead, "0.05 percent.", version_lead, "2.1.337 is installed."]
+
+
 def test_dictated_words_follow_what_the_box_held(page: Page) -> None:
     result = run(
         page,

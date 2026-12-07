@@ -138,7 +138,9 @@ export function keepVoice(chosen, language, id) {
 // long utterance; a sentence longer than a piece is cut at its spaces.
 export function pieces(text, size = PIECE) {
   const out = [];
-  for (const sentence of text.match(/[^.!?…]+[.!?…]*\s*/g) ?? []) {
+  // A dot between digits is part of the sentence.
+  const sentences = text.match(/(?:\d\.(?=\d)|[^.!?…])+[.!?…]*\s*/g) ?? [];
+  for (const sentence of sentences) {
     for (const part of cut(sentence.trim(), size)) {
       if (out.length > 0 && out.at(-1).length + part.length + 1 <= size) out[out.length - 1] += ` ${part}`;
       else out.push(part);

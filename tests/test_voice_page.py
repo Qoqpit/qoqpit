@@ -32,7 +32,8 @@ print("żółw")
 |------|--------|
 | a    | passed |
 
-Details are in [the report](https://example.com/report)."""
+Details are in [the report](https://example.com/report).
+Version 2.1.337 is at 0.05 percent."""
 POLISH = "Wszystkie testy przeszły, a raport jest gotowy.\n\n```\nThe card is ready.\n```"
 LATE_RESULT = """() => {
     const result = Object.assign([{ transcript: 'Late words' }], { isFinal: true });
@@ -145,7 +146,10 @@ def test_an_answer_is_read_by_the_voice_of_its_language_and_stops_on_a_key(
     expect(polish).to_have_attribute("aria-label", "Read aloud")
 
     assert spoken_english == {
-        "text": "The build is green. A code block. A table. Details are in the report.",
+        "text": (
+            "The build is green. A code block. A table. Details are in the report."
+            " Version 2.1.337 is at 0.05 percent."
+        ),
         "lang": "en-US",
         "voice": "Samantha",
         "rate": 1,
@@ -160,7 +164,11 @@ def test_three_turns_of_the_conversation_run_hands_free_and_stop_with_the_sessio
     browser: Browser, tmp_path: Path
 ) -> None:
     answers = iter(
-        ["The test suite uses Jest.", "Jest gotowe.", "OK.\n\n```\nThe build is green.\n```"]
+        [
+            "The test suite uses Jest. Version 2.1.337 reports 0.05 percent.",
+            "Jest gotowe.",
+            "OK.\n\n```\nThe build is green.\n```",
+        ]
     )
     harness = FakeHarness(answer=lambda _: [Says(next(answers), usage("r")), Finishes()])
     with served(tmp_path / "data", free_port(), harness) as kernel:
@@ -200,7 +208,7 @@ def test_three_turns_of_the_conversation_run_hands_free_and_stop_with_the_sessio
     assert shown == said
     assert received == [f"{words}\n\n{BRIEF}" for words in said]
     assert spoken == [
-        ["The test suite uses Jest.", "en-GB", "Daniel"],
+        ["The test suite uses Jest. Version 2.1.337 reports 0.05 percent.", "en-GB", "Daniel"],
         ["Jest gotowe.", "pl-PL", "Zosia"],
         ["OK. Blok kodu.", "pl-PL", "Zosia"],
     ]
