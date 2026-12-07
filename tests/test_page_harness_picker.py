@@ -1,0 +1,124 @@
+"""The new-session form can open before the kernel has listed its harnesses."""
+
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from playwright.sync_api import Browser, WebSocketRoute, expect
+
+from qoqpit.testing.fake_harness import FakeHarness
+from tests.kernel import free_port
+from tests.page import Opened, Served, served
+
+
+class HarnessList:
+    def __init__(self) -> None:
+        self.held: list[tuple[WebSocketRoute, str | bytes]] = []
+        self.starts: list[dict[str, Any]] = []
+        self.released = False
+
+    def route(self, socket: WebSocketRoute) -> None:
+        server = socket.connect_to_server()
+        reading: set[int] = set()
+
+        def request(message: str | bytes) -> None:
+            call = json.loads(message)
+            if call["method"] == "kernel.harnesses.list":
+                reading.add(call["id"])
+            elif call["method"] == "kernel.sessions.create":
+                self.starts.append(call["params"])
+            server.send(message)
+
+        def reply(message: str | bytes) -> None:
+            if not self.released and json.loads(message).get("id") in reading:
+                self.held.append((socket, message))
+            else:
+                socket.send(message)
+
+        socket.on_message(request)
+        server.on_message(reply)
+
+    def release(self) -> None:
+        self.released = True
+        for socket, message in self.held:
+            socket.send(message)
+        self.held.clear()
+
+
+@pytest.fixture
+def delayed_harnesses(
+    browser: Browser, tmp_path: Path
+) -> Iterator[tuple[Opened, Served, HarnessList]]:
+    wire = HarnessList()
+    with served(tmp_path / "data", free_port(), FakeHarness()) as kernel:
+        context = browser.new_context()
+        context.route_web_socket("**/api/v1/ws", wire.route)
+        opened = Opened(context, kernel.address)
+        try:
+            yield opened, kernel, wire
+        finally:
+            opened.close()
+
+
+@pytest.mark.parametrize("reopen", [False, True], ids=["open", "reopened"])
+def test_harnesses_arriving_late_update_the_open_form(
+    delayed_harnesses: tuple[Opened, Served, HarnessList], tmp_path: Path, *, reopen: bool
+) -> None:
+    opened, kernel, wire = delayed_harnesses
+    page = opened.page
+    new = page.locator("#new-session")
+    new.click()
+    dialog = page.get_by_role("dialog", name="New session")
+    harness = dialog.get_by_label("Harness")
+    place = dialog.get_by_label("Place")
+    model = dialog.get_by_label("Model")
+    start = dialog.get_by_role("button", name="Start", exact=True)
+    expect(harness).to_be_disabled()
+    expect(harness.locator("option")).to_have_text("Loading harnesses…")
+    expect(harness).to_have_attribute("aria-busy", "true")
+    if reopen:
+        dialog.get_by_role("button", name="Cancel").click()
+        new.click()
+        expect(harness).to_be_disabled()
+
+    folder = dialog.get_by_role("textbox", name="Folder")
+    name = dialog.get_by_role("textbox", name="Name")
+    workspace = dialog.get_by_label("Work in")
+    folder.fill(str(tmp_path))
+    name.fill("Delayed harness")
+    place.select_option("fake")
+    workspace.select_option("folder")
+    expect(start).to_be_disabled()
+    dialog.locator("form").evaluate("(form) => form.requestSubmit()")
+    assert wire.starts == []
+    expect(model.locator("option")).to_have_count(0)
+
+    wire.release()
+    expect(harness).to_be_enabled()
+    expect(harness).not_to_have_attribute("aria-busy", "true")
+    expect(harness.locator('option[value="fake"]')).to_have_text("Fake")
+    expect(harness).to_have_value("claude-code")
+    expect(model.locator("option")).to_have_text(["Default model"])
+    expect(place).to_have_value("fake")
+    expect(folder).to_have_value(str(tmp_path))
+    expect(name).to_have_value("Delayed harness")
+    expect(workspace).to_have_value("folder")
+
+    harness.select_option("fake")
+    expect(model.locator("option")).to_have_text(["Default model", "Fake small", "Fake large"])
+    harness.select_option("claude-code")
+    expect(model.locator("option")).to_have_text(["Default model"])
+    harness.select_option("fake")
+    model.select_option(label="Fake large")
+    expect(start).to_be_enabled()
+    start.click()
+    expect(dialog).to_be_hidden()
+    [created] = kernel.call("kernel.sessions.list")["sessions"]
+    assert (created["harness"], created["place"], created["model"]) == (
+        "fake",
+        "fake",
+        "fake-large",
+    )
+    assert len(wire.starts) == 1

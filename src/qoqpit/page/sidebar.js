@@ -4,7 +4,7 @@
 
 import { Submissions, pageStorage } from './api.js';
 import { icon } from './icons.js';
-import { applyPlaceWorkspace, placeChoices, SessionPreparation } from './session-preparation.js';
+import { applyPlaceWorkspace, fill, fillHarnesses, placeChoices, SessionPreparation } from './session-preparation.js';
 
 export { placeChoices };
 
@@ -165,6 +165,7 @@ export class Sidebar {
       this.kernel.call('kernel.harnesses.list').then(({ harnesses }) => {
         this.harnesses = harnesses;
         this.changed(() => { this.names.harnesses = new Map(harnesses.map((h) => [h.id, h.name])); });
+        this.refreshOpenHarnesses();
       }),
       this.loadPlaces(),
     ];
@@ -259,6 +260,7 @@ export class Sidebar {
 
   setUpCreating() {
     const dialog = document.getElementById('create-dialog');
+    this.createDialog = dialog;
     const form = dialog.querySelector('form');
     const button = this.root.querySelector('#new-session');
     this.preparation = new SessionPreparation(this.kernel, form.querySelector('.creation-progress'));
@@ -290,8 +292,9 @@ export class Sidebar {
 
   async createSession(dialog, form) {
     const pending = this.submissions.pending(START);
+    const { harness, place } = form.elements;
     if (this.creating || this.submissions.active(START) ||
-        (pending === null && !form.elements.place.value)) return;
+        (pending === null && (!harness.value || !place.value))) return;
     clearTimeout(this.workspaceTimer);
     const opening = this.opening;
     const values = pending === null ? Object.fromEntries(new FormData(form)) : null;
@@ -327,7 +330,7 @@ export class Sidebar {
     this.workspaceReading = null;
     form.elements.workspace.value = 'folder';
     this.preparation.reset();
-    fill(form.elements.harness, (this.harnesses ?? []).map((h) => ({ value: h.id, label: h.name })));
+    fillHarnesses(form.elements.harness, this.harnesses);
     fill(select, placeChoices(this.places ?? []));
     applyPlaceWorkspace(this.places, form);
     const pending = this.submissions.pending(START);
@@ -348,6 +351,15 @@ export class Sidebar {
     this.drawCreating(form);
     if (select.value !== current) this.loadModels(form);
     this.loadWorkspace(dialog, form);
+  }
+
+  refreshOpenHarnesses() {
+    if (!this.createDialog.open) return;
+    const form = this.createDialog.querySelector('form');
+    const selected = form.elements.harness.value;
+    fillHarnesses(form.elements.harness, this.harnesses, selected);
+    this.drawCreating(form);
+    if (form.elements.harness.value !== selected) this.loadModels(form);
   }
 
   async loadWorkspace(dialog, form) {
@@ -385,10 +397,12 @@ export class Sidebar {
   drawCreating(form) {
     const pending = this.submissions.pending(START) !== null;
     for (const field of form.querySelectorAll('input, select')) field.disabled = pending;
+    const { harness, place } = form.elements;
+    harness.disabled = pending || !harness.value;
     const button = form.querySelector('[type="submit"]');
     button.textContent = pending ? 'Retry start' : 'Start';
     button.disabled = this.creating || this.submissions.active(START) ||
-      (!pending && !form.elements.place.value);
+      (!pending && (!harness.value || !place.value));
     form.querySelector('.dismiss-retry').hidden = !this.submissions.uncertain(START);
   }
 
@@ -461,18 +475,6 @@ function iconButton(name, label, onClick) {
   button.append(icon(name));
   button.addEventListener('click', onClick);
   return button;
-}
-
-function fill(select, choices) {
-  select.replaceChildren(
-    ...choices.map(({ value, label, disabled }) => {
-      const option = new Option(label, value);
-      option.disabled = Boolean(disabled);
-      return option;
-    }),
-  );
-  const first = choices.find((choice) => !choice.disabled);
-  if (first) select.value = first.value;
 }
 
 function fillGroups(select, { groups, chosen: first }) {

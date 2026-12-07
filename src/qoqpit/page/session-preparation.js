@@ -70,3 +70,26 @@ export function applyPlaceWorkspace(places, form) {
   }
   return required;
 }
+
+export function fill(select, choices) {
+  select.replaceChildren(
+    ...choices.map(({ value, label, disabled }) => {
+      const option = new Option(label, value);
+      option.disabled = Boolean(disabled);
+      return option;
+    }),
+  );
+  const first = choices.find((choice) => !choice.disabled);
+  if (first) select.value = first.value;
+}
+
+export function fillHarnesses(select, harnesses, selected = '') {
+  const loading = harnesses === undefined;
+  const choices = (harnesses ?? []).map((h) => ({ value: h.id, label: h.name }));
+  fill(select, choices.length ? choices : [
+    { value: '', label: loading ? 'Loading harnesses…' : 'No harnesses available' },
+  ]);
+  if (choices.some((choice) => choice.value === selected)) select.value = selected;
+  if (loading) select.setAttribute('aria-busy', 'true');
+  else select.removeAttribute('aria-busy');
+}
