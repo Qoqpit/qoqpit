@@ -28,6 +28,11 @@ NOTICE_BY_ORIGIN = {
 INTERRUPTED = "[Request interrupted by user"
 FOOTERS = ("Enter to confirm", "Esc to cancel", "Esc to exit", "Esc to close")
 """What the last lines of the screen show while Claude Code asks a question."""
+AUTO_MODE = (
+    "Make auto mode your default permission mode?",
+    "Yes, set auto mode as my default permission mode",
+    "No, keep manual mode",
+)
 CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
 END_CURSOR = re.compile(rb"\x1b\[7m(?:\x1b\[[0-9;]*m)* (?:\x1b\[0m)? *(?=\r?\n|\Z)")
 COLLAPSED = re.compile(r"\[Pasted text #\d+ \+(\d+) lines?\]")
@@ -45,9 +50,20 @@ def question_on(screen: bytes) -> WaitingFor | None:
     raw = screen.replace(b"\r", b"").split(b"\n")
     lines = [" ".join(CODES.sub(b" ", line).decode(errors="replace").split()) for line in raw]
     lines = [line for line in lines if line]
+    title, yes, no = AUTO_MODE
+    if title in lines and [line.removeprefix("\u276f ") for line in lines[-2:]] == [yes, no]:
+        return "permission"
     if not any(footer in line for line in lines[-3:] for footer in FOOTERS):
         return None
     return "permission" if any("trust" in line.lower() for line in lines[-15:]) else "question"
+
+
+def plain_lines(screen: bytes) -> list[str]:
+    return [
+        line
+        for row in CODES.sub(b"", screen).decode(errors="replace").splitlines()
+        if (line := row.strip())
+    ]
 
 
 def box_text(screen: bytes) -> str | None:

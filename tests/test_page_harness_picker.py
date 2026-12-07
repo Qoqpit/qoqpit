@@ -2,13 +2,14 @@
 
 import json
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 from playwright.sync_api import Browser, WebSocketRoute, expect
 
-from qoqpit.testing.fake_harness import FakeHarness
+from qoqpit.testing.fake_harness import CAPABILITIES, FakeHarness
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 
@@ -122,3 +123,41 @@ def test_harnesses_arriving_late_update_the_open_form(
         "fake-large",
     )
     assert len(wire.starts) == 1
+
+
+def test_start_explains_workspace_trust_and_sends_it_with_the_selected_scope(
+    browser: Browser, tmp_path: Path
+) -> None:
+    harness = FakeHarness(capabilities=replace(CAPABILITIES, workspace_trust_on_start=True))
+    wire = HarnessList()
+    wire.release()
+    with served(tmp_path / "data", free_port(), harness) as kernel:
+        context = browser.new_context()
+        context.route_web_socket("**/api/v1/ws", wire.route)
+        opened = Opened(context, kernel.address)
+        try:
+            page = opened.page
+            page.locator("#new-session").click()
+            form = page.get_by_role("dialog", name="New session")
+            picker = form.get_by_label("Harness")
+            start = form.get_by_role("button", name="Start", exact=True)
+            scope = form.locator("#workspace-trust")
+            picker.select_option("codex")
+            expect(scope).to_be_hidden()
+            picker.select_option("fake")
+            expect(scope).to_contain_text("selected computer and account")
+            expect(scope).to_be_visible()
+            expect(start).to_have_attribute("aria-describedby", "workspace-trust")
+            form.get_by_label("Place").select_option("fake")
+            form.get_by_role("textbox", name="Folder").fill("chosen folder")
+            start.click()
+            expect(form).to_be_hidden()
+            [request] = wire.starts
+            assert request["trustWorkspace"] is True
+            assert (request["harness"], request["place"], request["folder"]) == (
+                "fake",
+                "fake",
+                "chosen folder",
+            )
+        finally:
+            opened.close()

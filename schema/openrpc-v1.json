@@ -293,6 +293,11 @@
           "terminal": {
             "title": "Terminal",
             "type": "boolean"
+          },
+          "workspaceTrustOnStart": {
+            "default": false,
+            "title": "Workspacetrustonstart",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1379,6 +1384,11 @@
             ],
             "default": null,
             "title": "Source"
+          },
+          "trustWorkspace": {
+            "default": false,
+            "title": "Trustworkspace",
+            "type": "boolean"
           },
           "workspace": {
             "default": "folder",
@@ -2682,6 +2692,18 @@
           "source": {
             "title": "Source",
             "type": "string"
+          },
+          "startPending": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Startpending"
           },
           "state": {
             "enum": [
@@ -5272,6 +5294,15 @@
           "schema": {
             "default": false,
             "title": "Runinproot",
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "trustWorkspace",
+          "required": false,
+          "schema": {
+            "default": false,
+            "title": "Trustworkspace",
             "type": "boolean"
           }
         },

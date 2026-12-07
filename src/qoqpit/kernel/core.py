@@ -138,6 +138,7 @@ class CapabilitiesInfo(ApiModel):
     models: list[ModelInfo]
     login_transfer: bool = False
     stop_waiting_for_permission: bool = Field(default=False, exclude_if=lambda value: not value)
+    workspace_trust_on_start: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class HarnessInfo(ApiModel):
@@ -441,6 +442,7 @@ class Kernel:
                             login_transfer=capabilities.login is not None
                             and capabilities.login.transfer is not None,
                             stop_waiting_for_permission=capabilities.stop_waiting_for_permission,
+                            workspace_trust_on_start=capabilities.workspace_trust_on_start,
                         ),
                     )
                 )

@@ -213,7 +213,7 @@ export function stateLine(session, capabilities = {}) {
     permission: 'Allow or refuse it in the terminal.',
   };
   let note = session.reason ?? null;
-  if (session.state === 'waiting') note = notes[session.waitingFor] ?? null;
+  if (session.state === 'waiting') note ??= notes[session.waitingFor] ?? null;
   if (session.state === 'ended') note = 'It takes no more messages.';
   return {
     state: session.state,

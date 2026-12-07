@@ -20,7 +20,7 @@ from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.places import Place, TerminalSpec
 from qoqpit.kernel.terminal_order import TerminalInputOrder
 
-Activity = Literal["working", "idle", "waiting", "ended"]
+Activity = Literal["starting", "working", "idle", "waiting", "ended"]
 WaitingFor = Literal["question", "permission"]
 EventKind = Literal[
     "person", "assistant", "tool-call", "tool-result", "notice", "input-accepted", "command-result"
@@ -120,6 +120,8 @@ class Capabilities:
     login: Login | None = field(default=None, kw_only=True)
     stop_waiting_for_permission: bool = field(default=False, kw_only=True)
     """Whether Stop may request cancellation while a permission is pending."""
+    workspace_trust_on_start: bool = field(default=False, kw_only=True)
+    """Whether Start can express consent to trust the selected workspace."""
 
 
 FILES = "{files}"
@@ -225,6 +227,8 @@ class Running:
     """The place's terminal it runs in, for a harness that declares one."""
     terminal_input: TerminalInputOrder | None = field(default=None, repr=False, compare=False)
     """The order of terminal API writes while the kernel is following this session."""
+    trust_workspace: bool = field(default=False, kw_only=True)
+    """The person consented to ordinary workspace trust when starting this agent."""
 
 
 @dataclass(frozen=True)
@@ -234,6 +238,8 @@ class AgentState:
     """When the activity began."""
     waiting_for: WaitingFor | None = None
     """What the agent waits for, while it waits for the person."""
+    reason: str | None = field(default=None, kw_only=True)
+    """A reason the harness can give for its current activity."""
 
     def __post_init__(self) -> None:
         if (self.activity == "waiting") != (self.waiting_for is not None):

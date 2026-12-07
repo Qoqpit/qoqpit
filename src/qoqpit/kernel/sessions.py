@@ -135,7 +135,7 @@ class Sessions:
         elif place is not None and not place[0].reachable and id not in self.stopped:
             reason, since = place[0].reason, place[1]
         elif live is not None:
-            state, since, waiting_for = astuple(live.state)
+            state, since, waiting_for, reason = astuple(live.state)
         elif id in self.reasons:
             reason, since = self.reasons[id]
         return session_records.session_info(record, state, since, waiting_for, reason)
@@ -188,7 +188,9 @@ class Sessions:
             if launch.conversation is not None:
                 fields["conversation"] = launch.conversation
             updated = await self.update(record.id, **fields)
-            await self._open(Opening(updated, harness, place, launch, record.launch is not None))
+            await self._open(
+                replace(opening, record=updated, launch=launch, replacing=record.launch is not None)
+            )
         except BaseException:
             if terminal is not None:
                 with anyio.CancelScope(shield=True):
@@ -215,7 +217,13 @@ class Sessions:
         order = (
             self.terminals.input_orders.for_terminal(record.place, terminal) if terminal else None
         )
-        running = Running(record.id, opening.launch or record.launch.launch(), terminal, order)
+        running = Running(
+            record.id,
+            opening.launch or record.launch.launch(),
+            terminal,
+            order,
+            trust_workspace=opening.trust_workspace,
+        )
         reason = "the agent ended"
         try:
             with anyio.CancelScope() as scope:

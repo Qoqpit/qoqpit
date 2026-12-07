@@ -164,6 +164,7 @@ class Opening:
     launch: Launch | None = None
     """What was launched, secrets too; without it, what the record keeps of it."""
     replacing: bool = False
+    trust_workspace: bool = False
 
 
 @dataclass
@@ -196,11 +197,13 @@ class SessionInfo(ApiModel):
     created: datetime
     active: datetime
     state: SessionState
+    start_pending: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    """While starting, whether the original start operation is still being recorded."""
     waiting_for: WaitingFor | None = None
     since: datetime
     """When the state began."""
     reason: str | None = None
-    """Why the session is interrupted, or why its state is unknown."""
+    """Why the session needs attention or its state is unknown."""
     worktree: Worktree | None = Field(default=None, exclude_if=lambda value: value is None)
     run_in_proot: bool = False
 
@@ -231,6 +234,8 @@ def session_info(
 ) -> SessionInfo:
     fields = record.model_dump(include=set(SessionInfo.model_fields))
     fields["warning"] = warning(record)
+    if state == "starting" and record.start_operation is not None:
+        fields["start_pending"] = not record.start_operation.finished
     return SessionInfo(**fields, state=state, since=since, waiting_for=waiting_for, reason=reason)
 
 
@@ -259,6 +264,8 @@ class NewSession(ApiModel):
     """A first message for the agent, sent once it runs."""
     run_in_proot: bool = False
     """Use PRoot and a private home for this session's user settings."""
+    trust_workspace: bool = False
+    """Consent to ordinary workspace trust for this start's exact folder and account."""
     operation_key: OperationKey | None = None
     """Reuse this key to recover the same start if the result is lost."""
 

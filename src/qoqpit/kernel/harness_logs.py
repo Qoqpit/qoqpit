@@ -27,11 +27,27 @@ class HarnessHistory:
         if not self._states:
             self.publish("idle", at)
 
-    def publish(self, activity: Activity, at: datetime, waiting: WaitingFor | None = None) -> None:
+    def publish(
+        self,
+        activity: Activity,
+        at: datetime,
+        waiting: WaitingFor | None = None,
+        *,
+        reason: str | None = None,
+    ) -> None:
         previous = self._states[-1] if self._states else None
-        if previous is None or (activity, waiting) != (previous.activity, previous.waiting_for):
+        if previous is None or (activity, waiting, reason) != (
+            previous.activity,
+            previous.waiting_for,
+            previous.reason,
+        ):
             self._states.append(
-                AgentState(activity, at if previous is None else max(at, previous.since), waiting)
+                AgentState(
+                    activity,
+                    at if previous is None else max(at, previous.since),
+                    waiting,
+                    reason=reason,
+                )
             )
         self.wake()
 

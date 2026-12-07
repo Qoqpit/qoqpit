@@ -1,11 +1,24 @@
 // Form values for starting a session. A browsed path is already the computer's path.
-export function newSession({ harness, place, folder, name, model = '', workspace, runInProot, pickedFolder }) {
+export function newSession({ harness, place, folder, name, model = '', workspace, runInProot, pickedFolder, trustWorkspace }) {
   const params = { harness, place, folder: pickedFolder ?? folder.trim() };
+  if (trustWorkspace) params.trustWorkspace = true;
   if (name.trim() !== '') params.name = name.trim();
   if (model !== '') Object.assign(params, JSON.parse(model));
   if (workspace === 'worktree') params.workspace = workspace;
   if (runInProot === 'on') params.runInProot = true;
   return params;
+}
+
+export function workspaceTrustFor(harnesses, harness) {
+  return harnesses?.find(({ id }) => id === harness)?.capabilities?.workspaceTrustOnStart === true;
+}
+
+export function showWorkspaceTrust(form, show) {
+  const note = form.querySelector('.workspace-trust');
+  const start = form.querySelector('[type="submit"]');
+  note.hidden = !show;
+  if (show) start.setAttribute('aria-describedby', note.id);
+  else start.removeAttribute('aria-describedby');
 }
 
 export class SessionPreparation {

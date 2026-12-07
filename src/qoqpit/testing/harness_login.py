@@ -42,6 +42,8 @@ class HarnessLoginContract:
         }
         if capabilities.stop_waiting_for_permission:
             info["stopWaitingForPermission"] = True
+        if capabilities.workspace_trust_on_start:
+            info["workspaceTrustOnStart"] = True
         assert {
             "id": harness.id,
             "name": harness.name,
