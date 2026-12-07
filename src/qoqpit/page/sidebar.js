@@ -4,7 +4,9 @@
 
 import { Submissions, pageStorage } from './api.js';
 import { icon } from './icons.js';
-import { SessionPreparation } from './session-preparation.js';
+import { applyPlaceWorkspace, placeChoices, SessionPreparation } from './session-preparation.js';
+
+export { placeChoices };
 
 export const TOPICS = ['kernel.sessions.changed', 'kernel.sessions.removed'];
 const CHOSEN = 'qoqpit.session';
@@ -120,16 +122,6 @@ export function modelChoices({ sources, default: preferred }) {
   const first = groups[sources.findIndex((source) => source.id === preferred)];
   const group = first && !first.disabled ? first : usable[0];
   return { groups, chosen: group?.choices[0].value ?? null };
-}
-
-// The places offered for a new session: every place, the unreachable ones disabled with
-// their reason.
-export function placeChoices(places) {
-  return places.map((place) => ({
-    value: place.id,
-    label: place.reachable ? place.name : `${place.name} (${place.reason ?? 'unreachable'})`,
-    disabled: !place.reachable,
-  }));
 }
 
 export function errorText(error) {
@@ -283,6 +275,7 @@ export class Sidebar {
     const readWorkspace = () => {
       clearTimeout(this.workspaceTimer);
       this.workspaceReading = null;
+      applyPlaceWorkspace(this.places, form);
       this.workspaceTimer = setTimeout(() => this.loadWorkspace(dialog, form), 200);
     };
     form.elements.folder.addEventListener('input', readWorkspace);
@@ -307,7 +300,9 @@ export class Sidebar {
     this.creating = true;
     try {
       await this.submit(dialog, form, async () => {
-        if (values !== null && !this.workspaceChosen) {
+        if (values !== null && applyPlaceWorkspace(this.places, form)) {
+          values.workspace = 'worktree';
+        } else if (values !== null && !this.workspaceChosen) {
           values.workspace = await this.workspaceFor(values) ? 'worktree' : 'folder';
         }
         if (!dialog.open || opening !== this.opening) return null;
@@ -334,6 +329,7 @@ export class Sidebar {
     this.preparation.reset();
     fill(form.elements.harness, (this.harnesses ?? []).map((h) => ({ value: h.id, label: h.name })));
     fill(select, placeChoices(this.places ?? []));
+    applyPlaceWorkspace(this.places, form);
     const pending = this.submissions.pending(START);
     form.elements.runInProot.checked = pending?.runInProot === true;
     showError(form, pending ? 'The previous start is awaiting a result. Retry with its original settings.' : null);
@@ -356,7 +352,7 @@ export class Sidebar {
 
   async loadWorkspace(dialog, form) {
     const { workspace, place, folder } = form.elements;
-    if (this.workspaceChosen) return;
+    if (applyPlaceWorkspace(this.places, form) || this.workspaceChosen) return;
     if (!place.value || !folder.value.trim()) {
       workspace.value = 'folder';
       return;
@@ -366,7 +362,7 @@ export class Sidebar {
     const current = this.preparation.watch('workspace', dialog, place.value);
     try {
       const worktree = await request;
-      if (!this.workspaceChosen && this.workspaceReading === reading) {
+      if (!this.workspaceChosen && this.workspaceReading === reading && !applyPlaceWorkspace(this.places, form)) {
         workspace.value = worktree ? 'worktree' : 'folder';
       }
     } finally {

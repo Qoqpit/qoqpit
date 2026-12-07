@@ -47,3 +47,26 @@ export class SessionPreparation {
     }
   }
 }
+
+// The places offered for a new session: every place, the unreachable ones disabled with
+// their reason.
+export function placeChoices(places) {
+  const ordinaryFirst = [...places].sort((a, b) => Number(!!a.worktreeOnly) - Number(!!b.worktreeOnly));
+  return ordinaryFirst.map((place) => ({
+    value: place.id,
+    label: place.reachable ? place.name : `${place.name} (${place.reason ?? 'unreachable'})`,
+    disabled: !place.reachable,
+  }));
+}
+
+export function applyPlaceWorkspace(places, form) {
+  const { workspace, place, runInProot } = form.elements;
+  const required = places?.some((choice) => choice.id === place.value && choice.worktreeOnly) ?? false;
+  workspace.options[0].disabled = required;
+  form.querySelector('.proot-option').hidden = required;
+  if (required) {
+    workspace.value = 'worktree';
+    runInProot.checked = false;
+  }
+  return required;
+}

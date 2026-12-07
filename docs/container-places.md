@@ -1,0 +1,63 @@
+# Container sessions on Linux
+
+Use Podman as the same unprivileged user who runs Qoqpit. Check the local engine before building:
+
+```sh
+podman --remote=false info --format '{{.Host.Security.Rootless}}'
+```
+
+The command should print `true`. Build the default image from the repository root:
+
+```sh
+podman --remote=false build -t localhost/qoqpit-session:latest -f Containerfile .
+```
+
+The image includes Python, tmux, Git, Claude Code, Codex and GitHub Copilot CLI. It starts as a non-root user. The session maps that user to your UID and GID on the host. A custom image needs Python 3.11 or later, tmux, Git, `sleep`, a writable home for UID 1000 and the harness you choose. Qoqpit uses a locally installed image.
+
+In **New session**, pick **Container on this computer** and enter a folder in a Git repository.
+The session gets a separate worktree. Choose **This computer** to use an ordinary local folder
+or worktree. The container place's **Container image** setting selects the installed image.
+The general **Carry credentials to other computers** setting also applies to the container.
+
+The container and its terminal stay up when Qoqpit restarts. Ending the session removes its
+container and network. Git worktree cleanup follows the same rules as local sessions.
+
+To attach from your own terminal, use the session's Podman container ID and Qoqpit terminal name:
+
+```sh
+podman --remote=false exec -it -- "$container_id" sh -c '
+    cd "$HOME/.local/share/qoqpit/ssh/container" &&
+    exec tmux -u -S tmux.sock attach-session -t "=$1"
+' sh "$terminal_name"
+```
+
+Detach with the normal tmux keys, `Ctrl+B` then `D`.
+
+## Git in the session worktree
+
+The container runtime mounts the session worktree at its existing path. It covers the host's
+`.git` pointer with a read-only pointer to a private Git directory. The private directory and
+the session's outgoing bundle directory are writable. Git's hooks and the host's receipts are
+mounted read-only. The main repository's working files and its Git metadata stay on the host.
+
+After an ordinary Git commit on the session branch, the hook waits for the host to confirm the
+update. The host checks the commit and advances the session branch while preserving staged
+changes and working files. If Git cannot advance the branch without a conflict, the hook writes
+both Git refs and full commit IDs to the terminal and the session's chat. The agent's commit is readable on the host
+at the recovery ref shown there. If the bridge is temporarily unavailable, Git keeps the session
+commit and the hook reports that it could not confirm the update.
+
+## Real rootless Podman tests
+
+After building the image, run:
+
+```sh
+QOQPIT_TEST_REAL_PODMAN=1 uv run --locked pytest -q -rs tests/test_container_real.py
+```
+
+Pytest uses a temporary home. If your rootless image store is under your home, use a test-only
+Podman wrapper with the same explicit `--root` and `--runroot` for the image build and the tests.
+
+The runtime test checks privileges, file ownership, isolation of a sibling path and cleanup.
+The Git test makes two successive commits, reads the full commit ID and content on the host
+after each commit, and runs another command in the same live container after each host read.

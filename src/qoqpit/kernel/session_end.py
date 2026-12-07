@@ -65,10 +65,11 @@ async def end_agent(
 async def end_workspace(
     place: Place, worktree: Worktree, record: SessionRecord, records: Collection[SessionRecord]
 ) -> Worktree:
+    places = {record.place, place.id}
     folders = dict.fromkeys(
         other.folder
         for other in records
-        if other.id != record.id and other.place == record.place and other.ended is None
+        if other.id != record.id and other.place in places and other.ended is None
     )
     for folder in folders:
         try:

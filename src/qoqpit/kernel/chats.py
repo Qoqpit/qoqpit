@@ -260,12 +260,14 @@ class Chats:
         )
         return [*changes, (shown, replaces)]
 
-    async def notice(self, id: str, text: str) -> None:
+    async def notice(self, id: str, text: str, *, key: str | None = None) -> None:
         """Add the kernel's words to the conversation, after its last event."""
         chat = await self.open(id)
         event = ChatEvent(
-            id=f"notice-{uuid4().hex}", kind="notice", at=now(), sender=KERNEL, text=text
+            id=f"notice-{key or uuid4().hex}", kind="notice", at=now(), sender=KERNEL, text=text
         )
+        if key is not None and event.id in chat.index:
+            return
         await self.store.record(id, chat, [(event, None)])
 
     async def retried(self, id: str, outgoing: Outgoing) -> Sent | None:

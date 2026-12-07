@@ -1997,6 +1997,11 @@
             ],
             "default": null,
             "title": "Reason"
+          },
+          "worktreeOnly": {
+            "default": false,
+            "title": "Worktreeonly",
+            "type": "boolean"
           }
         },
         "required": [

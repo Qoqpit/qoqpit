@@ -70,6 +70,7 @@ class PlaceEntry(ApiModel):
     reachable: bool
     reason: str | None = None
     machine: MachineState | None = None
+    worktree_only: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class TerminalList(ApiModel):

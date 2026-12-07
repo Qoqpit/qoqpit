@@ -20,6 +20,7 @@ from qoqpit.kernel.api.table import (
     NoParams,
     RpcError,
 )
+from qoqpit.kernel.container_place import ContainerPlace
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.place_lifecycle import ManagedPlace
 from qoqpit.kernel.places import (
@@ -246,6 +247,7 @@ class Terminals:
                 reachable=state.reachable,
                 reason=state.reason if not state.reachable else None,
                 machine=place.machine if isinstance(place, ManagedPlace) else None,
+                worktree_only=isinstance(place, ContainerPlace),
             )
             return entry, [TerminalEntry.from_info(place.id, terminal) for terminal in found]
 

@@ -6,11 +6,13 @@ from uuid import uuid4
 import anyio
 
 from qoqpit.kernel import session_records, worktrees
+from qoqpit.kernel.container_place import ContainerPlace
 from qoqpit.kernel.harnesses import HarnessError
-from qoqpit.kernel.places import TerminalProgramMissingError
+from qoqpit.kernel.places import PlaceError, TerminalProgramMissingError
 from qoqpit.kernel.session_end import discard, start_refusal
 from qoqpit.kernel.session_isolation import require_proot
 from qoqpit.kernel.session_kinds import KindSnapshot
+from qoqpit.kernel.session_placement import launch_worker, release, worktree_host
 from qoqpit.kernel.session_records import (
     NewSession,
     Opening,
@@ -33,13 +35,22 @@ async def create(sessions: "Sessions", params: NewSession) -> SessionInfo:
     snapshot = None if params.kind is None else await sessions.kinds.take(params.kind)
     kind_harness = snapshot.harness if snapshot else None
     harness, place, choice = await sessions.sources.for_creation(params, kind_harness)
-    if params.run_in_proot:
+    if isinstance(place, ContainerPlace):
+        if params.run_in_proot:
+            raise refused("PRoot cannot be selected for a container session")
+        if params.workspace != "worktree":
+            raise refused("a container session needs a separate Git worktree")
+        try:
+            await place.check()
+        except PlaceError as error:
+            raise refused(str(error)) from error
+    elif params.run_in_proot:
         try:
             await require_proot(place, harness)
         except HarnessError as error:
             raise refused(str(error)) from error
     id = uuid4().hex
-    worktree = await session_records.plan_worktree(params, place, id)
+    worktree = await session_records.plan_worktree(params, worktree_host(place), id)
     async with sessions.record_lock:
         if previous := repeated(sessions, operation):
             return previous
@@ -84,16 +95,24 @@ async def start(
     worktree = record.worktree
     needs = None
     added = False
+    worker = None if isinstance(place, ContainerPlace) else place
+    attempted = False
+    host = worktree_host(place)
     try:
-        added = await worktrees.add(place, worktree)
+        added = await worktrees.add(host, worktree)
         sessions.changed(record.id)
-        needs = await sessions.sources.needs(choice, harness.id, place, record.id)
-        await sessions.launch(opening, snapshot, needs)
+        worker = await launch_worker(sessions, place, record)
+        needs = await sessions.sources.needs(choice, harness.id, worker, record.id)
+        attempted = True
+        await sessions.launch(Opening(record, harness, worker), snapshot, needs)
         if record.start_operation is not None:
             await finish(sessions, record, message)
     except (Exception, anyio.get_cancelled_exc_class()) as error:
-        if record.start_operation is not None and not isinstance(
-            error, TerminalProgramMissingError
+        uncertain = attempted or not isinstance(place, ContainerPlace)
+        if (
+            record.start_operation is not None
+            and uncertain
+            and not isinstance(error, TerminalProgramMissingError)
         ):
             reason = scrub(f"the result of starting the session is uncertain: {error}", needs)
             sessions.reasons[record.id] = (reason, now())
@@ -103,9 +122,11 @@ async def start(
                 raise
             raise refused(reason, id=record.id, operation="uncertain") from error
         with anyio.CancelScope(shield=True):
-            await discard(place, record)
+            if worker is not None:
+                await discard(worker, record)
+            await release(sessions, place, record)
             retained = await worktrees.rollback(
-                place,
+                host,
                 worktree if added else None,
                 launched=sessions.record(record.id).launch is not None,
             )

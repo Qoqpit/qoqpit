@@ -2,6 +2,7 @@
 
 from qoqpit.kernel import worktrees
 from qoqpit.kernel.api.table import ApiModel, Namespace, NoParams
+from qoqpit.kernel.session_placement import worktree_host
 from qoqpit.kernel.session_records import (
     Name,
     NewSession,
@@ -42,7 +43,9 @@ def declare_workspace(kernel: Namespace, sessions: Sessions) -> None:
         """Whether the folder in this place can be used to start a Git worktree."""
         place = sessions.sources.place(params.place)
         sessions.sources.require_place_running(place.id)
-        return WorkspaceOptions(worktree=await worktrees.available(place, params.folder))
+        return WorkspaceOptions(
+            worktree=await worktrees.available(worktree_host(place), params.folder)
+        )
 
 
 def declare(kernel: Namespace, sessions: Sessions, usage: UsageBook) -> None:

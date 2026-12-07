@@ -9,7 +9,15 @@
 .chat-earlier { padding-bottom: var(--space-6); text-align: center; font-size: var(--text-sm); }
 .chat-error { color: var(--danger); }
 .chat-retry { min-height: 22px; margin-left: var(--space-4); padding: 0 var(--space-4); font-size: var(--text-sm); }
-.chat-notice { align-self: center; font-size: var(--text-sm); text-align: center; }
+.chat-notice {
+  align-self: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+  font-size: var(--text-sm);
+  text-align: center;
+}
 
 .msg { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .msg-body { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-md); line-height: var(--leading-chat); }

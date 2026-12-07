@@ -217,7 +217,7 @@ class Messages:
             for row in (*chat.kept.waiting, *chat.kept.expected)
         )
         if needs_history and isinstance(live.session, TerminalInputSession):
-            place = self.sessions.sources.place(self.sessions.record(id).place)
+            place = live.place or self.sessions.sources.place(self.sessions.record(id).place)
             if not await self.sessions.chats.read_input(id, live.session, place):
                 raise OSError("the resumed agent's transcript is not available yet")
         for message in pending:

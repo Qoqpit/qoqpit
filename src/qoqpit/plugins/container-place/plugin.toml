@@ -1,0 +1,8 @@
+id = "container-place"
+name = "Container on this computer"
+version = "0.1.0"
+api = "v1"
+description = "Per-session rootless Podman containers on this computer."
+module = "plugin.py"
+
+[contributes.places]

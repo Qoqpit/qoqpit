@@ -160,6 +160,7 @@ class Live:
     scope: anyio.CancelScope
     replacing: bool = False
     """A newly launched replacement waits for the Broker to reconcile its old offers."""
+    place: Place | None = None
 
 
 class SessionInfo(ApiModel):

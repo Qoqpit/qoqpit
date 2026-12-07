@@ -2,6 +2,7 @@
 
 from qoqpit.kernel.agent_kinds import AGENT_KINDS, AgentKind
 from qoqpit.kernel.api.table import ApiModel, Caller, NoParams, RpcError
+from qoqpit.kernel.container_place import ContainerPlace
 from qoqpit.kernel.copy_destinations import (
     COPY_DESTINATIONS,
     MAX_COPY_FILE_BYTES,
@@ -89,6 +90,7 @@ from qoqpit.kernel.places import (
 )
 from qoqpit.kernel.plugin_store import PluginStore
 from qoqpit.kernel.plugins import Plugin
+from qoqpit.kernel.podman_runtime import DEFAULT_IMAGE
 from qoqpit.kernel.prices import Rates
 from qoqpit.kernel.screens import SCREENS, Screen
 from qoqpit.kernel.settings import Setting
@@ -108,6 +110,7 @@ from qoqpit.remote.agent_text import asks
 __all__ = [
     "AGENT_KINDS",
     "COPY_DESTINATIONS",
+    "DEFAULT_IMAGE",
     "HARNESSES",
     "LIFECYCLE_PROVIDERS",
     "MAX_COPY_FILE_BYTES",
@@ -125,6 +128,7 @@ __all__ = [
     "Caller",
     "Capabilities",
     "CommandResult",
+    "ContainerPlace",
     "ConversationEvent",
     "CopyChangedError",
     "CopyDestination",

@@ -107,7 +107,7 @@ async def await_ready(
         reason = (
             preparation.timeout_reason
             if preparation is not None and installing
-            else "the SSH computer timed out during connection"
+            else f"{transport.computer} timed out during connection"
         )
         raise PlaceUnreachableError(reason) from error
     finally:

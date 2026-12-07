@@ -31,6 +31,7 @@ from qoqpit.kernel.session_end import (
 )
 from qoqpit.kernel.session_isolation import in_proot, isolation_home, require_proot
 from qoqpit.kernel.session_kinds import KindSnapshot, SessionKinds
+from qoqpit.kernel.session_placement import launch_worker, release, session_worker, worktree_host
 from qoqpit.kernel.session_records import (
     Live,
     Name,
@@ -194,10 +195,13 @@ class Sessions:
                         self.stopped.discard(record.id)
             raise
 
-    async def _open(self, opening: Opening) -> None:
+    def tasks(self) -> TaskGroup:
         if self._tasks is None:
             raise RuntimeError("sessions are opened only while the kernel runs")
-        await self._tasks.start(self._watch, opening)
+        return self._tasks
+
+    async def _open(self, opening: Opening) -> None:
+        await self.tasks().start(self._watch, opening)
 
     async def _watch(self, opening: Opening, *, task_status: TaskStatus[None]) -> None:
         """Keep a session open, following its state, until its agent ends."""
@@ -216,7 +220,9 @@ class Sessions:
                     opening.harness.open(running, opening.place) as session,
                     self.counting(record.id, session),
                 ):
-                    mine = Live(session, await session.state(), scope, opening.replacing)
+                    mine = Live(
+                        session, await session.state(), scope, opening.replacing, opening.place
+                    )
                     self.live[record.id] = mine
                     self.reasons.pop(record.id, None)
                     self.stopped.discard(record.id)
@@ -287,11 +293,14 @@ class Sessions:
             self.stopped.add(record.id)
             return
         try:
-            if harness.capabilities.terminal and not await terminal_alive(record, place):
+            worker = await session_worker(self, place, record)
+            if worker is None or (
+                harness.capabilities.terminal and not await terminal_alive(record, worker)
+            ):
                 self.reasons[record.id] = ("the agent stopped", record.active)
                 self.stopped.add(record.id)
                 return
-            await self._open(Opening(record, harness, place))
+            await self._open(Opening(record, harness, worker))
         except PlaceError as error:
             self.reasons[record.id] = (f"the place cannot be reached: {error}", now())
         except Exception as error:  # noqa: BLE001 - a session that cannot be opened again leaves the others to be recovered
@@ -357,11 +366,12 @@ class Sessions:
         try:
             if record.run_in_proot:
                 await require_proot(place, harness)
-            await worktrees.check_resume(place, record.worktree, record.conversation)
+            await worktrees.check_resume(worktree_host(place), record.worktree, record.conversation)
+            worker = await launch_worker(self, place, record)
             snapshot = await self.kinds.started_with(record)
             choice = await self.sources.resumed(record)
-            needs = await self.sources.needs(choice, record.harness, place, id)
-            await self.launch(Opening(record, harness, place), snapshot, needs)
+            needs = await self.sources.needs(choice, record.harness, worker, id)
+            await self.launch(Opening(record, harness, worker), snapshot, needs)
         except Exception as error:
             reason = scrub(f"the agent did not start: {error}", needs)
             self.reasons[id] = (reason, now())
@@ -417,17 +427,27 @@ class Sessions:
                 raise refused(f"the agent did not end: {available}", id=id)
             harness, place = available
             following = self.live.get(id)
-            await end_agent(record, harness, place, following.session if following else None)
+            worker = await session_worker(self, place, record)
+            if worker is not None:
+                await end_agent(record, harness, worker, following.session if following else None)
             live = self.live.pop(id, None)
             if live is not None:
                 live.scope.cancel()
+            if worker is not None and place is not worker:
+                await discard(worker, record)
+            await release(self, place, record)
             await self.update(id, ended=now(), active=now())
             if record.worktree is not None:
-                tree = await end_workspace(place, record.worktree, record, self.records.values())
+                tree = await end_workspace(
+                    worktree_host(place), record.worktree, record, self.records.values()
+                )
                 await self.update(id, worktree=tree)
             await self.chats.ended(id)
             self.reasons.pop(id, None)
-            await discard(place, record)
+            if place is worker:
+                await discard(place, record)
+        except PlaceError as error:
+            raise refused(f"the session could not be ended: {error}", id=id) from error
         finally:
             self.ending.discard(id)
         self.changed(id)
