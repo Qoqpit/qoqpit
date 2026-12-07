@@ -90,6 +90,7 @@ class Driver:
                     "cacheReadTokens": usage.cache_read,
                     "cacheWriteTokens": usage.cache_write,
                     "outputTokens": usage.output,
+                    "reasoningEffort": usage.effort,
                 }
             },
             usage.reply,

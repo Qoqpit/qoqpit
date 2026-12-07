@@ -5,6 +5,7 @@
 import { Submissions, pageStorage } from './api.js';
 import { icon } from './icons.js';
 import { FolderPicker } from './folder-picker.js';
+import { modelName } from './model-name.js';
 import { applyPlaceWorkspace, fill, fillHarnesses, newSession, placeChoices, SessionPreparation, showWorkspaceTrust, workspaceTrustFor } from './session-preparation.js';
 
 export { newSession, placeChoices };
@@ -65,7 +66,7 @@ export function stateLabel(session) {
 
 // What a row shows: the session's name, its harness and place by their names when the
 // kernel gave them, its state, and the model of its newest reply, or the one asked for
-// before the first.
+// before the first, as a person says it.
 export function describe(session, names) {
   return {
     name: session.name,
@@ -74,7 +75,7 @@ export function describe(session, names) {
     state: session.state,
     stateLabel: stateLabel(session),
     reason: session.reason ?? null,
-    model: session.answered ?? session.model ?? null,
+    model: modelName(session.answered ?? session.model),
     warning: session.warning ?? null,
     ended: session.state === 'ended',
   };

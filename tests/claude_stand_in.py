@@ -222,7 +222,10 @@ class StandIn:
             "model": "claude-stand-in",
             "role": "assistant",
         }
-        self.entry("assistant", message=message | {"content": content, "usage": usage})
+        effort = option("--effort") or "high"
+        self.entry(
+            "assistant", message=message | {"content": content, "usage": usage}, effort=effort
+        )
         hold = Path.home() / HOLD_FIRST_REDRAW
         delayed = show_reply and number == 0 and hold.exists()
         if show_reply and not delayed:

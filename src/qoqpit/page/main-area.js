@@ -1,9 +1,10 @@
-// The main area: the bar naming the chosen session, with the choice of its views, and the
-// room for them. A view names the sections of the workspace it shows: the chat (chat.js),
+// The main area: the bar naming the chosen session and its model, with the choice of its
+// views, and the room for them. A view names the sections of the workspace it shows: the chat (chat.js),
 // the terminal (terminal.js) when the session's harness declares one, or both; more come
 // with `addView`. A sidebar tab's screen (screens.js) is shown in place of the session
 // while its tab is chosen.
 
+import { modelLine } from './model-name.js';
 import { hasTerminal } from './terminal.js';
 
 const VIEWS_KEY = 'qoqpit.views';
@@ -46,6 +47,7 @@ export function viewOf(views, session, available) {
 export class MainArea {
   constructor({ root, storage, chat, terminal }) {
     this.title = root.querySelector('#title');
+    this.model = root.querySelector('#session-model');
     this.worktree = root.querySelector('#worktree-details');
     this.chatRoom = root.querySelector('#chat');
     this.workspace = root.querySelector('#workspace');
@@ -101,6 +103,7 @@ export class MainArea {
   draw() {
     const tab = this.tab !== null;
     this.title.textContent = tab ? this.tab.title : heading(this.session);
+    this.drawModel(tab ? null : modelLine(this.session));
     this.worktree.textContent = tab ? '' : worktreeDetails(this.session);
     this.worktree.hidden = !this.worktree.textContent;
     this.screen.hidden = !tab;
@@ -120,6 +123,14 @@ export class MainArea {
     const current = tab ? null : view;
     if (current !== this.current) current?.shown?.();
     this.current = current;
+  }
+
+  // The session's model and effort, as quiet text beside its name.
+  drawModel(line) {
+    this.model.hidden = line === null;
+    this.model.textContent = line?.text ?? '';
+    this.model.title = line?.title ?? '';
+    this.model.classList.toggle('warning', Boolean(line?.warning));
   }
 
   drawSwitch(views, current) {

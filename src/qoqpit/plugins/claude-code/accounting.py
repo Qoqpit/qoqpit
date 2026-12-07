@@ -35,7 +35,9 @@ def remember(replies: dict[str, Usage], new: Usage) -> None:
     replies[new.reply] = new
 
 
-def usage(used: Figures, at: datetime | None, *, is_subagent: bool) -> Usage:
+def usage(
+    used: Figures, at: datetime | None, *, is_subagent: bool, effort: str | None = None
+) -> Usage:
     reply, model, fresh, written, cached, output, one_hour = used
     return Usage(
         reply,
@@ -47,6 +49,7 @@ def usage(used: Figures, at: datetime | None, *, is_subagent: bool) -> Usage:
         at,
         cache_write_1h=one_hour,
         is_subagent=is_subagent,
+        effort=effort,
     )
 
 
@@ -58,9 +61,12 @@ def written_at(at: str | None) -> datetime | None:
     return None
 
 
-def main_reply(replies: dict[str, Usage], message: dict[str, Any], at: datetime) -> None:
-    if (used := figures(message)) is not None:
-        remember(replies, usage(used, at, is_subagent=False))
+def main_reply(replies: dict[str, Usage], entry: dict[str, Any], at: datetime) -> None:
+    """Count an assistant entry, with the reasoning effort Claude Code records beside it."""
+    message, effort = entry.get("message"), entry.get("effort")
+    if isinstance(message, dict) and (used := figures(message)) is not None:
+        effort = effort if isinstance(effort, str) and effort else None
+        remember(replies, usage(used, at, is_subagent=False, effort=effort))
 
 
 def collector(

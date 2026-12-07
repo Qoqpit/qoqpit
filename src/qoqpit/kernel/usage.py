@@ -137,7 +137,7 @@ class UsageBook:
         prices: Prices,
         publish: Callable[[str, ApiModel], object],
         source_prices: Callable[[str], PriceSource | None] = lambda _id: None,
-        answered: Callable[[str, str], Awaitable[None]] | None = None,
+        answered: Callable[[str, str, str | None], Awaitable[None]] | None = None,
         *,
         writer: DataWriter | None = None,
     ) -> None:
@@ -147,8 +147,8 @@ class UsageBook:
         self.source_prices = source_prices
         """The prices of a session's model source, by the session's id."""
         self.answered = answered
-        """Told the session's id and the model of its newest reply after each reading
-        that found a new or changed reply."""
+        """Told the session's id and the model and effort of its newest reply after each
+        reading that found a new or changed reply."""
         self.publish = publish
         self.interval = INTERVAL
         self.replies: dict[str, dict[str, Reply]] = {}
@@ -259,7 +259,7 @@ class UsageBook:
         if self.answered is not None:
             main = next((usage for usage in reversed(usages) if not usage.is_subagent), None)
             if main is not None:
-                await self.answered(id, main.model)
+                await self.answered(id, main.model, main.effort)
 
     def announce(self, id: str) -> None:
         """Publish the session's usage now, or once `interval` has passed since its last

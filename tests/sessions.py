@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import anyio
 import pytest
 
 from qoqpit.kernel.api.events import Connection
@@ -57,3 +58,22 @@ def received(connection: Connection) -> list[dict[str, Any]]:
         assert isinstance(texts, tuple), "sessions send events, not a terminal's output"
         events.extend(json.loads(text)["params"] for text in texts)
     return events
+
+
+Shown = tuple[str | None, str | None]
+
+
+async def newest_reply(kernel: Kernel, id: str, expected: Shown) -> Shown:
+    """The model and effort the session shows for its newest reply, once they are `expected`
+    or ten seconds have passed."""
+    shown = await model_and_effort(kernel, id)
+    with anyio.move_on_after(10):
+        while shown != expected:
+            await anyio.sleep(0.05)
+            shown = await model_and_effort(kernel, id)
+    return shown
+
+
+async def model_and_effort(kernel: Kernel, id: str) -> Shown:
+    session = await kernel.call("kernel.sessions.get", {"id": id})
+    return session["answered"], session["effort"]

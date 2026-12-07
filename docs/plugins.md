@@ -205,7 +205,7 @@ The kernel gives one source itself, `own`, the harness's own login. It adds noth
 
 A source that always needs private environment variables sets `SourceCheck.private_environment`. The kernel checks that the place declares the `SecretPlace` capability and, for another computer, that **Carry credentials to other computers** is on. The endpoint source probes the address without a key for a local launch. On SSH, it validates the configuration and leaves reachability to the harness, which connects from the other computer. See [SSH places](ssh-places.md).
 
-A session is created with a source and a model (`kernel.sessions.create`, `source` and `model`), by default those of the settings `kernel.sessions.source` and `kernel.sessions.model`, and is resumed with the same ones. `kernel.modelSources.list` offers the sources of a harness for a new session in a place, each with its models and its check. A session shows the model that wrote its newest reply (`answered`), and while that is another model than the one asked for, a warning naming both.
+A session is created with a source and a model (`kernel.sessions.create`, `source` and `model`), by default those of the settings `kernel.sessions.source` and `kernel.sessions.model`, and is resumed with the same ones. `kernel.modelSources.list` offers the sources of a harness for a new session in a place, each with its models and its check. A session shows the model that wrote its newest reply (`answered`) with that reply's reasoning effort (`effort`, null where its harness records none), and while that is another model than the one asked for, a warning naming both.
 
 ## A screen, by files
 

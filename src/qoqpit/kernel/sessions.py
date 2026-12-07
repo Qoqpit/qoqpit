@@ -281,11 +281,13 @@ class Sessions:
         with suppress(RpcError):
             await self.update(id, **fields)
 
-    async def answered(self, id: str, model: str) -> None:
-        """Keep the model that wrote the session's newest reply, as the usage counts it."""
-        if id in self.records and self.records[id].answered != model:
+    async def answered(self, id: str, model: str, effort: str | None) -> None:
+        """Keep the model that wrote the session's newest reply, and its effort, as the
+        usage counts them."""
+        record = self.records.get(id)
+        if record is not None and (record.answered, record.effort) != (model, effort):
             with suppress(RpcError):
-                await self.update(id, answered=model)
+                await self.update(id, answered=model, effort=effort)
             self.changed(id)
 
     async def _recover(self, record: SessionRecord) -> None:

@@ -62,7 +62,7 @@ def output_of(output: object) -> str:
     return output if isinstance(output, str) else words(output)
 
 
-def usage_of(payload: dict[str, Any], at: datetime) -> Usage | None:
+def usage_of(payload: dict[str, Any], at: datetime, effort: str | None = None) -> Usage | None:
     reply, model, usage = payload.get("response_id"), payload.get("model"), payload.get("usage")
     if not (isinstance(reply, str) and isinstance(model, str) and isinstance(usage, dict)):
         return None
@@ -71,4 +71,25 @@ def usage_of(payload: dict[str, Any], at: datetime) -> Usage | None:
         value if isinstance(value := usage.get(name), int) else 0 for name in names
     )
     fresh = max(0, given - cached - written)
-    return Usage(reply, model, fresh, written, cached, output, at)
+    return Usage(reply, model, fresh, written, cached, output, at, effort=effort)
+
+
+class Replies:
+    """The usage of each reply, with the reasoning effort of the turn it was written in:
+    each turn's `turn_context` names its effort, and each record names its turn."""
+
+    def __init__(self) -> None:
+        self.usage: dict[str, Usage] = {}
+        self.efforts: dict[str, str] = {}
+
+    def take(self, kind: object, payload: dict[str, Any], at: datetime) -> str | None:
+        """The reply a `token_usage_record` counts, once kept."""
+        turn, effort = payload.get("turn_id"), payload.get("effort")
+        if kind == "turn_context" and isinstance(turn, str) and isinstance(effort, str) and effort:
+            self.efforts[turn] = effort
+        elif kind == "token_usage_record":
+            known = self.efforts.get(turn) if isinstance(turn, str) else None
+            if (usage := usage_of(payload, at, known)) is not None:
+                self.usage[usage.reply] = usage
+                return usage.reply
+        return None

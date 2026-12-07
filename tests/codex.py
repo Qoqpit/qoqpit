@@ -154,6 +154,7 @@ class CodexDriver:
             earlier[0] if earlier else f"{SESSIONS}/rollout-2026-12-04T10-00-00-{self.thread}.jsonl"
         )
         self.working, self.last, self.total = False, "", 0
+        self.turn: tuple[str, str | None] = ("", None)
         self.terminal.output(BOX.encode())
 
     def line(self, kind: str, payload: dict[str, Any]) -> None:
@@ -174,10 +175,12 @@ class CodexDriver:
         self.event("item_completed", thread_id=self.thread, item={"type": kind, **fields})
 
     def usage(self, usage: Usage) -> None:
-        self.line(
-            "token_usage_record",
-            {"response_id": usage.reply, "model": usage.model, "usage": counts(usage)},
-        )
+        if not self.turn[0] or self.turn[1] != usage.effort:
+            self.turn = (str(uuid4()), usage.effort)
+            context = {"turn_id": self.turn[0], "model": usage.model, "effort": usage.effort}
+            self.line("turn_context", context)
+        record = {"response_id": usage.reply, "model": usage.model, "usage": counts(usage)}
+        self.line("token_usage_record", record | {"turn_id": self.turn[0]})
         self.total += counts(usage)["total_tokens"]
         self.event(
             "token_count", info={"last_token_usage": counts(usage), "total_tokens": self.total}
@@ -199,6 +202,7 @@ class CodexDriver:
         match step:
             case Takes(text):
                 if not self.working:
+                    self.turn = ("", None)
                     self.event("task_started", turn_id=str(uuid4()))
                 self.line(
                     "response_item",

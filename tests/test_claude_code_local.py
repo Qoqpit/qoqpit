@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import BinaryIO, Literal
+from typing import Any, BinaryIO, Literal
 from uuid import uuid4
 
 import anyio
@@ -387,7 +387,7 @@ async def test_subagent_usage_reaches_the_parent_only_as_counts_and_survives_reo
         assert counted["tokens"]["cacheWrite1h"] == 750_000
         assert counted["cost"] == pytest.approx(7.251)
         assert texts((await chat(kernel, id))["events"]) == ["Hello", "Echo: Hello"]
-        assert (await listed(kernel))[0]["answered"] == "claude-stand-in"
+        assert own_reply(await listed(kernel)) == ("claude-stand-in", "high")
         assert parent_usage["tokens"]["output"] == 5
 
     (folder / "agent-c.jsonl").write_text(subagent_reply("while-down", 30) + "\n")
@@ -399,6 +399,12 @@ async def test_subagent_usage_reaches_the_parent_only_as_counts_and_survives_reo
         assert after["tokens"]["cacheWrite1h"] == 1_500_000
         assert after["cost"] == pytest.approx(14.5016)
         assert texts((await chat(restarted, id))["events"]) == ["Hello", "Echo: Hello"]
+        assert own_reply(await listed(restarted)) == ("claude-stand-in", "high")
+
+
+def own_reply(sessions: list[dict[str, Any]]) -> tuple[str, str]:
+    """The model and effort of the newest reply in the main conversation."""
+    return sessions[0]["answered"], sessions[0]["effort"]
 
 
 async def test_an_untrusted_folder_waits_for_the_person_and_nothing_answers_it(

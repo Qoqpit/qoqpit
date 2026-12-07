@@ -47,6 +47,11 @@ def option(name: str) -> str | None:
     return arguments[arguments.index(name) + 1] if name in arguments else None
 
 
+def settings() -> dict[str, Any]:
+    config = HOME / "config.toml"
+    return tomllib.loads(config.read_text()) if config.exists() else {}
+
+
 def instructions() -> str | None:
     given = [value for value in sys.argv[1:] if value.startswith("developer_instructions=")]
     return tomllib.loads(given[0])["developer_instructions"] if given else None
@@ -75,9 +80,7 @@ def repository(folder: Path) -> Path | None:
 
 
 def trusted(root: Path) -> bool:
-    config = HOME / "config.toml"
-    settings = tomllib.loads(config.read_text()) if config.exists() else {}
-    level: object = settings.get("projects", {}).get(str(root), {}).get("trust_level")
+    level: object = settings().get("projects", {}).get(str(root), {}).get("trust_level")
     return level == "trusted"
 
 
@@ -110,11 +113,8 @@ def login_status() -> None:
 
 
 def custom_provider() -> bool:
-    config = HOME / "config.toml"
-    if not config.exists():
-        return False
-    settings = tomllib.loads(config.read_text())
-    provider = settings.get("model_providers", {}).get(settings.get("model_provider"), {})
+    saved = settings()
+    provider = saved.get("model_providers", {}).get(saved.get("model_provider"), {})
     return bool(os.environ.get(provider.get("env_key", "")))
 
 
@@ -124,6 +124,8 @@ class StandIn:
         self.resumed = sys.argv[-1] if "resume" in sys.argv[1:2] else None
         self.thread = self.resumed or str(uuid4())
         self.model = option("--model") or "model-sol"
+        self.effort = str(settings().get("model_reasoning_effort", "medium"))
+        self.turn = ""
         self.file: IO[str] | None = None
         self.working = False
         self.replies = 0
@@ -184,7 +186,10 @@ class StandIn:
 
     def take(self, text: str) -> None:
         if not self.working:
-            self.event("task_started", turn_id=str(uuid4()))
+            self.turn = str(uuid4())
+            self.event("task_started", turn_id=self.turn)
+            context = {"turn_id": self.turn, "model": self.model, "effort": self.effort}
+            self.write("turn_context", context)
         content = [{"type": "text", "text": text}]
         self.event(
             "item_completed", item={"type": "UserMessage", "id": str(uuid4()), "content": content}
@@ -227,6 +232,7 @@ class StandIn:
         }
         record = {
             "response_id": f"resp_{uuid4().hex}",
+            "turn_id": self.turn,
             "model": self.model,
             "usage": usage,
         }
@@ -422,6 +428,7 @@ class UnframedStandIn(StandIn):
             if key == b"s":
                 self.chosen = self.target
                 model, effort = self.chosen
+                self.model, self.effort = self.chosen
                 self.model_confirmations.append(
                     f"Model changed to {model} {effort} for this session only"
                 )

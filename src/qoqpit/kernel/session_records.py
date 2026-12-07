@@ -108,6 +108,9 @@ class SessionRecord(Record):
     """The model asked for; None for the harness's own default."""
     answered: str | None = None
     """The model that wrote the newest reply; None before the first."""
+    effort: str | None = None
+    """The reasoning effort of the newest reply, as its harness records it; None before
+    the first reply and where the harness records none."""
     conversation: str | None = None
     """The harness's id of the session's conversation, once known."""
     terminal: str | None = None
@@ -190,6 +193,8 @@ class SessionInfo(ApiModel):
     source: str
     model: str | None
     answered: str | None
+    effort: str | None
+    """The reasoning effort of the newest reply; None where it is not known."""
     warning: str | None
     """Shown to the person: a model other than the one asked for wrote the newest reply."""
     conversation: str | None

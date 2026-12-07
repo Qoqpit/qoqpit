@@ -107,6 +107,12 @@ class HarnessContract(HarnessLoginContract):
         raise NotImplementedError("a subclass names its driver in this fixture")
 
     @pytest.fixture
+    def records_effort(self) -> bool:
+        """Whether the harness's own record names each reply's reasoning effort; a harness
+        whose record names none reports none, never a default."""
+        return True
+
+    @pytest.fixture
     def anyio_backend(self) -> str:
         return "asyncio"
 
@@ -250,6 +256,26 @@ class HarnessContract(HarnessLoginContract):
             assert [replace(u, at=None) for u in await session.usage()] == [first, second]
             assert first.input == first.fresh_input + first.cache_write + first.cache_read
             assert await driver.received() == [FIX]
+
+    @pytest.mark.anyio
+    async def test_each_reply_names_the_effort_its_harness_recorded_and_no_other(
+        self,
+        harness: Harness,
+        place: Place,
+        drive: Drive,
+        records_effort: bool,  # noqa: FBT001 - a fixture of the suite
+    ) -> None:
+        high, unrecorded = replace(usage("r1"), effort="high"), usage("r2")
+        async with self.started(harness, place, drive) as (session, driver):
+            assert await session.send(FIX) == "delivered"
+            await driver.play(Takes(FIX))
+            await until(session, "working")
+            await driver.play(Says("Let me look.", high), Says("Fixed.", unrecorded), Finishes())
+            await until_text(session.events(), "Fixed.")
+            await until(session, "idle")
+
+            efforts = {reply.reply: reply.effort for reply in await session.usage()}
+        assert efforts == {"r1": "high" if records_effort else None, "r2": None}
 
     @pytest.mark.anyio
     async def test_its_ids_are_the_same_when_opened_again(

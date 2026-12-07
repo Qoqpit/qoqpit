@@ -17,6 +17,7 @@ from qoqpit.kernel.places import PLACES, Place
 from qoqpit.testing.fake_harness import FakeHarness
 from tests.copilot_stand_in import IDLE
 from tests.places import own_tmux
+from tests.sessions import newest_reply
 from tests.test_codex_local import chat, state, usage_of
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("copilot_cli", "measure_plugin_launchers")]
@@ -113,13 +114,13 @@ async def test_copilot_through_the_api_keeps_its_conversation_kind_and_usage(
             with anyio.fail_after(10):
                 while (await usage_of(kernel, id))["tokens"]["input"] != 120:  # noqa: ASYNC110 - poll the public API
                     await anyio.sleep(0.05)
-            assert (await usage_of(kernel, id))["tokens"] == {
-                "input": 120,
-                "freshInput": 20,
-                "cacheRead": 60,
-                "cacheWrite": 40,
-                "output": 10,
-            }
+            assert (
+                (await usage_of(kernel, id))["tokens"],
+                await newest_reply(kernel, id, ("fixture-native", "medium")),
+            ) == (
+                {"input": 120, "freshInput": 20, "cacheRead": 60, "cacheWrite": 40, "output": 10},
+                ("fixture-native", "medium"),
+            )
             await kernel.call("kernel.sessions.end", {"id": id})
             await state(kernel, id, "ended")
 

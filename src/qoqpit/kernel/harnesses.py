@@ -268,6 +268,9 @@ class Usage:
     """The part of `cache_write` known to have a one-hour lifetime."""
     is_subagent: bool = False
     """A subagent's model does not name the model answering in the main conversation."""
+    effort: str | None = None
+    """The reasoning effort the reply was written with, as the harness's own record names
+    it (`high`); None where the harness records none."""
 
     @property
     def input(self) -> int:

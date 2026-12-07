@@ -256,6 +256,7 @@ class ClaudeSession:
         at, attachment = moment(entry.get("timestamp")), entry.get("attachment")
         match entry.get("type"):
             case "assistant" if isinstance(message, dict):
+                main_reply(self.replies, entry, at)
                 self._reply(uuid, message, at)
             case "user" if isinstance(message, dict):
                 if notice := user_notice(entry):
@@ -293,7 +294,6 @@ class ClaudeSession:
     def _reply(self, uuid: str, message: dict[str, Any], at: datetime) -> None:
         if not isinstance(reply := message.get("id"), str):
             return
-        main_reply(self.replies, message, at)
         for index, block in enumerate(blocks(message.get("content"))):
             id = f"{uuid}:{index}"
             if block.get("type") == "text" and isinstance(block.get("text"), str):

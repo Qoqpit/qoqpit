@@ -26,6 +26,7 @@ USAGE = {
     "cacheReadTokens": 30,
     "cacheWriteTokens": 20,
     "outputTokens": 5,
+    "reasoningEffort": "medium",
 }
 
 

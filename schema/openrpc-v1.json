@@ -2614,6 +2614,17 @@
             "title": "Created",
             "type": "string"
           },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
           "folder": {
             "title": "Folder",
             "type": "string"
@@ -2779,6 +2790,7 @@
           "source",
           "model",
           "answered",
+          "effort",
           "warning",
           "conversation",
           "terminal",

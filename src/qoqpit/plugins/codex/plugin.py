@@ -45,7 +45,7 @@ moment: Callable[[object], datetime] = ROLLOUT["moment"]
 words: Callable[[object], str] = ROLLOUT["words"]
 tool_input: Callable[[str, dict[str, Any]], str] = ROLLOUT["tool_input"]
 output_of: Callable[[object], str] = ROLLOUT["output_of"]
-usage_of: Callable[[dict[str, Any], datetime], Usage | None] = ROLLOUT["usage_of"]
+Replies = ROLLOUT["Replies"]
 State = tuple[Activity, WaitingFor | None]
 RESULTS = ("function_call_output", "custom_tool_call_output")
 STOP, EXIT = b"\x1b", "/exit"
@@ -132,7 +132,7 @@ class CodexSession:
         self.rollout: str | None = None
         self.rollout_opened = False
         self.old_bytes = 0
-        self.replies: dict[str, Usage] = {}
+        self.replies = Replies()
         self.pending: list[ConversationEvent] = []
         self.failed: set[object] = set()
         self.history = api.HarnessHistory()
@@ -295,9 +295,10 @@ class CodexSession:
                 self._call(id, kind, payload, at)
             case "response_item", str() if kind in RESULTS:
                 self._result(id, payload, at)
-            case "token_usage_record", _ if (usage := usage_of(payload, at)) is not None:
-                self.replies[usage.reply] = usage
-                self._flush(usage.reply)
+            case "turn_context" | "token_usage_record", _ if (
+                reply := self.replies.take(entry["type"], payload, at)
+            ) is not None:
+                self._flush(reply)
 
     def _add(self, event: ConversationEvent) -> None:
         if self.history.add(event) and event.kind == "person":
@@ -427,7 +428,7 @@ class CodexSession:
         return self.history.events(after, lambda: self.ended)
 
     async def usage(self) -> list[Usage]:
-        return list(self.replies.values())
+        return list(self.replies.usage.values())
 
     async def conversation(self) -> str | None:
         if self.rollout is None and not self.ended:

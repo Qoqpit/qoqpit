@@ -127,7 +127,10 @@ class ClaudeDriver:
 
     def reply(self, usage: Usage, block: dict[str, Any]) -> None:
         message = {"id": usage.reply, "model": usage.model, "role": "assistant"}
-        self.entry("assistant", message=message | {"content": [block], "usage": usage_of(usage)})
+        effort = {"effort": usage.effort} if usage.effort is not None else {}
+        self.entry(
+            "assistant", message=message | {"content": [block], "usage": usage_of(usage)}, **effort
+        )
 
     async def play(self, *steps: Step) -> None:
         received = await self.received()

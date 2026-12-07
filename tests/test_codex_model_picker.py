@@ -7,6 +7,7 @@ import anyio
 import pytest
 
 from qoqpit.kernel.core import Kernel
+from tests.sessions import newest_reply
 from tests.test_codex_local import Machine, call, chat, machine, state
 from tests.test_codex_local import pytestmark as codex_marks
 from tests.test_waiting_codex import terminal_key
@@ -42,6 +43,7 @@ async def test_chat_model_picker_selection_cancellation_and_next_message(
         await call(kernel, "kernel.sessions.send", id=id, text="Before the picker")
         await chat(kernel, id, 2)
         await state(kernel, id, "idle")
+        assert await newest_reply(kernel, id, ("model-sol", "low")) == ("model-sol", "low")
 
         for keys_to_type, result in [
             (b"\rs", SELECTED),
@@ -59,6 +61,8 @@ async def test_chat_model_picker_selection_cancellation_and_next_message(
         await call(kernel, "kernel.sessions.send", id=id, text="After the picker")
         actual = await chat(kernel, id, 8, messages_only=True)
         assert actual[-2:] == [("person", "After the picker"), ("agent", "Echo: After the picker")]
+        chosen = ("fixture-alternate", "high")
+        assert await newest_reply(kernel, id, chosen) == chosen
         observed = keys.read_text().splitlines()
         assert observed.count(PICKER_PASTE.hex()) == 4
         assert observed.count(b"\x1b[200~After the picker\x1b[201~".hex()) == 1

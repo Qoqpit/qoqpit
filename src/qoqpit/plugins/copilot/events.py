@@ -56,7 +56,7 @@ class Log:
         self.seen.add(id)
         data = obj(entry.get("data"))
         if kind == "session.usage_record":
-            self.usage(id, at, obj(data.get("usage")))
+            self.usage(id, at, obj(data.get("usage")), is_subagent=bool(entry.get("agentId")))
         owner = (string(entry.get("agentId")), string(data.get("parentToolCallId")))
         self.permission(kind, data, owner)
         if entry.get("agentId") or data.get("parentToolCallId"):
@@ -65,14 +65,23 @@ class Log:
         self.words(id, kind, at, data)
         return at
 
-    def usage(self, id: str, at: datetime, data: dict[str, Any]) -> None:
+    def usage(self, id: str, at: datetime, data: dict[str, Any], *, is_subagent: bool) -> None:
         if model := string(data.get("model")):
             total, read, written, output = (
                 count(data.get(key))
                 for key in ("inputTokens", "cacheReadTokens", "cacheWriteTokens", "outputTokens")
             )
+            fresh, effort = max(0, total - read - written), string(data.get("reasoningEffort"))
             self.replies[id] = Usage(
-                id, model, max(0, total - read - written), written, read, output, at
+                id,
+                model,
+                fresh,
+                written,
+                read,
+                output,
+                at,
+                is_subagent=is_subagent,
+                effort=effort or None,
             )
 
     def permission(self, kind: object, data: dict[str, Any], owner: tuple[str, str]) -> None:

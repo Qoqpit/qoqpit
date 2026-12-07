@@ -220,8 +220,8 @@ class Kernel:
     async def _copy_native(self, snapshot: CopySnapshot) -> CopySnapshot:
         return await self.sources.histories.capture(self.sessions.records.values(), snapshot)
 
-    async def _answered(self, id: str, model: str) -> None:
-        await self.sessions.answered(id, model)
+    async def _answered(self, id: str, model: str, effort: str | None) -> None:
+        await self.sessions.answered(id, model, effort)
 
     def _source_prices(self, session: str) -> PriceSource | None:
         """The prices of the model source the session uses."""
