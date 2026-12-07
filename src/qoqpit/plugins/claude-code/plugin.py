@@ -5,7 +5,7 @@ import json
 import runpy
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
@@ -53,9 +53,9 @@ tool_results: Callable[[str, list[dict[str, Any]], datetime], Iterator[Conversat
 command_rejection: Callable[
     [dict[str, Any], str | None, api.InputPosition | None], ConversationEvent | None
 ] = TEXT["command_rejection"]
-command_arguments: Callable[[dict[str, Any], str | None, str], tuple[str, str] | None] = TEXT[
-    "command_arguments"
-]
+with_arguments: Callable[
+    [ConversationEvent, dict[str, Any], str | None], ConversationEvent | None
+] = TEXT["with_arguments"]
 CAPABILITIES = api.Capabilities(terminal=True, resume=True, reports_state=True, login=LOGIN)
 # Claude Code can append the argument warning in a separate write.
 ARGUMENT_WAIT = 0.3
@@ -229,13 +229,10 @@ class ClaudeSession:
         if (event := self.rejection) is None:
             return False
         self.rejection = None
-        arguments = command_arguments(entry, self.conversation_id, event.id) if entry else None
-        if arguments is not None:
-            text, warning = arguments
-            event = replace(event, text=f"{event.text} {text}", result=f"{event.result}\n{warning}")
-        self._add(event)
+        joined = with_arguments(event, entry, self.conversation_id) if entry else None
+        self._add(joined or event)
         self.history.wake()
-        return arguments is not None
+        return joined is not None
 
     def _entry(self, entry: dict[str, Any]) -> None:
         message, uuid = entry.get("message"), entry.get("uuid")

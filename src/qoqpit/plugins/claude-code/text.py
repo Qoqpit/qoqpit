@@ -4,6 +4,7 @@ import json
 import re
 from collections.abc import Iterator
 from contextlib import suppress
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -158,13 +159,15 @@ def command_rejection(
     return None
 
 
-def command_arguments(
-    entry: dict[str, Any], conversation: str | None, rejection: str
-) -> tuple[str, str] | None:
+def with_arguments(
+    rejection: ConversationEvent, entry: dict[str, Any], conversation: str | None
+) -> ConversationEvent | None:
+    """The rejection joined with the warning Claude Code writes next for its arguments."""
     warning, prefix = command_warning(entry, conversation), "Args from unknown skill: "
-    if entry.get("parentUuid") == rejection and warning and warning.startswith(prefix):
-        return warning.removeprefix(prefix), warning
-    return None
+    if entry.get("parentUuid") != rejection.id or not warning or not warning.startswith(prefix):
+        return None
+    text = f"{rejection.text} {warning.removeprefix(prefix)}"
+    return replace(rejection, text=text, result=f"{rejection.result}\n{warning}")
 
 
 def blocks(content: object) -> list[dict[str, Any]]:
