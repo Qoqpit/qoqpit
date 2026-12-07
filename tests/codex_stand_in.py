@@ -276,8 +276,8 @@ class UnframedStandIn(StandIn):
         self.deferred: list[str] = []
         self.model_picker = 0
         self.model_confirmations: list[str] = []
-        self.model = ("fixture-model", "low")
-        self.target = self.model
+        self.chosen = ("fixture-model", "low")
+        self.target = self.chosen
         self.model_enabled = bool(os.environ.get("QOQPIT_FIXTURE_MODEL_PICKER"))
 
     def composer(self, *_above: str, draft: str | None = None) -> None:
@@ -293,7 +293,7 @@ class UnframedStandIn(StandIn):
         footer = "  ← for agents · ? for shortcuts" if draft is None else ""
         column = 3 if draft is None else 3 + len(prompt_rows[-1])
         rows = [f"\u203a {prompt_rows[0]}", *(f"  {row}" for row in prompt_rows[1:])]
-        rows += ["", f"  {' '.join(self.model)} · /fixture/work · Standard", footer]
+        rows += ["", f"  {' '.join(self.chosen)} · /fixture/work · Standard", footer]
         history = ["\x1b[2m• \x1b[0m" + result for result in self.model_confirmations]
         if self.model_enabled:
             history.insert(0, "• Model changed to quoted low for this session only")
@@ -342,8 +342,8 @@ class UnframedStandIn(StandIn):
         elif key == b"x" or (key == b"s" and self.model_picker == 2):
             self.model_picker = 0
             if key == b"s":
-                self.model = self.target
-                model, effort = self.model
+                self.chosen = self.target
+                model, effort = self.chosen
                 self.model_confirmations.append(
                     f"Model changed to {model} {effort} for this session only"
                 )
@@ -352,7 +352,7 @@ class UnframedStandIn(StandIn):
                     thread_id=Path(self.file.name).stem[-36:] if self.file is not None else "",
                     thread_settings={"model": model, "reasoning_effort": effort},
                 )
-            self.target = self.model
+            self.target = self.chosen
             self.composer()
 
     def run(self) -> None:
