@@ -173,7 +173,11 @@ def test_the_state_line_says_what_the_session_does_and_what_can_be_done(page: Pa
           session('s', { state: 'interrupted', reason: 'its terminal is gone' }),
           session('s', { state: 'ended' }),
         ];
-        return states.map((s) => Object.values(model.stateLine(s)));
+        const capable = { stopWaitingForPermission: true };
+        return [
+          ...states.map((s) => Object.values(model.stateLine(s))),
+          ...states.slice(2, 4).map((s) => Object.values(model.stateLine(s, capable))),
+        ];
         """,
     )
 
@@ -190,6 +194,8 @@ def test_the_state_line_says_what_the_session_does_and_what_can_be_done(page: Pa
         ],
         ["interrupted", "Interrupted", "its terminal is gone", False, True],
         ["ended", "Ended", "It takes no more messages.", False, False],
+        ["waiting", "Waiting for an answer", "Answer it in the terminal.", False, True],
+        ["waiting", "Waiting for permission", "Allow or refuse it in the terminal.", True, True],
     ]
 
 
@@ -255,8 +261,8 @@ def test_keys_are_matched_by_the_physical_key_and_leave_typing_alone(page: Page)
     result = run(
         page,
         """
-        const key = (fields, working = false) =>
-          model.chatKey({ key: '', code: '', ...fields }, { working });
+        const key = (fields, canStop = false) =>
+          model.chatKey({ key: '', code: '', ...fields }, { canStop });
         return [
           key({ code: 'Enter', key: 'Enter' }),
           key({ code: 'NumpadEnter', key: 'Enter' }),
@@ -266,6 +272,7 @@ def test_keys_are_matched_by_the_physical_key_and_leave_typing_alone(page: Page)
           key({ code: 'Enter', key: 'Process', keyCode: 229 }),
           key({ code: 'Escape', key: 'Escape' }, true),
           key({ code: 'Escape', key: 'Escape' }),
+          key({ code: 'Escape', key: 'Escape', isComposing: true }, true),
           key({ code: 'ArrowDown', key: 'ArrowDown', altKey: true }),
           key({ code: 'KeyL', key: 'ł', altKey: true }),
           key({ code: 'KeyS', key: 'ś', altKey: true }),
@@ -282,6 +289,7 @@ def test_keys_are_matched_by_the_physical_key_and_leave_typing_alone(page: Page)
         None,
         None,
         "stop",
+        None,
         None,
         "newest",
         None,

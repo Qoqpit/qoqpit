@@ -1,4 +1,5 @@
 import base64
+import json
 import os
 import sys
 from contextlib import suppress
@@ -80,8 +81,18 @@ async def test_copilot_through_the_api_keeps_its_conversation_kind_and_usage(
             await kernel.call("kernel.sessions.send", {"id": id, "text": "permission"})
             waiting = await state(kernel, id, "waiting")
             assert waiting["waitingFor"] == "permission"
+            await wait_for_copilot_screen(
+                kernel,
+                {"place": "local", "name": str(started["terminal"])},
+                b"Do you want to run this command?",
+            )
+            log = home / "session-state" / started["conversation"] / "events.jsonl"
+            [request] = permission_events(log, "permission.requested")
             await kernel.call("kernel.sessions.stop", {"id": id})
             await state(kernel, id, "idle")
+            assert permission_events(log, "permission.completed") == [
+                {"requestId": request["requestId"], "result": {"kind": "cancelled"}}
+            ]
             await kernel.call("kernel.sessions.send", {"id": id, "text": "work"})
             await state(kernel, id, "working")
             await kernel.call("kernel.sessions.stop", {"id": id})
@@ -114,6 +125,11 @@ async def test_copilot_through_the_api_keeps_its_conversation_kind_and_usage(
 
             await check_environment(kernel, work)
     assert default.read_text() == '{"defaultMode":"interactive"}\n'
+
+
+def permission_events(log: Path, kind: str) -> list[dict[str, object]]:
+    events = (json.loads(line) for line in log.read_text().splitlines())
+    return [event["data"] for event in events if event["type"] == kind]
 
 
 async def check_environment(kernel: Kernel, work: Path) -> None:

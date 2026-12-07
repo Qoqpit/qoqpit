@@ -366,33 +366,40 @@ class Session:
                     async with self.place.attach(self.terminal) as terminal:
                         await self.stop_in(terminal)
         except api.PlaceError as failure:
-            raise unconfirmed() from failure
+            raise stop_refused() from failure
 
     async def stop_in(self, terminal: api.Attachment) -> None:
         screen = await self.look(terminal)
-        if screen.tool_permission or self.log.permissions:
-            if not screen.tool_permission or len(self.log.permissions) != 1:
-                raise unconfirmed()
+        if self.log.permissions and not screen.tool_permission:
+            if self.attempted.isdisjoint(self.log.permissions):
+                raise stop_refused(
+                    "No key was sent. Press Stop again when Copilot shows the permission prompt "
+                    "for this request."
+                )
+            raise stop_refused()
+        if screen.tool_permission:
+            if len(self.log.permissions) != 1:
+                raise stop_refused()
             (request,) = self.log.permissions
             await self.interrupt(terminal, CANCEL, request)
         elif screen.working and screen.draft == "" and self.log.working:
             await self.interrupt(terminal, STOP, self.log.turn)
         elif (self.log.working or screen.working) and not screen.waiting:
-            raise unconfirmed()
+            raise stop_refused()
 
     async def interrupt(self, terminal: api.Attachment, key: bytes, id: str) -> None:
         if not id or id in self.attempted:
-            raise unconfirmed()
+            raise stop_refused()
         turn = self.log.turn
         if not turn or self.log.abort == turn:
-            raise unconfirmed()
+            raise stop_refused()
         self.attempted.add(id)
         await terminal.send(key)
         with anyio.move_on_after(self.harness.confirm):
             while not self.ended and not self.confirmed(key, id, turn):
                 await self.history.wait()
         if not self.confirmed(key, id, turn):
-            raise unconfirmed()
+            raise stop_refused()
 
     def confirmed(self, key: bytes, id: str, turn: str) -> bool:
         return self.log.abort == turn and (key != CANCEL or id in self.log.cancelled)
@@ -408,8 +415,9 @@ class Session:
                 raise api.HarnessError("GitHub Copilot's terminal end could not be confirmed")
 
 
-def unconfirmed() -> api.RpcError:
-    reason = "GitHub Copilot did not confirm the interruption. Check its terminal."
+def stop_refused(
+    reason: str = "GitHub Copilot did not confirm the interruption. Check its terminal.",
+) -> api.RpcError:
     return api.RpcError(-32004, "Refused", {"reason": reason})
 
 

@@ -32,18 +32,21 @@ class HarnessLoginContract:
         listed = await kernel.call("kernel.harnesses.list")
 
         capabilities = harness.capabilities
+        info = {
+            "terminal": capabilities.terminal,
+            "resume": capabilities.resume,
+            "reportsState": capabilities.reports_state,
+            "models": [{"id": model.id, "name": model.name} for model in capabilities.models],
+            "loginTransfer": capabilities.login is not None
+            and capabilities.login.transfer is not None,
+        }
+        if capabilities.stop_waiting_for_permission:
+            info["stopWaitingForPermission"] = True
         assert {
             "id": harness.id,
             "name": harness.name,
             "plugin": "contract",
-            "capabilities": {
-                "terminal": capabilities.terminal,
-                "resume": capabilities.resume,
-                "reportsState": capabilities.reports_state,
-                "models": [{"id": model.id, "name": model.name} for model in capabilities.models],
-                "loginTransfer": capabilities.login is not None
-                and capabilities.login.transfer is not None,
-            },
+            "capabilities": info,
         } in listed["harnesses"]
 
     @pytest.fixture

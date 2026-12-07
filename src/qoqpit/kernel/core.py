@@ -137,6 +137,7 @@ class CapabilitiesInfo(ApiModel):
     reports_state: bool
     models: list[ModelInfo]
     login_transfer: bool = False
+    stop_waiting_for_permission: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class HarnessInfo(ApiModel):
@@ -439,6 +440,7 @@ class Kernel:
                             models=models,
                             login_transfer=capabilities.login is not None
                             and capabilities.login.transfer is not None,
+                            stop_waiting_for_permission=capabilities.stop_waiting_for_permission,
                         ),
                     )
                 )

@@ -116,6 +116,8 @@ class Capabilities:
     off the agent's screen or files."""
     models: Sequence[Model] = ()
     login: Login | None = field(default=None, kw_only=True)
+    stop_waiting_for_permission: bool = field(default=False, kw_only=True)
+    """Whether Stop may request cancellation while a permission is pending."""
 
 
 FILES = "{files}"

@@ -19,6 +19,7 @@ import {
   sendScope,
   senderLabel,
   stateLine,
+  stopSession,
   toolLine,
 } from './chat-model.js';
 import { chatCompose, clock, toolDetail, element, iconButton, sendAlert, stopButton } from './chat-elements.js';
@@ -94,9 +95,10 @@ export class ChatView {
 
   // Show `session`, or none, `visible` or hidden behind another view. Shown again, it keeps
   // its conversation and its place in it and only takes the session's new state.
-  show(session, visible = true) {
+  show(session, visible = true, capabilities = {}) {
     const before = this.session?.id ?? null;
     this.session = session;
+    this.capabilities = capabilities;
     this.voice?.show(session, visible);
     if (session === null) {
       this.root.replaceChildren(this.empty);
@@ -356,7 +358,7 @@ export class ChatView {
   }
 
   drawState() {
-    const line = stateLine(this.session);
+    const line = stateLine(this.session, this.capabilities);
     this.dot.dataset.state = line.state;
     this.label.textContent = line.label;
     this.note.textContent = line.note ?? '';
@@ -381,7 +383,9 @@ export class ChatView {
   }
 
   key(event) {
-    const action = chatKey(event, { working: this.session?.state === 'working' });
+    if (this.session === null) return;
+    const { canStop } = stateLine(this.session, this.capabilities);
+    const action = chatKey(event, { canStop });
     if (action === null) return;
     event.preventDefault();
     if (action === 'send') this.sendMessage();
@@ -468,12 +472,8 @@ export class ChatView {
 
   async stopTurn() {
     const { id } = this.session;
-    try {
-      await this.kernel.call('kernel.sessions.stop', { id });
-    } catch (error) {
-      this.errors.set(id, `Not stopped: ${errorText(error)}`);
-      if (id === this.session?.id) this.drawState();
-    }
+    await stopSession(this.kernel, id, this.errors);
+    if (id === this.session?.id) this.drawError();
   }
 
   scrolled() {

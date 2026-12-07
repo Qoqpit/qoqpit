@@ -38,4 +38,11 @@ LOGIN = Login(
 
 
 def capabilities(models: tuple[Model, ...]) -> Capabilities:
-    return Capabilities(terminal=True, resume=True, reports_state=False, models=models, login=LOGIN)
+    return Capabilities(
+        terminal=True,
+        resume=True,
+        reports_state=False,
+        models=models,
+        login=LOGIN,
+        stop_waiting_for_permission=True,
+    )

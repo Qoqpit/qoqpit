@@ -455,3 +455,4 @@ def test_the_state_line_stops_a_turn_and_says_when_the_terminal_waits_for_the_pe
     play(kernel, id, AsksPermission("Bash", '{"command": "make"}', "p1", chat_script.usage("p")))
     expect(page.locator(".chat-state")).to_have_text("Waiting for permission", timeout=SECOND)
     expect(page.locator(".chat-state-note")).to_have_text("Allow or refuse it in the terminal.")
+    expect(page.locator(".chat-stop")).to_be_hidden()

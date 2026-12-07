@@ -2,7 +2,7 @@
 // read in parts and changed by its events, the blocks it is drawn in, the line naming
 // the session's state, drafts kept per session, and the keys of the message box.
 
-import { stateLabel } from './sidebar.js';
+import { errorText, stateLabel } from './sidebar.js';
 
 import { INPUT_UNCERTAIN } from './api.js';
 
@@ -10,6 +10,7 @@ export const CHAT_TOPICS = ['kernel.sessions.chat.changed'];
 export const PAGE_SIZE = 100;
 const DRAFTS = 'qoqpit.drafts';
 const HINT_LENGTH = 80;
+const STOP_FAILURE = 'Not stopped: ';
 const REMOVABLE_INPUT = 'The message may have reached the terminal. Later messages wait for it. ' +
   'Check the conversation and the terminal draft. To continue without waiting for confirmation, ' +
   'clear any leftover draft in the terminal, then use Remove on this message.';
@@ -206,7 +207,7 @@ export function senderLabel(sender, nameOf) {
 
 // The line above the message box: the session's state, what the person can do about
 // it, and whether a turn can be stopped or a message sent.
-export function stateLine(session) {
+export function stateLine(session, capabilities = {}) {
   const notes = {
     question: 'Answer it in the terminal.',
     permission: 'Allow or refuse it in the terminal.',
@@ -218,9 +219,19 @@ export function stateLine(session) {
     state: session.state,
     label: stateLabel(session),
     note,
-    canStop: session.state === 'working',
+    canStop: session.state === 'working' || (session.state === 'waiting' &&
+      session.waitingFor === 'permission' && capabilities.stopWaitingForPermission === true),
     canSend: session.state !== 'ended',
   };
+}
+
+export async function stopSession(kernel, id, errors) {
+  try {
+    await kernel.call('kernel.sessions.stop', { id });
+    if (errors.get(id)?.startsWith(STOP_FAILURE)) errors.delete(id);
+  } catch (error) {
+    errors.set(id, `${STOP_FAILURE}${errorText(error)}`);
+  }
 }
 
 // Drafts by session, kept in the browser's storage so that they outlast a reload and
@@ -279,12 +290,12 @@ export function applySendFailure(error, { pending, warn, restore }) {
 
 // What a key pressed in the message box does, by the physical key (`code`), never by
 // the character it types; nothing while an input method is composing.
-export function chatKey(event, { working }) {
+export function chatKey(event, { canStop }) {
   if (event.isComposing || event.keyCode === 229) return null;
   const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
   const enter = event.code === 'Enter' || event.code === 'NumpadEnter' || (event.code === '' && event.key === 'Enter');
   if (enter && plain && !event.shiftKey) return 'send';
-  if (event.code === 'Escape' && plain && !event.shiftKey && working) return 'stop';
+  if (event.code === 'Escape' && plain && !event.shiftKey && canStop) return 'stop';
   if (event.code === 'ArrowDown' && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) return 'newest';
   return null;
 }

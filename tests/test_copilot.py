@@ -311,12 +311,16 @@ async def test_permission_stop_sends_one_escape_and_requires_the_cancel_record(
         if confirm:
             await session.stop()
             await until(session, "idle")
-            assert ESC in place.typed["one"]
+            assert place.typed["one"] == [ESC]
         else:
-            for _ in range(2):
+            for screen in (PERMISSION, IDLE, PERMISSION):
+                driver.screen(screen)
                 with pytest.raises(RpcError) as error:
                     await session.stop()
                 assert error.value.code == REFUSED
+                assert error.value.data["reason"] == (
+                    "GitHub Copilot did not confirm the interruption. Check its terminal."
+                )
             assert place.typed["one"] == [ESC]
 
 

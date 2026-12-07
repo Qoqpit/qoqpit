@@ -259,6 +259,11 @@
             "title": "Resume",
             "type": "boolean"
           },
+          "stopWaitingForPermission": {
+            "default": false,
+            "title": "Stopwaitingforpermission",
+            "type": "boolean"
+          },
           "terminal": {
             "title": "Terminal",
             "type": "boolean"
