@@ -126,3 +126,17 @@ async def shown(kernel: Kernel, session: str, count: int) -> dict[str, Any]:
             if len(copies(page := await chat(kernel, session))) >= count:
                 return page
             await wake[0].wait()
+
+
+async def shown_turn(kernel: Kernel, session: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The session's conversation and its one turn of another session's words, once shown:
+    a message is delivered once the agent takes its Enter, and its turn shows once the
+    agent's transcript records it, a moment later under load."""
+    with anyio.fail_after(5):
+        while True:
+            page: dict[str, Any] = await kernel.call("kernel.sessions.chat", {"id": session})
+            turns = [row for row in page["events"] if row["sender"]["kind"] == "session"]
+            if turns:
+                [turn] = turns
+                return page, turn
+            await anyio.sleep(0.01)
