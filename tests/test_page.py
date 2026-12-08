@@ -142,6 +142,8 @@ PAGE_FILES = (
     "plain-terminals.js",
     "icon.svg",
     "terminal.js",
+    "terminal-tabs.js",
+    "terminal-tabs.css",
     "vendor/xterm/xterm.css",
     "vendor/xterm/xterm.js",
     "vendor/xterm/addon-fit.js",

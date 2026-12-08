@@ -28,7 +28,7 @@ async def busy(kernel: Kernel, entry: dict[str, Any]) -> dict[str, Any]:
     return found
 
 
-async def busy_becomes(kernel: Kernel, entry: dict[str, Any], wanted: bool) -> dict[str, Any]:
+async def busy_becomes(kernel: Kernel, entry: dict[str, Any], *, wanted: bool) -> dict[str, Any]:
     with anyio.fail_after(WAIT):
         while (found := await busy(kernel, entry))["busy"] is not wanted:
             await anyio.sleep(0.1)
@@ -108,9 +108,9 @@ async def test_on_the_local_place_a_running_program_is_seen_and_its_end_too(
             assert await written(work / "here") == str(work)
             idle = await busy(kernel, entry)
             await kernel.call("kernel.terminals.send", type_into(entry, "sleep 60\r"))
-            working = await busy_becomes(kernel, entry, True)
+            working = await busy_becomes(kernel, entry, wanted=True)
             await kernel.call("kernel.terminals.send", type_into(entry, "\x03"))
-            await busy_becomes(kernel, entry, False)
+            await busy_becomes(kernel, entry, wanted=False)
             await kernel.call("kernel.plainTerminals.end", {"id": entry["id"]})
 
     assert idle == {"busy": False, "programs": []}
@@ -136,10 +136,10 @@ async def test_on_a_remote_place_a_running_program_is_seen_after_a_restart_and_c
         assert await written(work / "here") == str(work)
         idle = await busy(kernel, entry)
         await kernel.call("kernel.terminals.send", type_into(entry, "sleep 60\r"))
-        await busy_becomes(kernel, entry, True)
+        await busy_becomes(kernel, entry, wanted=True)
 
     async with connected(folder, remote) as (restarted, _):
-        working = await busy_becomes(restarted, entry, True)
+        working = await busy_becomes(restarted, entry, wanted=True)
         await restarted.call("kernel.plainTerminals.end", {"id": entry["id"]})
         assert await plain(restarted) == []
         assert entry["terminal"] not in remote.tmux("list-sessions", "-F", "#{session_name}")

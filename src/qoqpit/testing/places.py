@@ -51,8 +51,7 @@ class FakeTerminal:
     watchers: set[asyncio.Queue[bytes]] = field(default_factory=set)
     capture: Callable[[bytes], bytes] = bytes
     programs: list[str] | None = field(default_factory=list)
-    """What its command started and still runs, as the place's process reading tells it;
-    None makes that reading fail."""
+    """What its command started and still runs; None makes reading that fail."""
 
     def output(self, data: bytes) -> None:
         self.screen += data

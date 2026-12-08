@@ -118,7 +118,7 @@ export class TerminalTabs {
 
   // Whether `session` has a terminal to show: its agent's or one beside it.
   has(session, harnesses) {
-    return tabsOf(session, this.entries(), harnesses).length > 0;
+    return session !== null && tabsOf(session, this.entries(), harnesses).length > 0;
   }
 
   // Show the terminals of `session`, or none for null, while `visible`.
@@ -127,7 +127,7 @@ export class TerminalTabs {
     this.session = session;
     this.visible = visible;
     this.harnesses = harnesses;
-    this.tabs = tabsOf(session, this.entries(), harnesses);
+    this.tabs = session === null ? [] : tabsOf(session, this.entries(), harnesses);
     this.current = session === null ? null : chosenTab(this.tabs, readChosen(this.storage)[session.id]);
     const ids = new Set(this.tabs.map((tab) => tab.id));
     for (const [id, { view, pane }] of this.views) {
@@ -222,7 +222,7 @@ export class TerminalTabs {
   drawRow() {
     const shown = this.tabs.length > 1;
     this.row.hidden = !shown;
-    this.adder.hidden = !offersBeside(this.session, this.places());
+    this.adder.hidden = this.session === null || !offersBeside(this.session, this.places());
     this.root.classList.toggle('tabbed', shown);
     if (!shown) {
       this.naming.id = null;

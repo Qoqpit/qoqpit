@@ -1,0 +1,20 @@
+/* A session's terminals as tabs (terminal-tabs.js), in a quiet row on the terminal's own
+   surface: the chosen one lit, a dot on one that printed since it was last shown, a close
+   button on a plain terminal's, and the button for another at the row's end. */
+.terminal-tabs { flex: none; display: flex; align-items: center; gap: var(--space-2); min-height: var(--terminal-tabs-height); padding: var(--space-2) var(--space-4) 0; color: var(--terminal-muted); font-size: var(--text-sm); }
+.terminal-tab-list { display: flex; align-items: center; gap: var(--space-1); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.terminal-tab { position: relative; flex: 0 1 auto; display: flex; align-items: center; min-width: var(--terminal-tab-min); max-width: var(--terminal-tab-width); height: var(--terminal-tab-height); border-radius: var(--radius); }
+.terminal-tab:hover { background: var(--terminal-hover); color: var(--terminal-text); }
+.terminal-tab.chosen { background: var(--terminal-chosen); color: var(--terminal-text); }
+.terminal-tab-main { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-5); border: 0; border-radius: inherit; background: transparent; color: inherit; font: inherit; text-align: left; }
+.terminal-tab:has(.terminal-tab-close) .terminal-tab-main { padding-right: var(--space-1); }
+.terminal-tab-main:focus-visible { outline: 2px solid var(--terminal-activity); outline-offset: -2px; }
+.terminal-tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.terminal-tab-printed { flex: none; width: var(--dot-small); height: var(--dot-small); border-radius: 50%; background: var(--terminal-activity); }
+.terminal-tab .rename { min-width: 0; width: 100%; height: calc(var(--terminal-tab-height) - 2 * var(--space-1)); padding: 0 var(--space-3); font-size: var(--text-sm); }
+.terminal-tab-close, .terminal-tab-new { flex: none; display: grid; place-items: center; width: var(--small-icon-button); height: var(--small-icon-button); padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; }
+.terminal-tab-close { width: var(--terminal-tab-close); height: var(--terminal-tab-close); margin-right: var(--space-2); opacity: 0; }
+.terminal-tab:is(:hover, .chosen, :focus-within) .terminal-tab-close { opacity: 1; }
+.terminal-tab-close:hover, .terminal-tab-new:hover { background: var(--terminal-hover); color: var(--terminal-text); }
+.terminal-tab-close svg, .terminal-tab-new svg { width: var(--small-icon); height: var(--small-icon); }
+@media (pointer: coarse) { .terminal-tab-close { opacity: 1; } }
