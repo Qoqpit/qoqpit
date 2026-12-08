@@ -46,6 +46,11 @@ BALANCED = (
     "dziękuję!!",
 )
 """The rows Codex 0.174.0 drew a message in at 40 columns, balanced rather than filled."""
+NARROW_STATUS = (
+    "  GPT-6.2-Sol medium · /workspaces/",
+    "  qoqpit-analyst-163-trial/work-a ·",
+    "  Sprawdź dostarczanie w Qoqpit",
+)
 MODEL_PICKER = (
     "  Select Model and Effort\r\n\r\n"
     "\u203a 1. Fixture model\r\n"
@@ -54,7 +59,9 @@ MODEL_PICKER = (
 ).encode()
 
 
-def unframed(prompt: str, *, hints: bool = True, warning: bool = True) -> bytes:
+def unframed(
+    prompt: str, *, hints: bool = True, warning: bool = True, status: tuple[str, ...] = (STATUS,)
+) -> bytes:
     prompt_rows = prompt.split("\n")
     column = len(prompt_rows[-1]) + 3 if not hints else 3
     hints_row = SHORTCUTS if hints else ""
@@ -63,8 +70,16 @@ def unframed(prompt: str, *, hints: bool = True, warning: bool = True) -> bytes:
     rows = [""] * (48 - len(prompt_rows))
     rows += [f"\x1b[1m\u203a\x1b[0m {prompt_rows[0]}"]
     rows += [f"  {row}" for row in prompt_rows[1:]]
-    rows += ["", STATUS, hints_row]
+    rows += ["", *status, hints_row]
     return "\r\n".join(rows).encode() + f"\x1b[48;{column}H".encode()
+
+
+def framed_at_40(draft: str = "\x1b[2mAsk Codex to do anything\x1b[0m") -> bytes:
+    """Codex 0.174.0 at 40 columns, its status line naming the conversation over three rows."""
+    rule, shown = "\u2500" * 40, draft.replace("\n", "\r\n  ")
+    rows = [rule, f"\x1b[1m\u203a\x1b[0m {shown}", rule, *NARROW_STATUS]
+    rows.append(f"  ← for agents {WARNING}")
+    return "\r\n".join(rows).encode()
 
 
 @pytest.fixture
@@ -98,6 +113,16 @@ def anyio_backend() -> str:
             "One\nTwo",
             "delivered",
             id="without-warning",
+        ),
+        pytest.param(
+            unframed("Ask Codex to do anything", status=NARROW_STATUS),
+            unframed("One\nTwo", hints=False, status=NARROW_STATUS),
+            "One\nTwo",
+            "delivered",
+            id="unframed-status-over-three-rows",
+        ),
+        pytest.param(
+            framed_at_40(), framed_at_40("One\nTwo"), "One\nTwo", "delivered", id="framed-at-40"
         ),
         pytest.param(
             unframed("Ask Codex to do anything"),

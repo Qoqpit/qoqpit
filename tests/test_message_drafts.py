@@ -24,7 +24,7 @@ LONG = "\n\n".join(
     for number in range(1, 6)
 )
 HARNESSES = ["claude-code", "codex", "copilot"]
-WIDTHS = [80, 150]
+WIDTHS = [63, 80, 150]
 SENT = [
     pytest.param(harness, width, text, id=f"{harness}-{width}-{name}")
     for harness in HARNESSES

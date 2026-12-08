@@ -357,6 +357,7 @@ class UnframedStandIn(StandIn):
         self.target = self.chosen
         self.model_enabled = bool(os.environ.get("QOQPIT_FIXTURE_MODEL_PICKER"))
         self.late_paste = float(os.environ.get("QOQPIT_FIXTURE_LATE_PASTE") or 0)
+        self.title: list[str] = []
 
     def composer(self, *_above: str, draft: str | None = None) -> None:
         if draft is not None and len(draft) > 1000:
@@ -364,15 +365,19 @@ class UnframedStandIn(StandIn):
         prompt = "Ask Codex to do anything" if draft is None else draft
         width = max(1, os.get_terminal_size(0).columns - 3)
         prompt_rows = wrapped(prompt, width)
-        footer = "  ← for agents · ? for shortcuts" if draft is None else ""
+        hints = "  ← for agents · ? for shortcuts"
+        footer = "" if draft is not None else hints if len(hints) <= width else "  ← for agents"
         column = 3 if draft is None else 3 + len(prompt_rows[-1])
         rows = [f"\u203a {prompt_rows[0]}", *(f"  {row}" for row in prompt_rows[1:])]
-        rows += ["", f"  {' '.join(self.chosen)} · /fixture/work · Standard", footer]
+        status = " · ".join([" ".join(self.chosen), "/fixture/work", "Standard", *self.title])
+        status_rows = [f"  {row}" for row in wrapped(status, width + 1)]
+        rows += ["", *status_rows, footer]
         history = ["\x1b[2m• \x1b[0m" + result for result in self.model_confirmations]
         if self.model_enabled:
             history.insert(0, "• Model changed to quoted low for this session only")
         rows = [*history, *rows]
-        sys.stdout.write("\x1b[2J\x1b[999;1H" + "\r\n".join(rows) + f"\x1b[3A\x1b[{column}G")
+        up = len(status_rows) + 2
+        sys.stdout.write("\x1b[2J\x1b[999;1H" + "\r\n".join(rows) + f"\x1b[{up}A\x1b[{column}G")
         sys.stdout.flush()
 
     def presses(self) -> Iterator[bytes]:
@@ -394,6 +399,8 @@ class UnframedStandIn(StandIn):
             self.deferred.append(draft)
             self.composer()
         else:
+            # Codex names the conversation in its status line after the first exchange.
+            self.title = [title] if (title := os.environ.get("QOQPIT_FIXTURE_TITLE")) else []
             self.take(draft)
 
     def picker(self, step: int) -> None:

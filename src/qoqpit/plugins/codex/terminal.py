@@ -25,7 +25,9 @@ BOX, RULE, FOOTER = "\u203a", "\u2500", 3
 CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
 POSITION = re.compile(rb"(\d+);(\d+)H")
 WARNING = r"⚠ \d+ warnings? · f2 to view"
-IDLE_HINTS = re.compile(rf"(?:← for agents · )?\? for shortcuts(?: {WARNING})?")
+IDLE_HINTS = re.compile(
+    rf"(?:← for agents(?: · \? for shortcuts)?|\? for shortcuts)(?: {WARNING})?"
+)
 LOADING = re.compile(r">_ OpenAI Codex \(v[\w.-]+\)")
 TEXT_INDENT = "  "
 LARGE_PASTE = 1000
@@ -68,9 +70,15 @@ def loading(lines: list[str]) -> bool:
 
 def framed_contents(lines: list[str]) -> list[str]:
     match [index for index, line in enumerate(lines) if set(line) == {RULE}][-2:]:
-        case [above, below] if below >= len(lines) - FOOTER - 1:
+        case [above, below] if below >= len(lines) - FOOTER - 1 or status(lines[below + 1 : -1]):
             return lines[above + 1 : below]
     return []
+
+
+def status(rows: list[str]) -> bool:
+    """Codex's status line, which names the model, the folder and the conversation's title,
+    wraps over as many rows as a narrow terminal needs."""
+    return bool(rows) and " · " in " ".join(rows)
 
 
 def draft_start(rows: list[str]) -> int:
@@ -93,7 +101,11 @@ def unframed_contents(screen: bytes, *, entering: bool) -> list[str] | None:
     row, column = (int(cell) - 1 for cell in cursor.groups())
     rows = CODES.sub(b"", content).replace(b"\r", b"").decode(errors="replace").split("\n")
     match [line.rstrip() for line in rows]:
-        case [*body, "", status, footer] if status.startswith(TEXT_INDENT) and " · " in status:
+        case [*above, footer] if "" in above:
+            gap = len(above) - 1 - above[::-1].index("")
+            body, below = above[:gap], above[gap + 1 :]
+            if not (all(line.startswith(TEXT_INDENT) for line in below) and status(below)):
+                return None
             start = unframed_prompt(body, row, column, " ".join(footer.split()), entering=entering)
             if start is not None:
                 return rows[start : len(body)]
