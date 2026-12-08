@@ -11,8 +11,8 @@ from playwright.sync_api import Browser, Page, expect
 
 from qoqpit.kernel.chat_records import Sender
 from qoqpit.kernel.core import Kernel
-from qoqpit.kernel.harnesses import INPUT_RECOVERY, Delivery
-from qoqpit.kernel.input_confirmation import FileBoundary, WaitingInput
+from qoqpit.kernel.harnesses import Delivery
+from qoqpit.kernel.input_confirmation import INPUT_RECOVERY, FileBoundary, WaitingInput
 from qoqpit.kernel.places import InputUncertainError
 from qoqpit.testing.fake_harness import AsksPermission, FakeHarness, Says, Takes
 from tests import chat_script

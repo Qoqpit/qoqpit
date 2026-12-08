@@ -41,7 +41,6 @@ from qoqpit.kernel.chat_state import Chat, observed_position
 from qoqpit.kernel.chat_store import CHAT_CHANGED, Change, ChatStore
 from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.harnesses import (
-    INPUT_RECOVERY,
     ConversationEvent,
     HarnessError,
     HarnessSession,
@@ -51,7 +50,12 @@ from qoqpit.kernel.harnesses import (
     TerminalInputSession,
     WaitingInputSession,
 )
-from qoqpit.kernel.input_confirmation import FileBoundary, InputPhaseError, WaitingInput
+from qoqpit.kernel.input_confirmation import (
+    INPUT_RECOVERY,
+    FileBoundary,
+    InputPhaseError,
+    WaitingInput,
+)
 from qoqpit.kernel.places import InputUncertainError, Place, PlaceError
 from qoqpit.kernel.session_records import now, refused
 
@@ -68,7 +72,8 @@ class Chats:
     chats: dict[str, Chat] = field(default_factory=dict)
     store: ChatStore = field(init=False)
     ready: anyio.Event = field(default_factory=anyio.Event)
-    waiting_before: Callable[[str, datetime, Kept], bool] | None = None
+    holds: list[Callable[[str, datetime, Kept], bool]] = field(default_factory=list)
+    """Whether a session's waiting message must wait now: for a change, a message, a question."""
 
     def __post_init__(self) -> None:
         self.store = ChatStore(self.data, self.publish, self.writer)
@@ -139,15 +144,10 @@ class Chats:
         """Settle transcript evidence before restarting the queue or re-offering messages;
         an agent the kernel does not type to is given what was kept for it meanwhile."""
         chat = await self.open(id)
-        if isinstance(session, TerminalInputSession):
-            if chat.kept.waiting:
-                await self.read_input(id, session, place)
-            return
-        for waiting in await self.store.release_held(id, chat):
-            try:
-                await session.send(chat.kept.given(waiting))
-            except HarnessError:
-                await self._gone(id, chat, {waiting.id})
+        if not isinstance(session, TerminalInputSession):
+            await self.store.give_held(id, chat, session)
+        elif chat.kept.waiting:
+            await self.read_input(id, session, place)
 
     async def read_input(self, id: str, session: TerminalInputSession, place: Place) -> bool:
         chat = await self.open(id)
@@ -390,7 +390,7 @@ class Chats:
                     await ready.wait()
 
     def _turn(self, id: str, chat: Chat, waiting: ChatEvent) -> bool:
-        return self.waiting_before is None or not self.waiting_before(id, waiting.at, chat.kept)
+        return not any(hold(id, waiting.at, chat.kept) for hold in self.holds)
 
     async def remove_waiting(self, id: str, event: str) -> WaitingRemoved:
         chat = await self.open(id)
