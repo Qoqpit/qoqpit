@@ -1232,6 +1232,123 @@
         "title": "FolderLocation",
         "type": "object"
       },
+      "GroupChange": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "pattern": "^[^\\n]*\\S[^\\n]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Open"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "GroupChange",
+        "type": "object"
+      },
+      "GroupCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\n]*\\S[^\\n]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GroupCreate",
+        "type": "object"
+      },
+      "GroupMove": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "GroupMove",
+        "type": "object"
+      },
+      "GroupRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "GroupRef",
+        "type": "object"
+      },
       "HarnessDefaults": {
         "additionalProperties": false,
         "description": "A harness's defaults for a new session, each None for the harness's own.",
@@ -2270,6 +2387,62 @@
         "title": "NoteCreate",
         "type": "object"
       },
+      "NoteGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "open": {
+            "default": true,
+            "title": "Open",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "NoteGroup",
+        "type": "object"
+      },
+      "NoteGroups": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/NoteGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "loose": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Loose",
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups",
+          "loose"
+        ],
+        "title": "NoteGroups",
+        "type": "object"
+      },
       "NoteHolding": {
         "additionalProperties": false,
         "properties": {
@@ -2374,6 +2547,32 @@
           "notes"
         ],
         "title": "NoteList",
+        "type": "object"
+      },
+      "NotePlace": {
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Group"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "title": "NotePlace",
         "type": "object"
       },
       "NoteQuery": {
@@ -5330,6 +5529,220 @@
       "summary": "The model sources that serve a harness, for a new session of it in a place."
     },
     {
+      "name": "kernel.noteGroups.change",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "pattern": "^[^\\n]*\\S[^\\n]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          }
+        },
+        {
+          "name": "open",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Open"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/NoteGroup"
+        }
+      },
+      "summary": "Rename a group, or fold or unfold it."
+    },
+    {
+      "name": "kernel.noteGroups.create",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\n]*\\S[^\\n]*$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        {
+          "name": "notes",
+          "required": false,
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          }
+        },
+        {
+          "name": "before",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/NoteGroup"
+        }
+      },
+      "summary": "Make a group, with the notes named taken from the groups they were in."
+    },
+    {
+      "name": "kernel.noteGroups.dissolve",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "Remove a group; its notes stay, in no group."
+    },
+    {
+      "name": "kernel.noteGroups.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/NoteGroups"
+        }
+      },
+      "summary": "The groups of notes in the person's order, each with its notes newest change first, and the notes in no group, newest change first."
+    },
+    {
+      "name": "kernel.noteGroups.move",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "before",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "Move a group before another, or after the last."
+    },
+    {
+      "name": "kernel.noteGroups.place",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "note",
+          "required": true,
+          "schema": {
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        {
+          "name": "group",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Group"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "Put a note into a group, out of the one it was in, or into none."
+    },
+    {
       "name": "kernel.notes.attach",
       "paramStructure": "by-name",
       "params": [
@@ -7559,6 +7972,13 @@
           "$ref": "#/components/schemas/Message"
         },
         "summary": "A message between agents was sent, or it was offered, delivered, read or refused."
+      },
+      {
+        "name": "kernel.noteGroups.changed",
+        "payload": {
+          "$ref": "#/components/schemas/NoteGroups"
+        },
+        "summary": "The groups of notes were changed: every group with its notes, and the notes in none."
       },
       {
         "name": "kernel.notes.changed",

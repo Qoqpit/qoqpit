@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="vendor/xterm/xterm.css">
 <link rel="stylesheet" href="page.css">
 <link rel="stylesheet" href="chat.css">
+<link rel="stylesheet" href="note-list.css">
 <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -18,12 +19,14 @@
     <span class="brand">Qoqpit</span>
     <button type="button" class="icon" id="new-session" title="New session" aria-label="New session"></button>
   </div>
+  <nav class="screens" aria-label="Lists"><button type="button" class="list-tab" id="open-notes"></button></nav>
   <nav class="screens" id="screens" data-slot="screens" aria-label="Screens" hidden></nav>
   <div class="side-head">
     <h2>Sessions</h2>
     <span class="count" id="session-count"></span>
   </div>
   <nav class="sessions" id="sessions" data-slot="sessions" aria-label="Sessions"></nav>
+  <section class="note-list" id="note-list" aria-label="Every note"></section>
   <div class="side-bottom" data-slot="sidebar-bottom">
     <p class="connection" id="connection" role="status" hidden></p>
     <button type="button" class="nav" id="open-settings">Settings</button>

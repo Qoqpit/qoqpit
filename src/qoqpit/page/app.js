@@ -11,6 +11,8 @@ import { MainArea } from './main-area.js';
 import { MessageHistory } from './message-history.js';
 import { CHANGE_TOPICS, ChangePanel } from './session-changes.js';
 import { NOTE_TOPICS } from './note-model.js';
+import { NoteList } from './note-list.js';
+import { GROUP_TOPICS } from './note-list-model.js';
 import { NotesView } from './notes.js';
 import { PluginList } from './plugin-list.js';
 import { DefaultSessions } from './session-defaults.js';
@@ -30,7 +32,7 @@ const storage = pageStorage();
 const device = deviceId(storage);
 const kernel = new KernelClient({
   url: apiAddress(location),
-  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS, ...COPY_TOPICS, ...CHANGE_TOPICS],
+  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS, ...GROUP_TOPICS, ...COPY_TOPICS, ...CHANGE_TOPICS],
   device,
 });
 const submissions = new Submissions(kernel, pageStorage(() => window.sessionStorage));
@@ -93,6 +95,9 @@ const host = new ScreenHost({
   },
 });
 const screens = new Screens({ kernel, host, main, root: document.body, storage });
+const sessions = { get: (id) => sidebar.list.get(id), all: () => sidebar.list.ordered(), names: () => sidebar.names };
+const openBeside = (holder, id) => { sidebar.choose(holder); notes.open(id); };
+const list = new NoteList({ kernel, root: document.body, storage, notes, sessions, main, openBeside, closeScreens: () => screens.open(null) });
 const sidebar = new Sidebar({
   kernel,
   submissions,
@@ -105,8 +110,9 @@ const sidebar = new Sidebar({
     ring.show(session, sidebar.harnesses ?? []);
     notes.show(session);
     host.setSession(session);
+    list.draw();
   },
-  onPick: () => screens.open(null),
+  onPick: () => { screens.open(null); list.leave(); },
 });
 sidebar.resumes.attachChat(chat.status);
 new MessageHistory(chat);

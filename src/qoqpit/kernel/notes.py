@@ -26,6 +26,7 @@ from qoqpit.kernel.message_envelopes import FOLDER_VARIABLE
 from qoqpit.kernel.message_envelopes import INSTRUCTIONS as MESSAGE_INSTRUCTIONS
 from qoqpit.kernel.messages import Messages
 from qoqpit.kernel.note_content import problems
+from qoqpit.kernel.note_groups import NoteGroupStore
 from qoqpit.kernel.note_records import (
     KEPT_VERSIONS,
     Change,
@@ -77,6 +78,11 @@ class Notes:
     _versions: dict[str, list[NoteVersion]] = field(default_factory=dict)
     """Each note's kept versions, while nothing is kept on disk."""
     _lock: anyio.Lock = field(default_factory=anyio.Lock)
+    groups: NoteGroupStore = field(init=False)
+    """The groups the person puts the notes in."""
+
+    def __post_init__(self) -> None:
+        self.groups = NoteGroupStore(self.data, lambda: self.notes, self.publish, self.writer)
 
     async def prepare_commands(
         self, record: SessionRecord, place: Place
@@ -96,6 +102,7 @@ class Notes:
         if self.data is not None:
             read = await anyio.to_thread.run_sync(note_records.load, self.data)
             self.notes, self.deleted, self.unreadable = read
+        await self.groups.load()
 
     def listed(self, session: str | None) -> list[NoteInfo]:
         """Every note, or those the session holds, the oldest first."""

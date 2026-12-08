@@ -122,7 +122,8 @@ export class Screens {
       if (element.parentNode !== this.room) this.room.append(element);
       element.hidden = false;
     }
-    this.main.showTab(current);
+    if (current !== null || this.showing) this.main.showTab(current);
+    this.showing = current !== null;
   }
 
   tabButton(tab, isCurrent) {

@@ -75,9 +75,14 @@ export function attachChoices(notes, session, nameOf) {
     });
 }
 
+// What deleting says of the sessions that hold the note: those besides `session`, or all
+// with null.
 export function deleteDetail(note, session) {
   const others = note.holders.filter((holder) => holder !== session).length;
-  const sharing = others === 1 ? '1 other session holds this note.' : `${others} other sessions hold this note.`;
+  const kind = session === null ? 'session' : 'other session';
+  const sharing = others === 0 && session === null
+    ? 'No session holds this note.'
+    : `${others} ${kind}${others === 1 ? ' holds' : 's hold'} this note.`;
   return `${sharing} Deleting removes it for every session, including all kept versions. It cannot be undone.`;
 }
 

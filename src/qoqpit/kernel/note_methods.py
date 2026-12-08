@@ -1,6 +1,16 @@
 """The public API of notes: `kernel.notes.*` and their events."""
 
-from qoqpit.kernel.api.table import Namespace
+from qoqpit.kernel.api.table import Namespace, NoParams
+from qoqpit.kernel.note_groups import (
+    GroupChange,
+    GroupCreate,
+    GroupMove,
+    GroupRef,
+    NoteGroup,
+    NoteGroups,
+    NoteGroupStore,
+    NotePlace,
+)
 from qoqpit.kernel.note_records import (
     Note,
     NoteChanged,
@@ -20,6 +30,7 @@ from qoqpit.kernel.notes import Notes
 
 
 def declare(kernel: Namespace, notes: Notes) -> None:
+    declare_groups(kernel, notes.groups)
     kernel.topic(
         "notes.changed",
         NoteChanged,
@@ -87,3 +98,42 @@ def declare(kernel: Namespace, notes: Notes) -> None:
     async def delete(params: NoteRef) -> None:
         """Delete a note with its versions."""
         await notes.delete(params.id)
+
+
+def declare_groups(kernel: Namespace, groups: NoteGroupStore) -> None:
+    kernel.topic(
+        "noteGroups.changed",
+        NoteGroups,
+        "The groups of notes were changed: every group with its notes, and the notes in none.",
+    )
+
+    @kernel.method("noteGroups.list")
+    async def list_groups(_params: NoParams) -> NoteGroups:
+        """The groups of notes in the person's order, each with its notes newest change
+        first, and the notes in no group, newest change first."""
+        return groups.arranged()
+
+    @kernel.method("noteGroups.create", finish_on_disconnect=True)
+    async def create(params: GroupCreate) -> NoteGroup:
+        """Make a group, with the notes named taken from the groups they were in."""
+        return await groups.create(params.name, params.notes, params.before)
+
+    @kernel.method("noteGroups.change", finish_on_disconnect=True)
+    async def change(params: GroupChange) -> NoteGroup:
+        """Rename a group, or fold or unfold it."""
+        return await groups.change(params.id, name=params.name, opened=params.open)
+
+    @kernel.method("noteGroups.move", finish_on_disconnect=True)
+    async def move(params: GroupMove) -> None:
+        """Move a group before another, or after the last."""
+        await groups.move(params.id, params.before)
+
+    @kernel.method("noteGroups.dissolve", finish_on_disconnect=True)
+    async def dissolve(params: GroupRef) -> None:
+        """Remove a group; its notes stay, in no group."""
+        await groups.dissolve(params.id)
+
+    @kernel.method("noteGroups.place", finish_on_disconnect=True)
+    async def place(params: NotePlace) -> None:
+        """Put a note into a group, out of the one it was in, or into none."""
+        await groups.place(params.note, params.group)

@@ -1,0 +1,164 @@
+// A menu of the notes' list and the note's page, opened under a button or at the pointer:
+// rows of actions, a heading over a part, a line between parts, and a row that opens a
+// further list in its place with a way back. Escape, a click outside and a resize close it;
+// ↑ and ↓ move between its rows. And the field a name is written in, in place.
+
+import { icon } from './icons.js';
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// An item is { heading }, { line: true }, { text } (a quiet line), or a row:
+// { label, action, mark, danger, current, items }, where `items()` gives the further list
+// shown in place of this one.
+export class Menu {
+  constructor(root = document.body) {
+    this.root = root;
+    this.node = element('div', 'menu');
+    this.node.setAttribute('role', 'menu');
+    this.node.hidden = true;
+    this.node.addEventListener('keydown', (event) => this.key(event));
+    root.append(this.node);
+    this.anchor = null;
+    this.outside = (event) => {
+      if (!this.node.contains(event.target) && !this.anchor?.contains(event.target)) this.close(false);
+    };
+    this.resized = () => this.close(false);
+  }
+
+  get open() {
+    return !this.node.hidden;
+  }
+
+  // Open `items` under `anchor`, or at `at` ({ x, y }) when given; the same anchor again
+  // closes it.
+  show({ anchor, at = null, label, items }) {
+    const again = this.open && this.anchor === anchor && at === null;
+    this.close(false);
+    if (again) return;
+    this.anchor = anchor;
+    this.at = at;
+    this.label = label;
+    this.node.hidden = false;
+    anchor.setAttribute('aria-expanded', 'true');
+    document.addEventListener('pointerdown', this.outside, true);
+    window.addEventListener('resize', this.resized);
+    this.fill(label, items, null);
+  }
+
+  fill(label, items, back) {
+    this.node.setAttribute('aria-label', label);
+    const rows = [];
+    if (back !== null) {
+      const row = this.row({ label: 'Back', action: back, stay: true });
+      row.prepend(icon('back'));
+      row.classList.add('menu-back');
+      rows.push(row, element('div', 'menu-heading', label));
+    }
+    for (const item of items) rows.push(this.item(item, label, items, back));
+    this.node.replaceChildren(...rows);
+    this.place();
+    this.node.querySelector('[role="menuitem"]:not([aria-disabled])')?.focus({ preventScroll: true });
+  }
+
+  item(item, label, items, back) {
+    if (item.heading !== undefined) return element('div', 'menu-heading', item.heading);
+    if (item.line) return element('div', 'menu-line');
+    if (item.text !== undefined) return element('p', 'menu-text', item.text);
+    const row = this.row(item);
+    if (item.items) {
+      row.setAttribute('aria-haspopup', 'menu');
+      const more = element('span', 'menu-more', '›');
+      more.setAttribute('aria-hidden', 'true');
+      row.append(more);
+      row.addEventListener('click', () => this.fill(item.label, item.items(), () => this.fill(label, items, back)));
+    }
+    return row;
+  }
+
+  row({ label, action, mark = null, danger = false, current = false, items = null, stay = false }) {
+    const row = element('button', 'menu-row');
+    row.type = 'button';
+    row.setAttribute('role', current ? 'menuitemradio' : 'menuitem');
+    if (current) row.setAttribute('aria-checked', 'true');
+    row.classList.toggle('danger', danger);
+    if (mark !== null) row.append(mark);
+    row.append(element('span', 'menu-label', label));
+    if (items === null) {
+      row.addEventListener('click', () => {
+        if (!stay) this.close(false);
+        action();
+      });
+    }
+    return row;
+  }
+
+  place() {
+    const box = this.at ?? (({ left, bottom }) => ({ x: left, y: bottom + 4 }))(this.anchor.getBoundingClientRect());
+    const { offsetWidth: width, offsetHeight: height } = this.node;
+    this.node.style.left = `${Math.max(8, Math.min(box.x, innerWidth - width - 8))}px`;
+    this.node.style.top = `${Math.max(8, Math.min(box.y, innerHeight - height - 8))}px`;
+  }
+
+  key(event) {
+    if (event.code === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.close();
+    } else if (event.code === 'ArrowDown' || event.code === 'ArrowUp') {
+      event.preventDefault();
+      const rows = [...this.node.querySelectorAll('.menu-row')];
+      const at = rows.indexOf(document.activeElement);
+      const by = event.code === 'ArrowDown' ? 1 : rows.length - 1;
+      rows[(at + by) % rows.length]?.focus();
+    }
+  }
+
+  close(refocus = true) {
+    if (!this.open) return;
+    this.node.hidden = true;
+    this.node.replaceChildren();
+    this.anchor.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', this.outside, true);
+    window.removeEventListener('resize', this.resized);
+    if (refocus && this.anchor.isConnected) this.anchor.focus();
+  }
+}
+
+// A field for a name written in place: Enter and leaving it keep the name, Escape leaves
+// the old one; `done(name)` gets the name kept, or null.
+export function nameField({ value, label, limit, done }) {
+  const input = element('input', 'rename');
+  input.value = value;
+  input.maxLength = limit;
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.setAttribute('aria-label', label);
+  let finished = false;
+  const finish = (keep) => {
+    if (finished) return;
+    finished = true;
+    done(keep ? input.value.trim() : null);
+  };
+  input.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    event.stopPropagation();
+    if (event.code === 'Enter' || event.code === 'NumpadEnter') {
+      event.preventDefault();
+      finish(true);
+    } else if (event.code === 'Escape') {
+      event.preventDefault();
+      finish(false);
+    }
+  });
+  // A field moved while its list is drawn again loses its focus for a moment and gets it
+  // back at once; only a field still without it is left.
+  input.addEventListener('blur', () => setTimeout(() => document.activeElement === input || finish(true)));
+  input.addEventListener('click', (event) => event.stopPropagation());
+  input.addEventListener('dragstart', (event) => event.preventDefault());
+  return input;
+}

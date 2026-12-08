@@ -152,7 +152,7 @@ div.row-main { cursor: default; }
 
 /* The plugins' sidebar tabs: one row each, an icon drawn in the colour of the text. */
 .screens { display: flex; flex-direction: column; gap: 1px; padding: var(--space-2) var(--space-4) 0; }
-.screen-tab {
+.screen-tab, .list-tab {
   all: unset;
   box-sizing: border-box;
   cursor: pointer;
@@ -164,9 +164,9 @@ div.row-main { cursor: default; }
   border-radius: var(--radius);
   color: var(--text);
 }
-.screen-tab:hover { background: var(--hover); }
-.screen-tab[aria-current="page"] { background: var(--selected); font-weight: 600; }
-.screen-tab:focus-visible { outline: 2px solid var(--accent); }
+:is(.screen-tab, .list-tab):hover { background: var(--hover); }
+:is(.screen-tab, .list-tab)[aria-current="page"] { background: var(--selected); font-weight: 600; }
+:is(.screen-tab, .list-tab):focus-visible { outline: 2px solid var(--accent); }
 .screen-icon { display: grid; place-items: center; flex: none; width: var(--screen-icon); height: var(--screen-icon); color: var(--text-muted); }
 .screen-icon svg { width: var(--screen-icon); height: var(--screen-icon); }
 .screen-icon.drawn { background: currentColor; mask: center / contain no-repeat; }

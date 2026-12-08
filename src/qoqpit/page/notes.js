@@ -23,6 +23,8 @@ import { themeOf, tokenNames } from './screen-host.js';
 import { errorText } from './sidebar.js';
 
 export const NOTE_VIEW = 'note';
+// Told on the document whenever the notes or the versions seen change.
+export const NOTES_DRAWN = 'qoqpit:notes';
 const FRAME_SANDBOX = 'allow-popups allow-popups-to-escape-sandbox';
 
 function element(tag, className, text) {
@@ -250,21 +252,25 @@ export class NotesView {
     form.querySelector('[type="submit"]').disabled = !choices.length || form.hasAttribute('aria-busy');
   }
 
-  askToDelete() {
+  // Ask to delete the note `id` from the session `from`, or with null from the list of
+  // every note (note-list.js).
+  askToDelete(id = this.current().id, from = this.session.id) {
     if (this.confirmation.querySelector('form').hasAttribute('aria-busy')) return;
-    this.deleting = this.current().id;
+    this.deleting = id;
+    this.deletingFrom = from;
     this.drawConfirmation();
     this.openDialog(this.confirmation);
   }
 
   drawConfirmation() {
     const note = this.notes.get(this.deleting);
-    if (!note?.holders.includes(this.session?.id)) {
+    const from = this.deletingFrom;
+    if (from === null ? note === undefined : !note?.holders.includes(this.session?.id)) {
       this.confirmation.close();
       return;
     }
     this.confirmation.querySelector('h2').textContent = `Delete “${note.title}”?`;
-    this.confirmation.querySelector('.note-text').textContent = deleteDetail(note, this.session.id);
+    this.confirmation.querySelector('.note-text').textContent = deleteDetail(note, from);
   }
 
   async load() {
@@ -335,6 +341,7 @@ export class NotesView {
     this.main.draw();
     this.draw();
     if (this.confirmation.open) this.drawConfirmation();
+    document.dispatchEvent(new Event(NOTES_DRAWN));
   }
 
   visible() {
@@ -464,5 +471,6 @@ export class NotesView {
     if (this.current()?.id !== this.shown.id) return;
     keepSeen(this.storage, this.shown.id, this.shown.version);
     this.drawBar();
+    document.dispatchEvent(new Event(NOTES_DRAWN));
   }
 }

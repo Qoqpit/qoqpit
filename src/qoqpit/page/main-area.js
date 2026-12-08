@@ -107,9 +107,12 @@ export class MainArea {
   }
 
   // Show a sidebar tab's screen, { title }, in place of the session; null shows the
-  // session again.
+  // session again. A tab's `closed()`, when it has one, is called once another takes its
+  // place.
   showTab(tab) {
+    const before = this.tab;
     this.tab = tab;
+    if (before !== tab) before?.closed?.();
     this.draw();
   }
 
