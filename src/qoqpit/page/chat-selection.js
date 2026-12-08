@@ -284,6 +284,11 @@ export class ChatSelection {
     this.actions.push(action);
   }
 
+  // Draw the open bar again with the actions that can work now, as when a voice arrives.
+  refresh() {
+    if (this.found !== null && !this.saying && !this.bubble.hidden) this.draw(shownActions(this.actions));
+  }
+
   // Hide the bar, as when the session changes; a new selection shows it again.
   hide() {
     this.close({ dismiss: true });

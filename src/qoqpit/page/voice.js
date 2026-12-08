@@ -59,6 +59,9 @@ export class BrowserListener {
   }
 }
 
+// The errors of an utterance that only say it was stopped.
+const STOPPED = ['interrupted', 'canceled'];
+
 export class BrowserSpeaker {
   constructor(scope = window) {
     this.synthesis = scope.speechSynthesis ?? null;
@@ -96,13 +99,14 @@ export class BrowserSpeaker {
     const own = voice === null ? undefined : this.found.get(voice.id);
     if (own !== undefined) utterance.voice = own;
     let over = false;
-    const end = () => {
+    const end = (error = null) => {
       if (over) return;
       over = true;
-      onEnd();
+      onEnd(error);
     };
-    utterance.onend = end;
-    utterance.onerror = end;
+    utterance.onend = () => end();
+    // Why: a reading cut short by the page or the browser is no failure of speech.
+    utterance.onerror = (event) => end(STOPPED.includes(event?.error) ? null : event?.error ?? 'error');
     this.synthesis.speak(utterance);
     return {
       stop: () => {

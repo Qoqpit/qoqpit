@@ -9,7 +9,8 @@
 // still change (empty when nothing), `onPhrase(text)` a phrase heard for good, and
 // `onEnd(error)` the end of listening, with an error code or null.
 // A speaker: `{ available, voices(), utter(text, { language, voice, rate, onEnd }) }`, where
-// `utter` gives `{ stop() }` and a voice is `{ id, name, language, local, isDefault }`.
+// `utter` gives `{ stop() }`, calls `onEnd(error)` with null or the browser's error code, and
+// a voice is `{ id, name, language, local, isDefault }`.
 
 import { Marked } from './vendor/marked.js';
 
@@ -244,8 +245,9 @@ export class Reader {
     this.handlers.push(handler);
   }
 
-  // Read the answer `text` under `key`; `onEnd(done)` follows when it was read to its end
-  // (true) or stopped (false).
+  // Read the answer `text` under `key`; `onEnd(done, error)` follows when it was read to its
+  // end (true) or stopped (false), with the browser's error code when speech failed. A piece
+  // that fails ends the reading there.
   read(text, { key = null, onEnd = () => {} } = {}) {
     this.stop();
     const { rate, chosen, fallback } = this.options();
@@ -264,7 +266,8 @@ export class Reader {
         this.finish(true);
         return;
       }
-      this.handle = this.speaker.utter(piece, { language: voice?.language ?? language, voice, rate, onEnd: next });
+      const ended = (error) => (error ? this.finish(false, error) : next());
+      this.handle = this.speaker.utter(piece, { language: voice?.language ?? language, voice, rate, onEnd: ended });
     };
     next();
     return { spoken, language, voice };
@@ -282,7 +285,7 @@ export class Reader {
     this.finish(false);
   }
 
-  finish(done) {
+  finish(done, error = null) {
     const onEnd = this.onEnd ?? (() => {});
     this.ticket += 1;
     this.handle = null;
@@ -290,7 +293,7 @@ export class Reader {
     this.spoken = '';
     this.onEnd = null;
     this.tell();
-    onEnd(done);
+    onEnd(done, error);
   }
 
   tell() {

@@ -29,6 +29,25 @@ rm -rf build
 Then run it again, and see [the guide](https://example.com/guide)."""
 OTHER = "A second answer that is short."
 NO_SPEECH = "delete window.speechSynthesis; delete window.SpeechSynthesisUtterance;"
+# Speech whose voices come after the page started, when the test calls `__voicesCome()`,
+# as Chromium gives them on `voiceschanged`.
+VOICES_LATER = """(() => {
+    const all = speechSynthesis.getVoices().slice();
+    let given = [];
+    speechSynthesis.getVoices = () => given;
+    window.__voicesCome = () => {
+        given = all;
+        speechSynthesis.dispatchEvent(new Event('voiceschanged'));
+    };
+})();"""
+# Speech that fails on the next utterance, as Chromium without a speech engine does.
+FAILING = """window.__failNext = () => {
+    const speak = speechSynthesis.speak;
+    speechSynthesis.speak = (utterance) => {
+        speechSynthesis.speak = speak;
+        setTimeout(() => utterance.onerror?.({ error: 'synthesis-failed' }), 10);
+    };
+};"""
 WIDE: ViewportSize = {"width": 1100, "height": 640}
 HIGHLIGHTED = """() => {
     const found = CSS.highlights.get('qoqpit-reading');
@@ -54,6 +73,7 @@ def opened(
 ) -> Opened:
     context = browser.new_context(locale="en-US", color_scheme=scheme, viewport=size)
     context.add_init_script("\n".join((STAND_INS.read_text(), *scripts)))
+    context.grant_permissions(["clipboard-read", "clipboard-write"], origin=kernel.address)
     shown = Opened(context, kernel.address)
     page = shown.page
     if page.locator(".sidebar").is_hidden():
@@ -79,6 +99,9 @@ def select(root: Locator, start: str, end: str) -> None:
 
 def read(page: Page, root: Locator, start: str, end: str) -> None:
     select(root, start, end)
+    # Why: the bar follows a new selection once it settles (150 ms), and until then may
+    # still show for the one before.
+    page.wait_for_timeout(300)
     bar(page).get_by_role("button", name="Read aloud").click()
 
 
@@ -147,6 +170,7 @@ def test_esc_its_end_another_passage_an_answer_and_the_conversation_stop_it(
 
     read(page, answer(page), "Then", "again")
     expect(line(page)).to_be_visible()
+    assert spoken(page)["text"] == "Then run it again."
     page.locator(".voice-talk-button").click()
     expect(line(page)).to_be_hidden()
     page.locator(".voice-talk-button").click()
@@ -202,4 +226,43 @@ def test_at_a_narrow_width_stop_stays_above_the_message_field(
     assert box["left"] >= 0
     assert box["right"] <= 420
     assert box["bottom"] <= box["top"]
+    shown.close()
+
+
+def test_without_a_voice_only_copy_is_offered_until_one_comes_and_then_it_reads(
+    browser: Browser, kernel: Served
+) -> None:
+    shown = opened(browser, kernel, VOICES_LATER)
+    page = shown.page
+    select(answer(page), "report", "today")
+    expect(bar(page)).to_be_visible()
+    expect(bar(page).get_by_role("button")).to_have_text(["Copy"])
+    assert page.evaluate("window.__voice.spoken") == []
+
+    page.evaluate("window.__voicesCome()")
+    expect(bar(page).get_by_role("button")).to_have_text(["Read aloud", "Copy"])
+    assert page.evaluate("window.__voice.spoken") == []
+    bar(page).get_by_role("button", name="Read aloud").click()
+    expect(line(page)).to_be_visible()
+    assert spoken(page)["text"] == "report is ready at a link today."
+    assert spoken(page)["voice"] == "Samantha"
+    shown.close()
+
+
+def test_a_failure_while_reading_is_said_and_copy_stays(browser: Browser, kernel: Served) -> None:
+    shown = opened(browser, kernel, FAILING)
+    page = shown.page
+    page.evaluate("window.__failNext()")
+    read(page, answer(page), "report", "today")
+    expect(line(page)).to_contain_text("The browser could not read it aloud (synthesis-failed)")
+    expect(line(page).get_by_role("button", name="Stop reading")).to_be_hidden()
+    assert page.evaluate(HIGHLIGHTED) == []
+
+    select(answer(page), "Then", "again")
+    expect(bar(page).get_by_role("button")).to_have_text(["Read aloud", "Copy"])
+    bar(page).get_by_role("button", name="Copy").click()
+    expect(bar(page).get_by_role("status")).to_have_text("Copied")
+    read(page, answer(page), "run", "again")
+    expect(line(page)).to_contain_text("Reading the selection aloud")
+    expect(line(page).get_by_role("button", name="Stop reading")).to_be_visible()
     shown.close()

@@ -8,6 +8,7 @@ text as seen, code exact, without times, and says when the browser refuses it.""
 
 from collections.abc import Iterator
 from dataclasses import replace
+from pathlib import Path
 from typing import Any, Literal
 
 import pytest
@@ -20,6 +21,7 @@ from tests.kernel import free_port
 from tests.page import Opened, Served, served
 
 Scheme = Literal["light", "dark"]
+SPEECH = Path(__file__).with_name("voice_stand_ins.js")
 NEW = {"harness": "fake", "place": "fake", "folder": "/work"}
 WIDE: ViewportSize = {"width": 1100, "height": 560}
 NARROW: ViewportSize = {"width": 600, "height": 640}
@@ -117,6 +119,8 @@ def page_for(
 ) -> Opened:
     context = browser.new_context(viewport=size, color_scheme=scheme)
     context.grant_permissions(["clipboard-read", "clipboard-write"], origin=kernel.address)
+    # The same actions on every computer: speech with a voice, so Read aloud is offered.
+    context.add_init_script(SPEECH.read_text())
     opened = Opened(context, kernel.address)
     choose(opened.page, "Fix the login flow")
     expect(answer(opened.page)).to_contain_text("def login(form):")

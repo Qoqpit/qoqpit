@@ -73,6 +73,7 @@ const chat = new ChatView({
 });
 const selection = new ChatSelection({ chat });
 selection.add(new SelectionReading({ chat, voice }).action());
+speaker.onVoices(() => selection.refresh());
 const terminal = new TerminalTabs({
   kernel,
   root: document.getElementById('terminal'),

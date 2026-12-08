@@ -5,14 +5,18 @@
 // read, the passage stays highlighted and a line above the message field offers Stop; Esc
 // or any key stops it, as it stops a whole answer. Reading another passage or an answer,
 // starting a voice conversation and changing the session stop it. The action is offered
-// only where the browser can speak and the voice is on.
+// only where the browser can speak: the voice is on and the browser has a voice, which
+// may come only after the page started (`voiceschanged`); nothing is spoken to find out.
+// When the browser refuses or fails while reading, the line says so instead of Stop.
 
 import { element } from './chat-elements.js';
 import { icon } from './icons.js';
+import { canSpeak } from './voice-model.js';
 
 export const HIGHLIGHT = 'qoqpit-reading';
 const BLOCKS = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, table, tr, div';
 const LABELS = 'button, time, svg, [aria-hidden="true"]';
+const SAID = 5000;
 
 function escaped(text) {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -61,7 +65,11 @@ export class SelectionReading {
     stop.setAttribute('aria-label', 'Stop reading');
     stop.append(icon('stop'), element('span', '', 'Stop'));
     stop.addEventListener('click', () => this.stop());
-    this.line.append(icon('speak'), element('span', 'selection-reading-text', 'Reading the selection aloud'), stop);
+    this.stopButton = stop;
+    this.text = element('span', 'selection-reading-text', 'Reading the selection aloud');
+    this.line.append(icon('speak'), this.text, stop);
+    this.timer = 0;
+    this.saying = null;
     chat.compose.before(this.line);
     voice.reader.onChange(() => this.draw());
   }
@@ -73,15 +81,26 @@ export class SelectionReading {
       label: 'Read aloud',
       icon: 'speak',
       hint: 'Read the selected text aloud',
-      available: () => this.voice.offers().read,
+      available: () => this.speaks(),
       run: ({ range }) => this.read(range),
     };
+  }
+
+  // Whether the browser can speak now: speech on and at least one voice of its own.
+  speaks() {
+    return this.voice.offers().read && canSpeak(this.voice.speaker);
   }
 
   read(range) {
     const key = `selection-${++this.count}`;
     this.key = null;
-    this.voice.reader.read(passageSource(range), { key });
+    this.clearSaid();
+    if (!this.speaks()) {
+      this.say('This browser has no voice to read it aloud');
+      return;
+    }
+    const failed = (_done, error) => error && this.say(`The browser could not read it aloud (${error})`);
+    this.voice.reader.read(passageSource(range), { key, onEnd: failed });
     this.key = key;
     this.range = range;
     this.draw();
@@ -95,12 +114,30 @@ export class SelectionReading {
     return this.key !== null && this.voice.reader.key === this.key;
   }
 
+  // Say in the line why nothing is read, for a while.
+  say(text) {
+    clearTimeout(this.timer);
+    this.saying = text;
+    this.draw();
+    this.timer = setTimeout(() => this.clearSaid(), SAID);
+  }
+
+  clearSaid() {
+    clearTimeout(this.timer);
+    this.saying = null;
+    this.draw();
+  }
+
   draw() {
     if (!this.reading) {
       this.key = null;
       this.range = null;
     }
-    this.line.hidden = !this.reading;
+    const said = !this.reading && this.saying;
+    this.line.hidden = !this.reading && !said;
+    this.line.classList.toggle('refused', Boolean(said));
+    this.text.textContent = said || 'Reading the selection aloud';
+    this.stopButton.hidden = Boolean(said);
     if (this.highlights === undefined || this.Highlight === undefined) return;
     if (this.reading) this.highlights.set(HIGHLIGHT, new this.Highlight(this.range));
     else this.highlights.delete(HIGHLIGHT);
