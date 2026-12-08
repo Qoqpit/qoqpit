@@ -35,6 +35,7 @@ from qoqpit.testing.fake_harness import (
     Step,
     Takes,
 )
+from qoqpit.testing.harness_questions import FAKE_ONE_SHOT, answered
 from qoqpit.testing.harnesses import Drive, HarnessContract
 from qoqpit.testing.places import FakePlace
 from tests.plugin_folders import HARNESS_GUIDE, write_guide_examples
@@ -77,17 +78,24 @@ class TestFakeHarness(HarnessContract):
 
 
 class TestFakeHarnessInATerminal(HarnessContract):
-    """With a terminal and without resume, its own reports or models."""
+    """With a terminal and without resume, its own reports or models; it can be asked a
+    question."""
 
     @pytest.fixture
     def harness(self) -> Harness:
-        capabilities = Capabilities(terminal=True, resume=False, reports_state=False)
+        capabilities = Capabilities(
+            terminal=True, resume=False, reports_state=False, one_shot=FAKE_ONE_SHOT
+        )
         login = Login(("true",), self.login_data)
         return FakeHarness("fake-terminal", "Fake in a terminal", capabilities, login=login)
 
     @pytest.fixture
     def login_signal(self) -> LoginTransfer:
         return self.login_data()
+
+    @pytest.fixture
+    def question_answered(self) -> bytes:
+        return answered("Release planning")
 
     @staticmethod
     def login_data() -> LoginTransfer:

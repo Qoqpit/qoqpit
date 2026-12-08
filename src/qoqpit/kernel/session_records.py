@@ -26,6 +26,9 @@ SESSIONS_FILE = "sessions.json"
 START_UNCERTAIN = "the result of starting the session is uncertain"
 
 SessionState = Literal["starting", "working", "idle", "waiting", "interrupted", "unknown", "ended"]
+NamedBy = Literal["person", "qoqpit", "conversation"]
+"""Who gave a session its name: the person, at the start or by renaming it; Qoqpit, which
+numbered it at the start; or Qoqpit from the conversation's first exchange."""
 Name = Annotated[str, StringConstraints(min_length=1, max_length=200, pattern=r"^[^\n]*\S[^\n]*$")]
 """A session's name: one line of at most 200 characters, not only spaces."""
 
@@ -131,6 +134,9 @@ class SessionRecord(Record):
     was_running: bool = False
     """Whether its agent ran when the kernel last knew it; such a session found stopped
     after the kernel or its machine starts again is resumed by itself."""
+    named_by: NamedBy = "person"
+    name_asked: bool = False
+    """Whether a name was asked for from the first exchange; it is asked for once."""
 
 
 def repeated_start(
@@ -223,6 +229,7 @@ class SessionInfo(ApiModel):
     its conversation, or its harness, place, machine, folder, model source or login is gone."""
     worktree: Worktree | None = Field(default=None, exclude_if=lambda value: value is None)
     run_in_proot: bool = False
+    named_by: NamedBy = "person"
 
 
 DATED = r"(?:-\d{8}|-\d{4}-\d{2}-\d{2})?"

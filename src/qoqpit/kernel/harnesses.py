@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from qoqpit.kernel.input_confirmation import InputPosition, WaitingInput
 from qoqpit.kernel.kinds import Kind
+from qoqpit.kernel.one_shot import OneShot
 from qoqpit.kernel.places import Place, TerminalSpec
 from qoqpit.kernel.terminal_order import TerminalInputOrder
 
@@ -211,6 +212,8 @@ class Capabilities:
     """Whether Start can express consent to trust the selected workspace."""
     changes: Changes | None = field(default=None, kw_only=True)
     """What its running sessions can change for themselves; None for nothing."""
+    one_shot: OneShot | None = field(default=None, kw_only=True)
+    """Asks its smallest model one question; without it, the kernel asks none."""
 
 
 FILES = "{files}"

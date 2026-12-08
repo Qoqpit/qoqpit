@@ -56,6 +56,7 @@ from qoqpit.testing.fake_harness import (
 from qoqpit.testing.harness_events import offer, take, to_the_end, until, until_text
 from qoqpit.testing.harness_login import HarnessLoginContract
 from qoqpit.testing.harness_models import HarnessModelsContract
+from qoqpit.testing.harness_questions import HarnessQuestionsContract
 from qoqpit.testing.places import FakePlace
 
 __all__ = ["Drive", "HarnessContract", "take", "to_the_end", "until", "until_text"]
@@ -94,7 +95,7 @@ def told(events: list[ConversationEvent]) -> list[tuple[str, str]]:
     return [(event.kind, event.text) for event in events]
 
 
-class HarnessContract(HarnessLoginContract, HarnessModelsContract):
+class HarnessContract(HarnessLoginContract, HarnessModelsContract, HarnessQuestionsContract):
     @pytest.fixture
     def harness(self) -> Harness:
         raise NotImplementedError("a subclass names the implementation in this fixture")

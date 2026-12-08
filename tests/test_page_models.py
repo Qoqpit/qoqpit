@@ -77,6 +77,8 @@ def test_a_row_shows_the_model_that_answered_and_warns_of_another(page: Page) ->
             { model: 'small', answered: 'large',
                 warning: 'small was asked for, but the newest reply came from large' },
             { state: 'interrupted', reason: 'it stopped', warning: 'w' },
+            { namedBy: 'conversation', warning: 'w' },
+            { namedBy: 'qoqpit' },
         ].map((fields) => {
             const shown = sidebar.describe({ ...base, ...fields }, names);
             return [shown.model, shown.warning, sidebar.rowTitle(shown)];
@@ -93,4 +95,6 @@ def test_a_row_shows_the_model_that_answered_and_warns_of_another(page: Page) ->
             "Idle\nsmall was asked for, but the newest reply came from large",
         ],
         [None, "w", "Interrupted: it stopped\nw"],
+        [None, "w", "Idle\nw\nNamed from the conversation"],
+        [None, None, "Idle"],
     ]

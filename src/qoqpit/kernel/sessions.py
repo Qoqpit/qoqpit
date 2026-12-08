@@ -31,6 +31,7 @@ from qoqpit.kernel.session_end import (
 )
 from qoqpit.kernel.session_isolation import in_proot, isolation_home, require_proot
 from qoqpit.kernel.session_kinds import KindSnapshot, SessionKinds
+from qoqpit.kernel.session_naming import Naming
 from qoqpit.kernel.session_placement import launch_worker, release, session_worker, worktree_host
 from qoqpit.kernel.session_records import (
     Live,
@@ -76,12 +77,14 @@ class Sessions:
     reasons: dict[str, tuple[str, datetime]] = field(default_factory=dict)
     chats: Chats = field(init=False)
     resumes: Resumes = field(init=False)
+    naming: Naming = field(init=False)
     record_lock: anyio.Lock = field(default_factory=anyio.Lock)
     _tasks: TaskGroup | None = None
 
     def __post_init__(self) -> None:
         self.chats = Chats(self.data, self.publish, self.writer)
         self.resumes = Resumes(self)
+        self.naming = Naming(self)
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
@@ -284,6 +287,7 @@ class Sessions:
             live.state = state
             await self._touch(id)
             self.changed(id)
+            self.naming.turned(id, state)
 
     async def _touch(self, id: str) -> None:
         """Note that the session is active, and its conversation once the harness knows it."""
@@ -361,7 +365,7 @@ class Sessions:
 
     async def rename(self, id: str, name: Name) -> SessionInfo:
         self.record(id)
-        await self.update(id, name=name)
+        await self.update(id, name=name, named_by="person")
         self.changed(id)
         return self.info(id)
 

@@ -6,7 +6,7 @@
 
 import { modelLine } from './model-name.js';
 import { NameField } from './session-name.js';
-import { errorText } from './sidebar.js';
+import { errorText, FROM_CONVERSATION } from './sidebar.js';
 import { hasTerminal } from './terminal.js';
 
 const VIEWS_KEY = 'qoqpit.views';
@@ -14,6 +14,12 @@ const FALLBACKS = ['both', 'chat'];
 
 export function heading(session) {
   return session === null ? 'Choose a session' : session.name;
+}
+
+// The name's tooltip: that a click renames it, and whether Qoqpit took it from the
+// conversation.
+export function headingTitle(session) {
+  return session?.namedBy === 'conversation' ? `${FROM_CONVERSATION}\nRename` : 'Rename';
 }
 
 function worktreeDetails(session) {
@@ -145,7 +151,7 @@ export class MainArea {
     this.title.textContent = tab ? this.tab.title : heading(this.session);
     this.title.hidden = renaming;
     this.title.tabIndex = named ? 0 : -1;
-    this.title.title = named ? 'Rename' : '';
+    this.title.title = named ? headingTitle(this.session) : '';
     if (renaming) this.title.after(this.naming.input);
     else this.naming.input.remove();
   }

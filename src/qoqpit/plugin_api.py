@@ -63,6 +63,7 @@ from qoqpit.kernel.native_history import (
     NativeFileLayout,
     NativeHistory,
 )
+from qoqpit.kernel.one_shot import OneShot, OneShotAnswer
 from qoqpit.kernel.place_lifecycle import (
     LIFECYCLE_PROVIDERS,
     Action,
@@ -189,6 +190,8 @@ __all__ = [
     "NativeFileLayout",
     "NativeHistory",
     "NoParams",
+    "OneShot",
+    "OneShotAnswer",
     "Phase",
     "Place",
     "PlaceError",

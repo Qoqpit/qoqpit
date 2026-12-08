@@ -368,6 +368,18 @@ def test_the_form_gives_the_params_of_a_new_session_and_offers_reachable_places(
 
 
 def test_the_main_area_names_the_chosen_session(page: Page) -> None:
-    result = run(page, "return [null, { id: 's1', name: 'Fix it' }].map(main.heading);")
+    result = run(
+        page,
+        """
+        const sessions = [
+            { id: 's1', name: 'Fix it', namedBy: 'person' },
+            { id: 's2', name: 'Login flow', namedBy: 'conversation' },
+        ];
+        return [[null, ...sessions].map(main.heading), sessions.map(main.headingTitle)];
+        """,
+    )
 
-    assert result == ["Choose a session", "Fix it"]
+    assert result == [
+        ["Choose a session", "Fix it", "Login flow"],
+        ["Rename", "Named from the conversation\nRename"],
+    ]

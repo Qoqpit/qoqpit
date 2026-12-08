@@ -70,6 +70,10 @@ class TestClaudeCode(BuiltInHarnessContract):
         return json.dumps(claude_fixture.model_rows()).encode()
 
     @pytest.fixture
+    def question_answered(self) -> bytes:
+        return claude_fixture.claude_result("Release planning").encode()
+
+    @pytest.fixture
     def drive(self, harness: Harness, place: Place) -> Drive:  # noqa: ARG002 - the driver knows the place only
         assert isinstance(place, FakePlace)
         return lambda running: ClaudeDriver(place, running)

@@ -54,6 +54,9 @@ def main() -> None:
         sys.exit(0 if identity else 1)
     if not identity:
         sys.exit("Sign in to the Claude Code fixture.")
+    if "-p" in sys.argv[1:] and option("--output-format") == "json":
+        answer_once()
+        return
     if "-p" in sys.argv[1:]:
         list_models()
         return
@@ -99,6 +102,38 @@ def listed_rows() -> list[dict[str, Any]]:
     fresh = not (CONFIGURATION / "settings.json").exists()
     rows = model_rows(FAMILY_ROWS if fresh else MODEL_ROWS)
     return list(json.loads(fixture.read_text())) if fixture.exists() else list(rows)
+
+
+NAME_ANSWER = "Login flow"
+
+
+def answer_once() -> None:
+    """Answer one question in print mode as Claude Code's JSON result does, with the words
+    of `.fixture-answer` or else `NAME_ANSWER`, noting the arguments and the question in
+    `.claude-question-asked`; with `.fixture-answer-fails`, end with an error instead."""
+    question = sys.stdin.read()
+    asked = {"arguments": sys.argv[1:], "question": question, "folder": str(Path.cwd())}
+    (Path.home() / ".claude-question-asked").write_text(json.dumps(asked))
+    if (Path.home() / ".fixture-answer-fails").exists():
+        sys.exit("API Error: the stand-in refuses")
+    fixture = Path.home() / ".fixture-answer"
+    show(claude_result(fixture.read_text() if fixture.exists() else NAME_ANSWER))
+
+
+def claude_result(text: str) -> str:
+    """Claude Code's JSON result of a print-mode answer of `text`."""
+    usage = {"input_tokens": 120, "cache_creation_input_tokens": 0, "output_tokens": 4}
+    result = {
+        "type": "result",
+        "subtype": "success",
+        "is_error": False,
+        "result": text,
+        "session_id": "stand-in-question",
+        "total_cost_usd": 0.000137,
+        "usage": usage | {"cache_read_input_tokens": 30},
+        "modelUsage": {"claude-haiku-stand-in": {"inputTokens": 120, "outputTokens": 4}},
+    }
+    return json.dumps(result)
 
 
 def show(*lines: str) -> None:

@@ -63,6 +63,7 @@ async def create(sessions: "Sessions", params: NewSession) -> SessionInfo:
         record = SessionRecord(
             id=id,
             name=params.name or session_records.default_name(harness.name, taken),
+            named_by="person" if params.name else "qoqpit",
             harness=harness.id,
             place=place.id,
             kind=params.kind,

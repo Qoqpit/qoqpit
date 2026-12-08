@@ -67,12 +67,13 @@ export function stateLabel(session) {
   return STATES[session.state] ?? session.state;
 }
 
-// What a row shows: the session's name, its harness and place by their names when the
-// kernel gave them, its state, and the model of its newest reply, or the one asked for
-// before the first, as a person says it.
+// What a row shows: the session's name, whether Qoqpit took it from the conversation, its
+// harness and place by their names when the kernel gave them, its state, and the model of
+// its newest reply, or the one asked for before the first, as a person says it.
 export function describe(session, names) {
   return {
     name: session.name,
+    fromConversation: session.namedBy === 'conversation',
     harness: names.harnesses.get(session.harness) ?? session.harness,
     place: names.places.get(session.place) ?? session.place,
     state: session.state,
@@ -84,11 +85,14 @@ export function describe(session, names) {
   };
 }
 
-// The row's tooltip: its state with the reason, and the warning of a model that answered
-// in place of the one asked for.
+export const FROM_CONVERSATION = 'Named from the conversation';
+
+// The row's tooltip: its state with the reason, the warning of a model that answered in
+// place of the one asked for, and a name taken from the conversation.
 export function rowTitle(shown) {
   const state = shown.reason ? `${shown.stateLabel}: ${shown.reason}` : shown.stateLabel;
-  return shown.warning ? `${state}\n${shown.warning}` : state;
+  const lines = [state, shown.warning, shown.fromConversation ? FROM_CONVERSATION : null];
+  return lines.filter((line) => line).join('\n');
 }
 
 // The session to show: the one chosen before, while it is listed.

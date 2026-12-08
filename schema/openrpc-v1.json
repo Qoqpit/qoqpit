@@ -3039,6 +3039,16 @@
             "title": "Name",
             "type": "string"
           },
+          "namedBy": {
+            "default": "person",
+            "enum": [
+              "person",
+              "qoqpit",
+              "conversation"
+            ],
+            "title": "Namedby",
+            "type": "string"
+          },
           "place": {
             "title": "Place",
             "type": "string"
