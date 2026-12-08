@@ -8,3 +8,14 @@ exercise both cache fields.
 
 The two distinct records total 120 input tokens: 40 fresh, 60 cache reads and
 20 cache writes. They total 12 output tokens. The duplicate contributes zero.
+
+# Copilot folder-trust fixtures
+
+`folder-trust-*.txt` are the question Copilot CLI 1.0.122 asks in a folder it
+does not trust, read from a terminal of the named width and height after a
+start with no message, from the top of the question's box to its end, without
+colours. The folders were made for the capture under `/tmp/qq165/f`. In 24
+rows the question scrolls: at 80 columns it hides `3. No (Esc)`, at 50 the
+folder too. `folder-trust-80x24-scrolled-down.txt` is the same question after
+Page Down. The two `path` captures show how a long folder wraps: at a space,
+and inside a part longer than the row.

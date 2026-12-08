@@ -383,6 +383,23 @@ version 1.0.121 on Linux.
   Use the terminal for native slash and shell commands. Conversation
   switches made inside the native CLI, such as `/new` or `/fork`, are outside the plugin's
   session lifecycle. Start another Qoqpit session to keep its chat bound to its own conversation.
+- **Folder trust on a consented Start.** In a folder its `config.json` does not list in
+  `trustedFolders`, Copilot (as seen on 1.0.122) asks `Confirm folder trust` in a box over the
+  terminal's whole width, with the folder, its paragraphs and `1. Yes`, `2. Yes, and remember
+  this folder for future sessions` and `3. No (Esc)`, wrapped to the width. It asks the same in
+  every folder, inside a Git repository or not. While the box is taller than the terminal it
+  shows only its rows up to the selected choice and says `pgup/pgdn to scroll`: in 80 columns
+  and 24 rows it leaves out `3. No (Esc)`, in narrower terminals the folder too. When the
+  person's Start carries consent to trust the folder (`workspaceTrustOnStart`), the plugin
+  presses Enter on the preselected `1. Yes` once, only when the whole question names the
+  session's own folder, verified from the terminal's process, with every paragraph and
+  `1. Yes` shown, and nobody has typed in the terminal. `1. Yes` trusts the folder for this
+  session and writes nothing; the plugin never chooses `2.`, which adds the folder to
+  `trustedFolders`. The home folder, Copilot's own folder (`COPILOT_HOME`) and `/`, a folder
+  whose situation cannot be verified (`GIT_*` overrides, another working folder) and every
+  other variant of the question, including one whose folder is scrolled out of sight, are
+  left to the person, with the reason. A message given meanwhile is held, and typed once the
+  question is gone.
 - **Permissions and stopping.** A native prompt waits for the person. The plugin sends
   Ctrl+C from the working composer, or Escape from a tool permission prompt with a matching
   outstanding request. A stop needs the turn's user-initiated abort in the log. A permission

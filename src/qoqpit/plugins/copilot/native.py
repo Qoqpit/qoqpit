@@ -46,4 +46,5 @@ def capabilities(models: tuple[Model, ...]) -> Capabilities:
         models=models,
         login=LOGIN,
         stop_waiting_for_permission=True,
+        workspace_trust_on_start=True,
     )

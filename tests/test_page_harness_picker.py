@@ -15,10 +15,12 @@ from tests.page import Opened, Served, served
 
 
 class HarnessList:
-    def __init__(self) -> None:
+    def __init__(self, *, untrusting: bool = False) -> None:
         self.held: list[tuple[WebSocketRoute, str | bytes]] = []
         self.starts: list[dict[str, Any]] = []
         self.released = False
+        self.untrusting = untrusting
+        """Add a harness whose Start does not trust the folder, as none of the built-in ones."""
 
     def route(self, socket: WebSocketRoute) -> None:
         server = socket.connect_to_server()
@@ -33,7 +35,10 @@ class HarnessList:
             server.send(message)
 
         def reply(message: str | bytes) -> None:
-            if not self.released and json.loads(message).get("id") in reading:
+            answer = json.loads(message)
+            if self.untrusting and answer.get("id") in reading:
+                message = json.dumps(untrusting(answer))
+            if not self.released and answer.get("id") in reading:
                 self.held.append((socket, message))
             else:
                 socket.send(message)
@@ -46,6 +51,14 @@ class HarnessList:
         for socket, message in self.held:
             socket.send(message)
         self.held.clear()
+
+
+def untrusting(answer: dict[str, Any]) -> dict[str, Any]:
+    harnesses = answer["result"]["harnesses"]
+    fake = next(harness for harness in harnesses if harness["id"] == "fake")
+    capabilities = {**fake["capabilities"], "workspaceTrustOnStart": False}
+    harnesses.append({**fake, "id": "plain", "name": "Plain", "capabilities": capabilities})
+    return answer
 
 
 @pytest.fixture
@@ -129,7 +142,7 @@ def test_start_explains_workspace_trust_and_sends_it_with_the_selected_scope(
     browser: Browser, tmp_path: Path
 ) -> None:
     harness = FakeHarness(capabilities=replace(CAPABILITIES, workspace_trust_on_start=True))
-    wire = HarnessList()
+    wire = HarnessList(untrusting=True)
     wire.release()
     with served(tmp_path / "data", free_port(), harness) as kernel:
         context = browser.new_context()
@@ -142,13 +155,13 @@ def test_start_explains_workspace_trust_and_sends_it_with_the_selected_scope(
             picker = form.get_by_label("Harness")
             start = form.get_by_role("button", name="Start", exact=True)
             scope = form.locator("#workspace-trust")
-            picker.select_option("copilot")
+            picker.select_option("plain")
             expect(scope).to_be_hidden()
             expect(start).not_to_have_attribute("aria-describedby", "workspace-trust")
-            picker.select_option("codex")
+            picker.select_option("copilot")
             expect(scope).to_be_visible()
             expect(start).to_have_attribute("aria-describedby", "workspace-trust")
-            picker.select_option("copilot")
+            picker.select_option("plain")
             expect(scope).to_be_hidden()
             picker.select_option("fake")
             expect(scope).to_contain_text("selected computer and account")

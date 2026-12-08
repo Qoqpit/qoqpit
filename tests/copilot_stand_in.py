@@ -27,6 +27,8 @@ MODELS = {
     "fixture-other": ("Fixture other", ("none", "low", "medium", "high", "xhigh", "max"), "high"),
 }
 """Each model's name, the efforts its picker offers and the one it starts at."""
+TRUST_MODULE = Path(__file__).with_name("copilot_stand_in_trust.py")
+TRUST = runpy.run_path(str(TRUST_MODULE))
 SAID: list[str] = []
 """The lines Copilot shows for each change of the model or the effort."""
 REACHED: list[int] = []
@@ -59,6 +61,7 @@ def stand_in(folder: Path) -> Path:
     program = folder / "copilot"
     program.write_text(f"#!{sys.executable}\n" + Path(__file__).read_text())
     program.chmod(0o700)
+    (folder / TRUST_MODULE.name).write_bytes(TRUST_MODULE.read_bytes())
     return program
 
 
@@ -299,6 +302,8 @@ class Fixture:
 
     def interact(self) -> None:
         tty.setraw(sys.stdin.fileno())
+        if TRUST["asks"](str(Path.cwd())) and not self.trusted():
+            return
         draw()
         pending = b""
         while chunk := os.read(sys.stdin.fileno(), 4096):
@@ -324,6 +329,17 @@ class Fixture:
                         .decode()
                     )
                     pending = b""
+
+    def trusted(self) -> bool:
+        """Ask whether to trust the folder, as Copilot does there, until it is answered."""
+        question = TRUST["TrustQuestion"](str(Path.cwd()))
+        answer = None
+        while answer is None:
+            sys.stdout.write(question.draw())
+            sys.stdout.flush()
+            chunk = os.read(sys.stdin.fileno(), 4096)
+            answer = question.take(chunk) if chunk else False
+        return bool(answer)
 
     def pasted(self, pending: bytes) -> bytes:
         if self.mode != IDLE:

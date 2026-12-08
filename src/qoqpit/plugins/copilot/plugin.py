@@ -22,6 +22,7 @@ WRAPPER = Path(__file__).with_name("launch.py").read_bytes()
 NATIVE = runpy.run_path(str(Path(__file__).with_name("native.py")))
 CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
 START: api.StartChoices = runpy.run_path(str(Path(__file__).with_name("start.py")))["START"]
+TRUST = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))["DIALOG"]
 COMPACT_PASTE = re.compile(r"\[Paste #\d+ - (\d+) lines\]")
 ROW_MARGIN = 5
 """Copilot's input rows hold the terminal's width less five columns."""
@@ -171,7 +172,10 @@ class Session:
         self.log = Log(self.add)
         self.context = self.log.context
         self.screen = Screen()
-        self.screen_ready = False
+        self.screen_ready = self.composed = False
+        self.trust = api.WorkspaceTrust(running, place, TRUST) if running.trust_workspace else None
+        self.trust_reason: str | None = None
+        self.pid: int | None = None
         self.typing = anyio.Lock()
         self.following = anyio.CancelScope()
         self.ended = False
@@ -182,7 +186,8 @@ class Session:
         self.attempted: set[str] = set()
 
     def publish(self, at: datetime) -> None:
-        waiting = self.screen.waiting
+        reason = None if self.composed else self.trust_reason
+        waiting = "permission" if reason else self.screen.waiting
         if self.log.permissions:
             waiting = "permission"
         elif self.log.questions:
@@ -190,7 +195,7 @@ class Session:
         if self.ended:
             self.history.publish("ended", at)
         elif waiting:
-            self.history.publish("waiting", at, waiting)
+            self.history.publish("waiting", at, waiting, reason=reason)
         elif self.log.working:
             self.history.publish("working", at)
         elif api.asks(self.log.last):
@@ -240,18 +245,28 @@ class Session:
     async def watch(self) -> None:
         while not self.ended:
             with suppress(api.PlaceError):
-                if not any(
-                    t.name == self.terminal and t.alive for t in await self.place.terminals()
-                ):
+                terminals = await self.place.terminals()
+                info = next((t for t in terminals if t.name == self.terminal and t.alive), None)
+                if info is None:
                     self.following.cancel()
                     await self.input_history()
                     self.ended = True
                     self.publish(datetime.now(UTC))
                     return
+                self.pid = info.pid
                 if self.screen_needed():
-                    async with self.typing, self.place.attach(self.terminal) as terminal:
-                        await self.look(terminal)
+                    async with self.typing:
+                        await self.consent()
+                        async with self.place.attach(self.terminal) as terminal:
+                            await self.look(terminal)
             await anyio.sleep(self.harness.poll)
+
+    async def consent(self) -> None:
+        """Answer Copilot's question whether to trust the folder, once, on a consented start;
+        the reason it is left to the person, if so, is shown while it waits."""
+        if self.trust is not None and not self.composed and self.pid is not None:
+            answer = self.trust.look(self.terminal, self.pid, lambda: not self.composed)
+            self.trust_reason = await answer
 
     def screen_needed(self) -> bool:
         return (
@@ -276,6 +291,7 @@ class Session:
             self.screen = Screen(*read_screen(await terminal.read()))
         if self.log.seen and self.screen.draft is not None and not self.screen.working:
             self.screen_ready = True
+        self.composed = self.composed or self.screen.draft is not None
         if self.draft is not None and self.screen.draft:
             self.draft_visible = True
         elif self.draft is not None and self.draft_visible and self.screen.draft == "":
