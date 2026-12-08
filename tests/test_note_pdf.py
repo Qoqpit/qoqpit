@@ -43,7 +43,9 @@ def playwright_browser(full: Path) -> str:
     """The Chromium of the tests' Playwright at `full`, or the headless shell Playwright
     keeps beside it when only that is installed, as the browser for PDFs."""
     revision = full.parents[1].name.removeprefix("chromium-")
-    shells = full.parents[2].glob(f"chromium_headless_shell-{revision}/*/chrome-headless-shell")
+    shells = sorted(
+        full.parents[2].glob(f"chromium_headless_shell-{revision}/*/chrome-headless-shell")
+    )
     found = next((path for path in (full, *shells) if path.is_file()), None)
     if found is None:
         pytest.fail(f"Playwright's Chromium is not installed at {full}")
