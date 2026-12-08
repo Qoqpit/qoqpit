@@ -45,18 +45,21 @@ async def test_chat_model_picker_selection_cancellation_and_next_message(
         await state(kernel, id, "idle")
         assert await newest_reply(kernel, id, ("model-sol", "low")) == ("model-sol", "low")
 
-        for keys_to_type, result in [
-            (b"\rs", SELECTED),
-            (b"\rs", SELECTED),
-            (b"n\rs", "Model changed to fixture-alternate high for this session only"),
-            (b"x", "Model selection cancelled."),
-        ]:
+        for step, (keys_to_type, result) in enumerate(
+            [
+                (b"\rs", SELECTED),
+                (b"\rs", SELECTED),
+                (b"n\rs", "Model changed to fixture-alternate high for this session only"),
+                (b"x", "Model selection cancelled."),
+            ],
+            1,
+        ):
             queued = await call(kernel, "kernel.sessions.send", id=id, text="/model")
             command = queued["event"]["id"]
             assert (await state(kernel, id, "waiting"))["waitingFor"] == "question"
-            assert (await command_row(kernel, id, command, "waiting"))["result"] == CHOOSE
+            assert (await command_row(kernel, id, command, "waiting", step))["result"] == CHOOSE
             await terminal_key(kernel, terminal, keys_to_type)
-            assert (await command_row(kernel, id, command, "events"))["result"] == result
+            assert (await command_row(kernel, id, command, "events", step))["result"] == result
             assert machine.digest() == config
         await call(kernel, "kernel.sessions.send", id=id, text="After the picker")
         actual = await chat(kernel, id, 8, messages_only=True)
@@ -123,11 +126,22 @@ async def test_a_legacy_submission_does_not_claim_an_unrelated_terminal_choice(
         await terminal_key(reopened, terminal, b"\x04")
 
 
-async def command_row(kernel: Kernel, id: str, event: str, group: str) -> dict[str, Any]:
-    with anyio.fail_after(10):
-        while True:
-            result = await call(kernel, "kernel.sessions.chat", id=id)
-            for row in result[group]:
-                if row["id"] == event and row["result"] is not None:
-                    return dict(row)
-            await anyio.sleep(0.1)
+async def command_row(
+    kernel: Kernel, id: str, event: str, group: str, step: int | None = None
+) -> dict[str, Any]:
+    """The command's row in `group` once it has a result; on a timeout, the picker step and
+    where the command's row last was, without the rest of the chat."""
+    last: tuple[str, dict[str, Any]] | None = None
+    try:
+        with anyio.fail_after(10):
+            while True:
+                result = await call(kernel, "kernel.sessions.chat", id=id)
+                for name in ("waiting", "events"):
+                    for row in result.get(name, ()):
+                        if row["id"] == event:
+                            last = name, dict(row)
+                            if name == group and row["result"] is not None:
+                                return dict(row)
+                await anyio.sleep(0.1)
+    except TimeoutError as error:
+        raise TimeoutError(f"picker step {step}: no result in {group}; last row {last}") from error
