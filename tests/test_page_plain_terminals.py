@@ -185,6 +185,34 @@ def test_a_sessions_bar_opens_a_plain_terminal_in_its_place_and_folder(
     )
 
 
+def test_a_note_by_itself_offers_no_terminal_and_its_session_offers_one_again(
+    opened: Opened, kernel: Served
+) -> None:
+    page = opened.page
+    note = kernel.call("kernel.notes.create", {"title": "Loose idea", "content": "<p>Idea</p>"})
+    kernel.call("kernel.notes.attach", {"id": note["id"], "session": "agent"})
+    page.set_viewport_size({"width": 640, "height": 480})
+    opened.row("Draft the notes").locator(".row-main").click()
+    button = page.get_by_role("button", name="Open a terminal in this session's folder")
+    expect(button).to_be_visible()
+
+    page.locator("#open-notes").click()
+    page.locator(".note-row", has_text="Loose idea").locator(".note-row-main").click()
+    expect(page.locator("#title")).to_have_text("Loose idea")
+    expect(button).to_be_hidden()
+    one_row = page.evaluate("document.querySelector('.bar').getBoundingClientRect().height < 60")
+
+    head = page.locator(".note-page-head")
+    head.get_by_role("button", name="Open beside Draft the notes").click()
+    expect(page.locator("#title")).to_have_text("Draft the notes")
+    expect(button).to_be_visible()
+    button.click()
+    expect(page.locator("#title")).to_have_text("Terminal 1")
+    beside = kernel.call("kernel.plainTerminals.list")["terminals"][-1]
+    assert (beside["folder"], beside["beside"]) == ("/work/tree", "agent")
+    assert one_row
+
+
 LONG_NAME = "Find out why the nightly import of the partner catalogue stops halfway through"
 BAR = """() => {
     const box = (s) => document.querySelector(s).getBoundingClientRect();

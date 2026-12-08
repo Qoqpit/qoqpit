@@ -233,12 +233,14 @@ div.row-main { cursor: default; }
 .worktree-details { margin: var(--space-2) 0 0; color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .bar .segmented { align-self: center; }
 #open-terminal { align-self: center; }
+/* A note by itself or a plugin's tab in the main area shows no session to open a terminal beside. */
+.main:has(> .screen:not([hidden])) #open-terminal { display: none; }
 /* Below this width a bar that offers a terminal is full: the name and the model keep the first
    row, and the notes, the views and the terminal move to the next, at its end. */
 @media (max-width: 900px) {
-  .bar:has(> #open-terminal:not([hidden])) { flex-wrap: wrap; justify-content: flex-end; row-gap: var(--space-2); }
-  .bar:has(> #open-terminal:not([hidden]))::before { content: ""; flex-basis: 100%; order: 1; }
-  .bar:has(> #open-terminal:not([hidden])) > :is(.note-bar, .segmented, #open-terminal) { order: 2; }
+  .main:has(> .screen[hidden]) > .bar:has(> #open-terminal:not([hidden])) { flex-wrap: wrap; justify-content: flex-end; row-gap: var(--space-2); }
+  .main:has(> .screen[hidden]) > .bar:has(> #open-terminal:not([hidden]))::before { content: ""; flex-basis: 100%; order: 1; }
+  .main:has(> .screen[hidden]) > .bar:has(> #open-terminal:not([hidden])) > :is(.note-bar, .segmented, #open-terminal) { order: 2; }
 }
 /* The chosen session's notes in the bar; one opens in the view "note". */
 .note-bar, .note-tabs { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
