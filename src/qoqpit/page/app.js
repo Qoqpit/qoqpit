@@ -27,6 +27,7 @@ import { Shortcuts, shortcutPage } from './shortcuts.js';
 import { Sidebar, TOPICS } from './sidebar.js';
 import { TERMINAL_TOPICS } from './terminal.js';
 import { TerminalTabs } from './terminal-tabs.js';
+import { COPY_SETTING } from './terminal-mouse.js';
 import { BrowserListener, BrowserSpeaker } from './voice.js';
 import { VoiceSettings } from './voice-settings.js';
 import { VoiceView } from './voice-view.js';
@@ -67,6 +68,7 @@ const terminal = new TerminalTabs({
   storage,
   entries: () => [...sidebar.list.sessions.values()],
   places: () => sidebar.places,
+  copyOnDrag: () => store.get(COPY_SETTING)?.value !== false,
   plain: { opened: (info) => sidebar.plain.opened(info, true), say: (text) => sidebar.plain.say(text), askToEnd: (entry, why) => sidebar.plain.askToEnd(entry, why) },
 });
 const main = new MainArea({ kernel, root: document.body, storage, chat, terminal });

@@ -199,6 +199,7 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         ("kernel.messageRetentionDays", 7),
         ("kernel.theme", "system"),
         ("kernel.textSize", 14),
+        ("kernel.terminalCopyOnDrag", True),
         ("kernel.voice", True),
         ("kernel.voiceReadNew", False),
         ("kernel.voiceRate", 1.0),

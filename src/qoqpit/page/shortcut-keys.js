@@ -50,11 +50,20 @@ export const SHORTCUTS = [
       { id: null, label: 'Jump to the newest message', keys: [{ mods: 'alt', code: 'ArrowDown' }] },
     ],
   },
+  {
+    title: 'Terminal',
+    note: 'Text selected by dragging is copied when the drag ends, unless that is turned off in General.',
+    entries: [
+      { id: null, label: 'Open the link under the pointer in a new tab', keys: [{ mods: 'mod', code: 'Click' }] },
+      { id: null, label: 'Select where the program in the terminal takes the mouse', keys: [{ mods: 'select', code: 'Drag' }] },
+    ],
+  },
 ];
 
 const ENTRIES = SHORTCUTS.flatMap((group) => group.entries).filter((entry) => entry.id !== null);
-const NAMES = { Equal: '=', Comma: ',', Slash: '/', Backslash: '\\', Enter: 'Enter', Escape: 'Esc', ArrowUp: '↑', ArrowDown: '↓', [SECTION]: '§' };
-const SIGNS = { mac: { mod: '⌘', alt: '⌥', shift: '⇧' }, other: { mod: 'Ctrl+', alt: 'Alt+', shift: 'Shift+' } };
+const NAMES = { Click: 'click', Drag: 'drag', Equal: '=', Comma: ',', Slash: '/', Backslash: '\\', Enter: 'Enter', Escape: 'Esc', ArrowUp: '↑', ArrowDown: '↓', [SECTION]: '§' };
+// `select` is the key that makes a drag select where a program takes the mouse.
+const SIGNS = { mac: { mod: '⌘', alt: '⌥', shift: '⇧', select: '⌥' }, other: { mod: 'Ctrl+', alt: 'Alt+', shift: 'Shift+', select: 'Shift+' } };
 const ARIA = { mac: { mod: 'Meta', alt: 'Alt', shift: 'Shift' }, other: { mod: 'Control', alt: 'Alt', shift: 'Shift' } };
 
 export function isMac(nav = navigator) {

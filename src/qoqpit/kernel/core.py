@@ -25,7 +25,7 @@ from qoqpit.kernel.api.table import (
     NoParams,
     RpcError,
 )
-from qoqpit.kernel.appearance import TEXT_SIZE, THEME
+from qoqpit.kernel.appearance import COPY_ON_DRAG, TEXT_SIZE, THEME
 from qoqpit.kernel.change_records import KINDS
 from qoqpit.kernel.chat_methods import declare as declare_chats
 from qoqpit.kernel.chat_records import Kept
@@ -424,6 +424,7 @@ class Kernel:
         kernel = self.table.namespace("kernel")
         self.settings.declare("kernel", THEME)
         self.settings.declare("kernel", TEXT_SIZE)
+        self.settings.declare("kernel", COPY_ON_DRAG)
         for flag in (VOICE, READ_NEW):
             self.settings.declare("kernel", flag)
         self.settings.declare("kernel", RATE)
