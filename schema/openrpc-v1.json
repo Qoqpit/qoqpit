@@ -971,9 +971,46 @@
             "type": "string"
           },
           "limit": {
-            "exclusiveMinimum": 0,
-            "title": "Limit",
-            "type": "integer"
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Limit"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Share"
+          },
+          "shareOf": {
+            "anyOf": [
+              {
+                "enum": [
+                  "compaction",
+                  "window"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Shareof"
           },
           "used": {
             "minimum": 0,
@@ -981,15 +1018,21 @@
             "type": "integer"
           },
           "window": {
-            "exclusiveMinimum": 0,
-            "title": "Window",
-            "type": "integer"
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Window"
           }
         },
         "required": [
           "used",
-          "window",
-          "limit",
           "at"
         ],
         "title": "ContextSize",

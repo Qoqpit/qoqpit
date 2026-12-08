@@ -167,7 +167,7 @@ class ClaudeSession:
         self.sending, self.typing = anyio.Lock(), anyio.Lock()
         self.following = anyio.CancelScope()
         self.change = lambda change: CHOICES["change"](self, change)
-        self.measure = CONTEXT["Measure"](place, running.terminal)
+        self.measure = CONTEXT["Measure"](place, running.terminal, str(launched))
         self.context = lambda: self.measure.context(self.replies)
 
     async def begin(self, tasks: TaskGroup) -> None:

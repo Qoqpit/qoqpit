@@ -1,6 +1,6 @@
 """The auto-compact window a Claude Code session runs with, read as Claude Code 2.1.339 reads
 it: its environment, then `--autocompact`, then the first settings scope that names one, the
-model's own entry before the one for every model; none on `auto` or with compaction off."""
+model's own entry before the one for every model; none on `auto`, NEVER with compaction off."""
 
 import json
 from typing import Any
@@ -53,8 +53,8 @@ def window(settings: dict[str, Any]) -> int | None:
         (found(CLAUDE_CODE_AUTO_COMPACT_WINDOW="800k"), 800_000),
         (found(argv=("--autocompact", "400"), CLAUDE_CODE_AUTO_COMPACT_WINDOW="many"), 400_000),
         (found({"autoCompactWindow": 900_000}, CLAUDE_CODE_DISABLE_1M_CONTEXT="1"), 200_000),
-        (found({"autoCompactWindow": 900_000}, DISABLE_AUTO_COMPACT="1"), None),
-        (found({"autoCompactWindow": 900_000, "env": {"DISABLE_COMPACT": "true"}}), None),
+        (found({"autoCompactWindow": 900_000}, DISABLE_AUTO_COMPACT="1"), CONTEXT.NEVER),
+        (found({"autoCompactWindow": 900_000, "env": {"DISABLE_COMPACT": "true"}}), CONTEXT.NEVER),
         (found({"autoCompactWindow": 900_000}, DISABLE_AUTO_COMPACT="0"), 900_000),
     ],
 )

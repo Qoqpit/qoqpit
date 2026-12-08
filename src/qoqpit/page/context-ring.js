@@ -4,7 +4,8 @@
 // agent to compact the conversation now with its own command (`kernel.sessions.change`, kind
 // `compaction`): the request waits while the agent works and can be withdrawn, a compaction
 // under way is shown on the ring and in the panel, and its end with the sizes before and
-// after, or the refusal with its reason. Without both figures there is no ring.
+// after, or the refusal with its reason. Without a window or the agent's own share there is
+// no ring.
 
 import { RUNNING } from './session-changes.js';
 
@@ -22,8 +23,10 @@ export function tokens(count) {
 }
 
 // How full the conversation is: its share of the window, the level the ring's colour shows
-// and the lines that say it, the meaning of the colour among them.
+// and the lines that say it, the meaning of the colour among them. Without a window, the share
+// the agent itself reports, said with what it is a share of.
 export function fullness(context) {
+  if (context.window == null) return reported(context);
   const share = Math.min(1, context.used / context.window);
   const level = context.used >= context.limit ? 'full' : context.used >= context.limit * NEAR ? 'near' : 'normal';
   const own = context.limit < context.window;
@@ -32,6 +35,21 @@ export function fullness(context) {
   if (level === 'near') lines.push(own ? 'Close to the point where the agent compacts by itself.' : 'Close to the end of the context window.');
   if (level === 'full') lines.push(own ? 'At the point where the agent compacts by itself.' : 'The context window is full.');
   return { share, level, lines };
+}
+
+function reported(context) {
+  const compacts = context.shareOf === 'compaction';
+  const level = !compacts ? 'normal' : context.share >= 100 ? 'full' : context.share >= NEAR * 100 ? 'near' : 'normal';
+  const lines = [
+    `Context ${Math.round(context.share)}% full`,
+    `${tokens(context.used)} tokens`,
+    compacts
+      ? 'A share of the size at which the agent compacts by itself, which it chooses itself.'
+      : "A share of the model's whole context window, not of the point where the agent compacts by itself.",
+  ];
+  if (level === 'near') lines.push('Close to the point where the agent compacts by itself.');
+  if (level === 'full') lines.push('At the point where the agent compacts by itself.');
+  return { share: Math.min(1, context.share / 100), level, lines };
 }
 
 // What the panel says of the newest compaction: its sizes, or why it did not happen.

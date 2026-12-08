@@ -1,8 +1,8 @@
 """The context ring beside the session's model, in a browser against a kernel with the fake
 harness: the share and the sizes in its tooltip, its colour near the point where the agent
-compacts by itself with the meaning in words, no ring without a window, a compaction asked for
-from its panel shown while it runs and ended with its sizes, one that waits while the agent
-works and is withdrawn, and a refusal with its reason."""
+compacts by itself with the meaning in words, the agent's own share without a window, no ring
+without either, a compaction asked for from its panel shown while it runs and ended with its
+sizes, one that waits while the agent works and is withdrawn, and a refusal with its reason."""
 
 import re
 from collections.abc import Iterator
@@ -85,6 +85,28 @@ def test_the_ring_shows_the_share_and_the_sizes_and_changes_colour_near_the_limi
     page.reload()
     expect(page.locator("#context-ring")).to_have_attribute("data-level", "full")
     assert len({normal, near, full}) == 3
+    opened.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_without_a_window_the_ring_shows_the_agent_s_own_share_and_what_it_is_of(
+    browser: Browser, kernel: Served, harness: FakeHarness, scheme: Scheme
+) -> None:
+    id = started(kernel, harness, "On auto", Context(45_943, None, share=11, share_of="compaction"))
+    opened = opened_on(browser, kernel, "On auto", scheme)
+    ring = opened.page.locator("#context-ring")
+    expect(ring).to_have_attribute(
+        "title",
+        "Context 11% full\n45.9k tokens\n"
+        "A share of the size at which the agent compacts by itself, which it chooses itself.",
+    )
+    expect(ring).to_have_attribute("data-level", "normal")
+    measured(kernel, harness, id, Context(60_000, None, share=85, share_of="compaction"))
+    expect(ring).to_have_attribute("data-level", "near")
+    expect(ring).to_have_attribute("aria-label", re.compile("Close to the point where the agent"))
+    measured(kernel, harness, id, Context(60_000, None, share=95, share_of="window"))
+    expect(ring).to_have_attribute("data-level", "normal")
+    expect(ring).to_have_attribute("aria-label", re.compile("whole context window, not of"))
     opened.close()
 
 

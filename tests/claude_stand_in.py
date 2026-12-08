@@ -1,15 +1,14 @@
 """A stand-in for Claude Code in the claude-code plugin's tests on the local place.
 
-It takes what the plugin gives Claude Code (`--session-id` or `--resume`, `--settings`),
-runs the settings' hooks with the events Claude Code gives them, keeps its transcript
-and its status where Claude Code keeps them, under `$HOME/.claude`, and answers each
-message with `Echo: <message>`, ending on `/exit`; `/model` opens the picker of
-`claude_stand_in_picker.py`, its input box is drawn by `claude_stand_in_composer.py`, and
-`work on it` works until Esc. In a folder `$HOME/.claude.json` does
-not trust it shows the trust question and waits, as Claude Code does, before any hook: for a
-folder inside a Git repository it asks about the repository and keeps the trust for its root, the
-main repository's for a linked worktree, and for a folder with `.claude/settings.json` it says
-that trusting loads them.
+It takes what the plugin gives Claude Code (`--session-id` or `--resume`, `--settings`), runs the
+settings' hooks with the events Claude Code gives them, keeps its transcript and its status where
+Claude Code keeps them, under `$HOME/.claude`, and answers each message with `Echo: <message>`,
+ending on `/exit`; `/model` opens the picker of `claude_stand_in_picker.py`, its input box is drawn
+by `claude_stand_in_composer.py`, its status line run by `claude_stand_in_status.py`, and
+`work on it` works until Esc. In a folder `$HOME/.claude.json` does not trust it shows the trust
+question and waits, as Claude Code does, before any hook: for a folder inside a Git repository it
+asks about the repository and keeps the trust for its root, the main repository's for a linked
+worktree, and for a folder with `.claude/settings.json` it says that trusting loads them.
 """
 
 import hashlib
@@ -36,6 +35,7 @@ RULE = "─" * 24
 PICKER = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_picker.py")))
 COMPACT = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_compact.py")))
 COMPOSER = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_composer.py")))
+STATUS = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_status.py")))
 DRAFT_FIXTURE = COMPOSER["DRAFT_FIXTURE"]
 
 
@@ -300,6 +300,7 @@ class StandIn:
         self.entry(
             "assistant", message=message | {"content": content, "usage": usage}, effort=self.effort
         )
+        STATUS["run"](self, sum(usage.values()) - usage["output_tokens"])
         hold = Path.home() / HOLD_FIRST_REDRAW
         delayed = show_reply and number == 0 and hold.exists()
         if show_reply and not delayed:
@@ -340,6 +341,7 @@ class StandIn:
                 hashlib.sha256(key.encode()).hexdigest()
             )
         self.hook("SessionStart", source="resume" if option("--resume") else "startup")
+        STATUS["run"](self, None)
         self.state("idle")
         if (Path.home() / ".fixture-permission-mode").exists():
             tty.setraw(0)

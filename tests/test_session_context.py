@@ -72,6 +72,24 @@ async def test_the_context_shows_only_with_both_figures_and_follows_each_reply()
     assert {(e["used"], e["window"]) for e in events if e} == {(41_400, 200_000), (90_000, 200_000)}
 
 
+async def test_without_a_window_the_program_s_own_share_shows_with_what_it_is_of() -> None:
+    harness = compacting()
+    async with running(None, harness) as kernel:
+        id = (await create(kernel))["id"]
+        session = harness.session(id)
+        session.measured = Context(45_943, None, share=11, share_of=None)
+        await kernel.call("kernel.sessions.send", {"id": id, "text": "Hi"})
+        unsaid = await shown(kernel, id, None)
+        session.measured = Context(45_943, None, share=11, share_of="compaction")
+        await kernel.call("kernel.sessions.send", {"id": id, "text": "Again"})
+        reported = await shown(kernel, id, 45_943)
+
+    assert unsaid is None
+    assert reported is not None
+    assert (reported["window"], reported["limit"]) == (None, None)
+    assert (reported["share"], reported["shareOf"]) == (11, "compaction")
+
+
 async def test_the_context_outlasts_a_restart_of_the_kernel(tmp_path: Path) -> None:
     harness = compacting()
     async with running(tmp_path, harness) as kernel:

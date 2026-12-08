@@ -1,4 +1,5 @@
-"""Files prepared and read for a Claude Code launch."""
+"""Files prepared and read for a Claude Code launch: its settings, with the hooks that record
+its state and the status line command that records its context figures (`status.py`)."""
 
 import json
 import shlex
@@ -9,9 +10,11 @@ from typing import Any
 
 from qoqpit.plugin_api import Place, asks
 
-HOOK, SETTINGS, STATE = "hook.py", "settings.json", "state.jsonl"
+HOOK, STATUS, SETTINGS, STATE = "hook.py", "status.py", "settings.json", "state.jsonl"
+STATUS_FILE = "status.json"
 HOOK_SOURCES = {
     HOOK: Path(__file__).with_name(HOOK).read_bytes(),
+    STATUS: Path(__file__).with_name(STATUS).read_bytes(),
     "agent_text.py": Path(getfile(asks)).read_bytes(),
 }
 HOOKED = "SessionStart UserPromptSubmit PreToolUse PermissionRequest Stop StopFailure SessionEnd"
@@ -20,7 +23,11 @@ HOOKED = "SessionStart UserPromptSubmit PreToolUse PermissionRequest Stop StopFa
 def settings(folder: str, reference: str | None) -> bytes:
     command = f"python3 -I {shlex.quote(f'{folder}/{HOOK}')}"
     hook = [{"hooks": [{"type": "command", "command": command}]}]
-    written: dict[str, Any] = {"hooks": dict.fromkeys(HOOKED.split(), hook)}
+    status = f"python3 -I {shlex.quote(f'{folder}/{STATUS}')}"
+    written: dict[str, Any] = {
+        "hooks": dict.fromkeys(HOOKED.split(), hook),
+        "statusLine": {"type": "command", "command": status},
+    }
     if reference is not None:
         written["permissions"] = {"allow": [f"Read(/{reference}/**)"]}
     return json.dumps(written, indent=2).encode()

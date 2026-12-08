@@ -15,7 +15,7 @@ from qoqpit.kernel.copy_destinations import (
     CopySnapshot,
 )
 from qoqpit.kernel.file_lines import FileLine, LineBuffer, line_bytes
-from qoqpit.kernel.harness_context import Context, ContextSession
+from qoqpit.kernel.harness_context import Context, ContextSession, ShareOf
 from qoqpit.kernel.harness_logs import HarnessHistory, JsonlReader
 from qoqpit.kernel.harnesses import (
     HARNESSES,
@@ -214,6 +214,7 @@ __all__ = [
     "SecretPlace",
     "SessionEndedError",
     "Setting",
+    "ShareOf",
     "SharedTmux",
     "SourceCheck",
     "SourceLaunch",

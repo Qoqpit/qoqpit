@@ -10,7 +10,11 @@ window Claude Code was given: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in its environme
 `CLAUDE_CODE_DISABLE_1M_CONTEXT` and compacts by itself 33k below it. On `auto`, its default,
 Anthropic picks the window per model and session (on 2.1.339, 400k for a new session of a 1M
 model and 1M for a resumed one) and Claude Code writes it nowhere outside its own screens, so
-the window is not known; neither is it with compaction turned off.
+the window is not known, and such a session shows instead the share Claude Code itself gives
+its status line command (`status.py`), with the tokens it is of: from 2.1.336 on a share of the
+window it compacts by itself in, before that of the model's whole context window. It gives none
+before the first reply nor after `/compact` until the next one, and no window is ever worked out
+from it. With compaction turned off there is neither.
 """
 
 import json
@@ -21,12 +25,18 @@ from typing import Any
 
 import anyio
 
-from qoqpit.plugin_api import Context, Place, PlaceError, Usage
+from qoqpit.plugin_api import Context, Place, PlaceError, ShareOf, Usage
+
+STATUS = "status.json"
+SHARE_OF_COMPACTION = (2, 1, 336)
+"""The first version whose `used_percentage` is of the auto-compact window."""
 
 VARIABLE = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 OFF = ("DISABLE_COMPACT", "DISABLE_AUTO_COMPACT")
 NARROW = "CLAUDE_CODE_DISABLE_1M_CONTEXT"
 AUTO, SMALLEST, NARROWED, WIDEST, BUFFER = 0, 100_000, 200_000, 1_000_000, 33_000
+NEVER = -1
+"""The window of a session that never compacts by itself."""
 SCALE = {"": 1, "k": 1000, "m": WIDEST}
 THOUSANDS = range(100, 1001)
 """A bare number `--autocompact` reads as thousands."""
@@ -113,8 +123,8 @@ def given(argv: list[str]) -> int | None:
 
 
 def window(found: dict[str, Any], model: str) -> int | None:
-    """The auto-compact window Claude Code runs with, from what `READ` found; None on `auto`
-    and with compaction off."""
+    """The auto-compact window Claude Code runs with, from what `READ` found; None on `auto`,
+    NEVER with compaction off."""
     scopes = []
     for text in found.get("settings") or []:
         with suppress(ValueError, TypeError):
@@ -129,7 +139,7 @@ def window(found: dict[str, Any], model: str) -> int | None:
         return environment.get(name, "").strip().lower() not in ("", "0", "false")
 
     if any(map(on, OFF)):
-        return None
+        return NEVER
     chosen = size(environment.get(VARIABLE), thousands=False) if VARIABLE in environment else None
     if chosen is None:
         chosen = given([str(word) for word in found.get("argv") or []])
@@ -141,8 +151,8 @@ def window(found: dict[str, Any], model: str) -> int | None:
 class Measure:
     """What one Claude Code session's transcript and settings say of its context."""
 
-    def __init__(self, place: Place, terminal: str) -> None:
-        self.place, self.terminal = place, terminal
+    def __init__(self, place: Place, terminal: str, folder: str) -> None:
+        self.place, self.terminal, self.status = place, terminal, f"{folder}/{STATUS}"
         self.compacted: tuple[datetime, int | None] | None = None
         self.read: tuple[str, float, int | None] | None = None
 
@@ -164,7 +174,25 @@ class Measure:
         if compacted is not None and (newest is None or (newest.at or EARLIEST) <= compacted[0]):
             used = compacted[1]
         runs = None if newest is None else await self.window(newest.model)
-        return Context(used, runs, None if runs is None else runs - BUFFER)
+        if runs == NEVER:
+            return Context(used, None)
+        share, share_of, tokens = await self.share()
+        if runs is None:
+            shown = tokens if share is not None else used
+            return Context(shown, None, share=share, share_of=share_of)
+        return Context(used, runs, runs - BUFFER, share, share_of)
+
+    async def share(self) -> tuple[float | None, ShareOf | None, int | None]:
+        """The share Claude Code last gave its status line, what it is of, and its tokens."""
+        with suppress(PlaceError, OSError, ValueError, LookupError, AttributeError, TypeError):
+            kept = json.loads(await self.place.read_file(self.status))
+            figures, version = kept["context"], str(kept["version"])
+            share, tokens = figures.get("used_percentage"), count(figures.get("total_input_tokens"))
+            known = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)\b.*", version)
+            if type(share) in (int, float) and share >= 0 and tokens and known:
+                newer = tuple(map(int, known.groups())) >= SHARE_OF_COMPACTION
+                return float(share), "compaction" if newer else "window", tokens
+        return None, None, None
 
     def forget(self) -> None:
         """Read the settings again next time, since the window was changed."""

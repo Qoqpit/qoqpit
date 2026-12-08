@@ -1,6 +1,7 @@
 """How full a Claude Code conversation is, in the stand-in: the tokens of its newest reply,
-the window only once Claude Code was given one, at its start or later, and `/compact` asked
-for through the public API with the sizes its boundary names, or the error it gives instead."""
+the window once Claude Code was given one, at its start or later, and before that only Claude
+Code's own share, and `/compact` asked for through the public API with the sizes its boundary
+names, or the error it gives instead."""
 
 import json
 from typing import Any
@@ -19,7 +20,7 @@ claude_machine = machine
 SONNET = "claude-sonnet-5-5"
 
 
-async def context(kernel: Kernel, id: str, **expected: int) -> dict[str, Any] | None:
+async def context(kernel: Kernel, id: str, **expected: object) -> dict[str, Any] | None:
     """What the session shows, once its figures are those `expected` or ten seconds have
     passed; with none expected, after two seconds."""
     if not expected:
@@ -32,7 +33,7 @@ async def context(kernel: Kernel, id: str, **expected: int) -> dict[str, Any] | 
     return shown
 
 
-async def test_claude_code_shows_its_context_only_with_a_window_and_compacts_when_asked(
+async def test_claude_code_shows_its_window_once_given_one_and_compacts_when_asked(
     claude_machine: Machine,
 ) -> None:
     machine = claude_machine
@@ -51,10 +52,12 @@ async def test_claude_code_shows_its_context_only_with_a_window_and_compacts_whe
         events = (await call(kernel, "kernel.sessions.chat", id=id))["events"]
 
     windows = json.loads(machine.settings.read_text())["modelSettings"]
-    assert on_auto is None
+    assert on_auto is not None
+    assert (on_auto["window"], on_auto["share"], on_auto["shareOf"]) == (None, 0, "compaction")
     assert windows == {SONNET: {"autoCompactWindow": 200_000}}
     assert given is not None
     assert (given["used"], given["window"], given["limit"]) == (60, 200_000, 167_000)
+    assert (given["share"], given["shareOf"]) == (60 * 100 // 200_000, "compaction")
     assert compacted["outcome"] == "applied"
     assert (compacted["state"]["last"]["before"], compacted["state"]["last"]["after"]) == (60, 12)
     assert left is not None
