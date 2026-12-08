@@ -198,6 +198,7 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         ("kernel.sessions.autoName", True),
         ("kernel.messageQueueLimit", 100),
         ("kernel.messageRetentionDays", 7),
+        ("kernel.sessions.idleSleep", 60),
         ("kernel.noteTextSize", 0),
         ("kernel.pdfBrowser", ""),
         ("kernel.theme", "system"),

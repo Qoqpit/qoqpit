@@ -299,6 +299,7 @@ export class SessionGroups {
       items: [
         { label: 'Rename', icon: 'rename', action: () => this.sidebar.naming.open(session) },
         ...(resumable ? [{ label: 'Resume', icon: 'play', action: () => this.sidebar.resumes.resume([session.id]) }] : []),
+        ...(session.plain ? [] : this.sidebar.sleeps.menuItems(session)),
         { label: 'Move to a group', icon: 'group', value: groupOf(this.arranged, session.id)?.name ?? null, items: () => this.groupChoices(session) },
         ...this.moves({ session: session.id }),
         { line: true },

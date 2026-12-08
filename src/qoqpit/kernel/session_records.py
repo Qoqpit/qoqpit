@@ -27,7 +27,9 @@ from qoqpit.kernel.worktrees import Worktree
 SESSIONS_FILE = "sessions.json"
 START_UNCERTAIN = "the result of starting the session is uncertain"
 
-SessionState = Literal["starting", "working", "idle", "waiting", "interrupted", "unknown", "ended"]
+SessionState = Literal[
+    "starting", "working", "idle", "waiting", "interrupted", "unknown", "sleeping", "ended"
+]
 NamedBy = Literal["person", "qoqpit", "conversation"]
 """Who gave a session its name: the person, at the start or by renaming it; Qoqpit, which
 numbered it at the start; or Qoqpit from the conversation's first exchange."""
@@ -37,6 +39,26 @@ Name = Annotated[str, StringConstraints(min_length=1, max_length=200, pattern=r"
 
 def now() -> datetime:
     return datetime.now(UTC)
+
+
+class Sleep(ApiModel):
+    """A session's sleep: asked for and pending until its agent's current work has ended,
+    then sleeping, its agent ended and its conversation kept for a wake, which starts the
+    agent again in it."""
+
+    state: Literal["pending", "sleeping"]
+    by: Literal["person", "idle"]
+    """Who put it to sleep: the person, or the kernel once the session sat idle."""
+    asked: datetime
+    since: datetime | None = None
+    """When it fell asleep; None while pending."""
+    idle: int | None = None
+    """The minutes the session had been idle when the kernel put it to sleep."""
+
+
+def asleep(record: "SessionRecord") -> bool:
+    """Whether the session sleeps: its agent ended for a sleep and has not been woken."""
+    return record.sleep is not None and record.sleep.state == "sleeping"
 
 
 def refused(reason: str, **data: str) -> RpcError:
@@ -149,6 +171,8 @@ class SessionRecord(Record):
     """How full the conversation is, as its harness last said; None where it cannot say."""
     wake: Wake | None = None
     """The wake its agent set (`wakes.py`), for the conversation it names."""
+    sleep: Sleep | None = None
+    """Its sleep, asked for or begun; None while it is awake with none asked for."""
 
 
 def repeated_start(
@@ -252,6 +276,9 @@ class SessionInfo(ApiModel):
     cannot establish both the tokens it holds and the window it runs with."""
     wake: WakeInfo | None = Field(default=None, exclude_if=lambda value: value is None)
     """The wake its agent set for its current conversation (`kernel.wakes`); absent without."""
+    sleep: Sleep | None = Field(default=None, exclude_if=lambda value: value is None)
+    """Its sleep (`kernel.sessions.sleep`), pending until its agent's work has ended, or
+    begun; absent while it is awake with none asked for."""
 
 
 DATED = r"(?:-\d{8}|-\d{4}-\d{2}-\d{2})?"
@@ -283,6 +310,8 @@ def session_info(
     fields = record.model_dump(include=set(SessionInfo.model_fields))
     fields["warning"] = warning(record)
     fields["wake"] = shown(record.wake, record.conversation, ended=record.ended is not None)
+    if asleep(record) and state in ("interrupted", "unknown"):
+        state = "sleeping"
     if state == "starting" and record.start_operation is not None:
         fields["start_pending"] = not record.start_operation.finished
     return SessionInfo(**fields, state=state, since=since, waiting_for=waiting_for, reason=reason)

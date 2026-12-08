@@ -9,6 +9,7 @@ import { ModelField, modelChoices } from './model-field.js';
 import { NameField } from './session-name.js';
 import { StartFields } from './start-fields.js';
 import { Resumes } from './session-resume.js';
+import { Sleeps } from './session-sleep.js';
 import { Wakes } from './session-wake.js';
 import { describe, element, refreshTimes, rowLine, rowTitle, sessionFacts } from './session-row.js';
 import { markPlace } from './shortcut-keys.js';
@@ -70,7 +71,7 @@ export function errorText(error) {
 export class Sidebar {
   // `onChoose` learns of the session to show on every drawing; `onPick` only when the
   // person, or a screen on their behalf, picks one.
-  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), onChoose, onPick = () => {} }) {
+  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), sleeps = new Sleeps({ kernel, describe: errorText }), onChoose, onPick = () => {} }) {
     this.kernel = kernel;
     this.submissions = submissions;
     this.root = root;
@@ -87,6 +88,8 @@ export class Sidebar {
     this.naming = new NameField({ kernel, redraw: () => this.draw(), describe: errorText });
     this.resumes = new Resumes({ kernel, redraw: () => this.draw(), describe: errorText });
     this.wakes = new Wakes({ kernel, redraw: () => this.draw(), describe: errorText });
+    this.sleeps = sleeps;
+    sleeps.onChange(() => this.draw());
     this.container.before(this.resumes.places);
     this.plain = new PlainTerminals({ kernel, sidebar: this, root });
     kernel.on('kernel.sessions.changed', (session) => this.changed(() => this.list.change(session)));
@@ -191,7 +194,7 @@ export class Sidebar {
       main.addEventListener('click', () => this.choose(session.id));
     }
     const name = renaming ? this.naming.input : element('span', 'row-name', shown.name);
-    rowLine(main, shown, name, { ...sessionFacts(shown), marks: this.wakes.marks(session) });
+    rowLine(main, shown, name, { ...sessionFacts(shown), marks: [...this.sleeps.marks(session), ...this.wakes.marks(session)] });
     if (!renaming) markPlace(main, index);
     row.append(main, this.actions(session, shown));
     return row;
@@ -205,7 +208,8 @@ export class Sidebar {
     const resume = this.resumes.button(session, shown.name);
     const rename = iconButton('rename', `Rename ${shown.name}`, () => this.naming.open(session));
     const wake = this.wakes.buttons(session, shown.name);
-    return this.rowActions(session, [...(resume === null ? [] : [resume]), ...wake, rename, action]);
+    const sleep = this.sleeps.buttons(session, shown.name);
+    return this.rowActions(session, [...(resume === null ? [] : [resume]), ...sleep, ...wake, rename, action]);
   }
 
   // A row's actions, and the button that opens its menu in their place on a telephone.

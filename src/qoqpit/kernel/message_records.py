@@ -79,6 +79,9 @@ class Message(Record):
     """How many times it was given to the recipient's harness, one message all the same:
     again only after the harness gave it back untaken, or after a restart cut its giving
     short and the harness did not say it holds it."""
+    held: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    """In the answer to its sender only: why it waits, its recipient put to sleep by the
+    person (`kernel.sessions.sleep`); never kept."""
 
 
 class MessageSend(ApiModel):

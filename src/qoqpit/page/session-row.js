@@ -14,6 +14,7 @@ const STATES = {
   waiting: 'Waiting for you',
   interrupted: 'Interrupted',
   unknown: 'Unknown',
+  sleeping: 'Sleeping',
   ended: 'Ended',
 };
 const WAITING_FOR = { question: 'Waiting for an answer', permission: 'Waiting for permission' };

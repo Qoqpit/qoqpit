@@ -25,6 +25,7 @@
 <link rel="stylesheet" href="sidebar-frame.css">
 <link rel="stylesheet" href="setup-page.css">
 <link rel="stylesheet" href="session-wake.css">
+<link rel="stylesheet" href="session-sleep.css">
 <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -58,11 +59,13 @@
   <header class="bar" data-slot="main-bar">
     <div class="session-heading">
       <div class="session-title">
+        <span class="sleep-zzz" id="session-sleep-mark" role="img" aria-label="Sleeping" hidden>Zzz</span>
         <span class="heading-mark" id="session-mark" role="img" hidden></span>
         <h1 id="title">Choose a session</h1>
         <button type="button" class="session-model" id="session-model" aria-haspopup="dialog" aria-expanded="false" aria-controls="change-panel" hidden></button>
         <button type="button" class="context-ring" id="context-ring" aria-haspopup="dialog" aria-expanded="false" aria-controls="context-panel" hidden></button>
         <button type="button" class="session-wake" id="session-wake" aria-haspopup="menu" aria-expanded="false" hidden></button>
+        <span class="session-sleep" id="session-sleep" hidden></span>
       </div>
       <p class="worktree-details" id="worktree-details" hidden></p>
       <div class="change-panel" id="change-panel" role="dialog" aria-label="Model and effort of this session" hidden></div>

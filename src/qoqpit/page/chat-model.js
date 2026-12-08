@@ -236,11 +236,13 @@ export async function stopSession(kernel, id, errors) {
 
 // Drafts by session, kept in the browser's storage so that they outlast a reload and
 // reach the page's other tabs. A draft storage refuses, when it is off or full, stays in
-// the page's memory for as long as the page, ahead of what storage holds.
+// the page's memory for as long as the page, ahead of what storage holds. Each of
+// `watchers` is told every draft set, with its session.
 export class Drafts {
   constructor(storage) {
     this.storage = storage;
     this.memory = new Map();
+    this.watchers = [];
   }
 
   stored() {
@@ -266,6 +268,7 @@ export class Drafts {
     } catch {
       this.memory.set(session, text);
     }
+    for (const watch of this.watchers) watch(session, text);
   }
 }
 

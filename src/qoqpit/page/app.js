@@ -17,6 +17,7 @@ import { MainArea } from './main-area.js';
 import { MessageHistory } from './message-history.js';
 import { CHANGE_TOPICS, ChangePanel } from './session-changes.js';
 import { NewSessionForm } from './new-session-form.js';
+import { Sleeps } from './session-sleep.js';
 import { NOTE_TOPICS } from './note-model.js';
 import { NoteList } from './note-list.js';
 import { NewNote } from './note-new.js';
@@ -32,7 +33,7 @@ import { SETTINGS_TOPICS, SettingStore } from './settings-store.js';
 import { SetupPage, voiceProblems } from './setup-page.js';
 import { SettingsWindow } from './settings-window.js';
 import { Shortcuts, shortcutPage } from './shortcuts.js';
-import { Sidebar, TOPICS } from './sidebar.js';
+import { Sidebar, TOPICS, errorText } from './sidebar.js';
 import { SidebarFrame } from './sidebar-frame.js';
 import { STATUS_TOPICS, SidebarStatus } from './sidebar-status.js';
 import { TERMINAL_TOPICS } from './terminal.js';
@@ -86,7 +87,10 @@ const terminal = new TerminalTabs({
   copyOnDrag: () => store.get(COPY_SETTING)?.value !== false,
   plain: { opened: (info) => sidebar.plain.opened(info, true), say: (text) => sidebar.plain.say(text), askToEnd: (entry, why) => sidebar.plain.askToEnd(entry, why) },
 });
-const main = new MainArea({ kernel, root: document.body, storage, chat, terminal });
+const sleeps = new Sleeps({ kernel, describe: errorText });
+sleeps.attachChat(chat);
+sleeps.watchDrafts(chat.drafts, device);
+const main = new MainArea({ kernel, root: document.body, storage, chat, terminal, sleeps });
 const files = new FilesPanel({ kernel, root: document.body, storage });
 const changes = new ChangePanel({ kernel, root: document.body });
 const ring = new ContextRing({ kernel, root: document.body });
@@ -128,6 +132,7 @@ const sidebar = new Sidebar({
   submissions,
   root: document.body,
   storage,
+  sleeps,
   onChoose: (chosen) => {
     // A plain terminal is shown alone, with none of a session's agent, notes or screens.
     const session = chosen?.plain ? null : chosen;
@@ -135,6 +140,7 @@ const sidebar = new Sidebar({
     main.show(chosen, sidebar.harnesses ?? [], sidebar.names);
     sidebar.plain.show(chosen, sidebar.places);
     sidebar.resumes.showChat(session);
+    sleeps.showChat(session);
     changes.show(session, sidebar.harnesses ?? []);
     ring.show(session, sidebar.harnesses ?? []);
     notes.show(session);

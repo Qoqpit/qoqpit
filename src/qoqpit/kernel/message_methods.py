@@ -13,11 +13,12 @@ from qoqpit.kernel.message_records import (
     PeerQuery,
 )
 from qoqpit.kernel.messages import Messages
+from qoqpit.kernel.session_sleep import Sleeps
 from qoqpit.kernel.wake_records import WakeOwner, WakeSet, WakeShown
 from qoqpit.kernel.wakes import Wakes
 
 
-def declare(kernel: Namespace, messages: Messages, wakes: Wakes) -> None:
+def declare(kernel: Namespace, messages: Messages, wakes: Wakes, sleeps: Sleeps) -> None:
     kernel.topic(
         "messages.changed",
         Message,
@@ -29,18 +30,21 @@ def declare(kernel: Namespace, messages: Messages, wakes: Wakes) -> None:
         """Send a message from the agent of the session the key names to another session's.
 
         It is kept at once and delivered into the recipient's conversation, with a
-        header naming the sender, once the recipient's agent can take it. Refused for a
-        key the kernel did not give, and for a recipient that is unknown or ended.
+        header naming the sender, once the recipient's agent can take it. A recipient that
+        fell asleep by itself is woken for it; one the person put to sleep holds it until it
+        is woken, which `held` tells the sender. Refused for a key the kernel did not give,
+        and for a recipient that is unknown or ended.
         """
-        return await messages.send(params.key, params.to, params.text, params.id)
+        return sleeps.told(await messages.send(params.key, params.to, params.text, params.id))
 
     @kernel.method("messages.reply", finish_on_disconnect=True)
     async def reply(params: MessageReply) -> Message:
         """Reply to a message, as its recipient: to its sender, linked to it.
 
-        The message is marked read.
+        The message is marked read; a sleeping sender is woken for the reply, or holds it,
+        as for `kernel.messages.send`.
         """
-        return await messages.reply(params.key, params.to, params.text, params.id)
+        return sleeps.told(await messages.reply(params.key, params.to, params.text, params.id))
 
     @kernel.method("messages.read", finish_on_disconnect=True)
     async def read(params: MessageRead) -> Message:

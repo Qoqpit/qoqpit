@@ -26,7 +26,7 @@ from qoqpit.kernel.api.table import (
     RpcError,
 )
 from qoqpit.kernel.appearance import COPY_ON_DRAG, TEXT_SIZE, THEME
-from qoqpit.kernel.change_records import KINDS
+from qoqpit.kernel.change_records import changed
 from qoqpit.kernel.chat_methods import declare as declare_chats
 from qoqpit.kernel.chat_records import Kept
 from qoqpit.kernel.chats import CHAT_CHANGED
@@ -36,7 +36,7 @@ from qoqpit.kernel.data_copy import COPY_CHANGED, DataCopy
 from qoqpit.kernel.data_copy import declare as declare_copies
 from qoqpit.kernel.harness_context import Context, same_size, size_of
 from qoqpit.kernel.harness_marks import mark_address
-from qoqpit.kernel.harnesses import HARNESSES, ChangeKind, Changes
+from qoqpit.kernel.harnesses import HARNESSES, ChangeKind
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.message_methods import declare as declare_messages
 from qoqpit.kernel.messages import Messages
@@ -61,12 +61,14 @@ from qoqpit.kernel.session_defaults import declare as declare_defaults
 from qoqpit.kernel.session_kinds import SessionKinds
 from qoqpit.kernel.session_methods import declare as declare_sessions
 from qoqpit.kernel.session_records import now
+from qoqpit.kernel.session_sleep import Sleeps
 from qoqpit.kernel.session_sources import SessionSources
 from qoqpit.kernel.session_sources import declare as declare_sources
 from qoqpit.kernel.sessions import CHANGED as SESSIONS_CHANGED
 from qoqpit.kernel.sessions import REMOVED as SESSION_REMOVED
 from qoqpit.kernel.sessions import Sessions
 from qoqpit.kernel.settings import Device, Setting, SettingChanged, SettingInfo, Settings
+from qoqpit.kernel.sleep_methods import declare as declare_sleep
 from qoqpit.kernel.status_methods import declare as declare_status
 from qoqpit.kernel.terminals import CHANGED, RESIZED, Terminals
 from qoqpit.kernel.usage import UsageBook
@@ -161,10 +163,6 @@ class CapabilitiesInfo(ApiModel):
     """What a new session can start with besides its model (`kernel.sessions.create`)."""
 
 
-def changed(changes: Changes | None) -> list[ChangeKind]:
-    return [] if changes is None else [kind for kind in KINDS if kind in changes.kinds]
-
-
 class HarnessInfo(ApiModel):
     id: str
     name: str
@@ -232,6 +230,7 @@ class Kernel:
         self.messages = Messages(data, self.sessions, self.events.publish, self.settings, writer)
         self.changes = SessionChanges(self.sessions, self.events.publish, made=self.usage.again)
         self.wakes = Wakes(self.sessions, self.messages, self.events.listen)
+        self.sleeps = Sleeps(self.sessions, self.messages, self.changes, self.events.listen)
         self.sessions.chats.waiting_before = self._waiting_before
         self.events.listen(SESSIONS_CHANGED, self.messages.session_changed)
         self.events.listen(SESSION_REMOVED, self.messages.session_removed)
@@ -245,9 +244,8 @@ class Kernel:
         self._declare()
 
     def _waiting_before(self, id: str, at: datetime, kept: Kept) -> bool:
-        return self.changes.waiting_before(id, at, kept) or self.messages.waiting_before(
-            id, at, kept
-        )
+        changes, messages = self.changes, self.messages
+        return changes.waiting_before(id, at, kept) or messages.waiting_before(id, at, kept)
 
     async def _copy_native(self, snapshot: CopySnapshot) -> CopySnapshot:
         return await self.sources.histories.capture(self.sessions.records.values(), snapshot)
@@ -295,6 +293,7 @@ class Kernel:
             self.messages.running(),
             self.changes.running(),
             self.wakes.running(),
+            self.sleeps.running(),
             self.usage.running(self.sessions),
             self.plugins.jobs.running(),
             anyio.create_task_group() as tasks,
@@ -347,8 +346,9 @@ class Kernel:
         groups = declare_sessions(kernel, self.sessions, self.usage, self.plain_terminals)
         declare_changes(self.table.namespace("kernel"), self.changes)
         declare_usage(kernel, self.sessions, self.usage, self.settings, self.sources)
-        declare_chats(self.table.namespace("kernel"), self.sessions)
-        declare_messages(self.table.namespace("kernel"), self.messages, self.wakes)
+        declare_chats(kernel, self.sessions, self.sleeps)
+        declare_sleep(kernel, self.sleeps)
+        declare_messages(kernel, self.messages, self.wakes, self.sleeps)
         declare_notes(self.table.namespace("kernel"), self.notes)
         declare_sources(self.table.namespace("kernel"), self.sources)
         declare_defaults(self.table.namespace("kernel"), self.sources)

@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import Field
 
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
-from qoqpit.kernel.harnesses import ChangeKind
+from qoqpit.kernel.harnesses import ChangeKind, Changes
 
 KINDS: tuple[ChangeKind, ...] = ("model", "effort", "compact", "compaction")
 WORDS = {"model": "Model", "effort": "Reasoning effort", "compact": "Auto-compact"}
@@ -16,6 +16,11 @@ NOW, COMPACT_NOW = "now", "Compact now"
 MAKING = "The agent is making it now."
 COMPACTING = "The agent is compacting the conversation."
 THOUSAND, MILLION, MINUTE = 1000, 1_000_000, 60
+
+
+def changed(changes: Changes | None) -> list[ChangeKind]:
+    """What a harness's running sessions can change for themselves, in the API's order."""
+    return [] if changes is None else [kind for kind in KINDS if kind in changes.kinds]
 
 
 def effort_label(effort: str) -> str:

@@ -1,6 +1,7 @@
 // The elements shared by the chat's tools, notices and controls.
 
 import { icon } from './icons.js';
+import { REFUSED_PREFIX, refusedParts } from './session-sleep.js';
 import { wakeText } from './session-wake.js';
 
 export function toolDetail(event) {
@@ -97,5 +98,19 @@ export function wakeLine(event, waiting) {
   time.dateTime = event.at;
   line.append(icon('alarm'), element('span', 'chat-wake-label', 'Wake'), element('span', 'chat-wake-text', text), time);
   line.classList.toggle('waiting', waiting);
+  return line;
+}
+
+// A notice of the kernel's in the chat: a quiet line, and why the session cannot sleep
+// (session-sleep.js) with its moon, its lead and its time.
+export function noticeLine(event) {
+  if (!event.id.startsWith(REFUSED_PREFIX)) return element('p', 'chat-notice', event.text);
+  const line = element('p', 'chat-notice chat-sleep-refused');
+  const [lead, rest] = refusedParts(event.text);
+  const text = element('span', 'chat-sleep-refused-text');
+  text.append(element('strong', '', lead), rest);
+  const time = element('time', 'chat-wake-time', clock(event.at));
+  time.dateTime = event.at;
+  line.append(icon('moon'), text, time);
   return line;
 }

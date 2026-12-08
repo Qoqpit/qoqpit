@@ -316,7 +316,7 @@ class Sessions:
             self.reasons[record.id] = (available, now())
             return
         harness, place = available
-        if self.sources.offline(place):
+        if self.sources.offline(place) or session_records.asleep(record):
             self.stopped.add(record.id)
             return
         if record.launch is None:

@@ -23,7 +23,7 @@ import {
   stopSession,
   toolLine,
 } from './chat-model.js';
-import { chatCompose, clock, toolDetail, element, iconButton, messageResult, sendAlert, wakeLine } from './chat-elements.js';
+import { chatCompose, clock, toolDetail, element, iconButton, messageResult, noticeLine, sendAlert, wakeLine } from './chat-elements.js';
 import { answer, colourCode } from './markdown.js';
 import { errorText } from './sidebar.js';
 
@@ -227,7 +227,7 @@ export class ChatView {
       return known.node;
     }
     let node;
-    if (block.kind === 'notice') node = element('p', 'chat-notice', block.events[0].text);
+    if (block.kind === 'notice') node = noticeLine(block.events[0]);
     else if (block.kind === 'message') node = this.message(block.events[0], false);
     else node = block.events.length === 1 ? this.tool(block.events[0]) : this.run(block);
     this.nodes.set(block.key, { events: block.events, node });

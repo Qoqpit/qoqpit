@@ -1,5 +1,5 @@
-// The main area: the bar naming the chosen session with its mark, its model and its wake (session-wake.js), where a click on the
-// name renames it (session-name.js), with the choice of its views, and the room for them. A view names the sections of the workspace it shows: the chat (chat.js),
+// The main area: the bar naming the chosen session with its mark, its model, its wake (session-wake.js) and its sleep (session-sleep.js),
+// where a click on the name renames it (session-name.js), with the choice of its views, and the room for them. A view names the sections of the workspace it shows: the chat (chat.js),
 // the terminal (terminal.js) when the session's harness declares one or a terminal was opened beside it, as tabs (terminal-tabs.js), or both; more come
 // with `addView`. A plain terminal (plain-terminals.js) has its terminal alone: no chat. A sidebar tab's screen (screens.js) is shown in place of the session
 // while its tab is chosen.
@@ -7,6 +7,7 @@
 import { modelLine } from './model-name.js';
 import { markOf, markWords, sessionMark } from './session-mark.js';
 import { NameField } from './session-name.js';
+import { Sleeps } from './session-sleep.js';
 import { Wakes } from './session-wake.js';
 import { hint } from './shortcut-keys.js';
 import { errorText, FROM_CONVERSATION } from './sidebar.js';
@@ -56,7 +57,7 @@ export function viewOf(views, session, available) {
 }
 
 export class MainArea {
-  constructor({ kernel, root, storage, chat, terminal }) {
+  constructor({ kernel, root, storage, chat, terminal, sleeps = new Sleeps({ kernel, describe: errorText }) }) {
     this.title = root.querySelector('#title');
     this.mark = root.querySelector('#session-mark');
     this.naming = new NameField({ kernel, redraw: () => this.draw(), describe: errorText });
@@ -67,6 +68,10 @@ export class MainArea {
     this.model = root.querySelector('#session-model');
     this.wake = root.querySelector('#session-wake');
     this.wakes = new Wakes({ kernel, redraw: () => this.draw(), describe: errorText });
+    this.sleepMark = root.querySelector('#session-sleep-mark');
+    this.sleepControl = root.querySelector('#session-sleep');
+    this.sleeps = sleeps;
+    sleeps.onChange(() => this.draw());
     this.worktree = root.querySelector('#worktree-details');
     this.chatRoom = root.querySelector('#chat');
     this.workspace = root.querySelector('#workspace');
@@ -149,6 +154,8 @@ export class MainArea {
     this.drawMark(tab || this.session === null || this.names === null ? null : markOf(this.session, this.names));
     this.drawModel(tab ? null : modelLine(this.session));
     this.wakes.drawButton(this.wake, tab || this.session?.plain ? null : this.session);
+    this.sleeps.drawMark(this.sleepMark, tab ? null : this.session);
+    this.sleeps.drawControl(this.sleepControl, tab ? null : this.session);
     this.worktree.textContent = tab ? '' : worktreeDetails(this.session);
     this.worktree.hidden = !this.worktree.textContent;
     this.screen.hidden = !tab;

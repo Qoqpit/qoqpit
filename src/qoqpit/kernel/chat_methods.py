@@ -13,10 +13,11 @@ from qoqpit.kernel.chat_records import (
 from qoqpit.kernel.chats import Outgoing
 from qoqpit.kernel.session_methods import SessionId
 from qoqpit.kernel.session_records import SessionInfo
+from qoqpit.kernel.session_sleep import Sleeps
 from qoqpit.kernel.sessions import Sessions
 
 
-def declare(kernel: Namespace, sessions: Sessions) -> None:
+def declare(kernel: Namespace, sessions: Sessions, sleeps: Sleeps) -> None:
     kernel.topic(
         "sessions.chat.changed",
         ChatChanged,
@@ -37,11 +38,12 @@ def declare(kernel: Namespace, sessions: Sessions) -> None:
     async def send(params: NewMessage) -> Sent:
         """Give a session's agent a message from the person.
 
-        It is shown at once, waiting until the agent takes it. Another session's agent
-        sends through `kernel.messages.send`. An instruction, such as to answer briefly,
-        follows the message for the agent only; the conversation shows the message without
-        it.
+        It is shown at once, waiting until the agent takes it. A sleeping session is woken
+        first. Another session's agent sends through `kernel.messages.send`. An instruction,
+        such as to answer briefly, follows the message for the agent only; the conversation
+        shows the message without it.
         """
+        await sleeps.woken(params.id)
         return await sessions.send(
             params.id, Outgoing(params.text, params.instruction, operation_key=params.operation_key)
         )

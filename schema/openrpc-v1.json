@@ -1922,6 +1922,18 @@
             "default": null,
             "title": "Delivered"
           },
+          "held": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Held"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -4301,6 +4313,31 @@
         "title": "Sent",
         "type": "object"
       },
+      "SessionDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "title": "Device",
+            "type": "string"
+          },
+          "draft": {
+            "title": "Draft",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "device",
+          "draft"
+        ],
+        "title": "SessionDraft",
+        "type": "object"
+      },
       "SessionFile": {
         "additionalProperties": false,
         "properties": {
@@ -4639,6 +4676,17 @@
             "title": "Since",
             "type": "string"
           },
+          "sleep": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sleep"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "source": {
             "title": "Source",
             "type": "string"
@@ -4663,6 +4711,7 @@
               "waiting",
               "interrupted",
               "unknown",
+              "sleeping",
               "ended"
             ],
             "title": "State",
@@ -5360,6 +5409,65 @@
           "lines"
         ],
         "title": "SetupList",
+        "type": "object"
+      },
+      "Sleep": {
+        "additionalProperties": false,
+        "description": "A session's sleep: asked for and pending until its agent's current work has ended,\nthen sleeping, its agent ended and its conversation kept for a wake, which starts the\nagent again in it.",
+        "properties": {
+          "asked": {
+            "format": "date-time",
+            "title": "Asked",
+            "type": "string"
+          },
+          "by": {
+            "enum": [
+              "person",
+              "idle"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "idle": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Idle"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Since"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "sleeping"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "by",
+          "asked"
+        ],
+        "title": "Sleep",
         "type": "object"
       },
       "SourceInfo": {
@@ -8894,6 +9002,44 @@
       "summary": "Start a session: launch the harness's agent in the place and open it."
     },
     {
+      "name": "kernel.sessions.draft",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "device",
+          "required": true,
+          "schema": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "title": "Device",
+            "type": "string"
+          }
+        },
+        {
+          "name": "draft",
+          "required": true,
+          "schema": {
+            "title": "Draft",
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "Say whether a device's message box holds an unsent message for a session."
+    },
+    {
       "name": "kernel.sessions.end",
       "paramStructure": "by-name",
       "params": [
@@ -9203,6 +9349,27 @@
       "summary": "Give a session's agent a message from the person."
     },
     {
+      "name": "kernel.sessions.sleep",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionInfo"
+        }
+      },
+      "summary": "Put a session to sleep once its agent's current work has ended."
+    },
+    {
       "name": "kernel.sessions.stop",
       "paramStructure": "by-name",
       "params": [
@@ -9222,6 +9389,27 @@
         }
       },
       "summary": "Stop the current turn of a session's agent; nothing when it is not working."
+    },
+    {
+      "name": "kernel.sessions.wake",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionInfo"
+        }
+      },
+      "summary": "Withdraw a session's pending sleep, or wake a sleeping session."
     },
     {
       "name": "kernel.sessions.withdrawChange",

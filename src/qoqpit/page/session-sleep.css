@@ -1,0 +1,42 @@
+/* A session's sleep (session-sleep.js): Zzz in place of a sleeping session's dot and before its
+   name, the moon of a pending sleep in its row, the header's Sleep and Cancel sleep, the line
+   in place of the message box, and the quiet line of a refusal in the chat, drawn only with the
+   tokens of tokens.css. */
+.dot[data-state="sleeping"] { width: auto; height: auto; border-radius: 0; background: none; box-shadow: none; color: var(--text-muted); }
+.dot[data-state="sleeping"]::before { content: "Zzz"; }
+.dot[data-state="sleeping"]::before, .sleep-zzz { font-size: var(--text-xs); font-weight: 600; line-height: 1; color: var(--text-muted); }
+.row-main > .dot[data-state="sleeping"] { left: 3px; width: 18px; height: 12px; margin-top: -6px; }
+.row-main > .dot[data-state="sleeping"]::before { display: block; font-size: 9px; line-height: 12px; letter-spacing: -.02em; }
+.sleep-zzz { flex: none; align-self: center; }
+.sleep-zzz[hidden] { display: none; }
+.sleep-mark { flex: none; display: inline-flex; align-items: center; color: var(--text-muted); }
+.sleep-mark svg { width: 11px; height: 11px; }
+.row:is(:hover, :focus-within, [aria-current="true"]) .row-main .sleep-mark { display: none; }
+@media (max-width: 600px), (pointer: coarse) { .row:is(:hover, :focus-within, [aria-current="true"]) .row-main .sleep-mark, .row .row-main .sleep-mark { display: inline-flex; } }
+.row-actions button.icon.sleep-button.pending { color: var(--accent); }
+
+/* Taller than the title's line, Sleep and the pending pill take no height of it (negative
+   margins), so the title, its mark and they stay centred on one line. */
+.session-sleep { flex: none; align-self: center; display: inline-flex; align-items: center; gap: var(--space-2); margin-block: calc(-1 * var(--space-3)); }
+.session-sleep[hidden] { display: none; }
+.session-sleep button.icon.sleep-now { width: var(--small-icon-button); height: var(--small-icon-button); min-height: var(--small-icon-button); color: var(--text-muted); }
+.session-sleep button.icon.sleep-now:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.session-sleep svg { width: var(--small-icon); height: var(--small-icon); }
+.session-sleep[data-state="pending"] { padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
+.sleep-pending { display: inline-flex; align-items: center; gap: var(--space-2); }
+.session-sleep button.sleep-cancel { min-height: 0; padding: var(--space-1) var(--space-4); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--text); }
+@media (max-width: 600px) { .session-sleep .sleep-pending-text { display: none; } }
+
+.chat-sleep { display: flex; align-items: center; gap: var(--space-5); margin: var(--space-4) var(--space-6) var(--space-6); padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--surface-raised); }
+.chat-sleep[hidden] { display: none; }
+.chat-sleep .dot { background: var(--state-quiet); }
+.chat-sleep-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.chat-sleep-title { font-size: var(--text-md); }
+.chat-sleep-why { color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.chat-sleep-why.error { color: var(--danger); }
+.chat-foot:has(> .chat-sleep:not([hidden])) > :is(.chat-status, .chat-compose) { display: none; }
+
+.chat-notice.chat-sleep-refused { display: flex; align-items: baseline; justify-content: center; gap: var(--space-3); white-space: normal; }
+.chat-sleep-refused svg { flex: none; align-self: flex-start; width: 12px; height: 12px; margin-top: .2em; }
+.chat-sleep-refused-text { min-width: 0; text-align: start; }
+.chat-sleep-refused-text strong { color: var(--text); font-weight: 600; }

@@ -126,6 +126,8 @@ PAGE_FILES = (
     "session-resume.js",
     "session-wake.js",
     "session-wake.css",
+    "session-sleep.js",
+    "session-sleep.css",
     "model-name.js",
     "session-changes.js",
     "context-ring.js",

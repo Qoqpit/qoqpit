@@ -5,7 +5,8 @@ A record's `was_running` says that its agent ran when the kernel last knew it. I
 once the agent is followed, and cleared when the kernel sees the agent end by itself in a
 running place, or when a resume fails. A session still marked so whose agent is found
 stopped after the kernel or its machine starts again is resumed once, while the setting
-`kernel.sessions.autoResume` is on.
+`kernel.sessions.autoResume` is on. A sleeping session (`session_sleep.py`) is not: only
+its wake starts its agent again.
 """
 
 import logging
@@ -23,7 +24,7 @@ from qoqpit.kernel.harnesses import AgentState, HarnessError
 from qoqpit.kernel.place_lifecycle import machine_state
 from qoqpit.kernel.places import Place, PlaceError
 from qoqpit.kernel.session_placement import worktree_host
-from qoqpit.kernel.session_records import SessionInfo, SessionRecord, refused
+from qoqpit.kernel.session_records import SessionInfo, SessionRecord, asleep, refused
 from qoqpit.kernel.settings import Setting
 
 if TYPE_CHECKING:
@@ -124,8 +125,11 @@ class Resumes:
             raise refused(reason, id=record.id, **data)
 
     def shown(self, record: SessionRecord, info: SessionInfo) -> SessionInfo:
-        """The session as the API shows it, with why it cannot be resumed when interrupted."""
-        if info.state != "interrupted" or (reason := self.refusal(record, info.since)) is None:
+        """The session as the API shows it, with why it cannot be resumed, or woken, when
+        interrupted or sleeping."""
+        if info.state not in ("interrupted", "sleeping"):
+            return info
+        if (reason := self.refusal(record, info.since)) is None:
             return info
         return info.model_copy(update={"resume_refused": reason})
 
@@ -181,10 +185,14 @@ class Resumes:
                 self.checked.pop(record.id, None)
 
     async def opened(self, record: SessionRecord, state: AgentState) -> None:
-        """Note that the session's agent runs, once it is followed."""
+        """Note that the session's agent runs, once it is followed, and that a session that
+        slept is awake."""
+        fields: dict[str, object] = {"sleep": None} if asleep(record) else {}
         if state.activity != "ended" and not record.was_running:
+            fields["was_running"] = True
+        if fields:
             with suppress(RpcError):
-                await self.sessions.update(record.id, was_running=True)
+                await self.sessions.update(record.id, **fields)
 
     async def ended(self, id: str, state: AgentState | None) -> None:
         """The followed agent ended. One already ended when it was opened again stopped
@@ -232,6 +240,7 @@ class Resumes:
         if (
             record.ended is not None
             or not record.was_running
+            or asleep(record)
             or record.id in self.resuming
             or not sessions.sources.settings.value(self.setting)
             or self.blocked(record) is not None

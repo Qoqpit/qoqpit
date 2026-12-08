@@ -223,7 +223,7 @@ def test_the_keyboard_moves_a_focused_row_or_group_and_opens_its_menu(
 
     reviewer.press("Shift+F10")
     expect(labels(page, "Actions for Reviewer")).to_have_text(
-        ["Rename", "Move to a group", "Move up", "Move down", "End…"]
+        ["Rename", "Sleep", "Move to a group", "Move up", "Move down", "End…"]
     )
     page.keyboard.press("Escape")
     expect(page.get_by_role("menu")).to_be_hidden()
@@ -265,7 +265,7 @@ def test_a_rows_menu_moves_the_session_into_a_group_and_out_renames_and_ends_it(
     page = opened.page
     row(page, "Reviewer").click(button="right")
     expect(labels(page, "Actions for Reviewer")).to_have_text(
-        ["Rename", "Move to a group", "Move up", "Move down", "End…"]
+        ["Rename", "Sleep", "Move to a group", "Move up", "Move down", "End…"]
     )
     page.get_by_role("menuitem", name="Move to a group").click()
     expect(labels(page, "Move to a group")).to_have_text(["Back", "New group…"])
