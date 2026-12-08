@@ -1,3 +1,5 @@
+import { PLAIN_CHOICE, PLAIN_LABEL } from './plain-terminals.js';
+
 // Form values for starting a session. A browsed path is already the computer's path.
 // The new session the form asks for. With the model list read, the form names every
 // choice, its "Default" ones being the harness's own; without it, the kernel takes the
@@ -110,13 +112,16 @@ export function fill(select, choices) {
   if (first) select.value = first.value;
 }
 
+// The harnesses, then a plain terminal, which needs none: while the harnesses are read, the
+// field waits for them, and with none it offers the plain terminal alone.
 export function fillHarnesses(select, harnesses, selected = '') {
   const loading = harnesses === undefined;
   const choices = (harnesses ?? []).map((h) => ({ value: h.id, label: h.name }));
-  fill(select, choices.length ? choices : [
-    { value: '', label: loading ? 'Loading harnesses…' : 'No harnesses available' },
+  fill(select, loading ? [{ value: '', label: 'Loading harnesses…' }] : [
+    ...(choices.length ? choices : [{ value: '', label: 'No harnesses available', disabled: true }]),
+    { value: PLAIN_CHOICE, label: PLAIN_LABEL },
   ]);
-  if (choices.some((choice) => choice.value === selected)) select.value = selected;
+  if (choices.some((choice) => choice.value === selected) || (!loading && selected === PLAIN_CHOICE)) select.value = selected;
   if (loading) select.setAttribute('aria-busy', 'true');
   else select.removeAttribute('aria-busy');
 }

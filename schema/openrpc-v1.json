@@ -2028,6 +2028,64 @@
         "title": "NewMessage",
         "type": "object"
       },
+      "NewPlainTerminal": {
+        "additionalProperties": false,
+        "properties": {
+          "beside": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Beside"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folder"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^[^\\n]*\\S[^\\n]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Place"
+          }
+        },
+        "title": "NewPlainTerminal",
+        "type": "object"
+      },
       "NewSession": {
         "additionalProperties": false,
         "properties": {
@@ -3026,6 +3084,125 @@
           "machine"
         ],
         "title": "PlacePhase",
+        "type": "object"
+      },
+      "PlainTerminalId": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "PlainTerminalId",
+        "type": "object"
+      },
+      "PlainTerminalInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "beside": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beside"
+          },
+          "created": {
+            "format": "date-time",
+            "title": "Created",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          },
+          "terminal": {
+            "title": "Terminal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "place",
+          "folder",
+          "beside",
+          "terminal",
+          "created"
+        ],
+        "title": "PlainTerminalInfo",
+        "type": "object"
+      },
+      "PlainTerminalList": {
+        "additionalProperties": false,
+        "properties": {
+          "terminals": {
+            "items": {
+              "$ref": "#/components/schemas/PlainTerminalInfo"
+            },
+            "title": "Terminals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "terminals"
+        ],
+        "title": "PlainTerminalList",
+        "type": "object"
+      },
+      "PlainTerminalName": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\n]*\\S[^\\n]*$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "PlainTerminalName",
+        "type": "object"
+      },
+      "PlainTerminalRemoved": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "PlainTerminalRemoved",
         "type": "object"
       },
       "PluginId": {
@@ -6307,6 +6484,172 @@
       "summary": "Request that a machine stop, keeping its sessions for explicit resumption."
     },
     {
+      "name": "kernel.plainTerminals.end",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "End its shell and what runs in it, and remove the plain terminal."
+    },
+    {
+      "name": "kernel.plainTerminals.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PlainTerminalList"
+        }
+      },
+      "summary": "Every plain terminal, the oldest first."
+    },
+    {
+      "name": "kernel.plainTerminals.open",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PlainTerminalInfo"
+        }
+      },
+      "summary": "Make sure its shell runs before watching it: a shell that is gone, as after its place started again, or that has ended, is started again, empty, in its folder."
+    },
+    {
+      "name": "kernel.plainTerminals.rename",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\n]*\\S[^\\n]*$",
+            "title": "Name",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PlainTerminalInfo"
+        }
+      },
+      "summary": "Rename a plain terminal."
+    },
+    {
+      "name": "kernel.plainTerminals.start",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "place",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Place"
+          }
+        },
+        {
+          "name": "folder",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folder"
+          }
+        },
+        {
+          "name": "name",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^[^\\n]*\\S[^\\n]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          }
+        },
+        {
+          "name": "beside",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Beside"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PlainTerminalInfo"
+        }
+      },
+      "summary": "Start a plain terminal: the place's login shell in the folder, with no agent."
+    },
+    {
       "name": "kernel.plugins.disable",
       "paramStructure": "by-name",
       "params": [
@@ -8007,6 +8350,20 @@
           "$ref": "#/components/schemas/PlacePhase"
         },
         "summary": "A machine appeared or changed phase."
+      },
+      {
+        "name": "kernel.plainTerminals.changed",
+        "payload": {
+          "$ref": "#/components/schemas/PlainTerminalInfo"
+        },
+        "summary": "A plain terminal was started or renamed."
+      },
+      {
+        "name": "kernel.plainTerminals.removed",
+        "payload": {
+          "$ref": "#/components/schemas/PlainTerminalRemoved"
+        },
+        "summary": "A plain terminal was ended."
       },
       {
         "name": "kernel.plugins.changed",

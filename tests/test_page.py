@@ -139,6 +139,7 @@ PAGE_FILES = (
     "copy-settings.js",
     "icons.js",
     "session-mark.js",
+    "plain-terminals.js",
     "icon.svg",
     "terminal.js",
     "vendor/xterm/xterm.css",

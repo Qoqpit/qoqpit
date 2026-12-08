@@ -89,7 +89,7 @@ export class Screens {
     this.main.addView({
       id: viewId(screen),
       label: screen.title,
-      available: (session) => session !== null,
+      available: (session) => session !== null && !session.plain,
       sections: [section],
       shown: () => {
         const { element } = this.frameOf(screen);

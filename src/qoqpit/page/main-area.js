@@ -1,7 +1,7 @@
 // The main area: the bar naming the chosen session with its mark and its model, where a click on the name
 // renames it (session-name.js), with the choice of its views, and the room for them. A view names the sections of the workspace it shows: the chat (chat.js),
 // the terminal (terminal.js) when the session's harness declares one, or both; more come
-// with `addView`. A sidebar tab's screen (screens.js) is shown in place of the session
+// with `addView`. A plain terminal (plain-terminals.js) has its terminal alone: no chat. A sidebar tab's screen (screens.js) is shown in place of the session
 // while its tab is chosen.
 
 import { modelLine } from './model-name.js';
@@ -79,9 +79,9 @@ export class MainArea {
     this.current = null;
     this.room = root.querySelector('#terminal');
     this.views = [
-      { id: 'chat', label: 'Chat', available: () => true, sections: [this.chatRoom] },
+      { id: 'chat', label: 'Chat', available: (session) => !session?.plain, sections: [this.chatRoom] },
       { id: 'terminal', label: 'Terminal', available: hasTerminal, sections: [this.room] },
-      { id: 'both', label: 'Both', available: hasTerminal, sections: [this.chatRoom, this.room] },
+      { id: 'both', label: 'Both', available: (session, harnesses) => !session?.plain && hasTerminal(session, harnesses), sections: [this.chatRoom, this.room] },
     ];
   }
 
@@ -146,7 +146,7 @@ export class MainArea {
     const terminal = hasTerminal(this.session, this.harnesses) ? this.session : null;
     const capabilities = this.harnesses.find((harness) => harness.id === this.session?.harness)?.capabilities;
     this.terminal.show(terminal, !tab && view.sections.includes(this.room));
-    this.chat.show(this.session, !tab && view.sections.includes(this.chatRoom), capabilities);
+    this.chat.show(this.session?.plain ? null : this.session, !tab && view.sections.includes(this.chatRoom), capabilities);
     const current = tab ? null : view;
     if (current !== this.current) current?.shown?.();
     this.current = current;

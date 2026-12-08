@@ -97,7 +97,7 @@ const host = new ScreenHost({
   },
 });
 const screens = new Screens({ kernel, host, main, root: document.body, storage });
-const sessions = { get: (id) => sidebar.list.get(id), all: () => sidebar.list.ordered(), names: () => sidebar.names };
+const sessions = { get: (id) => sidebar.list.get(id), all: () => sidebar.list.ordered().filter((each) => !each.plain), names: () => sidebar.names };
 const openBeside = (holder, id) => { sidebar.choose(holder); notes.open(id); };
 const list = new NoteList({ kernel, root: document.body, storage, notes, sessions, main, openBeside, closeScreens: () => screens.open(null) });
 const sidebar = new Sidebar({
@@ -105,8 +105,11 @@ const sidebar = new Sidebar({
   submissions,
   root: document.body,
   storage,
-  onChoose: (session) => {
-    main.show(session, sidebar.harnesses ?? [], sidebar.names);
+  onChoose: (chosen) => {
+    // A plain terminal is shown alone, with none of a session's agent, notes or screens.
+    const session = chosen?.plain ? null : chosen;
+    main.show(chosen, sidebar.harnesses ?? [], sidebar.names);
+    sidebar.plain.show(chosen, sidebar.places);
     sidebar.resumes.showChat(session);
     changes.show(session, sidebar.harnesses ?? []);
     ring.show(session, sidebar.harnesses ?? []);

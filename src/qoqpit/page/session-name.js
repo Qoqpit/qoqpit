@@ -1,6 +1,7 @@
 // Renaming a session in place, in its row or in the header: its name becomes a field,
 // Enter keeps the new name, Escape leaves the old one, and an empty name is refused. The
-// kernel tells every open page the new name through `kernel.sessions.changed`.
+// kernel tells every open page the new name through `kernel.sessions.changed`, or for a
+// plain terminal (plain-terminals.js) `kernel.plainTerminals.changed`.
 
 export const NAME_LIMIT = 200;
 export const EMPTY_NAME = 'A session needs a name';
@@ -36,6 +37,7 @@ export class NameField {
   open(session, value = session.name, reason = null) {
     this.id = session.id;
     this.name = session.name;
+    this.method = session.plain ? 'kernel.plainTerminals.rename' : 'kernel.sessions.rename';
     this.input.value = value;
     this.input.setAttribute('aria-label', `New name for ${session.name}`);
     this.refuse(reason);
@@ -80,11 +82,12 @@ export class NameField {
       this.refuse(wanted.refused);
       return;
     }
-    const session = { id: this.id, name: this.name };
+    const { method } = this;
+    const session = { id: this.id, name: this.name, plain: method === 'kernel.plainTerminals.rename' };
     this.close();
     if (!keep || !wanted.name) return;
     try {
-      await this.kernel.call('kernel.sessions.rename', { id: session.id, name: wanted.name });
+      await this.kernel.call(method, { id: session.id, name: wanted.name });
     } catch (error) {
       if (this.id === null) this.open(session, value, this.describe(error));
     }

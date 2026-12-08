@@ -1,7 +1,8 @@
 // A session's mark: the icon of its kind of agent, or the plain one, with its harness's own
 // mark on the corner and a frame when it runs in PRoot. A kind names its icon from the set
 // here; a harness's mark comes from its plugin, else it is the letters of the harness's
-// name. The functions above `sessionMark` hold its logic and know nothing of the page.
+// name. A plain terminal (plain-terminals.js) has a mark of its own, with no harness. The
+// functions above `sessionMark` hold its logic and know nothing of the page.
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -24,6 +25,10 @@ export const KIND_ICONS = {
 export const PLAIN = 'plain';
 const PLAIN_PATHS = ['M4 6l5 5-5 5', 'M11 16h5'];
 export const PROOT = 'Runs in PRoot with separate user settings';
+// A plain terminal, which runs a shell and no agent: a terminal window.
+export const TERMINAL = 'terminal';
+export const TERMINAL_WORDS = 'Plain terminal, no agent';
+const TERMINAL_PATHS = ['M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M7 9l3 3-3 3', 'M13 15h4'];
 
 // The letters a harness without a mark of its own is marked with: the first letter of
 // each of the first two words of its name.
@@ -37,6 +42,7 @@ export function markLetters(name) {
 // has `harnesses` (id to name), and may have `marks` (harness id to the address of its
 // plugin's mark, or null) and `kinds` (id to { name, icon }).
 export function markOf(session, names) {
+  if (session.plain) return { kind: TERMINAL_WORDS, icon: TERMINAL, harness: null, drawing: null, letters: '', proot: false };
   const kind = session.kind ? names.kinds?.get(session.kind) ?? null : null;
   const harness = names.harnesses.get(session.harness) ?? session.harness;
   return {
@@ -87,7 +93,9 @@ export function sessionMark(mark) {
   node.dataset.icon = mark.icon;
   node.classList.toggle('proot', mark.proot);
   node.title = markWords(mark).join('\n');
-  node.append(drawing(mark.icon === PLAIN ? PLAIN_PATHS : KIND_ICONS[mark.icon]));
+  const paths = { [PLAIN]: PLAIN_PATHS, [TERMINAL]: TERMINAL_PATHS }[mark.icon] ?? KIND_ICONS[mark.icon];
+  node.append(drawing(paths));
+  if (mark.harness === null) return node;
   const corner = document.createElement('span');
   corner.className = 'harness-mark';
   if (mark.drawing === null) {

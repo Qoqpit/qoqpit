@@ -17,6 +17,7 @@ MAX_BYTES = MAX_COPY_FILE_BYTES
 _FILES = {
     "settings.json",
     "sessions.json",
+    "plain-terminals.json",
     "messages.json",
     DELETED,
     FORMAT_FILE,

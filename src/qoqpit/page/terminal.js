@@ -15,9 +15,10 @@ const ENDED_STATES = new Set(['ended', 'interrupted']);
 const SCROLLBACK = 5000;
 
 // Whether the session has a terminal to show: its harness declares one and the kernel
-// named the session's terminal.
+// named the session's terminal. A plain terminal (plain-terminals.js) is one.
 export function hasTerminal(session, harnesses) {
   if (session === null || session.terminal === null) return false;
+  if (session.plain) return true;
   return harnesses.find((harness) => harness.id === session.harness)?.capabilities.terminal === true;
 }
 
@@ -138,8 +139,10 @@ export function clipboardKey(event, mac, selected) {
 
 // What the view says over its terminal, or null while it shows the terminal as it is.
 // `phase` is where its watch is: watching, live, partial (the screen was too large to be
-// sent, and output follows), reconnecting, ended, unreachable or failed.
-export function noticeOf(phase, detail, sessionEnded) {
+// sent, and output follows), reconnecting, ended, unreachable or failed. A plain
+// terminal's shell that ended can be started again (`restartable`).
+export function noticeOf(phase, detail, sessionEnded, restartable = false) {
+  if (restartable && phase === 'ended') return { text: 'The shell has ended.', retry: true, action: 'Start again' };
   if (sessionEnded || phase === 'ended') return { text: 'This terminal has ended.', retry: false };
   if (phase === 'reconnecting') return { text: 'Reconnecting…', retry: false };
   if (phase === 'partial') {
@@ -169,6 +172,7 @@ export class TerminalView {
     this.root = root;
     this.mac = mac;
     this.ref = null;
+    this.plain = null;
     this.visible = false;
     this.sessionEnded = false;
     this.phase = 'watching';
@@ -213,6 +217,7 @@ export class TerminalView {
       this.phase = 'watching';
     }
     this.sessionEnded = session !== null && ENDED_STATES.has(session.state);
+    this.plain = session?.plain ? session.id : null;
     const appeared = shown && (moved || !this.visible);
     this.visible = shown;
     if (appeared) {
@@ -254,10 +259,14 @@ export class TerminalView {
     );
   }
 
+  // Watch the terminal shown; a plain terminal's shell that is gone or has ended is started
+  // again first, empty in its folder.
   async watch() {
     if (!this.visible) return;
-    const { ref, generation } = this;
+    const { ref, generation, plain } = this;
     try {
+      if (plain !== null) await this.kernel.call('kernel.plainTerminals.open', { id: plain });
+      if (generation !== this.generation) return;
       await this.kernel.call('kernel.terminals.watch', ref);
     } catch (error) {
       if (generation === this.generation) this.setPhase(...phaseOfError(error));
@@ -351,14 +360,14 @@ export class TerminalView {
   }
 
   drawNotice() {
-    const notice = this.visible ? noticeOf(this.phase, this.detail, this.sessionEnded) : null;
+    const notice = this.visible ? noticeOf(this.phase, this.detail, this.sessionEnded, this.plain !== null) : null;
     this.notice.hidden = notice === null;
     this.root.classList.toggle('ended', this.ended());
     if (this.term !== null) this.term.options.disableStdin = this.ended();
     if (notice === null) return;
     const parts = [element('span', 'terminal-notice-text', notice.text)];
     if (notice.retry) {
-      const retry = element('button', 'terminal-retry', 'Try again');
+      const retry = element('button', 'terminal-retry', notice.action ?? 'Try again');
       retry.type = 'button';
       retry.addEventListener('click', () => {
         this.setPhase('watching');

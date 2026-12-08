@@ -48,6 +48,8 @@ from qoqpit.kernel.place_lifecycle import ManagedPlace
 from qoqpit.kernel.place_methods import PHASE_CHANGED, phase_changed, phase_of
 from qoqpit.kernel.place_methods import declare as declare_places
 from qoqpit.kernel.places import PlaceState
+from qoqpit.kernel.plain_terminal_methods import declare as declare_plain_terminals
+from qoqpit.kernel.plain_terminals import PlainTerminals
 from qoqpit.kernel.plugin_cleanup import close_callbacks
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
 from qoqpit.kernel.prices import PriceSource
@@ -206,7 +208,8 @@ class Kernel:
             writer=self.data_writer,
             measured=self._measured,
         )
-        kinds = SessionKinds(data, self.agent_kinds, self.data_writer)
+        writer = self.data_writer
+        kinds = SessionKinds(data, self.agent_kinds, writer)
         self.terminals = Terminals(
             self.contributions,
             lambda change: self.events.publish(CHANGED, change),
@@ -223,18 +226,15 @@ class Kernel:
             self.data_writer,
         )
         self.copies.capture_native = self._copy_native
-        self.messages = Messages(
-            data, self.sessions, self.events.publish, self.settings, self.data_writer
-        )
+        self.plain_terminals = PlainTerminals(data, self.sessions, self.events.publish, writer)
+        self.messages = Messages(data, self.sessions, self.events.publish, self.settings, writer)
         self.changes = SessionChanges(self.sessions, self.events.publish, made=self.usage.again)
         self.sessions.chats.waiting_before = self._waiting_before
         self.events.listen(SESSIONS_CHANGED, self.messages.session_changed)
         self.events.listen(SESSION_REMOVED, self.messages.session_removed)
         self.events.listen(CHAT_CHANGED, self.messages.chat_changed)
         self.messages.commands[NOTE_COMMAND] = "note_command.py"
-        self.notes = Notes(
-            data, self.sessions, self.messages, self.events.publish, self.data_writer
-        )
+        self.notes = Notes(data, self.sessions, self.messages, self.events.publish, writer)
         kinds.prepare_commands = self.notes.prepare_commands
         folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])
         self.plugins = Plugins(self, folders)
@@ -284,6 +284,7 @@ class Kernel:
         await self.usage.load()
         await self.messages.load()
         await self.notes.load()
+        await self.plain_terminals.load()
         async with (
             self._plugin_lifetime(),
             self.copies.running(),
@@ -340,15 +341,15 @@ class Kernel:
         self.terminals.declare(self.table.namespace("kernel"))
         declare_sessions(self.table.namespace("kernel"), self.sessions, self.usage)
         declare_changes(self.table.namespace("kernel"), self.changes)
-        declare_usage(
-            self.table.namespace("kernel"), self.sessions, self.usage, self.settings, self.sources
-        )
+        kernel = self.table.namespace("kernel")
+        declare_usage(kernel, self.sessions, self.usage, self.settings, self.sources)
         declare_chats(self.table.namespace("kernel"), self.sessions)
         declare_messages(self.table.namespace("kernel"), self.messages)
         declare_notes(self.table.namespace("kernel"), self.notes)
         declare_sources(self.table.namespace("kernel"), self.sources)
         declare_defaults(self.table.namespace("kernel"), self.sources)
-        declare_screens(self.table.namespace("kernel"), self.contributions)
+        declare_screens(kernel, self.contributions)
+        declare_plain_terminals(kernel, self.plain_terminals)
 
     def _declare_own(self) -> None:
         kernel, rpc = self.table.namespace("kernel"), self.table.namespace("rpc")

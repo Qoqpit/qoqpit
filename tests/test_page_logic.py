@@ -245,6 +245,7 @@ def test_the_sidebar_keeps_events_that_come_while_the_names_are_still_read(page:
         "kernel.sessions.list",
         "kernel.harnesses.list",
         "kernel.terminals.list",
+        "kernel.plainTerminals.list",
         "kernel.agentKinds.list",
     ]
     assert result["listed"] == ["s0:Idle:fake:here", "s2:Idle:fake:here"]
@@ -268,6 +269,7 @@ def test_a_reading_cut_off_by_the_connection_is_made_again_on_the_next_one(page:
         answer('kernel.sessions.list', { sessions: [session('s1', 1, 'working')] });
         answer('kernel.harnesses.list', { harnesses: [{ id: 'fake', name: 'Fake' }] });
         answer('kernel.terminals.list', { terminals: [], places: [{ id: 'here', name: 'Here' }] });
+        answer('kernel.plainTerminals.list', { terminals: [] });
         answer('kernel.agentKinds.list', { agentKinds: [] });
         await settle();
         const shown = rows();
@@ -285,6 +287,7 @@ def test_a_reading_cut_off_by_the_connection_is_made_again_on_the_next_one(page:
         "kernel.sessions.list",
         "kernel.harnesses.list",
         "kernel.terminals.list",
+        "kernel.plainTerminals.list",
         "kernel.agentKinds.list",
     ]
     assert result["shown"] == ["s1:Working:Fake:Here"]

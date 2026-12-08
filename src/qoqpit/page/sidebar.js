@@ -12,11 +12,12 @@ import { StartFields } from './start-fields.js';
 import { Resumes } from './session-resume.js';
 import { markFacts, markOf, sessionMark } from './session-mark.js';
 import { markPlace } from './shortcut-keys.js';
+import { isPlainChoice, PLAIN_TOPICS, PlainTerminals } from './plain-terminals.js';
 import { applyPlaceWorkspace, fill, fillHarnesses, newSession, placeChoices, SessionPreparation, showWorkspaceTrust, workspaceTrustFor } from './session-preparation.js';
 
 export { modelChoices, newSession, placeChoices };
 
-export const TOPICS = ['kernel.sessions.changed', 'kernel.sessions.removed', 'kernel.agentKinds.changed'];
+export const TOPICS = ['kernel.sessions.changed', 'kernel.sessions.removed', 'kernel.agentKinds.changed', ...PLAIN_TOPICS];
 const CHOSEN = 'qoqpit.session';
 const START = 'kernel.sessions.create';
 
@@ -31,16 +32,19 @@ const STATES = {
 };
 const WAITING_FOR = { question: 'Waiting for an answer', permission: 'Waiting for permission' };
 
-// The sessions as the kernel last told them. A reading of the whole list replaces them the
-// moment it arrives: it comes over the same connection as the events, after every event
-// published before it was read, so an event that arrives later is newer and applies on top.
+// The sessions as the kernel last told them, and the plain terminals (plain-terminals.js)
+// among them. A reading of the whole list replaces the sessions, or with `plain` the plain
+// terminals, the moment it arrives: it comes over the same connection as the events, after
+// every event published before it was read, so an event that arrives later is newer and
+// applies on top.
 export class SessionList {
   constructor() {
     this.sessions = new Map();
   }
 
-  replace(sessions) {
-    this.sessions = new Map(sessions.map((session) => [session.id, session]));
+  replace(sessions, plain = false) {
+    const others = [...this.sessions.values()].filter((each) => Boolean(each.plain) !== plain);
+    this.sessions = new Map([...others, ...sessions].map((session) => [session.id, session]));
   }
 
   change(session) {
@@ -128,6 +132,7 @@ export class Sidebar {
     this.naming = new NameField({ kernel, redraw: () => this.draw(), describe: errorText });
     this.resumes = new Resumes({ kernel, redraw: () => this.draw(), describe: errorText });
     this.container.before(this.resumes.places);
+    this.plain = new PlainTerminals({ kernel, sidebar: this, root });
     kernel.on('kernel.sessions.changed', (session) => this.changed(() => this.list.change(session)));
     kernel.on('kernel.sessions.removed', ({ id }) => this.changed(() => this.list.remove(id)));
     kernel.on('kernel.agentKinds.changed', (list) => this.changed(() => this.keepKinds(list)));
@@ -156,6 +161,7 @@ export class Sidebar {
         this.refreshOpenHarnesses();
       }),
       this.loadPlaces(),
+      this.plain.load(),
       this.kernel.call('kernel.agentKinds.list').then((list) => this.changed(() => this.keepKinds(list))),
     ];
     try {
@@ -211,6 +217,7 @@ export class Sidebar {
   }
 
   row(session, isCurrent, index) {
+    if (session.plain) return this.plain.row(session, isCurrent, index);
     const shown = describe(session, this.names);
     const row = element('div', 'row');
     row.dataset.id = session.id;
@@ -298,6 +305,7 @@ export class Sidebar {
   }
 
   async createSession(dialog, form) {
+    if (isPlainChoice(form) && !this.submissions.pending(START)) return this.plain.create(dialog, form);
     const pending = this.submissions.pending(START);
     const { harness, place } = form.elements;
     if (this.creating || this.submissions.active(START) ||
@@ -416,6 +424,7 @@ export class Sidebar {
     const { harness, place } = form.elements;
     harness.disabled = pending || !harness.value;
     showWorkspaceTrust(form, pending ? submission.trustWorkspace : workspaceTrustFor(this.harnesses, harness.value));
+    this.plain.drawForm(form);
     this.folders.draw();
     const button = form.querySelector('[type="submit"]');
     button.textContent = pending ? 'Retry start' : 'Start';
@@ -426,7 +435,7 @@ export class Sidebar {
 
   loadModels(form) {
     this.drawCreating(form);
-    return this.models.load();
+    return isPlainChoice(form) ? null : this.models.load();
   }
 
   setUpEnding() {
@@ -435,14 +444,15 @@ export class Sidebar {
     form.querySelector('.cancel').addEventListener('click', () => dialog.close());
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const id = this.ending;
-      await this.submit(dialog, form, () => this.kernel.call('kernel.sessions.end', { id }), () => {});
+      const { method, id } = this.ending;
+      // A plain terminal's end answers nothing; the dialog closes once either has ended.
+      await this.submit(dialog, form, () => this.kernel.call(method, { id }).then(() => id), () => {});
     });
   }
 
   askToEnd(session) {
     const dialog = document.getElementById('end-dialog');
-    this.ending = session.id;
+    this.ending = { method: 'kernel.sessions.end', id: session.id };
     dialog.querySelector('#end-title').textContent = `End ${session.name}?`;
     dialog.querySelector('.note-text').textContent =
       'Its agent is stopped. The session stays in the list, ended, until it is removed.';
