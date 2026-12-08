@@ -8,16 +8,19 @@ from typing import Any
 import anyio
 import pytest
 
+from qoqpit.kernel.api.table import RpcError
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import Running
 from qoqpit.kernel.places import PLACES
 from qoqpit.kernel.question_methods import ANSWERED, CHANGED
+from qoqpit.kernel.questions import AnsweringSession
+from qoqpit.plugin_api import moves
 from qoqpit.testing.fake_harness import FakeHarness
 from qoqpit.testing.places import FakePlace
 from tests.chats import chat, send
-from tests.claude_code import claude_screen
+from tests.claude_code import claude_screen, recorded
 from tests.sessions import IN_A_TERMINAL, create, refusal, running
-from tests.test_claude_code_questions import ClaudeQuestions
+from tests.test_claude_code_questions import SCREENS, ClaudeQuestions
 
 pytestmark = pytest.mark.anyio
 Shows = Callable[[dict[str, Any] | None], bool]
@@ -169,3 +172,45 @@ async def test_quick_answers_are_on_until_the_person_turns_them_off() -> None:
         off = await kernel.call("kernel.settings.get", {"key": "kernel.quickAnswers"})
 
     assert (setting["value"], off["value"]) == (True, False)
+
+
+async def test_an_answer_that_could_not_reach_the_terminal_may_be_pressed_again(
+    asking: tuple[Kernel, str, ClaudeQuestions], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kernel, id, driver = asking
+    await driver.ask("permission")
+    question = (await shown(kernel, id))["question"]
+    session = kernel.sessions.live[id].session
+    assert isinstance(session, AnsweringSession)
+    reach = session.answer
+
+    async def unreachable(*_answer: object) -> str:
+        monkeypatch.setattr(session, "answer", reach)
+        raise OSError("the terminal could not be reached")
+
+    monkeypatch.setattr(session, "answer", unreachable)
+    answer = {"id": id, "question": question["id"], "choice": 3}
+    with pytest.raises(RpcError, match="Internal"):
+        await kernel.call("kernel.sessions.answer", answer)
+    assert driver.typed() == b""
+
+    assert await kernel.call("kernel.sessions.answer", answer) == {"answer": "No"}
+    assert driver.typed() == b"4"
+
+
+async def test_no_words_go_into_a_question_that_took_the_shown_ones_place(
+    asking: tuple[Kernel, str, ClaudeQuestions],
+) -> None:
+    kernel, id, driver = asking
+    await driver.ask("question")
+    question = (await shown(kernel, id))["question"]
+    first, other = driver.shown, recorded(SCREENS["permission"])
+    driver.terminal.capture = lambda _keys: other if driver.typed() else first
+
+    answer = {"id": id, "question": question["id"], "text": "Use the other file"}
+    failure = await refusal(kernel, "kernel.sessions.answer", answer)
+
+    assert failure.data["reason"] == CHANGED
+    assert driver.typed() == moves(0, 2)
+    now = await shown(kernel, id, lambda asked: asked is not None and asked["id"] != question["id"])
+    assert now["question"]["title"] == "Bash command"

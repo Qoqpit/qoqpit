@@ -73,12 +73,14 @@ class Answers:
             self.mine.add(params.question)
             try:
                 words = await live.session.answer(params.question, params.choice, params.text)
-            except QuestionChangedError as error:
+            except BaseException as error:
+                # Not answered: another press reads the screen again before any key.
                 self.mine.discard(params.question)
-                raise refused(CHANGED, id=params.id) from error
-            except ValueError as error:
-                self.mine.discard(params.question)
-                raise refused(str(error), id=params.id) from error
+                if isinstance(error, QuestionChangedError):
+                    raise refused(CHANGED, id=params.id) from error
+                if isinstance(error, ValueError):
+                    raise refused(str(error), id=params.id) from error
+                raise
         await self.sessions.chats.notice(
             params.id,
             f"Answered from the chat with “{words}”. {subject(shown)}",
