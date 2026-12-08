@@ -229,7 +229,7 @@ class Kernel:
         self.plain_terminals = PlainTerminals(data, self.sessions, self.events.publish, writer)
         self.messages = Messages(data, self.sessions, self.events.publish, self.settings, writer)
         self.changes = SessionChanges(self.sessions, self.events.publish, made=self.usage.again)
-        self.sessions.chats.waiting_before = self._waiting_before
+        self.sessions.chats.holds.append(self._waiting_before)
         self.events.listen(SESSIONS_CHANGED, self.messages.session_changed)
         self.events.listen(SESSION_REMOVED, self.messages.session_removed)
         self.events.listen(CHAT_CHANGED, self.messages.chat_changed)
