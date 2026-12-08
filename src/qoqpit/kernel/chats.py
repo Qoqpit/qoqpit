@@ -41,7 +41,6 @@ from qoqpit.kernel.chat_state import Chat, observed_position
 from qoqpit.kernel.chat_store import CHAT_CHANGED, Change, ChatStore
 from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.harnesses import (
-    INPUT_RECOVERY,
     ConversationEvent,
     HarnessError,
     HarnessSession,
@@ -51,7 +50,12 @@ from qoqpit.kernel.harnesses import (
     TerminalInputSession,
     WaitingInputSession,
 )
-from qoqpit.kernel.input_confirmation import FileBoundary, InputPhaseError, WaitingInput
+from qoqpit.kernel.input_confirmation import (
+    INPUT_RECOVERY,
+    FileBoundary,
+    InputPhaseError,
+    WaitingInput,
+)
 from qoqpit.kernel.places import InputUncertainError, Place, PlaceError
 from qoqpit.kernel.session_records import now, refused
 
@@ -69,6 +73,8 @@ class Chats:
     store: ChatStore = field(init=False)
     ready: anyio.Event = field(default_factory=anyio.Event)
     waiting_before: Callable[[str, datetime, Kept], bool] | None = None
+    asking: Callable[[str], bool] | None = None
+    """Whether the session's agent waits on a question; messages wait for its answer."""
 
     def __post_init__(self) -> None:
         self.store = ChatStore(self.data, self.publish, self.writer)
@@ -375,6 +381,8 @@ class Chats:
                     await ready.wait()
 
     def _turn(self, id: str, chat: Chat, waiting: ChatEvent) -> bool:
+        if self.asking is not None and self.asking(id):
+            return False
         return self.waiting_before is None or not self.waiting_before(id, waiting.at, chat.kept)
 
     async def remove_waiting(self, id: str, event: str) -> WaitingRemoved:

@@ -56,6 +56,7 @@ const chat = new ChatView({
   storage,
   nameOf: (id) => sidebar.list.get(id)?.name ?? null,
   voice,
+  settings: store,
 });
 const terminal = new TerminalView({ kernel, root: document.getElementById('terminal') });
 const main = new MainArea({ kernel, root: document.body, storage, chat, terminal });
