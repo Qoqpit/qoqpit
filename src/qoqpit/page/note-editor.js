@@ -13,7 +13,9 @@
 // A save names the version the edit began from. When the note moved on meanwhile, the
 // editor says who wrote the newer version and lets the person keep theirs as the newest or
 // drop it and read the other. An edit left open, by another note or session, is kept as a
-// draft and given back when the person edits the note again.
+// draft and given back when the person edits the note again. Each opening of the editor is
+// an edit of its own: the answer to a save acts only on the edit it was made from, so that
+// a late answer never closes or marks the note the person edits now.
 
 import { icon } from './icons.js';
 import {
@@ -47,6 +49,24 @@ function button(text, className, action) {
   control.type = 'button';
   control.addEventListener('click', action);
   return control;
+}
+
+// A save of note `id` from `base` was kept as `version` after the person left its edit:
+// the draft they left holds what was saved, and goes when it holds nothing more, or is
+// based on the saved version when they changed more after saving; an edit open again from
+// that draft is based on the saved version too.
+function settleDraft(id, base, content, version) {
+  const draft = drafts.get(id);
+  if (draft === undefined || draft.base !== base) return;
+  const same = draft.content === content;
+  if (same) drafts.delete(id);
+  else drafts.set(id, { ...draft, base: version });
+  if (active?.from !== draft || active.base !== base) return;
+  active.base = version;
+  if (same) {
+    active.restored = false;
+    active.hint.hidden = true;
+  }
 }
 
 function appearance() {
@@ -88,7 +108,8 @@ export class NoteEditor {
   constructor({ kernel, room, frame, nameOf, ended }) {
     Object.assign(this, { kernel, room, frame, nameOf, ended });
     this.note = null;
-    this.saving = false;
+    this.edit = null;
+    this.saving = null;
     this.build();
     this.buildDiscard();
     document.addEventListener('qoqpit:appearance', () => this.restyle());
@@ -210,9 +231,13 @@ export class NoteEditor {
     active = this;
     const draft = drafts.get(note.id);
     this.note = note;
+    this.edit = {};
+    this.saving = null;
+    this.busy(false);
     this.base = draft?.base ?? note.version;
     this.whole = isWhole(note.content);
     this.restored = draft !== undefined;
+    this.from = draft ?? null;
     this.baseline = null;
     this.newest = null;
     this.bar.setAttribute('aria-label', `Edit ${note.title}`);
@@ -339,29 +364,45 @@ export class NoteEditor {
     this.act('unlink');
   }
 
-  // Save the edit as the person's version, based on `base`.
+  // Save the edit as the person's version, based on `base`. The answer comes back to this
+  // edit only: when the person has gone to another note, or opened this one again, the edit
+  // they left is their draft, which a save it held is taken out of.
   async save(base = this.base) {
     const doc = this.doc();
-    if (this.saving || !doc?.body) return;
+    const edit = this.edit;
+    if (this.saving === edit || !doc?.body) return;
     if (!this.changed()) {
       this.close('cancelled');
       return;
     }
     const { id } = this.note;
+    this.saving = edit;
     this.busy(true);
     try {
       const content = editedContent(doc, this.whole);
-      await this.kernel.call('kernel.notes.write', { id, content, base, person: true });
-      drafts.delete(id);
-      this.close('saved');
+      const written = await this.kernel.call('kernel.notes.write', { id, content, base, person: true });
+      if (this.edit !== edit) {
+        settleDraft(id, base, content, written.version);
+      } else if (editedContent(doc, this.whole) === content) {
+        drafts.delete(id);
+        this.close('saved');
+      } else {
+        // The person wrote on while it was saved: the editor stays, on the saved version.
+        drafts.delete(id);
+        Object.assign(this, { base: written.version, baseline: content, restored: false, from: null });
+        this.hint.hidden = true;
+      }
     } catch (error) {
-      if (this.note?.id === id) await this.refused(error);
+      if (this.edit === edit) await this.refused(error, edit);
     } finally {
-      this.busy(false);
+      if (this.saving === edit) {
+        this.saving = null;
+        this.busy(false);
+      }
     }
   }
 
-  async refused(error) {
+  async refused(error, edit) {
     if (movedTo(error) === null) {
       this.showError(Array.isArray(error.data) ? error.data.map(({ msg }) => msg).join(' ') : error.reason ?? errorText(error));
       return;
@@ -371,10 +412,10 @@ export class NoteEditor {
     try {
       note = await this.kernel.call('kernel.notes.get', { id });
     } catch (failure) {
-      this.showError(errorText(failure));
+      if (this.edit === edit) this.showError(errorText(failure));
       return;
     }
-    if (this.note?.id !== id) return;
+    if (this.edit !== edit) return;
     this.base = this.newest = note.version;
     this.conflictText.textContent = conflictText(note, writerName(note, this.nameOf));
     this.dropButton.textContent = `Drop mine and read version ${note.version}`;
@@ -382,7 +423,6 @@ export class NoteEditor {
   }
 
   busy(on) {
-    this.saving = on;
     this.saveButton.disabled = on;
     for (const control of this.conflict.querySelectorAll('button')) control.disabled = on;
     if (on) {
@@ -420,6 +460,7 @@ export class NoteEditor {
   close(outcome) {
     if (this.note === null) return;
     this.note = null;
+    this.edit = null;
     this.range = null;
     if (this.discard.open) this.discard.close();
     this.editFrame.onload = null;

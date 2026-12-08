@@ -1,11 +1,22 @@
 """The person's note editor in a browser against a kernel with the fake harness: Edit in the
 note's bar, never a click in the note, the toolbar, the save key and Esc, a save after the
-note moved on, the editor on the note's own page, New note in a session's notes, and
-nothing the note's frame forbids saved from the editor."""
+note moved on, a late answer to a save never closing the note edited since, the editor on
+the note's own page, New note in a session's notes, and nothing the note's frame forbids
+saved from the editor."""
 
+import json
 import time
+from dataclasses import dataclass
 
-from playwright.sync_api import Browser, FrameLocator, Locator, Page, Route, expect
+from playwright.sync_api import (
+    Browser,
+    FrameLocator,
+    Locator,
+    Page,
+    Route,
+    WebSocketRoute,
+    expect,
+)
 
 from qoqpit.testing.places import FakePlace
 from tests.messages import key
@@ -185,6 +196,129 @@ def test_a_save_after_the_note_moved_on_keeps_the_persons_or_reads_the_other(
     expect(page.locator(".note-editor")).to_have_count(0)
     expect(shown(page).locator("p", has_text="Write a test.")).to_be_visible()
     assert kernel.call("kernel.notes.get", {"id": note_id})["version"] == 4
+
+
+@dataclass
+class HeldSave:
+    """The wire between the page and the kernel, holding the answer to the person's next
+    save until `release`."""
+
+    held: tuple[WebSocketRoute, str | bytes] | None = None
+    holding: bool = True
+
+    def route(self, socket: WebSocketRoute) -> None:
+        kernel = socket.connect_to_server()
+        waited: set[object] = set()
+
+        def request(message: str | bytes) -> None:
+            call = json.loads(message)
+            if self.holding and call.get("method") == "kernel.notes.write":
+                waited.add(call["id"])
+                self.holding = False
+            kernel.send(message)
+
+        def reply(message: str | bytes) -> None:
+            if json.loads(message).get("id") in waited:
+                self.held = (socket, message)
+            else:
+                socket.send(message)
+
+        socket.on_message(request)
+        kernel.on_message(reply)
+
+    def wait(self, page: Page) -> None:
+        """Wait until the answer to the save is held."""
+        deadline = time.monotonic() + 5
+        while self.held is None:
+            assert time.monotonic() < deadline, "the save was not sent"
+            page.wait_for_timeout(20)
+
+    def release(self) -> None:
+        assert self.held is not None
+        socket, message = self.held
+        socket.send(message)
+
+
+def type_at_end(page: Page, body: Locator, text: str) -> None:
+    body.locator("h1").click()
+    page.keyboard.press("End")
+    page.keyboard.type(text)
+
+
+def two_notes_on_a_held_wire(browser: Browser, kernel: Served) -> tuple[Opened, HeldSave, Locator]:
+    """The page on a wire that holds the next save, with Planner's Login plan open and its
+    Release checks beside it; the notes' bar."""
+    wire = HeldSave()
+    context = browser.new_context()
+    context.route_web_socket("**/api/v1/ws", wire.route)
+    opened = Opened(context, kernel.address)
+    open_plan(opened.page, kernel)
+    checks = {"title": "Release checks", "content": "<h1>Checks</h1><p>Run the tests.</p>"}
+    kernel.call("kernel.notes.create", {**checks, "session": session(kernel, "Planner")})
+    tabs = opened.page.get_by_role("navigation", name="Notes")
+    expect(tabs.get_by_role("button", name="Release checks")).to_be_visible()
+    return opened, wire, tabs
+
+
+def test_a_late_answer_to_a_save_leaves_the_note_edited_since_open(
+    browser: Browser, kernel: Served
+) -> None:
+    opened, wire, tabs = two_notes_on_a_held_wire(browser, kernel)
+    page = opened.page
+    type_at_end(page, edit(page), " saved")
+    page.keyboard.press("Control+s")
+    wire.wait(page)
+    tabs.get_by_role("button", name="Release checks").click()
+    expect(shown(page).locator("h1")).to_have_text("Checks")
+    other = edit(page)
+    type_at_end(page, other, " mine")
+    wire.release()
+
+    page.wait_for_timeout(300)
+    expect(page.locator("#note .note-editor")).to_have_count(1)
+    expect(other.locator("h1")).to_have_text("Checks mine")
+    assert kernel.call("kernel.notes.get", {"id": "login-plan"})["version"] == 2
+    page.keyboard.press("Control+s")
+    expect(page.locator(".note-editor")).to_have_count(0)
+    expect(shown(page).locator("h1")).to_have_text("Checks mine")
+    checks = kernel.call("kernel.notes.get", {"id": "release-checks"})
+    assert (checks["version"], checks["person"]) == (2, True)
+
+    tabs.get_by_role("button", name="Login plan").click()
+    expect(shown(page).locator("h1")).to_have_text("Plan saved")
+    edit(page)
+    expect(page.locator("#note .note-edit-hint")).to_be_hidden()
+    page.keyboard.press("Escape")
+    expect(page.locator(".note-editor")).to_have_count(0)
+    opened.close()
+
+
+def test_a_late_answer_to_a_save_bases_the_same_note_opened_again_on_the_saved_version(
+    browser: Browser, kernel: Served
+) -> None:
+    opened, wire, tabs = two_notes_on_a_held_wire(browser, kernel)
+    page = opened.page
+    type_at_end(page, edit(page), " again")
+    page.keyboard.press("Control+s")
+    wire.wait(page)
+    tabs.get_by_role("button", name="Release checks").click()
+    tabs.get_by_role("button", name="Login plan").click()
+    body = edit(page)
+    expect(page.locator("#note .note-edit-hint")).to_have_text("Your unsaved changes are back.")
+    expect(body.locator("h1")).to_have_text("Plan again")
+    wire.release()
+
+    expect(page.locator("#note .note-edit-hint")).to_be_hidden()
+    expect(page.locator(".note-about")).to_contain_text("Version 2 · written by you")
+    expect(page.locator("#note .note-editor")).to_have_count(1)
+    type_at_end(page, body, " more")
+    page.keyboard.press("Control+s")
+    expect(page.locator(".note-editor")).to_have_count(0)
+    expect(page.locator(".note-conflict")).to_have_count(0)
+    kept = kernel.call("kernel.notes.get", {"id": "login-plan"})
+    assert (kept["version"], kept["person"]) == (3, True)
+    assert "<h1>Plan again more</h1>" in kept["content"]
+    opened.close()
 
 
 def test_the_note_is_edited_on_its_own_page_too_and_an_edit_left_open_is_given_back(

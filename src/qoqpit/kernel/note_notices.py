@@ -3,9 +3,11 @@ starts it for them.
 
 The notice goes into the session's conversation as the kernel's words, through the same
 waiting queue as the person's messages, so that an agent at work takes it once it is
-idle. A session is told only while its agent runs, and only once while an earlier notice
-about the same note is being given or still waits for it; a session not told learns of
-the change from the refusal of a write based on an older version.
+idle. A session whose agent does not run now, but which may run again, has the notice
+kept in that queue, which its agent takes once resumed; an ended session is told
+nothing. A session is told only once while an earlier notice about the same note is being
+given or still waits for it; a session not told learns of the change from the refusal of
+a write based on an older version.
 """
 
 import logging
@@ -37,10 +39,12 @@ class NoteNotices:
     """The sessions and notes whose notice is being given now."""
 
     async def tell(self, note: Note, text: str, holders: list[str]) -> None:
-        """Tell each of `holders` whose agent runs, in the background, unless a notice
+        """Tell each of `holders` that is not ended, in the background, unless a notice
         about the note is being given to it or still waits for it."""
         for holder in holders:
-            if holder not in self.sessions.live or (holder, note.id) in self._giving:
+            record = self.sessions.records.get(holder)
+            gone = record is None or record.ended is not None or holder in self.sessions.ending
+            if gone or (holder, note.id) in self._giving:
                 continue
             chat = await self.sessions.chats.open(holder)
             if any(about(row.id, note) for row in chat.kept.waiting):
@@ -50,7 +54,10 @@ class NoteNotices:
 
     async def _give(self, holder: str, note: Note, text: str) -> None:
         try:
-            await self.sessions.send(holder, Outgoing(text), KERNEL, event_of(note))
+            if holder in self.sessions.live:
+                await self.sessions.send(holder, Outgoing(text), KERNEL, event_of(note))
+            else:
+                await self.sessions.chats.retain(holder, text, KERNEL, event_of(note))
         except Exception:
             told = f"version {note.version} of {note.id}"
             log.exception("session %s was not told of %s", holder, told)

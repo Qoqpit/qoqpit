@@ -1,7 +1,8 @@
 """The person's notes through the public API: a version the person writes, named as the
 person's, refused when the note moved on and refusing an agent's write based on an older
-one; the sessions that hold the note told once that the person changed it; and a note the
-person starts for a session, whose agent is told it exists."""
+one; the sessions that hold the note told once that the person changed it, an interrupted
+one once it is resumed; and a note the person starts for a session, whose agent is told it
+exists."""
 
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,7 @@ import pytest
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.notes import edited
-from qoqpit.testing.fake_harness import FakeHarness, Takes
+from qoqpit.testing.fake_harness import Ends, FakeHarness, Takes
 from qoqpit.testing.places import FakePlace
 from tests.messages import answering, key, place
 from tests.sessions import create, refusal, running
@@ -114,6 +115,37 @@ async def test_a_holder_at_work_is_told_once_of_saves_it_has_not_taken_yet(
         chat = await kernel.call("kernel.sessions.chat", {"id": planner})
         waiting = [e["id"] for e in chat["waiting"] if e["text"].startswith(TOLD)]
         assert waiting == ["note-plan.2"]
+
+
+async def test_an_interrupted_holder_keeps_one_notice_its_resumed_agent_takes_once(
+    tmp_path: Path, harness: FakeHarness, local: FakePlace
+) -> None:
+    async with running(tmp_path, harness, local) as kernel:
+        planner = (await create(kernel, place="local", name="Planner"))["id"]
+        ended = (await create(kernel, place="local", name="Ended"))["id"]
+        await notes(kernel, "create", key=key(local, planner), title="Plan", content=PLAN)
+        await notes(kernel, "attach", id="plan", session=ended)
+        await kernel.call("kernel.sessions.end", {"id": ended})
+        harness.session(planner).play(Ends())
+        await anyio.wait_all_tasks_blocked()
+        info = await kernel.call("kernel.sessions.get", {"id": planner})
+        assert info["state"] == "interrupted"
+
+        await notes(kernel, "write", id="plan", content="<p>1</p>", base=1, person=True)
+        await notes(kernel, "write", id="plan", content="<p>2</p>", base=2, person=True)
+        await anyio.wait_all_tasks_blocked()
+
+        chat = await kernel.call("kernel.sessions.chat", {"id": planner})
+        waiting = [(e["id"], e["sender"]["kind"]) for e in chat["waiting"]]
+        assert waiting == [("note-plan.2", "kernel")]
+        assert (await kernel.call("kernel.sessions.chat", {"id": ended}))["waiting"] == []
+
+        await kernel.call("kernel.sessions.resume", {"id": planner})
+        notice = edited(await kernel.notes.read("plan", 2))
+        assert await given(harness, planner, 1) == [notice]
+        await anyio.sleep(0.2)
+        assert told(harness, planner) == [notice]
+        assert told(harness, ended) == []
 
 
 async def test_the_person_and_an_agent_are_each_refused_a_write_based_on_an_older_version(

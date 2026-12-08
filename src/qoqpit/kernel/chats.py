@@ -340,6 +340,17 @@ class Chats:
         visible = next((row for row in chat.kept.waiting if row.id == waiting.id), waiting)
         return Sent(delivery=delivery, event=visible)
 
+    async def retain(self, id: str, text: str, sender: Sender, event: str) -> None:
+        """Keep `text` waiting for a session whose agent does not run now, as its queue is
+        kept: an agent in a terminal takes it once it runs again, and an end drops it."""
+        chat = await self.open(id)
+        waiting = ChatEvent(
+            id=event, kind="message", at=now(), sender=sender, text=text, waiting=True
+        )
+        async with chat.dispatch:
+            await self.store.enqueue(id, chat, waiting, Outgoing(text), managed=True)
+        chat.wake_input()
+
     def _pending(self, id: str, chat: Chat, waiting: ChatEvent) -> WaitingInput:
         if (pending := chat.inputs.get(waiting.id)) is None:
             kept, text = chat.kept, chat.kept.given(waiting)
