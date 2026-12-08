@@ -206,6 +206,7 @@ async def test_replay_reconciles_a_rejected_command_and_preserves_a_held_message
         id = session["id"]
         await send(first, id, f"Quote {notice}")
         await wait_for_chat(first, id, 2, messages_only=True)
+        await state(first, id, "idle")
         [transcript] = (machine.home / ".claude" / "projects").rglob("*.jsonl")
         historical = append_warning(transcript, notice)
         sent = await send(first, id, command)

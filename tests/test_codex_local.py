@@ -279,6 +279,7 @@ async def test_a_session_is_created_messaged_stopped_resumed_and_ended_through_t
             ("person", "Hello"),
             ("agent", "Echo: Hello"),
         ]
+        await state(kernel, id, "idle")
         await call(kernel, "kernel.sessions.send", id=id, text="work on the report")
         await state(kernel, id, "working")
         await call(kernel, "kernel.sessions.stop", id=id)
@@ -374,6 +375,7 @@ async def test_the_person_can_remove_one_of_two_identical_queued_messages(
         id = session["id"]
         await call(kernel, "kernel.sessions.send", id=id, text="Warm up")
         await chat(kernel, id, 2, messages_only=True)
+        await state(kernel, id, "idle")
         place = kernel.contributions.of(PLACES)["local"].implementation
         async with place.attach(session["terminal"]) as terminal:
             await terminal.send(b"\x10")
