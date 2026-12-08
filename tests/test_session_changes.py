@@ -12,7 +12,8 @@ from qoqpit.kernel.api.events import Connection
 from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import Capabilities, ChangeOutcome, Usage
-from qoqpit.kernel.session_records import now
+from qoqpit.kernel.session_records import SessionRecord, now
+from qoqpit.kernel.sessions import Sessions
 from qoqpit.testing.fake_harness import CHANGING, FakeHarness, Finishes, Says, Takes
 from tests.sessions import create, newest_reply, received, refusal
 from tests.test_model_sources import running
@@ -188,6 +189,55 @@ async def test_a_waiting_change_can_be_withdrawn_and_is_never_made() -> None:
     assert withdrawn["waiting"] == []
     assert session.changed == []
     assert shown["model"] is None
+
+
+async def test_a_made_change_is_kept_in_the_session_before_it_stops_waiting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entered, release = anyio.Event(), anyio.Event()
+    update = Sessions.update
+
+    async def held(sessions: Sessions, id: str, **fields: Any) -> SessionRecord:
+        if "asked_effort" in fields:
+            entered.set()
+            await release.wait()
+        return await update(sessions, id, **fields)
+
+    monkeypatch.setattr(Sessions, "update", held)
+    harness = changing()
+    async with running(None, harness) as kernel:
+        id = (await create(kernel))["id"]
+        await kernel.call("kernel.sessions.send", {"id": id, "text": "Hi"})
+        await newest_reply(kernel, id, ("fake-small", "low"))
+        answers: list[dict[str, Any]] = []
+
+        async def asked() -> None:
+            answers.append(await change(kernel, id, "effort", "high"))
+
+        async with anyio.create_task_group() as group:
+            group.start_soon(asked)
+            with anyio.fail_after(5):
+                await entered.wait()
+            meanwhile = await kernel.call("kernel.sessions.changes", {"id": id})
+            shown = await kernel.call("kernel.sessions.get", {"id": id})
+            withdrawing = await refusal(
+                kernel, "kernel.sessions.withdrawChange", {"id": id, "kind": "effort"}
+            )
+            release.set()
+        options = await until_done(kernel, id)
+        kept = await kernel.call("kernel.sessions.get", {"id": id})
+
+    assert [w["label"] for w in meanwhile["waiting"]] == ["High"]
+    assert meanwhile["making"]["label"] == "High"
+    assert meanwhile["last"] is None
+    assert shown["effort"] == "low"
+    assert (withdrawing.code, withdrawing.data["reason"]) == (
+        REFUSED,
+        "The change is being made in the agent now.",
+    )
+    assert answers[0]["outcome"] == "applied"
+    assert (options["last"]["kind"], options["last"]["outcome"]) == ("effort", "applied")
+    assert kept["effort"] == "high"
 
 
 async def test_a_busy_harness_keeps_the_change_waiting_and_a_refusal_is_shown() -> None:

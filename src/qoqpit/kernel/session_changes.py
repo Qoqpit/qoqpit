@@ -367,9 +367,18 @@ class SessionChanges:
     async def done(
         self, id: str, pending: Pending, outcome: ChangeOutcome, *, notice: bool = True
     ) -> None:
+        result = "failed" if outcome.result == "busy" else outcome.result
+        if result == "applied":
+            # Why: the session keeps the new value before the change stops waiting, so no
+            # reader finds it made with the value from before; until then it is being made
+            # and cannot be withdrawn.
+            self.applying[id] = pending
+            try:
+                await self.keep(id, pending, outcome)
+            finally:
+                self.applying.pop(id, None)
         if self.waiting.get(id, {}).get(pending.kind) is pending:
             del self.waiting[id][pending.kind]
-        result = "failed" if outcome.result == "busy" else outcome.result
         self.last[id] = ChangeDone(
             kind=pending.kind,
             value=pending.value,
@@ -381,7 +390,6 @@ class SessionChanges:
             after=outcome.after,
         )
         if result == "applied":
-            await self.keep(id, pending, outcome)
             self.made(id)
         if notice:
             took = None if pending.began is None else self.last[id].at - pending.began
