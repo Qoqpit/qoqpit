@@ -24,7 +24,7 @@ from qoqpit.kernel.chat_records import (
 )
 from qoqpit.kernel.chat_state import Chat
 from qoqpit.kernel.data import DataWriter, KeptFiles
-from qoqpit.kernel.harnesses import HarnessError
+from qoqpit.kernel.harnesses import HarnessError, HarnessSession
 from qoqpit.kernel.input_confirmation import LocalResult, WaitingInput
 from qoqpit.kernel.message_records import CHAT_EVENT, attempt_of
 from qoqpit.kernel.operation_keys import fingerprint
@@ -98,16 +98,21 @@ class ChatStore:
         )
         await self.enqueue(id, chat, waiting, Outgoing(text), managed=True)
 
-    async def release_held(self, id: str, chat: Chat) -> list[ChatEvent]:
-        """The rows held for the agent's next run, no longer held, so that the turn each
-        is given in takes it."""
+    async def give_held(self, id: str, chat: Chat, session: HarnessSession) -> None:
+        """Give an agent the kernel does not type to the rows held for its next run, each
+        no longer held, so that the turn it is given in takes it; one it refuses is gone."""
         async with chat.lock:
             kept = chat.kept
             held = [row for row in kept.waiting if kept.input_phase.get(row.id) == "held"]
             if held:
                 phase = {k: v for k, v in kept.input_phase.items() if v != "held"}
                 await self.keep(id, chat, kept.model_copy(update={"input_phase": phase}))
-        return held
+        for waiting in held:
+            try:
+                await session.send(chat.kept.given(waiting))
+            except HarnessError:
+                async with chat.lock:
+                    await self.drop(id, chat, {waiting.id})
 
     async def restore(self, id: str, chat: Chat, *, stopped: bool = False) -> None:
         if chat.readonly:

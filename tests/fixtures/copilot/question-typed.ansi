@@ -1,0 +1,24 @@
+ [1m[97m[44m[Current][0m  Sessions  [2m Issues [0m [2m Pull requests [0m  Gists
+
+                                                                               ┃
+ ❯ Before doing anything, use your ask_user tool to ask me one question: 10:51 ┃
+   Create an empty file probe.txt in this folder? with the two choices         ┃
+   Yes and No. Do not run anything until I answer. If I answer No, just        ┃
+   reply OK.                                                                   [37m┃
+[39m                                                                               [37m┃
+[39m ○ [1mAsking user [0mCreate an empty file probe.txt in this folder?              17s [37m┃
+[39m                                                                               [37m┃
+[39m────────────────────────────────────────────────────────────────────────────────
+ [1mCopilot needs information.[0m
+ Create an empty file probe.txt in this folder?
+
+ [1mChoice:[0m
+   Yes
+   No
+ [1m[36m❯ Other (type your answer below)[0m
+
+ [1m↑/↓[0m select · [1menter[0m accept · [1mctrl+d[0m decline · [1mesc[0m cancel
+────────────────────────────────────────────────────────────────────────────────
+[2m────────────────────────────────────────────────────────────────────────────────
+[0m❯ Use the other file
+[2m────────────────────────────────────────────────────────────────────────────────

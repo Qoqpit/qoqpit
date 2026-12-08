@@ -7,6 +7,7 @@ from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID, uuid5
 
 from qoqpit.plugin_api import (
     Attachment,
@@ -285,3 +286,20 @@ def tool_results(
             yield ConversationEvent(
                 f"{uuid}:{index}", "tool-result", at, text, call=call, error=error
             )
+
+
+def enqueued(
+    entry: dict[str, Any], position: InputPosition | None, namespace: UUID
+) -> ConversationEvent | None:
+    """A prompt Claude Code took while it worked, as its queue records it."""
+    if (entry.get("type"), entry.get("operation")) != ("queue-operation", "enqueue"):
+        return None
+    content = entry.get("content")
+    if not isinstance(content, str) or position is None or entry.get("isSidechain"):
+        return None
+    text = prompt_text([content])
+    if not text:
+        return None
+    id = str(uuid5(namespace, f"enqueue:{position.path}:{position.offset}"))
+    at = moment(entry.get("timestamp"))
+    return ConversationEvent(id, "input-accepted", at, text, position=position)
