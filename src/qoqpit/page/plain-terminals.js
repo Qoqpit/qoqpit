@@ -9,6 +9,7 @@ import { icon } from './icons.js';
 import { markOf } from './session-mark.js';
 import { rowLine } from './session-row.js';
 import { markPlace } from './shortcut-keys.js';
+import { showToast } from './toast.js';
 
 export const PLAIN_TOPICS = ['kernel.plainTerminals.changed', 'kernel.plainTerminals.removed'];
 // The form's choice of a plain terminal among the harnesses: no harness's id has a colon.
@@ -16,7 +17,6 @@ export const PLAIN_CHOICE = ':plain-terminal';
 export const PLAIN_LABEL = 'Plain terminal';
 const START = 'kernel.plainTerminals.start';
 const END = 'kernel.plainTerminals.end';
-const MESSAGE_TIME = 5000;
 
 // A plain terminal as the sidebar's list keeps it, beside the sessions.
 export function entryOf(info) {
@@ -59,7 +59,6 @@ export class PlainTerminals {
   constructor({ kernel, sidebar, root }) {
     this.kernel = kernel;
     this.sidebar = sidebar;
-    this.toast = root.querySelector('#toast');
     this.beside = root.querySelector('#open-terminal');
     this.beside.append(icon('terminal'));
     this.beside.addEventListener('click', () => this.openBeside());
@@ -103,9 +102,9 @@ export class PlainTerminals {
   askToEnd(entry, why = null) {
     const dialog = document.getElementById('end-dialog');
     this.sidebar.ending = { method: END, id: entry.id };
-    dialog.querySelector('#end-title').textContent = `End ${entry.name}?`;
+    dialog.querySelector('#end-title').textContent = `End “${entry.name}”?`;
     const text = 'Its shell and whatever runs in it stop, and it leaves the list. Files are kept.';
-    dialog.querySelector('.note-text').textContent = why === null ? text : `${why} ${text}`;
+    dialog.querySelector('.lead').textContent = why === null ? text : `${why} ${text}`;
     this.endButton.textContent = 'End terminal';
     dialog.querySelector('form > .error').hidden = true;
     dialog.showModal();
@@ -164,10 +163,7 @@ export class PlainTerminals {
   }
 
   say(text) {
-    this.toast.textContent = text;
-    this.toast.hidden = false;
-    clearTimeout(this.hideToast);
-    this.hideToast = setTimeout(() => { this.toast.hidden = true; }, MESSAGE_TIME);
+    showToast(text);
   }
 }
 

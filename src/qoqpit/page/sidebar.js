@@ -242,8 +242,8 @@ export class Sidebar {
     const defaults = () => this.sessionDefaults ?? Promise.resolve(null);
     this.models = new ModelField(this.kernel, form, () => this.harnesses, defaults);
     this.start = new StartFields(form, { harnesses: () => this.harnesses, model: () => this.models.chosen(), defaults });
-    for (const name of ['harness', 'place', 'runInProot']) {
-      form.elements[name].addEventListener('change', () => this.loadModels(form));
+    for (const field of [form.querySelector('.agent-cards'), form.elements.place, form.elements.runInProot]) {
+      field.addEventListener('change', () => this.loadModels(form));
     }
     const readWorkspace = () => {
       clearTimeout(this.workspaceTimer);
@@ -310,7 +310,7 @@ export class Sidebar {
     this.preparation.reset();
     this.sessionDefaults = this.kernel.call('kernel.sessionDefaults.list').catch(() => null);
     this.start.reset();
-    fillHarnesses(form.elements.harness, this.harnesses);
+    fillHarnesses(form.querySelector('.agent-cards'), this.harnesses);
     fill(select, placeChoices(this.places ?? []));
     applyPlaceWorkspace(this.places, form);
     const pending = this.submissions.pending(START);
@@ -337,7 +337,7 @@ export class Sidebar {
     if (!this.createDialog.open) return;
     const form = this.createDialog.querySelector('form');
     const selected = form.elements.harness.value;
-    fillHarnesses(form.elements.harness, this.harnesses, selected);
+    fillHarnesses(form.querySelector('.agent-cards'), this.harnesses, selected);
     this.drawCreating(form);
     if (form.elements.harness.value !== selected) this.loadModels(form);
   }
@@ -379,12 +379,12 @@ export class Sidebar {
     const pending = submission !== null;
     for (const field of form.querySelectorAll('input, select')) field.disabled = pending;
     const { harness, place } = form.elements;
-    harness.disabled = pending || !harness.value;
+    for (const card of form.querySelectorAll('[name="harness"]')) card.disabled = pending || !card.value;
     showWorkspaceTrust(form, pending ? submission.trustWorkspace : workspaceTrustFor(this.harnesses, harness.value));
     this.plain.drawForm(form);
     this.folders.draw();
     const button = form.querySelector('[type="submit"]');
-    button.textContent = pending ? 'Retry start' : 'Start';
+    button.textContent = pending ? 'Retry start' : 'Start session';
     button.disabled = this.creating || this.submissions.active(START) ||
       (!pending && (!harness.value || !place.value));
     form.querySelector('.dismiss-retry').hidden = !this.submissions.uncertain(START);
@@ -410,8 +410,8 @@ export class Sidebar {
   askToEnd(session) {
     const dialog = document.getElementById('end-dialog');
     this.ending = { method: 'kernel.sessions.end', id: session.id };
-    dialog.querySelector('#end-title').textContent = `End ${session.name}?`;
-    dialog.querySelector('.note-text').textContent =
+    dialog.querySelector('#end-title').textContent = `End “${session.name}”?`;
+    dialog.querySelector('.lead').textContent =
       'Its agent is stopped. The session stays in the list, ended, until it is removed.';
     showError(dialog.querySelector('form'), null);
     dialog.showModal();

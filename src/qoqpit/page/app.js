@@ -11,10 +11,12 @@ import { ChatSelection } from './chat-selection.js';
 import { SelectionReading } from './selection-reading.js';
 import { ContextRing } from './context-ring.js';
 import { COPY_TOPICS, CopySettings } from './copy-settings.js';
+import { addCloseButtons } from './dialogs.js';
 import { FilesPanel } from './files.js';
 import { MainArea } from './main-area.js';
 import { MessageHistory } from './message-history.js';
 import { CHANGE_TOPICS, ChangePanel } from './session-changes.js';
+import { NewSessionForm } from './new-session-form.js';
 import { NOTE_TOPICS } from './note-model.js';
 import { NoteList } from './note-list.js';
 import { NewNote } from './note-new.js';
@@ -36,11 +38,10 @@ import { STATUS_TOPICS, SidebarStatus } from './sidebar-status.js';
 import { TERMINAL_TOPICS } from './terminal.js';
 import { TerminalTabs } from './terminal-tabs.js';
 import { COPY_SETTING } from './terminal-mouse.js';
+import { showToast } from './toast.js';
 import { BrowserListener, BrowserSpeaker } from './voice.js';
 import { VoiceSettings } from './voice-settings.js';
 import { VoiceView } from './voice-view.js';
-
-const MESSAGE_TIME = 5000;
 
 const storage = pageStorage();
 const device = deviceId(storage);
@@ -97,8 +98,6 @@ const notes = new NotesView({
   nameOf: (id) => sidebar.list.get(id)?.name ?? null,
 });
 new NewNote({ kernel, root: document.body, notes });
-const toast = document.getElementById('toast');
-let hideToast = null;
 
 // What a screen may ask of the page. A message names the screen it comes from, so that no
 // screen speaks as the page.
@@ -117,12 +116,7 @@ const host = new ScreenHost({
       sidebar.choose(holder);
       notes.open(id);
     },
-    showMessage: ({ text }, screen) => {
-      toast.textContent = `${screen.title}: ${text}`;
-      toast.hidden = false;
-      clearTimeout(hideToast);
-      hideToast = setTimeout(() => { toast.hidden = true; }, MESSAGE_TIME);
-    },
+    showMessage: ({ text }, screen) => showToast(`${screen.title}: ${text}`),
   },
 });
 const screens = new Screens({ kernel, host, main, root: document.body, storage });
@@ -155,6 +149,8 @@ sidebar.plain.besideOpened = (info) => {
   main.showTerminal(info.beside);
 };
 new SessionGroups({ kernel, root: document.body, sidebar });
+new NewSessionForm({ kernel, root: document.body });
+addCloseButtons(document.body);
 sidebar.resumes.attachChat(chat.status);
 new MessageHistory(chat);
 const frame = new SidebarFrame({ root: document.body, storage });

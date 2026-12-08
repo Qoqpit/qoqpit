@@ -1,3 +1,5 @@
+import { icon } from './icons.js';
+
 function button(name, choose) {
   const node = document.createElement('button');
   node.type = 'button';
@@ -27,6 +29,7 @@ export class FolderPicker {
     this.picked = null;
     this.listing = null;
     this.request = 0;
+    this.browse.prepend(icon('folder'));
     this.browse.addEventListener('click', () => this.open());
     this.cancel.addEventListener('click', () => this.close(this.browse));
     this.use.addEventListener('click', () => this.read(this.listing.folder, true));

@@ -1,4 +1,6 @@
+import { icon } from './icons.js';
 import { PLAIN_CHOICE, PLAIN_LABEL } from './plain-terminals.js';
+import { markLetters } from './session-mark.js';
 
 // Form values for starting a session. A browsed path is already the computer's path.
 // The new session the form asks for. With the model list read, the form names every
@@ -13,6 +15,7 @@ export function newSession({ harness, place, folder, name, model = '', workspace
   if (workspace === 'worktree') params.workspace = workspace;
   if (runInProot === 'on') params.runInProot = true;
   if (start.group) params.group = start.group;
+  if (start.kind) params.kind = start.kind;
   return params;
 }
 
@@ -113,16 +116,49 @@ export function fill(select, choices) {
   if (first) select.value = first.value;
 }
 
-// The harnesses, then a plain terminal, which needs none: while the harnesses are read, the
-// field waits for them, and with none it offers the plain terminal alone.
-export function fillHarnesses(select, harnesses, selected = '') {
-  const loading = harnesses === undefined;
-  const choices = (harnesses ?? []).map((h) => ({ value: h.id, label: h.name }));
-  fill(select, loading ? [{ value: '', label: 'Loading harnesses…' }] : [
-    ...(choices.length ? choices : [{ value: '', label: 'No harnesses available', disabled: true }]),
-    { value: PLAIN_CHOICE, label: PLAIN_LABEL },
-  ]);
-  if (choices.some((choice) => choice.value === selected) || (!loading && selected === PLAIN_CHOICE)) select.value = selected;
-  if (loading) select.setAttribute('aria-busy', 'true');
-  else select.removeAttribute('aria-busy');
+// The agents to choose from: the harnesses, each with its mark (its plugin's drawing, else
+// the letters of its name), then a plain terminal, which needs none. While the harnesses
+// are read, a card waits for them; with none, the plain terminal is offered alone.
+export function harnessChoices(harnesses) {
+  if (harnesses === undefined) return [{ value: '', label: 'Loading agents…', disabled: true }];
+  const choices = harnesses.map((h) => ({ value: h.id, label: h.name, mark: h.mark ?? null }));
+  return [
+    ...(choices.length ? choices : [{ value: '', label: 'No agents available', disabled: true }]),
+    { value: PLAIN_CHOICE, label: PLAIN_LABEL, about: 'A shell, no agent', terminal: true },
+  ];
+}
+
+// The agents as cards in `cards`, a radio button named `harness` in each: `selected` stays
+// chosen while it is offered, else the first offered one is.
+export function fillHarnesses(cards, harnesses, selected = '') {
+  const choices = harnessChoices(harnesses);
+  const offered = choices.filter((choice) => !choice.disabled);
+  const chosen = offered.some((choice) => choice.value === selected) ? selected : offered[0]?.value;
+  cards.replaceChildren(...choices.map((choice) => agentCard(choice, !choice.disabled && choice.value === chosen)));
+  if (harnesses === undefined) cards.setAttribute('aria-busy', 'true');
+  else cards.removeAttribute('aria-busy');
+}
+
+function agentCard({ value, label, mark = null, about = null, terminal = false, disabled = false }, checked) {
+  const card = document.createElement('label');
+  card.className = 'agent-card';
+  const radio = Object.assign(document.createElement('input'), { type: 'radio', name: 'harness', value, checked, disabled });
+  const glyph = document.createElement('span');
+  glyph.className = 'agent-glyph';
+  glyph.setAttribute('aria-hidden', 'true');
+  if (terminal) glyph.append(icon('terminal'));
+  else if (mark !== null) glyph.style.maskImage = `url(${JSON.stringify(mark)})`;
+  else if (!disabled) glyph.textContent = markLetters(label);
+  glyph.classList.toggle('drawn', mark !== null);
+  const name = document.createElement('span');
+  name.className = 'agent-name';
+  name.textContent = label;
+  card.append(radio, glyph, name);
+  if (about !== null) {
+    const line = document.createElement('span');
+    line.className = 'agent-about';
+    line.textContent = about;
+    card.append(line);
+  }
+  return card;
 }

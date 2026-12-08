@@ -84,6 +84,14 @@ function drawing(paths) {
   return svg;
 }
 
+// A kind's icon by itself, as the New session form's Role shows it: the plain one for a kind
+// that names none of the set, or for no kind.
+export function kindIcon(name) {
+  const svg = drawing(Object.hasOwn(KIND_ICONS, name ?? '') ? KIND_ICONS[name] : PLAIN_PATHS);
+  svg.setAttribute('aria-hidden', 'true');
+  return svg;
+}
+
 // The mark drawn: its words are its tooltip, and the page gives them to a screen reader
 // beside it, as the row's facts or the bar's label.
 export function sessionMark(mark) {

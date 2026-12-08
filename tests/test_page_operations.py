@@ -16,7 +16,7 @@ from qoqpit.kernel.input_confirmation import FileBoundary, WaitingInput
 from qoqpit.kernel.places import InputUncertainError
 from qoqpit.testing.fake_harness import FakeHarness, Finishes, Says
 from tests.kernel import free_port
-from tests.page import Opened, served
+from tests.page import Opened, choose_agent, served, unfold_advanced
 from tests.places import own_tmux
 
 START = "kernel.sessions.create"
@@ -54,11 +54,12 @@ def test_start_waits_for_places_on_a_cold_page(browser: Browser, tmp_path: Path)
         try:
             opened.page.locator("#new-session").click()
             dialog = opened.page.get_by_role("dialog", name="New session")
-            start = dialog.get_by_role("button", name="Start", exact=True)
+            start = dialog.get_by_role("button", name="Start session", exact=True)
             expect(dialog.get_by_label("Place")).to_have_value("")
             expect(start).to_be_disabled()
             dialog.get_by_role("textbox", name="Folder").fill(str(tmp_path))
-            dialog.get_by_label("Harness").select_option("fake")
+            choose_agent(dialog, "fake")
+            unfold_advanced(dialog)
             dialog.get_by_role("checkbox", name="Run in PRoot").check()
             expect(dialog.get_by_label("Place")).to_have_attribute("aria-busy", "true")
             release = True
@@ -115,12 +116,12 @@ def test_the_page_retries_a_start_and_send_then_allows_a_deliberate_repeat(
             page = opened.page
             page.click("#new-session")
             form = page.locator("#create-dialog")
-            form.locator("select[name=harness]").select_option("fake")
+            choose_agent(form, "fake")
             form.locator("select[name=place]").select_option("fake")
             expect(form.locator("select[name=model]")).to_have_value('{"source":"own"}')
             form.locator("input[name=folder]").fill(str(tmp_path))
             form.locator("input[name=name]").fill("Retry fixture")
-            form.get_by_role("button", name="Start", exact=True).click()
+            form.get_by_role("button", name="Start session", exact=True).click()
             expect(form.get_by_role("button", name="Retry start")).to_be_visible()
             (original,) = kernel.call("kernel.sessions.list")["sessions"]
 
@@ -240,13 +241,13 @@ def test_the_form_creates_the_folder_once_even_if_the_start_reply_is_lost(
             expect(opened.row("Earlier attempt").locator(".harness")).to_have_text("Claude Code")
             opened.page.locator("#new-session").click()
             dialog = opened.page.get_by_role("dialog", name="New session")
-            dialog.get_by_label("Harness").select_option("claude-code")
+            choose_agent(dialog, "claude-code")
             dialog.get_by_label("Place").select_option(label="This computer")
-            dialog.get_by_label("Work in").select_option(label="This folder")
+            unfold_advanced(dialog).get_by_label("Work in").select_option(label="This folder")
             folder = dialog.get_by_role("textbox", name="Folder")
             folder.fill(str(blocked))
             dialog.get_by_label("Name").fill("Corrected folder fixture")
-            start = dialog.get_by_role("button", name="Start", exact=True)
+            start = dialog.get_by_role("button", name="Start session", exact=True)
             start.click()
 
             alert = dialog.get_by_role("alert")

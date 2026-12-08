@@ -14,8 +14,10 @@ function element(tag, className, text) {
 }
 
 // An item is { heading }, { line: true }, { text } (a quiet line), or a row:
-// { label, action, mark, danger, current, items }, where `items()` gives the further list
-// shown in place of this one.
+// { label, action, icon, mark, description, value, key, danger, current, items }: an icon
+// by its name in icons.js or a drawn mark before the label, a muted line under it, a muted
+// value or a key after it, a check when it is the current choice, and `items()` the
+// further list shown in place of this one.
 export class Menu {
   constructor(root = document.body) {
     this.root = root;
@@ -35,9 +37,9 @@ export class Menu {
     return !this.node.hidden;
   }
 
-  // Open `items` under `anchor`, or at `at` ({ x, y }) when given; the same anchor again
-  // closes it.
-  show({ anchor, at = null, label, items }) {
+  // Open `items` under `anchor`, or at `at` ({ x, y }) when given, as wide as the anchor
+  // with `fit`, as a select's list is; the same anchor again closes it.
+  show({ anchor, at = null, label, items, fit = false }) {
     const again = this.open && this.anchor === anchor && at === null;
     this.close(false);
     if (again) return;
@@ -45,6 +47,8 @@ export class Menu {
     this.at = at;
     this.label = label;
     this.node.hidden = false;
+    this.node.style.width = fit ? `${anchor.offsetWidth}px` : '';
+    this.node.style.maxWidth = fit ? 'calc(100vw - 2 * var(--space-4))' : '';
     anchor.setAttribute('aria-expanded', 'true');
     document.addEventListener('pointerdown', this.outside, true);
     window.addEventListener('resize', this.resized);
@@ -55,8 +59,7 @@ export class Menu {
     this.node.setAttribute('aria-label', label);
     const rows = [];
     if (back !== null) {
-      const row = this.row({ label: 'Back', action: back, stay: true });
-      row.prepend(icon('back'));
+      const row = this.row({ label: 'Back', icon: 'back', action: back, stay: true });
       row.classList.add('menu-back');
       rows.push(row, element('div', 'menu-heading', label));
     }
@@ -73,22 +76,33 @@ export class Menu {
     const row = this.row(item);
     if (item.items) {
       row.setAttribute('aria-haspopup', 'menu');
-      const more = element('span', 'menu-more', '›');
-      more.setAttribute('aria-hidden', 'true');
+      const more = icon('forward');
+      more.classList.add('menu-more');
       row.append(more);
       row.addEventListener('click', () => this.fill(item.label, item.items(), () => this.fill(label, items, back)));
     }
     return row;
   }
 
-  row({ label, action, mark = null, danger = false, current = false, items = null, stay = false }) {
+  row({ label, action, icon: name = null, mark = null, description = null, value = null, key = null, danger = false, current = false, items = null, stay = false }) {
     const row = element('button', 'menu-row');
     row.type = 'button';
     row.setAttribute('role', current ? 'menuitemradio' : 'menuitem');
     if (current) row.setAttribute('aria-checked', 'true');
     row.classList.toggle('danger', danger);
+    row.classList.toggle('two', description !== null);
+    if (name !== null) row.append(icon(name));
     if (mark !== null) row.append(mark);
-    row.append(element('span', 'menu-label', label));
+    const words = element('span', 'menu-label', label);
+    if (description !== null) words.append(element('span', 'muted', description));
+    row.append(words);
+    if (value !== null) row.append(element('span', 'menu-value', value));
+    if (key !== null) row.append(element('kbd', 'menu-key', key));
+    if (current) {
+      const check = icon('check');
+      check.classList.add('menu-check');
+      row.append(check);
+    }
     if (items === null) {
       row.addEventListener('click', () => {
         if (!stay) this.close(false);

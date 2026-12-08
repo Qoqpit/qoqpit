@@ -14,7 +14,7 @@ from playwright.sync_api import Browser, expect
 from qoqpit.kernel.harnesses import Usage
 from qoqpit.testing.fake_harness import FakeHarness, Finishes, Says, Takes
 from tests.kernel import free_port
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, choose_agent, served
 from tests.page_modules import modules, run
 from tests.sessions import IN_A_TERMINAL
 
@@ -59,22 +59,22 @@ def test_the_form_offers_a_plain_terminal_with_only_place_folder_and_name(
     page = opened.page
     page.click("#new-session")
     dialog = page.get_by_role("dialog", name="New session")
-    harness = dialog.get_by_label("Harness")
-    expect(harness.locator("option").last).to_have_text("Plain terminal")
-    harness.select_option("fake")
+    plain = dialog.get_by_role("radio", name="Plain terminal")
+    expect(dialog.get_by_role("radio").last).to_have_accessible_name(re.compile("^Plain terminal"))
+    choose_agent(dialog, "fake")
     expect(dialog.get_by_label("Model")).to_be_visible()
 
-    harness.select_option(label="Plain terminal")
-    for hidden in ("Model", "Work in", "Run in PRoot"):
+    plain.check()
+    for hidden in ("Role", "Model", "Work in", "Run in PRoot"):
         expect(dialog.get_by_label(hidden)).to_be_hidden()
-    expect(dialog.locator(".start-row")).to_be_hidden()
+    expect(dialog.locator("details.advanced")).to_be_hidden()
     expect(
         dialog.get_by_text("Opens the place's shell in this folder, with no agent.")
     ).to_be_visible()
     expect(dialog.get_by_text(re.compile("^Starts as"))).to_be_hidden()
     dialog.get_by_role("textbox", name="Folder").fill("/srv/app")
     dialog.get_by_role("textbox", name="Name").fill("Build shell")
-    dialog.get_by_role("button", name="Start", exact=True).click()
+    dialog.get_by_role("button", name="Start session", exact=True).click()
 
     expect(dialog).to_be_hidden()
     expect(page.locator("#title")).to_have_text("Build shell")
@@ -87,8 +87,8 @@ def test_the_form_offers_a_plain_terminal_with_only_place_folder_and_name(
     )
 
     page.click("#new-session")
-    harness.select_option(label="Plain terminal")
-    harness.select_option("fake")
+    plain.check()
+    choose_agent(dialog, "fake")
     expect(dialog.get_by_label("Model")).to_be_visible()
     expect(
         dialog.get_by_text("Opens the place's shell in this folder, with no agent.")
@@ -155,7 +155,7 @@ def test_it_is_renamed_and_ended_from_its_row(opened: Opened, kernel: Served) ->
     row = opened.row("Server logs")
     row.hover()
     row.get_by_role("button", name="End Server logs").click()
-    dialog = page.get_by_role("dialog", name="End Server logs?")
+    dialog = page.get_by_role("dialog", name="End “Server logs”?")
     expect(dialog).to_contain_text("Its shell and whatever runs in it stop")
     dialog.get_by_role("button", name="End terminal").click()
     expect(opened.row("Server logs")).to_have_count(0)

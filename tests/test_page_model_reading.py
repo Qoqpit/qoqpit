@@ -8,7 +8,7 @@ import pytest
 from playwright.sync_api import Browser, Locator, Page, expect
 
 from tests.kernel import free_port
-from tests.page import Opened, served
+from tests.page import Opened, choose_agent, served, unfold_advanced
 from tests.test_harness_models import ModelsPlace, reading
 
 SECOND = 1000
@@ -31,7 +31,7 @@ def page(browser: Browser, place: ModelsPlace) -> Iterator[Page]:
 def opened_form(page: Page) -> Locator:
     page.click("#new-session")
     dialog = page.get_by_role("dialog", name="New session")
-    dialog.get_by_label("Harness").select_option("fake")
+    choose_agent(dialog, "fake")
     dialog.get_by_label("Place").select_option("fake")
     return dialog
 
@@ -52,6 +52,7 @@ def test_the_form_offers_the_default_model_while_it_reads_the_models_then_offers
     expect(model).to_have_value('{"source":"own"}')
     expect(page.locator("#model-status")).to_be_hidden()
 
+    unfold_advanced(dialog)
     dialog.get_by_role("checkbox", name="Run in PRoot").check()
     expect(model.locator("option")).to_have_text(["Default model", "Large"], timeout=5 * SECOND)
 

@@ -198,7 +198,6 @@ button.icon.danger:hover:not(:disabled) { color: var(--danger); }
 .note-actions, .note-rename-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
 .note-actions button[aria-disabled="true"] { opacity: .5; cursor: default; }
 .note-actions + .error { margin-top: var(--space-3); }
-.note-dialog select { min-width: 0; width: 100%; }
 #delete-note-title { overflow-wrap: anywhere; }
 .note-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--surface); }
 .placeholder { max-width: 32em; margin: auto; padding: var(--space-9); color: var(--text-muted); text-align: center; }
@@ -216,71 +215,11 @@ button.icon.danger:hover:not(:disabled) { color: var(--danger); }
 .screen-stopped { flex: 1; display: grid; place-content: center; justify-items: center; gap: var(--space-6); padding: var(--space-9); color: var(--text-muted); }
 .screen-stopped p { margin: 0; }
 
-.toast {
-  position: fixed;
-  right: var(--space-9);
-  bottom: var(--space-9);
-  max-width: min(var(--toast-width), calc(100vw - 48px));
-  margin: 0;
-  padding: var(--space-5) var(--space-7);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-group);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-raised);
-  font-size: var(--text-md);
-}
-
-/* Dialogs: a raised card over a dimmed page. */
-.dialog {
-  width: min(440px, calc(100vw - 32px));
-  padding: var(--space-9);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-dialog);
-  background: var(--surface-raised);
-  color: var(--text);
-  box-shadow: var(--shadow-raised);
-}
-.dialog::backdrop { background: var(--backdrop); }
-.dialog form { display: flex; flex-direction: column; gap: var(--space-7); }
-.dialog h2 { margin: 0; font-size: var(--text-xl); font-weight: 600; }
-.field { display: flex; flex-direction: column; gap: 3px; color: var(--text-muted); font-size: var(--text-sm); }
-.field input, .field select {
-  font: inherit;
-  font-size: var(--text-base);
-  padding: var(--space-3) var(--space-5);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-group);
-  background: var(--surface-raised);
-  color: var(--text);
-}
-.field input:focus-visible, .field select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Text beside a control, an error and a row of buttons: the dialogs' (dialogs.css) and
+   other parts'. */
 .note-text { margin: 0; color: var(--text-muted); }
-.proot-option { font-size: var(--text-sm); }
-.proot-option label { display: flex; align-items: center; gap: var(--space-2); }
-.proot-option .note-text { margin-top: var(--space-2); }
-.workspace-trust { font-size: var(--text-sm); }
 .error { margin: 0; color: var(--danger); font-size: var(--text-md); }
-#create-form .error { overflow-wrap: anywhere; }
 .actions { display: flex; justify-content: flex-end; gap: var(--space-4); }
-.model-row { display: flex; align-items: center; gap: var(--space-2); }
-.model-row select { min-width: 0; flex: 1; }
-.model-status.failed { color: var(--warning); }
-.start-row { display: flex; flex-wrap: wrap; gap: var(--space-4); }
-.start-row .field { flex: 1 1 6.5rem; min-width: 0; }
-.start-row .field[hidden], .start-row:not(:has(.field:not([hidden]))) { display: none; }
-.mode-note, .starts-as, .plain-note { font-size: var(--text-sm); }
-/* A plain terminal (plain-terminals.js) needs none of an agent's fields; its own line says what opens. */
-#create-form.plain-terminal :is(.agent-only, .mode-note), #create-form:not(.plain-terminal) .plain-only { display: none; }
-.mode-note.attention { color: var(--warning); }
-.folder-field { display: flex; align-items: end; gap: var(--space-4); }
-.folder-field .field { min-width: 0; flex: 1; }
-.folder-picker { padding: var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-group); }
-.folder-picker h3 { margin: 0 0 var(--space-3); font-size: var(--text-md); }
-.folder-locations { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.folder-path { color: var(--text-muted); overflow-wrap: anywhere; margin: var(--space-3) 0; }
-.folder-error { overflow-wrap: anywhere; }
-.folder-entries { display: grid; max-height: 10rem; overflow: auto; margin: var(--space-3) 0; }
-.folder-entries button { text-align: left; overflow-wrap: anywhere; }
 
 /* Small buttons beside a control. */
 button.small { min-height: 28px; padding: var(--space-2) var(--space-5); font-size: var(--text-sm); }

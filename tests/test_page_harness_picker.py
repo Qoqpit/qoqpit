@@ -11,7 +11,7 @@ from playwright.sync_api import Browser, WebSocketRoute, expect
 
 from qoqpit.testing.fake_harness import CAPABILITIES, FakeHarness
 from tests.kernel import free_port
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, choose_agent, served, unfold_advanced
 
 
 class HarnessList:
@@ -85,13 +85,13 @@ def test_harnesses_arriving_late_update_the_open_form(
     new = page.locator("#new-session")
     new.click()
     dialog = page.get_by_role("dialog", name="New session")
-    harness = dialog.get_by_label("Harness")
+    harness = dialog.locator(".agent-cards").get_by_role("radio")
     place = dialog.get_by_label("Place")
     model = dialog.get_by_label("Model")
-    start = dialog.get_by_role("button", name="Start", exact=True)
+    start = dialog.get_by_role("button", name="Start session", exact=True)
     expect(harness).to_be_disabled()
-    expect(harness.locator("option")).to_have_text("Loading harnesses…")
-    expect(harness).to_have_attribute("aria-busy", "true")
+    expect(harness).to_have_accessible_name("Loading agents…")
+    expect(dialog.locator(".agent-cards")).to_have_attribute("aria-busy", "true")
     if reopen:
         dialog.get_by_role("button", name="Cancel").click()
         new.click()
@@ -103,6 +103,7 @@ def test_harnesses_arriving_late_update_the_open_form(
     folder.fill(str(tmp_path))
     name.fill("Delayed harness")
     place.select_option("fake")
+    unfold_advanced(dialog)
     workspace.select_option("folder")
     expect(start).to_be_disabled()
     dialog.locator("form").evaluate("(form) => form.requestSubmit()")
@@ -110,21 +111,21 @@ def test_harnesses_arriving_late_update_the_open_form(
     expect(model.locator("option")).to_have_count(0)
 
     wire.release()
-    expect(harness).to_be_enabled()
-    expect(harness).not_to_have_attribute("aria-busy", "true")
-    expect(harness.locator('option[value="fake"]')).to_have_text("Fake")
-    expect(harness).to_have_value("claude-code")
+    expect(harness.first).to_be_enabled()
+    expect(dialog.locator(".agent-cards")).not_to_have_attribute("aria-busy", "true")
+    expect(dialog.locator('[name=harness][value="fake"]')).to_have_accessible_name("Fake")
+    expect(dialog.locator('[name=harness][value="claude-code"]')).to_be_checked()
     expect(model.locator("option")).to_have_text(["Default model"])
     expect(place).to_have_value("fake")
     expect(folder).to_have_value(str(tmp_path))
     expect(name).to_have_value("Delayed harness")
     expect(workspace).to_have_value("folder")
 
-    harness.select_option("fake")
+    choose_agent(dialog, "fake")
     expect(model.locator("option")).to_have_text(["Default model", "Fake small", "Fake large"])
-    harness.select_option("claude-code")
+    choose_agent(dialog, "claude-code")
     expect(model.locator("option")).to_have_text(["Default model"])
-    harness.select_option("fake")
+    choose_agent(dialog, "fake")
     model.select_option(label="Fake large")
     expect(start).to_be_enabled()
     start.click()
@@ -152,18 +153,17 @@ def test_start_explains_workspace_trust_and_sends_it_with_the_selected_scope(
             page = opened.page
             page.locator("#new-session").click()
             form = page.get_by_role("dialog", name="New session")
-            picker = form.get_by_label("Harness")
-            start = form.get_by_role("button", name="Start", exact=True)
+            start = form.get_by_role("button", name="Start session", exact=True)
             scope = form.locator("#workspace-trust")
-            picker.select_option("plain")
+            choose_agent(form, "plain")
             expect(scope).to_be_hidden()
             expect(start).not_to_have_attribute("aria-describedby", "workspace-trust")
-            picker.select_option("copilot")
+            choose_agent(form, "copilot")
             expect(scope).to_be_visible()
             expect(start).to_have_attribute("aria-describedby", "workspace-trust")
-            picker.select_option("plain")
+            choose_agent(form, "plain")
             expect(scope).to_be_hidden()
-            picker.select_option("fake")
+            choose_agent(form, "fake")
             expect(scope).to_contain_text("selected computer and account")
             expect(scope).to_contain_text("inside a repository, the whole repository")
             expect(scope).to_contain_text("trust the hooks it asks to review")

@@ -268,8 +268,8 @@ export class SessionGroups {
         at,
         label: 'Sessions',
         items: [
-          { label: 'New session', action: () => this.root.querySelector('#new-session').click() },
-          { label: 'New group', action: () => this.newGroup() },
+          { label: 'New session', icon: 'plus', action: () => this.root.querySelector('#new-session').click() },
+          { label: 'New group', icon: 'group', action: () => this.newGroup() },
         ],
       });
     }
@@ -283,8 +283,8 @@ export class SessionGroups {
     const up = step(dragged, this.arranged, -1);
     const down = step(dragged, this.arranged, 1);
     return [
-      ...(up ? [{ label: 'Move up', action: () => this.act(up.method, up.params) }] : []),
-      ...(down ? [{ label: 'Move down', action: () => this.act(down.method, down.params) }] : []),
+      ...(up ? [{ label: 'Move up', icon: 'send', action: () => this.act(up.method, up.params) }] : []),
+      ...(down ? [{ label: 'Move down', icon: 'down', action: () => this.act(down.method, down.params) }] : []),
     ];
   }
 
@@ -297,14 +297,14 @@ export class SessionGroups {
       at,
       label: `Actions for ${session.name}`,
       items: [
-        { label: 'Rename', action: () => this.sidebar.naming.open(session) },
-        ...(resumable ? [{ label: 'Resume', action: () => this.sidebar.resumes.resume([session.id]) }] : []),
-        { label: 'Move to a group', items: () => this.groupChoices(session) },
+        { label: 'Rename', icon: 'rename', action: () => this.sidebar.naming.open(session) },
+        ...(resumable ? [{ label: 'Resume', icon: 'play', action: () => this.sidebar.resumes.resume([session.id]) }] : []),
+        { label: 'Move to a group', icon: 'group', value: groupOf(this.arranged, session.id)?.name ?? null, items: () => this.groupChoices(session) },
         ...this.moves({ session: session.id }),
         { line: true },
         session.state === 'ended'
-          ? { label: 'Remove', danger: true, action: () => this.sidebar.remove(session) }
-          : { label: 'End…', danger: true, action: end },
+          ? { label: 'Remove', icon: 'remove', danger: true, action: () => this.sidebar.remove(session) }
+          : { label: 'End…', icon: 'close', danger: true, action: end },
       ],
     });
   }
@@ -328,12 +328,12 @@ export class SessionGroups {
       at,
       label: `Actions for ${group.name}`,
       items: [
-        { label: 'New session in this group', action: () => this.join(group, true) },
-        { label: 'Rename', action: () => this.rename(group.id) },
+        { label: 'New session in this group', icon: 'plus', action: () => this.join(group, true) },
+        { label: 'Rename', icon: 'rename', action: () => this.rename(group.id) },
         ...this.moves({ group: group.id }),
-        { label: 'New group', action: () => this.newGroup([], group.id) },
+        { label: 'New group', icon: 'group', action: () => this.newGroup([], group.id) },
         { line: true },
-        { label: 'Ungroup; its sessions stay', action: () => this.dissolve(group) },
+        { label: 'Ungroup; its sessions stay', icon: 'folder', action: () => this.dissolve(group) },
       ],
     });
   }

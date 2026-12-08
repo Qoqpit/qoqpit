@@ -17,6 +17,7 @@
 // an edit of its own: the answer to a save acts only on the edit it was made from, so that
 // a late answer never closes or marks the note the person edits now.
 
+import { addCloseButton } from './dialogs.js';
 import { icon } from './icons.js';
 import {
   conflictText,
@@ -211,8 +212,9 @@ export class NoteEditor {
     sure.type = 'submit';
     const actions = element('div', 'actions');
     actions.append(keep, sure);
-    form.append(title, element('p', 'note-text', 'What you changed in this note is not saved.'), actions);
+    form.append(title, element('p', 'lead', 'What you changed in this note is not saved.'), actions);
     this.discard.append(form);
+    addCloseButton(this.discard);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       this.discard.close();

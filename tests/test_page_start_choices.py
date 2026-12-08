@@ -11,7 +11,7 @@ from playwright.sync_api import Browser, Locator, Page, WebSocketRoute, expect
 
 from qoqpit.testing.fake_harness import STARTING, FakeHarness
 from tests.kernel import free_port
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, choose_agent, served, unfold_advanced
 from tests.page_modules import modules, run
 
 
@@ -50,7 +50,7 @@ def page(browser: Browser, kernel: Served) -> Iterator[Page]:
 def opened_form(page: Page) -> Locator:
     page.click("#new-session")
     dialog = page.get_by_role("dialog", name="New session")
-    dialog.get_by_label("Harness").select_option("fake")
+    choose_agent(dialog, "fake")
     dialog.get_by_label("Place").select_option("fake")
     return dialog
 
@@ -59,6 +59,7 @@ def test_the_form_offers_what_the_harness_and_model_take_and_starts_the_session_
     page: Page, kernel: Served
 ) -> None:
     dialog = opened_form(page)
+    unfold_advanced(dialog)
     effort, mode = dialog.get_by_label("Effort"), dialog.get_by_label("Permission mode")
     line = dialog.locator(".starts-as")
 

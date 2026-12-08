@@ -16,7 +16,7 @@ export class NewNote {
     this.dialog = root.querySelector('#new-note-dialog');
     this.form = this.dialog.querySelector('form');
     this.title = this.form.elements.title;
-    this.detail = this.form.querySelector('.note-text');
+    this.detail = this.form.querySelector('.lead');
     this.error = this.form.querySelector('.error');
     this.submit = this.form.querySelector('[type="submit"]');
     this.cancel = this.form.querySelector('.cancel');

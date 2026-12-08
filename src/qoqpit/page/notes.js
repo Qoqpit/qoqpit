@@ -287,7 +287,7 @@ export class NotesView {
       return;
     }
     this.confirmation.querySelector('h2').textContent = `Delete “${note.title}”?`;
-    this.confirmation.querySelector('.note-text').textContent = deleteDetail(note, from);
+    this.confirmation.querySelector('.lead').textContent = deleteDetail(note, from);
   }
 
   async load() {

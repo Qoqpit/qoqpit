@@ -14,7 +14,7 @@ from qoqpit.kernel.places import CommandResult
 from qoqpit.testing.fake_harness import Ends, FakeHarness
 from qoqpit.testing.places import FakePlace
 from tests.kernel import free_port
-from tests.page import Opened, served
+from tests.page import Opened, choose_agent, served, unfold_advanced
 from tests.sessions import create, listed, refusal
 from tests.sessions import running as running_fake
 from tests.ssh_place import computer, connected
@@ -435,12 +435,12 @@ def test_the_page_offers_a_worktree_and_explains_why_it_was_kept(
             page = opened.page
             dialog = page.locator("#create-dialog")
             page.locator("#new-session").click()
-            dialog.get_by_label("Harness").select_option("fake")
+            choose_agent(dialog, "fake")
             dialog.get_by_label("Place").select_option("local")
             dialog.get_by_label("Folder", exact=True).fill(str(repo))
             expect(dialog.get_by_label("Work in")).to_have_value("worktree")
             dialog.get_by_label("Name").fill("Isolated session")
-            dialog.get_by_role("button", name="Start", exact=True).click()
+            dialog.get_by_role("button", name="Start session", exact=True).click()
 
             expect(page.locator("#title")).to_have_text("Isolated session")
             (created,) = server.call("kernel.sessions.list")["sessions"]
@@ -456,13 +456,14 @@ def test_the_page_offers_a_worktree_and_explains_why_it_was_kept(
             expect(details).to_contain_text("because it contains changed or new files")
 
             page.locator("#new-session").click()
-            dialog.get_by_label("Harness").select_option("fake")
+            choose_agent(dialog, "fake")
             dialog.get_by_label("Place").select_option("local")
             dialog.get_by_label("Folder", exact=True).fill(str(repo))
             expect(dialog.get_by_label("Work in")).to_have_value("worktree")
+            unfold_advanced(dialog)
             dialog.get_by_label("Work in").select_option("folder")
             dialog.get_by_label("Name").fill("Original folder")
-            dialog.get_by_role("button", name="Start", exact=True).click()
+            dialog.get_by_role("button", name="Start session", exact=True).click()
             expect(page.locator("#title")).to_have_text("Original folder")
             expect(details).to_be_hidden()
             original = server.call("kernel.sessions.list")["sessions"][-1]

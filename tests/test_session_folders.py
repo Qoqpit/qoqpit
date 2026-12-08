@@ -15,7 +15,7 @@ from qoqpit.kernel.places import PlaceUnreachableError
 from qoqpit.kernel.ssh_transport import Transport
 from qoqpit.testing.fake_harness import FakeHarness
 from tests.kernel import free_port
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, choose_agent, served, unfold_advanced
 from tests.places import own_tmux
 from tests.sessions import refusal
 from tests.ssh_place import ALIAS, SETTING, computer, connected
@@ -144,7 +144,7 @@ def test_browsing_selects_the_working_directory_of_a_running_session(
         try:
             page.locator("#new-session").click()
             dialog = page.get_by_role("dialog", name="New session")
-            dialog.get_by_label("Harness").select_option("shell")
+            choose_agent(dialog, "shell")
             dialog.get_by_label("Place").select_option("local")
             dialog.get_by_role("button", name="Browse folders").click()
             panel = dialog.get_by_role("region", name="Choose a folder")
@@ -166,7 +166,7 @@ def test_browsing_selects_the_working_directory_of_a_running_session(
             panel.get_by_role("button", name="Use this folder").click()
             expect(dialog.get_by_label("Folder", exact=True)).to_have_value(str(project))
             dialog.get_by_label("Name").fill("Chosen project")
-            dialog.get_by_role("button", name="Start", exact=True).click()
+            dialog.get_by_role("button", name="Start session", exact=True).click()
             expect(page.locator("#title")).to_have_text("Chosen project")
             page.get_by_role("radio", name="Both").click()
             expect(page.locator("#terminal .xterm-rows")).to_contain_text("Folder is ready")
@@ -203,15 +203,16 @@ def test_start_after_the_browsed_ssh_folder_disappears(
             try:
                 opened.page.locator("#new-session").click()
                 dialog = opened.page.get_by_role("dialog", name="New session")
-                dialog.get_by_label("Harness").select_option("shell")
+                choose_agent(dialog, "shell")
                 dialog.get_by_label("Place").select_option("ssh-test")
+                unfold_advanced(dialog)
                 dialog.get_by_label("Work in").select_option("folder")
                 dialog.get_by_label("Name").fill("Recover from a missing folder")
                 browse = dialog.get_by_role("button", name="Browse folders")
                 picker = dialog.get_by_role("region", name="Choose a folder")
                 folder = dialog.get_by_label("Folder", exact=True)
                 use = picker.get_by_role("button", name="Use this folder")
-                start = dialog.get_by_role("button", name="Start", exact=True)
+                start = dialog.get_by_role("button", name="Start session", exact=True)
 
                 browse.click()
                 picker.get_by_role("button", name=chosen.name).click()

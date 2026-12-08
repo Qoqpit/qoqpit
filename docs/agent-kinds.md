@@ -62,7 +62,7 @@ A file whose header cannot be read is listed with the state `failed` and the rea
 
 ## Starting a session in a kind
 
-`kernel.sessions.create` takes `kind`, the kind's id. The harness may be left out when the kind names one; a harness named in the call wins. The instructions reach the agent through its harness, each harness in its own way, and the kind's files are handed to the session's place, wherever the agent runs: a folder of the place holding the instructions as `instructions.md` and the reference material under `reference/`.
+`kernel.sessions.create` takes `kind`, the kind's id; the page's New session form offers the kinds ready to start under Role, each with its icon and its description. The harness may be left out when the kind names one; a harness named in the call wins. The instructions reach the agent through its harness, each harness in its own way, and the kind's files are handed to the session's place, wherever the agent runs: a folder of the place holding the instructions as `instructions.md` and the reference material under `reference/`.
 
 A session keeps the kind it started in and the version of its instructions. When the kind's file changes later, a resumed session still starts with the instructions and the reference material it started with; `kernel.sessions.instructions` shows them. A new session takes the kind as it is now.
 

@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="chat-copy.css">
 <link rel="stylesheet" href="list-groups.css">
 <link rel="stylesheet" href="sidebar.css">
+<link rel="stylesheet" href="dialogs.css">
 <link rel="stylesheet" href="note-list.css">
 <link rel="stylesheet" href="note-editor.css">
 <link rel="stylesheet" href="terminal-tabs.css">
@@ -85,34 +86,29 @@
   <section class="screen" id="screen" data-slot="screen" hidden></section>
 </main>
 <p class="toast" id="toast" role="status" hidden></p>
-<dialog class="dialog" id="create-dialog" aria-labelledby="create-title">
-  <form method="dialog" id="create-form">
+<dialog class="dialog new-session" id="create-dialog" aria-labelledby="create-title" aria-describedby="create-lead">
+  <form method="dialog" id="create-form" novalidate>
     <h2 id="create-title">New session</h2>
+    <p class="lead" id="create-lead">Starts an agent in a folder on the computer you choose.</p>
     <p class="note-text start-group" hidden></p>
     <input type="hidden" name="group">
-    <label class="field">Harness <select name="harness" required></select></label>
-    <label class="field">Place <select name="place" required></select></label>
+    <fieldset class="field agent-field">
+      <legend>Agent</legend>
+      <div class="agent-cards"></div>
+    </fieldset>
     <div class="field agent-only">
-      <label for="new-session-model">Model</label>
-      <div class="model-row">
-        <select id="new-session-model" name="model" aria-describedby="model-status"></select>
-        <button type="button" class="icon model-again" aria-label="Read the list again" title="Read the list again" hidden></button>
-      </div>
-      <span class="model-status" id="model-status" role="status" hidden></span>
+      <span id="role-label">Role</span>
+      <button type="button" class="select role-select" id="role-select" aria-labelledby="role-label role-select" aria-haspopup="menu" aria-expanded="false"></button>
+      <input type="hidden" name="kind">
     </div>
-    <div class="start-row agent-only">
-      <label class="field" data-start="effort" hidden>Effort <select name="effort"></select></label>
-      <label class="field" data-start="permissionMode" hidden>Permission mode <select name="permissionMode" aria-describedby="mode-note"></select></label>
-      <label class="field" data-start="compact" hidden>Auto-compact <select name="compact"></select></label>
-    </div>
-    <p class="note-text mode-note" id="mode-note" hidden></p>
-    <div class="folder-field">
-      <div class="field">
-        <label for="session-folder">Folder</label>
-        <input id="session-folder" name="folder" aria-describedby="folder-help" required autofocus autocomplete="off" spellcheck="false" placeholder="/path/to/the/work">
-        <span id="folder-help">Enter a path on the selected computer. “This computer” is where Qoqpit runs.</span>
+    <div class="field">
+      <label for="session-folder">Folder</label>
+      <div class="folder-row">
+        <input id="session-folder" name="folder" aria-describedby="folder-error folder-help" required autofocus autocomplete="off" spellcheck="false" placeholder="/path/to/the/work">
+        <button type="button" class="folder-browse" aria-label="Browse folders" aria-controls="session-folders" aria-expanded="false">Browse</button>
       </div>
-      <button type="button" class="ghost folder-browse" aria-controls="session-folders" aria-expanded="false">Browse folders</button>
+      <p class="field-error error" id="folder-error" hidden></p>
+      <span class="field-help" id="folder-help">Enter a path on the selected computer. “This computer” is where Qoqpit runs.</span>
     </div>
     <section class="folder-picker" id="session-folders" aria-label="Choose a folder" hidden>
       <h3></h3>
@@ -126,15 +122,39 @@
         <button type="button" class="primary folder-use" disabled>Use this folder</button>
       </div>
     </section>
-    <label class="field agent-only">Work in <select name="workspace">
-      <option value="folder">This folder</option>
-      <option value="worktree">A separate Git worktree</option>
-    </select></label>
-    <label class="field">Name <input name="name" autocomplete="off" placeholder="Optional"></label>
-    <div class="proot-option agent-only">
-      <label><input type="checkbox" name="runInProot" aria-describedby="proot-help"> Run in PRoot</label>
-      <p class="note-text" id="proot-help">Use separate user settings for this session. With the harness's own login, sign in there.</p>
+    <div class="field-row agent-only">
+      <div class="field">
+        <label for="new-session-model">Model</label>
+        <div class="model-row">
+          <select id="new-session-model" name="model" aria-describedby="model-status"></select>
+          <button type="button" class="icon model-again" aria-label="Read the list again" title="Read the list again" hidden></button>
+        </div>
+        <span class="model-status" id="model-status" role="status" hidden></span>
+      </div>
+      <label class="field" data-start="effort" hidden>Effort <select name="effort"></select></label>
     </div>
+    <div class="field-row">
+      <label class="field">Place <select name="place" required></select></label>
+      <label class="field">Name <input name="name" autocomplete="off" placeholder="Optional"></label>
+    </div>
+    <details class="advanced agent-only">
+      <summary class="disclosure">Advanced: permissions, auto-compact, worktree, PRoot</summary>
+      <div class="advanced-body">
+        <div class="field-row">
+          <label class="field" data-start="permissionMode" hidden>Permission mode <select name="permissionMode" aria-describedby="mode-note"></select></label>
+          <label class="field" data-start="compact" hidden>Auto-compact <select name="compact"></select></label>
+        </div>
+        <p class="note-text mode-note" id="mode-note" hidden></p>
+        <label class="field">Work in <select name="workspace">
+          <option value="folder">This folder</option>
+          <option value="worktree">A separate Git worktree</option>
+        </select></label>
+        <div class="proot-option">
+          <label><input type="checkbox" name="runInProot" aria-describedby="proot-help"> Run in PRoot</label>
+          <p class="note-text" id="proot-help">Use separate user settings for this session. With the harness's own login, sign in there.</p>
+        </div>
+      </div>
+    </details>
     <p class="note-text creation-progress" role="status" hidden></p>
     <p class="note-text workspace-trust agent-only" id="workspace-trust" hidden>Start lets the harness trust this folder on the selected computer and account, with its project settings and, inside a repository, the whole repository. It also lets the harness trust the hooks it asks to review.</p>
     <p class="error" role="alert" hidden></p>
@@ -143,14 +163,14 @@
     <div class="actions">
       <button type="button" value="cancel" class="cancel">Cancel</button>
       <button type="button" class="dismiss-retry" hidden>Dismiss retry</button>
-      <button type="submit" class="primary">Start</button>
+      <button type="submit" class="primary">Start session</button>
     </div>
   </form>
 </dialog>
-<dialog class="dialog" id="end-dialog" aria-labelledby="end-title">
+<dialog class="dialog" id="end-dialog" aria-labelledby="end-title" aria-describedby="end-lead">
   <form method="dialog" id="end-form">
     <h2 id="end-title">End this session?</h2>
-    <p class="note-text"></p>
+    <p class="lead" id="end-lead"></p>
     <p class="error" role="alert" hidden></p>
     <div class="actions">
       <button type="button" value="cancel" class="cancel">Cancel</button>
@@ -158,9 +178,10 @@
     </div>
   </form>
 </dialog>
-<dialog class="dialog note-dialog" id="attach-note-dialog" aria-labelledby="attach-note-title">
+<dialog class="dialog note-dialog" id="attach-note-dialog" aria-labelledby="attach-note-title" aria-describedby="attach-note-lead">
   <form method="dialog">
     <h2 id="attach-note-title">Attach a note</h2>
+    <p class="lead" id="attach-note-lead">The session holds the note, and its agent is told it exists.</p>
     <label class="field">Note <select name="note" autofocus></select></label>
     <p class="note-text" role="status" hidden>No notes are available to attach.</p>
     <p class="error" role="alert" hidden></p>
@@ -173,8 +194,8 @@
 <dialog class="dialog note-dialog" id="new-note-dialog" aria-labelledby="new-note-title" aria-describedby="new-note-detail">
   <form method="dialog">
     <h2 id="new-note-title">New note</h2>
+    <p class="lead" id="new-note-detail"></p>
     <label class="field">Title <input name="title" maxlength="200" autocomplete="off" required></label>
-    <p class="note-text" id="new-note-detail"></p>
     <p class="error" role="alert" hidden></p>
     <div class="actions">
       <button type="button" class="cancel">Cancel</button>
@@ -185,7 +206,7 @@
 <dialog class="dialog" id="delete-note-dialog" aria-labelledby="delete-note-title" aria-describedby="delete-note-detail">
   <form method="dialog">
     <h2 id="delete-note-title"></h2>
-    <p class="note-text" id="delete-note-detail"></p>
+    <p class="lead" id="delete-note-detail"></p>
     <p class="error" role="alert" hidden></p>
     <div class="actions">
       <button type="button" class="cancel" autofocus>Cancel</button>

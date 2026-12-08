@@ -17,7 +17,7 @@ from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.testing.fake_harness import FakeHarness
 from tests.kernel import free_port
 from tests.ona_place import NEW, PROVIDER, OnaStandIn, admit_manually, configured
-from tests.page import Opened, served
+from tests.page import Opened, choose_agent, served, unfold_advanced
 from tests.sessions import IN_A_TERMINAL, create, listed, refusal
 from tests.ssh_place import script
 
@@ -305,8 +305,9 @@ def test_the_new_session_dialog_shows_ona_preparation_until_the_worker_is_ready(
             page.click("#new-session")
             dialog = page.locator("#create-dialog")
             dialog.locator("[name=place]").select_option(place)
-            dialog.locator("[name=harness]").select_option("fake")
+            choose_agent(dialog, "fake")
             if choose_folder:
+                unfold_advanced(dialog)
                 dialog.locator("[name=workspace]").select_option("folder")
             dialog.locator("[name=folder]").fill(str(home))
             dialog.locator("[name=name]").fill("Prepared session")

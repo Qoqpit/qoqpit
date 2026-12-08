@@ -150,3 +150,17 @@ class Opened:
     def close(self) -> None:
         self.context.close()
         assert self.errors == []
+
+
+def choose_agent(dialog: Locator, harness: str) -> None:
+    """Choose the card of the harness `harness`, by its id, in the New session form."""
+    dialog.locator(f'input[name=harness][value="{harness}"]').check()
+
+
+def unfold_advanced(dialog: Locator) -> Locator:
+    """Unfold the New session form's advanced options, unless they are unfolded, and give
+    the form back."""
+    fold = dialog.locator("details.advanced")
+    if fold.get_attribute("open") is None:
+        fold.locator("summary").click()
+    return dialog

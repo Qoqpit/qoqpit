@@ -140,7 +140,7 @@ def test_a_tab_is_renamed_in_place_and_closed_asking_only_while_something_runs_i
     page.get_by_role("button", name="Close Terminal 1").click()
     dialog = page.locator("#end-dialog")
     expect(dialog).to_be_visible()
-    expect(dialog.locator(".note-text")).to_contain_text("sleep still runs in it.")
+    expect(dialog.locator(".lead")).to_contain_text("sleep still runs in it.")
     dialog.get_by_role("button", name="End terminal").click()
     expect(page.locator("#terminal .terminal-tabs")).to_be_hidden()
     expect(other.page.locator("#terminal .terminal-tabs")).to_be_hidden()

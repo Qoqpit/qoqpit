@@ -18,7 +18,7 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.testing.places import FakePlace
 from tests.kernel import free_port
 from tests.messages import answering, place
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, choose_agent, served
 from tests.sessions import create
 
 SECOND = 1000
@@ -294,7 +294,7 @@ def test_a_rows_menu_moves_the_session_into_a_group_and_out_renames_and_ends_it(
     expect(names(page).first).to_have_text("Lead")
     row(page, "Lead").click(button="right")
     page.get_by_role("menuitem", name="End…").click()
-    expect(page.get_by_role("dialog", name="End Lead?")).to_be_visible()
+    expect(page.get_by_role("dialog", name="End “Lead”?")).to_be_visible()
     page.keyboard.press("Escape")
 
 
@@ -364,11 +364,11 @@ def test_a_group_folds_to_its_most_urgent_state_is_renamed_starts_a_session_and_
     page.get_by_role("button", name="New session in Done").click()
     form = page.locator("#create-dialog")
     expect(form.locator(".start-group")).to_have_text("The session will join “Done”.")
-    form.locator("select[name=harness]").select_option("fake")
+    choose_agent(form, "fake")
     form.locator("select[name=place]").select_option("local")
     form.locator("input[name=folder]").fill(str(tmp_path))
     form.locator("input[name=name]").fill("Helper")
-    form.get_by_role("button", name="Start", exact=True).click()
+    form.get_by_role("button", name="Start session", exact=True).click()
     expect(grouped(page)).to_have_text(["Planner", "Observer", "Helper"])
     assert arranged(kernel) == ["Reviewer", "Writer", ("Done", ["Planner", "Observer", "Helper"])]
     page.locator("#new-session").click()
@@ -400,18 +400,18 @@ def test_a_plain_terminal_is_ordered_grouped_and_started_in_a_group_like_a_sessi
         ["Rename", "Move to a group", "Move up", "End…"]
     )
     page.get_by_role("menuitem", name="End…").click()
-    dialog = page.get_by_role("dialog", name="End Logs?")
+    dialog = page.get_by_role("dialog", name="End “Logs”?")
     expect(dialog.get_by_role("button", name="End terminal")).to_be_visible()
     dialog.get_by_role("button", name="Cancel").click()
 
     head(page, "Work").hover()
     page.get_by_role("button", name="New session in Work").click()
     form = page.locator("#create-dialog")
-    form.locator("select[name=harness]").select_option(label="Plain terminal")
+    form.get_by_role("radio", name="Plain terminal").check()
     form.locator("select[name=place]").select_option("local")
     form.locator("input[name=folder]").fill(str(tmp_path))
     form.locator("input[name=name]").fill("Shell")
-    form.get_by_role("button", name="Start", exact=True).click()
+    form.get_by_role("button", name="Start session", exact=True).click()
     expect(grouped(page)).to_have_text(["Writer", "Logs", "Shell"])
     assert arranged(kernel)[-1] == ("Work", ["Writer", "Logs", "Shell"])
 

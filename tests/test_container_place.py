@@ -9,7 +9,7 @@ from playwright.sync_api import Browser, Page, expect
 from tests.container_fixture import fake_terminal, guest_commit, new_repo, resources, run_podman
 from tests.container_git import run
 from tests.kernel import free_port
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, choose_agent, served, unfold_advanced
 
 podman = pytest.fixture(run_podman, name="podman")
 
@@ -29,7 +29,7 @@ def test_container_form_and_visible_conflict(
             page = opened.page
             dialog = page.locator("#create-dialog")
             page.locator("#new-session").click()
-            dialog.get_by_label("Harness").select_option("fake")
+            choose_agent(dialog, "fake")
             dialog.get_by_label("Place").select_option("container")
             dialog.get_by_role("button", name="Browse folders").click()
             picker = dialog.get_by_role("region", name="Choose a folder")
@@ -37,11 +37,12 @@ def test_container_form_and_visible_conflict(
             picker.get_by_role("button", name=repo.name, exact=True).click()
             picker.get_by_role("button", name="Use this folder").click()
             expect(dialog.get_by_label("Folder", exact=True)).to_have_value(str(repo))
+            unfold_advanced(dialog)
             expect(dialog.get_by_label("Work in")).to_have_value("worktree")
             expect(dialog.locator('option[value="folder"]')).to_be_disabled()
             expect(dialog.get_by_role("checkbox", name="Run in PRoot")).to_be_hidden()
             dialog.get_by_label("Name").fill("Container session")
-            dialog.get_by_role("button", name="Start", exact=True).click()
+            dialog.get_by_role("button", name="Start session", exact=True).click()
             expect(page.locator("#title")).to_have_text("Container session")
             message = page.get_by_role("textbox", name="Message")
             message.fill("hello")
@@ -120,14 +121,15 @@ def check_local_form(opened: Opened, server: Served, repo: Path) -> None:
     page = opened.page
     dialog = page.locator("#create-dialog")
     page.locator("#new-session").click()
-    dialog.get_by_label("Harness").select_option("fake")
+    choose_agent(dialog, "fake")
     dialog.get_by_label("Place").select_option("local")
     dialog.get_by_label("Folder", exact=True).fill(str(repo))
+    unfold_advanced(dialog)
     expect(dialog.get_by_label("Work in")).to_have_value("worktree")
     expect(dialog.locator('option[value="folder"]')).to_be_enabled()
     expect(dialog.get_by_role("checkbox", name="Run in PRoot")).to_be_visible()
     dialog.get_by_label("Name").fill("Local worktree")
-    dialog.get_by_role("button", name="Start", exact=True).click()
+    dialog.get_by_role("button", name="Start session", exact=True).click()
     expect(page.locator("#title")).to_have_text("Local worktree")
     local = server.call("kernel.sessions.list")["sessions"][-1]
     assert local["place"] == "local"

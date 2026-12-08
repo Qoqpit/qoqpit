@@ -13,7 +13,7 @@ from qoqpit.kernel.places import PLACES, PlaceState
 from qoqpit.testing.fake_harness import FakeHarness, Takes
 from qoqpit.testing.places import FakePlace
 from tests.kernel import free_port
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, choose_agent, served, unfold_advanced
 
 SECOND = 1000
 
@@ -45,7 +45,7 @@ def test_a_session_is_created_and_ended_from_the_sidebar_over_the_api_only(
     expect(empty).to_contain_text("No sessions yet. A session is an agent working in one folder.")
 
     empty.get_by_role("button", name="New session").click()
-    page.select_option("#create-dialog select[name=harness]", "fake")
+    choose_agent(page.locator("#create-dialog"), "fake")
     page.select_option("#create-dialog select[name=place]", "fake")
     model = page.locator("#create-dialog select[name=model]")
     expect(model).to_have_value('{"source":"own"}')
@@ -71,7 +71,7 @@ def test_a_session_is_created_and_ended_from_the_sidebar_over_the_api_only(
 
     row.hover()
     row.get_by_role("button", name="End Fix the login flow").click()
-    expect(page.locator("#end-title")).to_have_text("End Fix the login flow?")
+    expect(page.locator("#end-title")).to_have_text("End “Fix the login flow”?")
     page.click("#end-dialog button[type=submit]")
     expect(row.locator(".state")).to_have_text("Ended")
     assert kernel.call("kernel.sessions.list")["sessions"][0]["state"] == "ended"
@@ -91,15 +91,16 @@ def test_proot_is_opt_in_and_the_form_explains_when_it_cannot_start(opened: Open
     page = opened.page
     page.click("#new-session")
     dialog = page.get_by_role("dialog", name="New session")
+    unfold_advanced(dialog)
     option = dialog.get_by_role("checkbox", name="Run in PRoot")
     expect(option).not_to_be_checked()
     expect(option).to_have_accessible_description(
         "Use separate user settings for this session. With the harness's own login, sign in there."
     )
     option.check()
-    dialog.get_by_label("Harness").select_option("fake")
+    choose_agent(dialog, "fake")
     dialog.get_by_role("textbox", name="Folder").fill("/work")
-    dialog.get_by_role("button", name="Start", exact=True).click()
+    dialog.get_by_role("button", name="Start session", exact=True).click()
     expect(dialog.get_by_role("alert")).to_contain_text("cannot use PRoot")
     expect(option).to_be_checked()
     dialog.get_by_role("button", name="Cancel").click()
@@ -182,6 +183,10 @@ PAGE_FILES = (
     "list-groups.js",
     "list-groups.css",
     "sidebar.css",
+    "dialogs.css",
+    "dialogs.js",
+    "new-session-form.js",
+    "toast.js",
     "session-groups.js",
     "session-groups-model.js",
     "note-editor.js",
