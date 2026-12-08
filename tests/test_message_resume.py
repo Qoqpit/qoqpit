@@ -21,7 +21,7 @@ from qoqpit.kernel.places import (
 from qoqpit.kernel.tmux import TmuxAttachment
 from tests.claude_stand_in import DRAFT_FIXTURE
 from tests.codex_stand_in import PASTE
-from tests.messages import listed, reached
+from tests.messages import listed, reached, shown_turn
 from tests.test_codex_local import call, chat, state
 from tests.test_waiting_broker import codex_prompt, screen_contains, start, wait_for_uncertainty
 from tests.test_waiting_drafts import OCCUPIED, LostPaste, terminal_client, waiting_reason
@@ -267,18 +267,13 @@ async def test_resume_waits_until_it_can_check_the_previous_rollout(
         offers = 1 if recorded else 2
         [delivered] = await reached(kernel, id, offers=offers)
         assert delivered["id"] == message_id
-        page = await call(kernel, "kernel.sessions.chat", id=id)
-        [turn] = [row for row in page["events"] if row["sender"]["kind"] == "session"]
-        assert turn["sender"]["session"] == sender["id"]
-        assert turn["text"].endswith(text)
-        assert page["waiting"] == []
+        await assert_only_turn(host, id, sender["id"], text)
         assert loss.keys.count(paste) == offers
         await call(kernel, "kernel.sessions.end", id=id)
 
 
 async def assert_only_turn(host: Machine, id: str, sender: str, text: str) -> None:
-    page = await call(host.kernel, "kernel.sessions.chat", id=id)
-    [turn] = [row for row in page["events"] if row["sender"]["kind"] == "session"]
+    page, turn = await shown_turn(host.kernel, id)
     assert turn["sender"]["session"] == sender
     assert turn["text"].endswith(text)
     assert page["waiting"] == []
