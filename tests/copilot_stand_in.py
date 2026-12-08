@@ -333,6 +333,7 @@ class Fixture:
     def trusted(self) -> bool:
         """Ask whether to trust the folder, as Copilot does there, until it is answered."""
         question = TRUST["TrustQuestion"](str(Path.cwd()))
+        question.reported()
         answer = None
         while answer is None:
             sys.stdout.write(question.draw())

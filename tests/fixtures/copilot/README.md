@@ -19,3 +19,8 @@ rows the question scrolls: at 80 columns it hides `3. No (Esc)`, at 50 the
 folder too. `folder-trust-80x24-scrolled-down.txt` is the same question after
 Page Down. The two `path` captures show how a long folder wraps: at a space,
 and inside a part longer than the row.
+
+`xterm-reports.bin` is what xterm.js 6.0.0, the page's terminal view, answered to
+the output of Copilot CLI 1.0.122 starting in an untrusted folder: its focus,
+the modes 12 and 1007, and the colours it asks about (`OSC 10`, `OSC 11`, and
+`OSC 4` for 0 to 15). Its device attribute queries are left to tmux.

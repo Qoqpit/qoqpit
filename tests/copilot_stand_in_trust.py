@@ -7,7 +7,9 @@ Copilot asks in a folder its `config.json` does not list in `trustedFolders`; th
 only once that list exists. `1. Yes` trusts the folder for this session and writes nothing,
 `2. Yes, and remember this folder for future sessions` adds it to `trustedFolders`, and
 `3. No (Esc)` ends the program. Every key the question is given is kept in
-`fixture-trust-keys`, and `fixture-trust-screen` names a variant: `other` words it otherwise."""
+`fixture-trust-keys`, and `fixture-trust-screen` names a variant: `other` words it otherwise.
+With `fixture-trust-reports`, the question is drawn only once the terminal has answered, with
+those bytes, what Copilot asks it as it starts, and `fixture-trust-asking` shows it waits."""
 
 import json
 import os
@@ -116,6 +118,19 @@ class TrustQuestion:
         self.folder = folder
         self.chosen = 0
         self.keys = home() / "fixture-trust-keys"
+
+    def reported(self) -> None:
+        """Wait for the terminal's answers to Copilot's questions about its modes and colours,
+        which reach the question as input, as they do before Copilot draws it."""
+        reports = home() / "fixture-trust-reports"
+        if not reports.is_file():
+            return
+        expected, taken = reports.read_bytes(), b""
+        (home() / "fixture-trust-asking").touch()
+        while len(taken) < len(expected) and (chunk := os.read(0, 4096)):
+            taken += chunk
+        with self.keys.open("ab") as keys:
+            keys.write(taken)
 
     def draw(self) -> str:
         size = os.get_terminal_size(0)

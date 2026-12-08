@@ -5,10 +5,12 @@ import base64
 import runpy
 from pathlib import Path
 
+import anyio
 import pytest
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.plugins import BUILT_IN
+from qoqpit.kernel.terminal_order import TerminalInputOrder
 from qoqpit.kernel.workspace_trust import plain_lines
 from tests.chats import chat, send, texts
 from tests.places import own_tmux
@@ -30,6 +32,7 @@ LONG = (
     f"{CAPTURED}/pytest-of-vscode/pytest-1234/test_start_consents_to_the_selected_copilot_folder0"
     "/home/new-project"
 )
+REPORTS = (CAPTURES / "xterm-reports.bin").read_bytes()
 WIDER = "Copilot may trust a wider folder."
 UNVERIFIED = "The folder or its configuration could not be verified."
 
@@ -138,6 +141,57 @@ async def test_start_trusts_the_folder_for_this_session_and_sends_the_first_mess
             assert actual == [("person", "First prompt"), ("agent", "Echo: First prompt")]
             await state(kernel, id, "idle")
             assert (home / "fixture-trust-keys").read_bytes() == b"\r"
+            assert (home / "config.json").read_bytes() == config
+            await call(kernel, "kernel.sessions.end", id=id)
+
+
+@pytest.mark.parametrize(
+    ("sent", "typed"), [(REPORTS, False), (b"\r", True), (REPORTS + b"y", True)]
+)
+async def test_only_input_that_is_not_the_terminals_report_counts_as_typed(
+    sent: bytes, *, typed: bool
+) -> None:
+    order = TerminalInputOrder()
+
+    async def write() -> None:
+        pass
+
+    await order.send(sent, write)
+
+    assert order.interacted is typed
+
+
+async def test_start_answers_the_question_after_the_terminal_view_reports_its_modes_and_colours(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = prepared(tmp_path, monkeypatch)
+    config = (home / "config.json").read_bytes()
+    (home / "fixture-trust-reports").write_bytes(REPORTS)
+    folder = tmp_path / "plain"
+    folder.mkdir()
+    data = tmp_path / "data"
+    kernel = Kernel(data)
+    with own_tmux(data):
+        async with kernel.running():
+            session = await call(
+                kernel,
+                "kernel.sessions.create",
+                harness="copilot",
+                place="local",
+                folder=str(folder),
+                trustWorkspace=True,
+                message="First prompt",
+            )
+            id = session["id"]
+            with anyio.fail_after(10):
+                while not (home / "fixture-trust-asking").exists():  # noqa: ASYNC110 - the stand-in's mark is polled
+                    await anyio.sleep(0.05)
+            terminal = {"place": "local", "name": session["terminal"]}
+            reports = base64.b64encode(REPORTS).decode()
+            await kernel.call("kernel.terminals.send", terminal | {"data": reports})
+            actual = await wait_for_chat(kernel, id, 2, messages_only=True)
+            assert actual == [("person", "First prompt"), ("agent", "Echo: First prompt")]
+            assert (home / "fixture-trust-keys").read_bytes() == REPORTS + b"\r"
             assert (home / "config.json").read_bytes() == config
             await call(kernel, "kernel.sessions.end", id=id)
 

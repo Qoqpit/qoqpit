@@ -394,7 +394,9 @@ version 1.0.121 on Linux.
   person's Start carries consent to trust the folder (`workspaceTrustOnStart`), the plugin
   presses Enter on the preselected `1. Yes` once, only when the whole question names the
   session's own folder, verified from the terminal's process, with every paragraph and
-  `1. Yes` shown, and nobody has typed in the terminal. `1. Yes` trusts the folder for this
+  `1. Yes` shown, and nobody has typed in the terminal. As it starts, Copilot asks the
+  terminal about its modes and colours; the page's terminal view answers through the API, and
+  those answers, like its focus reports, are not typing. `1. Yes` trusts the folder for this
   session and writes nothing; the plugin never chooses `2.`, which adds the folder to
   `trustedFolders`. The home folder, Copilot's own folder (`COPILOT_HOME`) and `/`, a folder
   whose situation cannot be verified (`GIT_*` overrides, another working folder) and every
