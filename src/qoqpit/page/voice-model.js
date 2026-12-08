@@ -188,6 +188,12 @@ export function makerOf(userAgent) {
   return null;
 }
 
+// Whether a speaker can read aloud: the browser's speech alone is not enough, it needs at
+// least one voice, and a browser may offer its voices late (`onVoices`) or none at all.
+export function canReadAloud(speaker) {
+  return speaker.available && speaker.voices().length > 0;
+}
+
 // What the voice settings say about listening: whether the microphone is offered, and
 // where the sound of the person's voice goes, as far as the browser's maker documents it:
 // said plainly for a maker whose browser sends it to its service, as a possibility for

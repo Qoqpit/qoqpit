@@ -1,13 +1,15 @@
 // The Set-up page of the settings: one line per thing Qoqpit needs or can use. The kernel
 // gives those of the harnesses, the places, the copy of the data outside this computer and
 // what each plugin asks for (`kernel.setup.list`), each read from its part; the voice on
-// this device is the page's, since only the browser knows whether it has speech. Each line
+// this device is the page's, since only the browser knows whether it has speech and a voice
+// to read with, and it is drawn again when the browser's voices arrive. Each line
 // says in words whether it is ready, missing or broken, why and what to do, with a button
 // where Qoqpit can lead to it. The page reads them again each time it is shown and on
 // Check again; reading changes nothing. A broken voice also shows in the warning sign by
 // Settings (`voiceProblems`). The functions above `SetupPage` hold its logic.
 
 import { icon } from './icons.js';
+import { canReadAloud } from './voice-model.js';
 
 export const SETUP_PAGE = 'setup';
 const GROUPS = [
@@ -24,10 +26,12 @@ const STATES = {
   unknown: { word: 'Not known', mark: 'question' },
 };
 const SPEECH = 'Use a browser with built-in speech, such as Chrome, Edge or Safari.';
+const NO_VOICE = 'Add a speech voice in the settings of this computer, or use a browser that has one, such as Chrome, Edge or Safari; the line updates when voices arrive.';
 
 // The voice's line on this device, from whether the voice is on, whether this browser
-// listens and reads aloud, and whether the page is in a secure context.
-export function voiceLine({ on, listens, reads, secure }) {
+// listens, whether it has speech (`speech`) and a voice to read aloud with (`reads`), and
+// whether the page is in a secure context.
+export function voiceLine({ on, listens, reads, speech = reads, secure }) {
   const line = { id: 'voice', title: 'Voice on this device', group: 'voice', owner: 'kernel', todo: null, button: null };
   if (!on) {
     return {
@@ -46,9 +50,14 @@ export function voiceLine({ on, listens, reads, secure }) {
       todo: 'Open Qoqpit at an HTTPS address, or at 127.0.0.1 on its own computer.',
     };
   }
-  if (!listens && !reads) return { ...line, state: 'missing', reason: 'This browser has no built-in speech.', todo: SPEECH };
-  if (!listens) return { ...line, state: 'missing', reason: 'This browser reads aloud but has no built-in listening.', todo: SPEECH };
-  if (!reads) return { ...line, state: 'missing', reason: 'This browser listens but cannot read aloud.', todo: SPEECH };
+  const missing = (reason, todo = SPEECH) => ({ ...line, state: 'missing', reason, todo });
+  if (speech && !reads) {
+    const heard = listens ? 'This browser listens, but it offers' : 'This browser has no built-in listening and offers';
+    return missing(`${heard} no voice to read aloud with.`, NO_VOICE);
+  }
+  if (!listens && !reads) return missing('This browser has no built-in speech.');
+  if (!listens) return missing('This browser reads aloud but has no built-in listening.');
+  if (!reads) return missing('This browser listens but cannot read aloud.');
   return { ...line, state: 'ready', reason: 'This browser listens and reads aloud.' };
 }
 
@@ -81,6 +90,11 @@ export class SetupPage {
   constructor({ kernel, settings, voice, listener, speaker, scope = window }) {
     Object.assign(this, { kernel, settings, voice, listener, speaker, scope });
     this.reading = null;
+    this.lines = null;
+    // A browser may offer its voices only after the page has loaded.
+    speaker.onVoices?.(() => {
+      if (this.lines !== null && this.list?.isConnected && !this.again.disabled) this.draw([...this.lines, this.voiceLine()]);
+    });
   }
 
   page() {
@@ -91,7 +105,8 @@ export class SetupPage {
     return voiceLine({
       on: this.voice(),
       listens: this.listener.available,
-      reads: this.speaker.available,
+      speech: this.speaker.available,
+      reads: canReadAloud(this.speaker),
       secure: this.scope.isSecureContext,
     });
   }
@@ -130,6 +145,7 @@ export class SetupPage {
     }
     if (this.reading !== reading || !list.isConnected) return;
     this.again.disabled = false;
+    this.lines = lines;
     this.draw([...lines, this.voiceLine()]);
   }
 

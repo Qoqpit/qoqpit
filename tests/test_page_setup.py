@@ -27,6 +27,12 @@ from tests.test_page_session_changes import Scheme
 
 STAND_INS = Path(__file__).with_name("voice_stand_ins.js")
 NO_LISTENING = "delete window.SpeechRecognition; delete window.webkitSpeechRecognition;"
+NO_VOICES = """window.__voices = speechSynthesis.getVoices();
+speechSynthesis.getVoices = () => [];"""
+VOICES_ARRIVE = """() => {
+    speechSynthesis.getVoices = () => window.__voices;
+    speechSynthesis.dispatchEvent(new Event('voiceschanged'));
+}"""
 BROKEN = HarnessSetup(installed=True, problem="/usr/local/bin/fake cannot be run.")
 LOST = PlaceState(reachable=False, reason="the network is down")
 
@@ -220,6 +226,26 @@ def test_the_voice_line_follows_this_browser_and_the_setting(
     shown.close()
 
 
+def test_speech_without_a_voice_is_not_ready_until_the_browser_s_voices_arrive(
+    browser: Browser, kernel: Served
+) -> None:
+    shown = opened(browser, kernel, NO_VOICES)
+    page = shown.page
+    setup_page(page)
+    voice = line(page, "voice")
+    expect(voice).to_have_attribute("data-state", "missing")
+    expect(voice.locator(".setup-reason")).to_have_text(
+        "This browser listens, but it offers no voice to read aloud with."
+    )
+    expect(voice.locator(".setup-todo")).to_contain_text("Add a speech voice")
+
+    page.evaluate(VOICES_ARRIVE)
+    expect(voice).to_have_attribute("data-state", "ready")
+    expect(voice.locator(".setup-reason")).to_have_text("This browser listens and reads aloud.")
+    assert shown.console == []
+    shown.close()
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [1200, 560])
 def test_it_looks_right_in_both_themes_in_a_wide_and_a_narrow_window(
@@ -263,7 +289,9 @@ def test_the_page_s_logic_words_the_voice_groups_the_lines_and_sums_them_up(
         found: list[Any] = page.evaluate(
             """async () => {
                 const setup = await import('/setup-page.js');
+                const { canReadAloud } = await import('/voice-model.js');
                 const { voiceLine, grouped, summary, voiceProblems } = setup;
+                const speaker = (available, voices) => ({ available, voices: () => voices });
                 const on = { on: true, listens: true, reads: true, secure: true };
                 const lines = [
                     voiceLine(on),
@@ -271,6 +299,8 @@ def test_the_page_s_logic_words_the_voice_groups_the_lines_and_sums_them_up(
                     voiceLine({ ...on, secure: false }),
                     voiceLine({ ...on, listens: false, reads: false }),
                     voiceLine({ ...on, reads: false }),
+                    voiceLine({ ...on, speech: true, reads: false }),
+                    voiceLine({ ...on, listens: false, speech: true, reads: false }),
                 ];
                 const parts = [
                     { id: 'p', group: 'plugin', state: 'ready' },
@@ -286,6 +316,7 @@ def test_the_page_s_logic_words_the_voice_groups_the_lines_and_sums_them_up(
                     summary([parts[0]]),
                     voiceProblems(lines[2]),
                     voiceProblems(lines[1]),
+                    [speaker(true, []), speaker(true, [{}]), speaker(false, [])].map(canReadAloud),
                 ];
             }"""
         )
@@ -300,6 +331,12 @@ def test_the_page_s_logic_words_the_voice_groups_the_lines_and_sums_them_up(
         ],
         ["missing", "This browser has no built-in speech.", None],
         ["missing", "This browser listens but cannot read aloud.", None],
+        ["missing", "This browser listens, but it offers no voice to read aloud with.", None],
+        [
+            "missing",
+            "This browser has no built-in listening and offers no voice to read aloud with.",
+            None,
+        ],
     ]
     assert found[1] == [
         ["Harnesses", ["h"]],
@@ -324,3 +361,4 @@ def test_the_page_s_logic_words_the_voice_groups_the_lines_and_sums_them_up(
         }
     ]
     assert found[5] == []
+    assert found[6] == [False, True, False]
