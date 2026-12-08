@@ -7,6 +7,7 @@ import { followAppearance } from './appearance.js';
 import { ChatView } from './chat.js';
 import { CHAT_TOPICS } from './chat-model.js';
 import { ChatSelection } from './chat-selection.js';
+import { SelectionReading } from './selection-reading.js';
 import { ContextRing } from './context-ring.js';
 import { COPY_TOPICS, CopySettings } from './copy-settings.js';
 import { FilesPanel } from './files.js';
@@ -71,6 +72,7 @@ const chat = new ChatView({
   voice,
 });
 const selection = new ChatSelection({ chat });
+selection.add(new SelectionReading({ chat, voice }).action());
 const terminal = new TerminalTabs({
   kernel,
   root: document.getElementById('terminal'),

@@ -11,6 +11,7 @@
   --line: #e5e5e5;
   --hover: rgb(0 0 0 / 4.5%);
   --selected: rgb(0 0 0 / 7.5%);
+  --reading: rgb(11 65 205 / 16%);
   --accent: #0b41cd;
   --danger: #b42318;
   --warning: #b54708;
@@ -143,6 +144,7 @@
   --line: #2e2e2e;
   --hover: rgb(255 255 255 / 5%);
   --selected: rgb(255 255 255 / 8.5%);
+  --reading: rgb(143 176 255 / 26%);
   --accent: #8fb0ff;
   --danger: #ff8a80;
   --warning: #fdb022;

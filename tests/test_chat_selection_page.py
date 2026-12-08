@@ -184,7 +184,7 @@ def test_a_mouse_selection_shows_the_bar_beside_it_inside_the_chat_and_it_follow
     expect(bar(page)).to_be_visible()
     copy = bar(page).get_by_role("button", name="Copy")
     expect(copy).to_have_attribute("title", "Copy the selected text")
-    expect(bar(page).get_by_role("button")).to_have_count(1)
+    expect(bar(page).get_by_role("button")).to_have_text(["Read aloud", "Copy"])
     shown = beside(page)
     assert shown["top"] < shown["line"]
 
@@ -307,10 +307,13 @@ def test_the_keyboard_reaches_the_bar_while_the_selection_stays_and_esc_goes_bac
     assert page.evaluate(SELECTED) == "sends the password twice"
 
     page.keyboard.press("Tab")
+    read = bar(page).get_by_role("button", name="Read aloud")
     copy = bar(page).get_by_role("button", name="Copy")
-    expect(copy).to_be_focused()
+    expect(read).to_be_focused()
     page.keyboard.press("ArrowRight")
     expect(copy).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(read).to_be_focused()
     assert page.evaluate(SELECTED) == "sends the password twice"
     page.keyboard.press("Escape")
     expect(bar(page)).to_be_hidden()
@@ -321,6 +324,7 @@ def test_the_keyboard_reaches_the_bar_while_the_selection_stays_and_esc_goes_bac
     page.locator("#chat .chat-list").focus()
     expect(bar(page)).to_be_visible()
     page.keyboard.press("Tab")
+    page.keyboard.press("End")
     expect(copy).to_be_focused()
     page.keyboard.press("Enter")
     expect(bar(page).get_by_role("status")).to_have_text("Copied")

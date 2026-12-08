@@ -90,6 +90,7 @@ def test_over_plain_http_copy_carries_the_exact_text_on_a_click_and_on_enter(
     page.locator("#chat .chat-list").focus()
     expect(copy).to_be_visible()
     page.keyboard.press("Tab")
+    page.keyboard.press("End")
     expect(copy).to_be_focused()
     page.keyboard.press("Enter")
     expect(bar(page).get_by_role("status")).to_have_text("Copied")

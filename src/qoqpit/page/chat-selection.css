@@ -12,3 +12,11 @@
 @media (pointer: coarse) { .chat-selection-action { min-height: var(--control-height); padding: 0 var(--space-5); } }
 /* A passage drawn apart, out of sight, only to read its text as it is shown. */
 .chat-selection-apart { position: fixed; top: 0; left: -10000px; width: var(--chat-width); opacity: 0; pointer-events: none; }
+/* A passage read aloud (selection-reading.js): highlighted while it is read, with a quiet
+   line above the message field that offers Stop. */
+::highlight(qoqpit-reading) { background-color: var(--reading); }
+.selection-reading { display: flex; align-items: center; gap: var(--space-3); max-width: calc(var(--chat-width) + 2 * var(--space-7)); margin: 0 auto; padding: var(--space-3) var(--space-7) 0; color: var(--text-muted); font-size: var(--text-md); }
+.selection-reading > svg { flex: none; width: var(--small-icon); height: var(--small-icon); color: var(--accent); }
+.selection-reading-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.selection-reading-stop { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); }
+.selection-reading-stop svg { width: var(--small-icon); height: var(--small-icon); }
