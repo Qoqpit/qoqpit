@@ -156,33 +156,15 @@ details[open] > .fold-line .chev { rotate: 90deg; }
   .chat-spin[data-moving], [data-outcome="running"] > .fold-line :is(.tool-name, .tool-hint) { animation: none; }
 }
 
-.chat-foot { position: relative; flex: none; border-top: 1px solid var(--line); background: var(--surface-raised); }
+.chat-foot { position: relative; flex: none; padding-bottom: var(--space-4); background: var(--surface); }
 /* Go to the latest: the cockpit's round button over the message box. */
 button.icon.chat-latest { position: absolute; bottom: calc(100% + var(--space-5)); left: 50%; z-index: 1; display: grid; place-items: center; width: var(--latest-button); height: var(--latest-button); min-height: 0; padding: 0; border: 1px solid color-mix(in srgb, var(--text-muted) 55%, transparent); border-radius: 50%; background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-latest); translate: -50% 0; }
 button.icon.chat-latest svg { width: var(--latest-icon); height: var(--latest-icon); }
 .chat-unsent { max-width: calc(var(--chat-width) + 2 * var(--space-7)); margin: 0 auto; padding: var(--space-2) var(--space-7); color: var(--danger); font-size: var(--text-md); }
-.chat-compose { display: flex; align-items: flex-end; gap: var(--space-3); max-width: calc(var(--chat-width) + 2 * var(--space-7)); margin: 0 auto; padding: var(--space-3) var(--space-7) var(--space-6); }
-.chat-text {
-  flex: 1;
-  min-width: 0;
-  max-height: var(--chat-box-height);
-  field-sizing: content;
-  resize: none;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-group);
-  background: var(--surface);
-  color: var(--text);
-  font: var(--text-md) / var(--leading-chat) var(--font-sans);
-}
-.chat-text:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
-.chat-text:disabled { opacity: .6; }
-button.icon.chat-send { color: var(--accent); }
 
-/* Voice: the microphone and the conversation mode by the box, the mode's line naming the
-   session it talks to, and the read-aloud control of each answer. */
+/* Voice: the mode's line naming the session it talks to, and the read-aloud control of each
+   answer; the microphone and the conversation mode are in compose.css. */
 button.icon.on { background: var(--selected); color: var(--accent); }
-button.icon.voice-mic.on { color: var(--danger); }
 .voice-line { display: flex; align-items: baseline; gap: var(--space-4); max-width: calc(var(--chat-width) + 2 * var(--space-7)); margin: 0 auto; padding: var(--space-3) var(--space-7) 0; font-size: var(--text-md); }
 .voice-title { flex: none; color: var(--accent); }
 .voice-step { flex: 1; min-width: 0; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }

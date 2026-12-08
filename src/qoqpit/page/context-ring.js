@@ -4,10 +4,13 @@
 // agent to compact the conversation now with its own command (`kernel.sessions.change`, kind
 // `compaction`): the request waits while the agent works and can be withdrawn, a compaction
 // under way is shown on the ring and in the panel, and its end with the sizes before and
-// after, or the refusal with its reason. Without a window or the agent's own share there is
+// after, or the refusal with its reason. Change the limit sets the size at which the agent
+// compacts by itself (kind `compact`), from a menu of the sizes its harness offers, waiting
+// like a compaction while the agent works. Without a window or the agent's own share there is
 // no ring.
 
-import { RUNNING } from './session-changes.js';
+import { Menu } from './menu.js';
+import { RUNNING, changeRows, keptWhere, outcomeLine } from './session-changes.js';
 
 const NEAR = 0.8;
 const RADIUS = 6;
@@ -71,6 +74,7 @@ export class ContextRing {
     this.error = null;
     this.busy = false;
     this.reading = 0;
+    this.limits = new Menu();
     this.ring.replaceChildren(drawing());
     this.ring.addEventListener('click', () => (this.panel.hidden ? this.open() : this.close()));
     root.addEventListener('keydown', (event) => {
@@ -81,11 +85,12 @@ export class ContextRing {
       }
     });
     root.addEventListener('pointerdown', (event) => {
-      if (!this.panel.hidden && !this.panel.contains(event.target) && !this.ring.contains(event.target)) this.close();
+      const inside = [this.panel, this.ring, this.limits.node].some((node) => node.contains(event.target));
+      if (!this.panel.hidden && !inside) this.close();
     });
     kernel.on('kernel.sessions.changes.changed', (state) => {
       if (state.id !== this.session?.id) return;
-      this.state = state;
+      this.state = { ...this.state, ...state };
       this.draw();
     });
   }
@@ -94,13 +99,16 @@ export class ContextRing {
   show(session, harnesses) {
     const other = session?.id !== this.session?.id;
     this.session = session;
-    const changes = harnesses.find(({ id }) => id === session?.harness)?.capabilities?.changes ?? [];
+    const harness = harnesses.find(({ id }) => id === session?.harness);
+    const changes = harness?.capabilities?.changes ?? [];
+    this.harness = harness?.name ?? '';
     this.offered = changes.includes('compaction');
+    this.limited = changes.includes('compact');
     if (other) {
       this.state = null;
       this.error = null;
       this.close();
-      if (this.offered && session?.context) this.load();
+      if ((this.offered || this.limited) && session?.context) this.load();
     }
     this.draw();
   }
@@ -116,6 +124,7 @@ export class ContextRing {
   }
 
   close() {
+    this.limits.close(false);
     this.panel.hidden = true;
     this.ring.setAttribute('aria-expanded', 'false');
   }
@@ -132,7 +141,7 @@ export class ContextRing {
   async load() {
     const id = this.session?.id;
     const reading = ++this.reading;
-    if (!id || !this.offered) return;
+    if (!id || !(this.offered || this.limited)) return;
     try {
       const options = await this.kernel.call('kernel.sessions.changes', { id });
       if (reading !== this.reading || id !== this.session?.id) return;
@@ -149,8 +158,12 @@ export class ContextRing {
     await this.act(() => this.kernel.call('kernel.sessions.change', { id: this.session.id, kind: 'compaction', value: 'now' }));
   }
 
-  async withdraw() {
-    await this.act(async () => ({ state: await this.kernel.call('kernel.sessions.withdrawChange', { id: this.session.id, kind: 'compaction' }) }));
+  async limit(value) {
+    await this.act(() => this.kernel.call('kernel.sessions.change', { id: this.session.id, kind: 'compact', value }));
+  }
+
+  async withdraw(kind) {
+    await this.act(async () => ({ state: await this.kernel.call('kernel.sessions.withdrawChange', { id: this.session.id, kind }) }));
   }
 
   async act(request) {
@@ -193,23 +206,30 @@ export class ContextRing {
     parts.push(...more.map((line, index) => paragraph(`context-note${index === more.length - 1 && level !== 'normal' ? ` ${level}` : ''}`, line)));
     const waiting = this.state?.waiting?.find((change) => change.kind === 'compaction') ?? null;
     const running = RUNNING.includes(this.session.state);
+    const limit = this.limitRow();
+    const actions = [];
     if (making) {
       parts.push(paragraph('context-making', this.state.making.reason));
     } else if (waiting !== null) {
       parts.push(this.waitingRow(waiting));
     } else if (!this.offered || !running) {
-      parts.push(paragraph('context-note', running ? 'This agent cannot compact the conversation from here.' : 'The agent is not running.'));
+      if (limit === null) parts.push(paragraph('context-note', running ? 'This agent cannot compact the conversation from here.' : 'The agent is not running.'));
     } else {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'small';
-      button.textContent = 'Compact now';
-      button.disabled = this.busy || this.state === null;
-      button.addEventListener('click', () => this.compact());
-      parts.push(button);
+      actions.push(this.button('Compact now', () => this.compact()));
     }
+    if (limit !== null) actions.push(this.button('Change the limit', (button) => this.openLimits(button, limit)));
+    if (actions.length > 0) {
+      const row = document.createElement('div');
+      row.className = 'context-actions';
+      row.append(...actions);
+      parts.push(row);
+    }
+    const limiting = this.state?.waiting?.find((change) => change.kind === 'compact') ?? null;
+    if (limiting !== null) parts.push(this.waitingRow(limiting));
     const outcome = making || waiting !== null ? null : compactionLine(this.state?.last);
     if (outcome !== null) parts.push(paragraph(`context-outcome${outcome.failed ? ' failed' : ''}`, outcome.text));
+    const limited = this.state?.last?.kind === 'compact' && limiting === null ? outcomeLine(this.state) : null;
+    if (limited !== null) parts.push(paragraph(`context-outcome${limited.failed ? ' failed' : ''}`, limited.text));
     if (this.error !== null) parts.push(paragraph('context-outcome failed', this.error));
     const focused = this.panel.contains(document.activeElement);
     this.panel.setAttribute('aria-busy', String(this.busy || making));
@@ -217,17 +237,44 @@ export class ContextRing {
     if (focused) this.panel.querySelector('button')?.focus();
   }
 
+  button(label, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'small';
+    button.textContent = label;
+    button.disabled = this.busy || this.state === null;
+    button.addEventListener('click', () => action(button));
+    return button;
+  }
+
+  // The auto-compact size the session can change now, as the change panel's row, or null.
+  limitRow() {
+    if (!this.state?.kinds?.includes('compact')) return null;
+    return changeRows(this.state).find((row) => row.kind === 'compact') ?? null;
+  }
+
+  openLimits(anchor, { choices, value }) {
+    const rows = choices.map((choice) => ({
+      label: choice.label,
+      current: choice.value === value,
+      action: () => choice.value !== value && this.limit(choice.value),
+    }));
+    const kept = this.state.compactKept ? [{ text: keptWhere(this.harness) }] : [];
+    this.limits.show({ anchor, label: 'Compact by itself at', items: [{ heading: 'Compact by itself at' }, ...rows, ...kept] });
+  }
+
   waitingRow(change) {
     const row = document.createElement('div');
     row.className = 'change-waiting';
     const words = document.createElement('div');
-    words.append(paragraph('change-waiting-what', change.label), paragraph('change-waiting-why', change.reason));
+    const what = change.kind === 'compact' ? `Compact by itself at ${change.label}` : change.label;
+    words.append(paragraph('change-waiting-what', what), paragraph('change-waiting-why', change.reason));
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'small ghost';
     button.textContent = 'Withdraw';
     button.disabled = this.busy;
-    button.addEventListener('click', () => this.withdraw());
+    button.addEventListener('click', () => this.withdraw(change.kind));
     row.append(words, button);
     return row;
   }

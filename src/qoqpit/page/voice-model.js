@@ -4,10 +4,11 @@
 // voice-talk.js. Listening and speaking come from two small interfaces (voice.js gives the
 // browser's), so that both are tested with stand-ins.
 //
-// A listener: `{ available, reason, start({ language, onPartial, onPhrase, onEnd }) }`,
+// A listener: `{ available, reason, start({ language, onPartial, onPhrase, onEnd, onLevel }) }`,
 // where `start` gives `{ stop() }`; `onPartial(text)` is what is being heard now and may
-// still change (empty when nothing), `onPhrase(text)` a phrase heard for good, and
-// `onEnd(error)` the end of listening, with an error code or null.
+// still change (empty when nothing), `onPhrase(text)` a phrase heard for good,
+// `onEnd(error)` the end of listening, with an error code or null, and `onLevel(level)`,
+// when given and where the listener can measure it, the sound's level from 0 to 1.
 // A speaker: `{ available, voices(), utter(text, { language, voice, rate, onEnd }) }`, where
 // `utter` gives `{ stop() }`, calls `onEnd(error)` with null or the browser's error code, and
 // a voice is `{ id, name, language, local, isDefault }`.

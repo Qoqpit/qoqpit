@@ -1,4 +1,5 @@
-// Voice in the chat: a microphone by the message box that dictates into it, a control on
+// Voice in the chat: a microphone in the message field's row that dictates into it, with a
+// meter of the sound it hears and the time it has listened, a control on
 // each answer that reads it aloud, new answers read by themselves when the person chose
 // so, and the conversation mode with the session shown, named the whole time. Reading
 // stops when the person speaks, types or presses a key; listening stops when the mode is
@@ -10,6 +11,8 @@ import { hint } from './shortcut-keys.js';
 import { QUIET, Reader, dictated, listeningError, readVoices } from './voice-model.js';
 import { Talk, talkLine } from './voice-talk.js';
 
+// The meter's bars, each a share of the level it shows.
+const LEVEL = [0.35, 0.6, 0.95, 0.55, 0.8, 0.3, 0.7, 1, 0.45, 0.75];
 const DEFAULTS = {
   'kernel.voice': true,
   'kernel.voiceReadNew': false,
@@ -77,16 +80,22 @@ export class VoiceView {
     return voiceOptions((key) => this.store.get(key), this.browserLanguage);
   }
 
-  // Put the controls into the chat: the microphone and the conversation mode by the box,
-  // and the mode's line above it.
-  attach({ compose, box, foot, before }) {
+  // Put the controls into the chat: the conversation mode and the microphone at the end of
+  // the message field's `tools`, and the mode's line in `foot` before the field.
+  attach({ tools, box, foot, before }) {
     this.box = box;
     this.mic = button('mic', 'Dictate', () => this.toggleDictation());
     this.mic.classList.add('voice-mic');
     this.talkButton = button('talk', 'Talk to this session', () => this.toggleTalk());
     this.talkButton.classList.add('voice-talk-button');
-    compose.insertBefore(this.mic, before);
-    compose.insertBefore(this.talkButton, before);
+    this.listening = element('span', 'dictation');
+    this.listening.hidden = true;
+    this.meter = element('span', 'voice-level');
+    this.meter.setAttribute('aria-hidden', 'true');
+    this.meter.append(...LEVEL.map(() => element('i', '')));
+    this.clock = element('b', 'dictation-time', '0:00');
+    this.listening.append(this.meter, this.clock, element('span', 'dictation-words', 'Listening…'));
+    tools.append(this.talkButton, this.mic, this.listening);
     this.line = element('div', 'voice-line');
     this.line.setAttribute('role', 'status');
     this.lineTitle = element('strong', 'voice-title');
@@ -98,8 +107,8 @@ export class VoiceView {
     this.line.append(this.lineTitle, this.lineStep, this.leaveButton);
     this.note = element('p', 'voice-note');
     this.note.setAttribute('role', 'alert');
-    foot.insertBefore(this.note, compose);
-    foot.insertBefore(this.line, compose);
+    foot.insertBefore(this.note, before);
+    foot.insertBefore(this.line, before);
     box.addEventListener('input', (event) => event.isTrusted && this.typed());
     this.draw();
   }
@@ -241,6 +250,7 @@ export class VoiceView {
       language: this.options().language,
       onPartial: mine((text) => { dictation.partial = text; fill(); }),
       onPhrase: mine((text) => { dictation.phrases.push(text); dictation.partial = ''; fill(); }),
+      onLevel: mine((level) => this.drawLevel(level)),
       onEnd: mine((error) => {
         this.problem = listeningError(error);
         this.dictation = null;
@@ -248,7 +258,26 @@ export class VoiceView {
         this.draw();
       }),
     });
+    dictation.started = Date.now();
+    this.tick(ticket);
+    this.drawLevel(0);
     this.draw();
+  }
+
+  // The time dictation has listened, told again each second while it listens.
+  tick(ticket) {
+    if (ticket !== this.ticket || this.dictation === null) return;
+    const seconds = Math.floor((Date.now() - this.dictation.started) / 1000);
+    this.clock.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    this.later(() => this.tick(ticket), 1000);
+  }
+
+  // The meter's bars for a sound `level` from 0 (silence, a low ripple) to 1.
+  drawLevel(level) {
+    const loud = Math.min(1, Math.max(0, level));
+    [...this.meter.children].forEach((bar, at) => {
+      bar.style.height = `${Math.round(3 + LEVEL[at] * (3 + 10 * loud))}px`;
+    });
   }
 
   stopDictation() {
@@ -285,6 +314,7 @@ export class VoiceView {
     this.mic.hidden = !listen || this.talk.on;
     this.mic.disabled = !usable;
     this.mic.classList.toggle('on', this.dictation !== null);
+    this.listening.hidden = this.dictation === null;
     this.mic.setAttribute('aria-pressed', String(this.dictation !== null));
     label(this.mic, this.dictation === null ? 'Dictate' : 'Stop dictating', 'dictate');
     this.talkButton.hidden = !listen || !read;

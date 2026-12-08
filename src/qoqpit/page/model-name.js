@@ -23,6 +23,12 @@ const NAMES = [
   [/^(o\d+)((?:-[a-z]+)*)$/, (found) => found[1] + found[2].replaceAll('-', ' ')],
 ];
 const EFFORTS = { xhigh: 'Extra high' };
+// What a family is for, as a menu of models says it under its name.
+const ABOUT = {
+  Opus: 'Most capable, for hard work',
+  Sonnet: 'Fast and capable, for everyday work',
+  Haiku: 'Quickest, for small edits',
+};
 
 // The name of the model `id`, however a gateway dresses it (a region and vendor prefix, a
 // version suffix, a date, a path), with " 1M" for a one-million-token window; null without
@@ -38,6 +44,14 @@ export function modelName(id) {
     if (found) return name(found) + wide;
   }
   return raw;
+}
+
+// The line under a model's name in a menu: what its family is for, else its id where the
+// name hides it, else null.
+export function modelAbout(id, name = modelName(id)) {
+  const family = /^(Opus|Sonnet|Haiku)\b/.exec(modelName(id) ?? '')?.[1];
+  if (family) return ABOUT[family];
+  return id && id !== name ? id : null;
 }
 
 export function effortName(effort) {

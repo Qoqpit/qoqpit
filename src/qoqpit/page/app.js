@@ -72,6 +72,7 @@ const chat = new ChatView({
   root: document.getElementById('chat'),
   storage,
   nameOf: (id) => sidebar.list.get(id)?.name ?? null,
+  placeOf: (id) => sidebar.names.places.get(id) ?? null,
   voice,
 });
 const selection = new ChatSelection({ chat });

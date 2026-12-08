@@ -73,6 +73,7 @@
   --voice-listening: #d4382c;
   --voice-thinking: #8250df;
   --voice-speaking: #1a7f37;
+  --on-voice: #ffffff;
 
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -172,6 +173,11 @@
   --tag-icon: 11px;
   --latest-button: 34px;
   --latest-icon: 16px;
+  --compose-text: 44px;
+  --compose-row: 40px;
+  --send-button: 30px;
+  --compose-context: 28px;
+  --model-menu-width: 300px;
 }
 
 :root[data-theme="dark"] {
@@ -259,5 +265,8 @@
     --inline-button: 44px;
     --code-head: 44px;
     --code-copy: 36px;
+    --compose-text: 48px;
+    --compose-row: 48px;
+    --send-button: 40px;
   }
 }

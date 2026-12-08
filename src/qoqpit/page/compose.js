@@ -1,0 +1,177 @@
+// The message field: one card, the text on top and a row of controls under it: Attach (not
+// offered yet), the length of the answers asked for, the voice's buttons (voice-view.js puts
+// them in), and at its end the model chip (model-menu.js), Stop while the agent works and
+// Send, grey while the box is empty. Under the card, where the session works: its computer,
+// its folder and its branch. Every part keeps its size from the first drawing, so that the
+// chat above keeps following its newest message.
+
+import { element } from './chat-elements.js';
+import { icon } from './icons.js';
+import { Menu } from './menu.js';
+import { ModelChip } from './model-menu.js';
+
+const LENGTHS_KEY = 'qoqpit.lengths';
+// The answer lengths offered; a length other than Normal goes to the agent as the
+// instruction after the person's words (`kernel.sessions.send`'s `instruction`), never shown.
+export const LENGTHS = {
+  normal: { label: 'Normal', about: 'As long as the agent finds useful', instruction: null },
+  short: {
+    label: 'Short',
+    about: 'A few sentences; details on request',
+    instruction: 'Answer briefly: a few sentences, with details only when asked for them.',
+  },
+};
+export const LENGTH_APPLIES = 'Applies to your next messages in this session.';
+
+// The answer length chosen for each session in this browser, by the session's id.
+export function readLengths(storage) {
+  try {
+    const lengths = JSON.parse(storage.getItem(LENGTHS_KEY) ?? '{}');
+    return lengths !== null && typeof lengths === 'object' && !Array.isArray(lengths) ? lengths : {};
+  } catch {
+    return {};
+  }
+}
+
+export function lengthOf(storage, id) {
+  const length = readLengths(storage)[id];
+  return Object.hasOwn(LENGTHS, length) ? length : 'normal';
+}
+
+export function keepLength(storage, id, length) {
+  const lengths = readLengths(storage);
+  if (length === 'normal') delete lengths[id];
+  else lengths[id] = length;
+  try {
+    storage.setItem(LENGTHS_KEY, JSON.stringify(lengths));
+  } catch {
+    // Kept for this drawing only; the next message asks for the length shown.
+  }
+}
+
+// A folder as people read it: the home folder as `~`.
+export function homeShort(folder) {
+  return folder.replace(/^\/(?:home|Users)\/[^/]+(?=\/|$)/, '~').replace(/^\/root(?=\/|$)/, '~');
+}
+
+// Where a session works, as the line under the card says it: its computer by name, its
+// folder and the branch of its worktree, each null where it is not known.
+export function workplace(session, placeName) {
+  return {
+    place: placeName ?? session.place ?? null,
+    folder: session.folder ? homeShort(session.folder) : null,
+    branch: session.worktree?.branch ?? null,
+  };
+}
+
+export class Composer {
+  // `placeOf(id)` gives a computer's name by its id; `chat` is the chat (chat.js), which
+  // keeps the drafts, takes the keys and sends.
+  constructor({ kernel, storage, placeOf = () => null, chat }) {
+    this.storage = storage;
+    this.placeOf = placeOf;
+    this.session = null;
+    this.compose = element('form', 'chat-compose');
+    this.box = element('textarea', 'chat-text');
+    this.box.rows = 1;
+    this.box.setAttribute('aria-label', 'Message');
+    this.box.addEventListener('input', () => chat.session && chat.drafts.set(chat.session.id, this.box.value));
+    this.box.addEventListener('keydown', (event) => chat.key(event));
+    const attach = button('icon compose-attach', 'Attaching files is not offered yet', icon('plus'));
+    attach.disabled = true;
+    this.length = button('chip chip-length', 'Answer length', icon('length'), element('span', 'chip-label'));
+    this.length.setAttribute('aria-haspopup', 'menu');
+    this.length.setAttribute('aria-expanded', 'false');
+    this.length.addEventListener('click', () => this.openLengths());
+    this.tools = element('div', 'compose-tools');
+    this.tools.append(attach, this.length);
+    this.model = new ModelChip({ kernel });
+    this.stop = button('stop', 'Stop the agent', icon('stop'));
+    this.stop.title = 'Stop the agent (Esc)';
+    this.stop.addEventListener('click', () => chat.stopTurn());
+    this.send = button('send', 'Send', icon('send'));
+    this.send.type = 'submit';
+    const row = element('div', 'compose-row');
+    row.append(this.tools, this.model.button, this.stop, this.send);
+    this.compose.append(this.box, row);
+    this.compose.addEventListener('submit', (event) => {
+      event.preventDefault();
+      chat.sendMessage();
+    });
+    this.context = element('div', 'compose-context');
+    this.place = fact('place');
+    this.folder = fact('folder');
+    this.branch = fact('branch');
+    this.context.append(this.place.root, this.folder.root, this.branch.root);
+    this.lengths = new Menu();
+    this.lengths.node.classList.add('length-menu');
+  }
+
+  // The session shown, with what its state allows (chat-model.js's `stateLine`) and its
+  // harness's capabilities.
+  show(session, { canSend, canStop }, capabilities) {
+    if (session.id !== this.session?.id) this.lengths.close(false);
+    this.session = session;
+    this.box.disabled = !canSend;
+    this.box.placeholder = canSend ? `Message ${session.name}` : 'This session has ended';
+    this.send.disabled = !canSend;
+    this.stop.hidden = !canStop;
+    this.length.disabled = !canSend;
+    if (!canSend) this.lengths.close(false);
+    this.drawLength();
+    this.model.show(session, capabilities);
+    const where = workplace(session, this.placeOf(session.place));
+    this.place.show(where.place);
+    this.folder.show(where.folder, session.folder);
+    this.branch.show(where.branch);
+  }
+
+  // What `kernel.sessions.send` gets for the person's `text` to the session `id`: with the
+  // instruction of the answer length chosen for it, when that has one.
+  message(id, text) {
+    const { instruction } = LENGTHS[lengthOf(this.storage, id)];
+    return instruction === null ? { id, text } : { id, text, instruction };
+  }
+
+  drawLength() {
+    const { label } = LENGTHS[lengthOf(this.storage, this.session.id)];
+    this.length.querySelector('.chip-label').textContent = label;
+    this.length.setAttribute('aria-label', `Answer length: ${label}`);
+  }
+
+  openLengths() {
+    const { id } = this.session;
+    const chosen = lengthOf(this.storage, id);
+    const choose = (length) => {
+      keepLength(this.storage, id, length);
+      if (id === this.session?.id) this.drawLength();
+    };
+    const rows = Object.entries(LENGTHS).map(([length, { label, about }]) => (
+      { label, description: about, current: length === chosen, action: () => choose(length) }
+    ));
+    const items = [{ heading: 'Answer length' }, ...rows, { text: LENGTH_APPLIES }];
+    this.lengths.show({ anchor: this.length, label: 'Answer length', items, above: true });
+  }
+}
+
+function button(className, label, ...content) {
+  const node = element('button', className);
+  node.type = 'button';
+  node.title = label;
+  node.setAttribute('aria-label', label);
+  node.append(...content);
+  return node;
+}
+
+// A fact of the line under the card: its icon and its words, gone while it has none.
+function fact(name) {
+  const root = element('span', `compose-${name}`);
+  const words = element('span', 'compose-words');
+  root.append(icon(name), words);
+  const show = (text, title = text) => {
+    root.hidden = !text;
+    words.textContent = text ?? '';
+    root.title = title ?? '';
+  };
+  return { root, show };
+}

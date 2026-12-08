@@ -1,0 +1,75 @@
+/* The message field (compose.js): one rounded card, the text on top and a row of controls
+   under it with the model chip and the round Send at its end; under the card, where the
+   session works. Every part keeps its height from the first drawing, so that the chat above
+   keeps following its newest message. */
+.chat-compose { position: relative; display: flex; flex-direction: column; box-sizing: border-box; width: calc(100% - 2 * var(--space-7)); max-width: var(--chat-width); margin: var(--space-2) auto 0; border: 1px solid var(--line-strong); border-radius: var(--radius-composer); background: var(--surface-raised); }
+.chat-compose:has(.chat-text:focus) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.chat-text { display: block; box-sizing: border-box; width: 100%; min-height: var(--compose-text); max-height: var(--chat-box-height); field-sizing: content; resize: none; padding: var(--space-5) var(--space-6) var(--space-2); border: 0; border-radius: var(--radius-composer) var(--radius-composer) 0 0; background: transparent; color: var(--text); font: var(--text-md) / var(--leading-chat) var(--font-sans); outline: none; }
+.chat-text::placeholder { color: var(--text-muted); opacity: 1; }
+.compose-row { display: flex; align-items: center; gap: var(--space-1); box-sizing: border-box; height: var(--compose-row); padding: var(--space-1) var(--space-3) var(--space-2); }
+.compose-tools { display: flex; flex: 1 0 auto; align-items: center; gap: var(--space-1); }
+.chat-compose button.icon { color: var(--accent); }
+.chat-compose button.icon:hover:not(:disabled) { background: var(--hover); color: var(--accent); }
+.chat-compose button.icon:disabled { color: var(--text-muted); }
+
+/* A chip: quiet words and an icon in the row, tinted while hovered or while its menu is open. */
+.chat-compose .chip { position: relative; display: inline-flex; flex: none; align-items: center; gap: var(--space-2); height: var(--icon-button); min-height: 0; padding: 0 var(--space-4); border: 0; border-radius: var(--radius); background: transparent; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
+.chat-compose .chip::after { content: ""; position: absolute; inset: -2px 0; }
+.chat-compose .chip:hover:not(:disabled), .chat-compose .chip[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.chat-compose .chip svg { flex: none; width: 14px; height: 14px; }
+.chat-compose .chip .chev { width: 12px; height: 12px; }
+.chat-compose .chip.chip-model { flex: 0 1 auto; min-width: 0; }
+.chip-model .chip-name { overflow: hidden; color: var(--text); font-weight: 500; text-overflow: ellipsis; }
+.chip-model.warning .chip-name { color: var(--warning); }
+.chat-compose .chip-model:disabled { opacity: 1; cursor: default; }
+.chip-model:disabled .chev { display: none; }
+
+/* Send: a round accent button, grey while the box is empty; Stop beside it while the agent
+   works, a red outlined circle. */
+.chat-compose button.send, .chat-compose button.stop { position: relative; display: grid; flex: none; place-items: center; width: var(--send-button); height: var(--send-button); min-height: 0; padding: 0; border-radius: 50%; }
+.chat-compose button.send { margin-left: var(--space-2); border: 0; background: var(--accent); color: var(--on-accent); }
+.chat-compose button.send svg { width: 16px; height: 16px; }
+.chat-compose:has(.chat-text:placeholder-shown) button.send, .chat-compose button.send:disabled { background: var(--selected); color: var(--text-muted); opacity: 1; }
+.chat-compose button.stop { margin-left: var(--space-2); border: 1.5px solid var(--danger); background: transparent; color: var(--danger); }
+.chat-compose button.stop:hover { background: var(--hover); }
+.chat-compose button.stop svg { width: 12px; height: 12px; fill: currentColor; }
+
+/* The voice in the row: the conversation mode and the microphone in the accent colour; while
+   dictating, the microphone a red circle and after it the meter, the time and Listening…. */
+.chat-compose button.icon.voice-talk-button.on { background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.chat-compose button.icon.voice-mic.on, .chat-compose button.icon.voice-mic.on:hover:not(:disabled) { border-radius: 50%; background: var(--voice-listening); color: var(--on-voice); }
+.dictation { display: inline-flex; flex: none; align-items: center; gap: var(--space-4); margin-left: var(--space-2); color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
+.voice-level { display: flex; align-items: center; gap: 2px; height: 16px; }
+.voice-level i { width: 3px; height: 3px; border-radius: 2px; background: var(--voice-listening); transition: height 80ms linear; }
+.dictation-time { color: var(--danger); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Under the card: the computer, the folder and the branch, in one muted line. */
+.compose-context { display: flex; align-items: center; gap: var(--space-6); box-sizing: border-box; width: calc(100% - 2 * var(--space-7)); max-width: var(--chat-width); height: var(--compose-context); margin: 0 auto; padding: 0 var(--space-3); overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
+.compose-context > span { display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; }
+.compose-context svg { flex: none; width: 13px; height: 13px; }
+.compose-words { overflow: hidden; text-overflow: ellipsis; }
+
+/* The model menu: its models with a line on each, its efforts as a segmented control. The
+   length menu: the answer lengths. */
+.menu.model-menu { width: var(--model-menu-width); }
+.menu .segmented { display: flex; margin: var(--space-2) var(--space-3) var(--space-3); }
+.menu .segmented button { flex: 1 1 0; justify-content: center; min-width: 0; padding: 0 var(--space-2); white-space: nowrap; }
+.menu .segmented.waiting { outline: 1px dashed var(--state-waiting); }
+.menu .change-waiting { margin: var(--space-2) var(--space-3); }
+.menu-text.warning { color: var(--warning); }
+.menu-text.failed { color: var(--danger); }
+.menu.length-menu { width: var(--change-width); }
+
+/* The context ring's panel: Compact now and Change the limit side by side. */
+.context-actions { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-3); }
+
+@media (max-width: 600px) {
+  .chat-compose, .compose-context { width: calc(100% - 2 * var(--space-4)); }
+  .chat-text { font-size: var(--text-base); }
+  .compose-row { padding: 0 var(--space-2) var(--space-2); }
+  .chat-compose .chip-length .chip-label, .chip-model .chip-effort, .dictation-words { display: none; }
+  .chat-compose .chip-length { justify-content: center; width: var(--icon-button); padding: 0; }
+  /* While dictating, Attach and the length give their room to the meter, the model's name keeps its own. */
+  .compose-tools:has(.voice-mic.on) > :is(.compose-attach, .chip-length) { display: none; }
+  .compose-context { font-size: var(--text-xs); }
+}

@@ -1,7 +1,7 @@
 // The chat of the chosen session: its conversation, read in parts through
 // `kernel.sessions.chat` and followed through `kernel.sessions.chat.changed` and drawn by
-// chat-items.js, its state at the end of it (chat-activity.js), and the box that sends it
-// messages. The logic is in chat-model.js.
+// chat-items.js, its state at the end of it (chat-activity.js), and the message field
+// (compose.js). The logic is in chat-model.js.
 
 import { Submissions, pageStorage } from './api.js';
 import { ActivityLine } from './chat-activity.js';
@@ -21,7 +21,8 @@ import {
   stateLine,
   stopSession,
 } from './chat-model.js';
-import { chatCompose, element, iconButton, sendAlert } from './chat-elements.js';
+import { element, iconButton, sendAlert } from './chat-elements.js';
+import { Composer } from './compose.js';
 import { errorText } from './sidebar.js';
 
 const NEAR_TOP = 300;
@@ -29,9 +30,11 @@ const NO_SESSION = 'Choose a session on the left, or start a new one with +.';
 
 export class ChatView {
   // `nameOf` gives a session's name by its id, for messages from other sessions' agents;
-  // `voice`, when given, is the voice's view (voice-view.js), told what the chat shows.
-  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), nameOf = () => null, voice = null }) {
+  // `voice`, when given, is the voice's view (voice-view.js), told what the chat shows;
+  // `placeOf` gives a computer's name by its id, for the line under the message field.
+  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), nameOf = () => null, voice = null, placeOf }) {
     this.kernel = kernel;
+    this.composer = new Composer({ kernel, storage, placeOf, chat: this });
     this.submissions = submissions;
     this.voice = voice;
     this.root = root;
@@ -81,14 +84,10 @@ export class ChatView {
     this.latest.classList.add('chat-latest');
     ({ root: this.unsent, show: this.showSendAlert } =
       sendAlert(() => this.retryMessage(), () => this.dismissMessage()));
-    ({ compose: this.compose, box: this.box, send: this.send } = chatCompose(
-      (text) => this.session && this.drafts.set(this.session.id, text),
-      (event) => this.key(event),
-      () => this.sendMessage(),
-    ));
+    ({ compose: this.compose, box: this.box, send: this.send } = this.composer);
     const foot = element('div', 'chat-foot');
-    foot.append(this.latest, this.unsent, this.compose);
-    this.voice?.attach({ compose: this.compose, box: this.box, foot, before: this.send });
+    foot.append(this.latest, this.unsent, this.compose, this.composer.context);
+    this.voice?.attach({ tools: this.composer.tools, box: this.box, foot, before: this.compose });
     this.view.append(this.list, foot);
     this.empty = element('p', 'placeholder', NO_SESSION);
   }
@@ -246,9 +245,7 @@ export class ChatView {
 
   drawState() {
     const line = stateLine(this.session, this.capabilities);
-    this.box.disabled = !line.canSend;
-    this.send.disabled = this.box.disabled;
-    this.box.placeholder = line.canSend ? `Message ${this.session.name}` : 'This session has ended';
+    this.composer.show(this.session, line, this.capabilities);
     this.voice?.stateChanged(this.session);
     this.drawError();
     this.activity.draw(this.session, this.conversation, this.capabilities);
@@ -279,7 +276,7 @@ export class ChatView {
     const { id } = this.session ?? {};
     const text = this.box.value;
     if (id === undefined || text.trim() === '' || this.send.disabled) return;
-    this.submissions.append(sendScope(id), { id, text });
+    this.submissions.append(sendScope(id), this.composer.message(id, text));
     this.box.value = '';
     this.drafts.set(id, '');
     await this.sendNext(id);

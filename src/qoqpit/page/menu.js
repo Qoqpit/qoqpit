@@ -13,7 +13,8 @@ function element(tag, className, text) {
   return node;
 }
 
-// An item is { heading }, { line: true }, { text } (a quiet line), or a row:
+// An item is { heading }, { line: true }, { text } (a quiet line), { node } (an element of
+// its own, such as a segmented control), or a row:
 // { label, action, icon, mark, description, value, key, danger, current, items }: an icon
 // by its name in icons.js or a drawn mark before the label, a muted line under it, a muted
 // value or a key after it, a check when it is the current choice, and `items()` the
@@ -38,13 +39,16 @@ export class Menu {
   }
 
   // Open `items` under `anchor`, or at `at` ({ x, y }) when given, as wide as the anchor
-  // with `fit`, as a select's list is; the same anchor again closes it.
-  show({ anchor, at = null, label, items, fit = false }) {
+  // with `fit`, as a select's list is; over it with `above` and ending where it ends with
+  // `end`, as a menu of a field at the bottom is; the same anchor again closes it.
+  show({ anchor, at = null, label, items, fit = false, above = false, end = false }) {
     const again = this.open && this.anchor === anchor && at === null;
     this.close(false);
     if (again) return;
     this.anchor = anchor;
     this.at = at;
+    this.above = above;
+    this.end = end;
     this.label = label;
     this.node.hidden = false;
     this.node.style.width = fit ? `${anchor.offsetWidth}px` : '';
@@ -69,7 +73,17 @@ export class Menu {
     this.node.querySelector('[role="menuitem"]:not([aria-disabled])')?.focus({ preventScroll: true });
   }
 
+  // Draw the open menu again with `items`, the focus kept on the control it was on.
+  update(items) {
+    if (!this.open) return;
+    const controls = () => [...this.node.querySelectorAll('button')];
+    const at = controls().indexOf(document.activeElement);
+    this.fill(this.label, items, null);
+    if (at >= 0) (controls()[at] ?? controls().at(-1))?.focus({ preventScroll: true });
+  }
+
   item(item, label, items, back) {
+    if (item.node !== undefined) return item.node;
     if (item.heading !== undefined) return element('div', 'menu-heading', item.heading);
     if (item.line) return element('div', 'menu-line');
     if (item.text !== undefined) return element('p', 'menu-text', item.text);
@@ -113,8 +127,11 @@ export class Menu {
   }
 
   place() {
-    const box = this.at ?? (({ left, bottom }) => ({ x: left, y: bottom + 4 }))(this.anchor.getBoundingClientRect());
     const { offsetWidth: width, offsetHeight: height } = this.node;
+    const box = this.at ?? (({ left, right, top, bottom }) => ({
+      x: this.end ? right - width : left,
+      y: this.above ? top - 4 - height : bottom + 4,
+    }))(this.anchor.getBoundingClientRect());
     this.node.style.left = `${Math.max(8, Math.min(box.x, innerWidth - width - 8))}px`;
     this.node.style.top = `${Math.max(8, Math.min(box.y, innerHeight - height - 8))}px`;
   }

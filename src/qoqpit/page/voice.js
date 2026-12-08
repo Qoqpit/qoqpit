@@ -3,7 +3,9 @@
 // browser has it, and speaking through its speechSynthesis. No key and no paid service;
 // a later task can give other implementations of the same two interfaces. Listening runs
 // the browser's own way; its on-device mode (`processLocally`, asked with `available()`)
-// is not used, since a browser without it can fail at the very question.
+// is not used, since a browser without it can fail at the very question. The level of the
+// sound heard, for dictation's meter, is measured from the microphone where the browser lets
+// the page open it (`getUserMedia`), and is left out where it does not.
 
 // Why the microphone is not offered, or null when it is.
 export function listeningAbsence(scope) {
@@ -22,8 +24,9 @@ export class BrowserListener {
     this.available = this.reason === null;
   }
 
-  start({ language, onPartial, onPhrase, onEnd }) {
+  start({ language, onPartial, onPhrase, onEnd, onLevel = null }) {
     const recognition = new this.Recognition();
+    let meter = null;
     let error = null;
     let stopped = false;
     recognition.lang = language;
@@ -41,22 +44,65 @@ export class BrowserListener {
     };
     recognition.onerror = (event) => { error = event.error; };
     recognition.onend = () => {
+      meter?.stop();
       if (!stopped) onEnd(error);
     };
     try {
       recognition.start();
+      if (onLevel !== null) meter = soundLevel(this.scope, onLevel);
     } catch {
       stopped = true;
       queueMicrotask(() => onEnd('not-allowed'));
     }
     return {
       stop: () => {
+        meter?.stop();
         if (stopped) return;
         stopped = true;
         recognition.abort();
       },
     };
   }
+}
+
+// The level of the microphone's sound, from 0 to 1, given to `onLevel` on each frame while
+// the browser lets the page open the microphone; nothing at all where it does not.
+function soundLevel(scope, onLevel) {
+  const devices = scope.navigator?.mediaDevices;
+  const Context = scope.AudioContext ?? scope.webkitAudioContext;
+  let over = false;
+  let finish = () => {};
+  if (!devices?.getUserMedia || Context === undefined) return { stop: () => {} };
+  devices.getUserMedia({ audio: true }).then((stream) => {
+    const tracks = () => stream.getTracks().forEach((track) => track.stop());
+    if (over) return tracks();
+    const audio = new Context();
+    const analyser = audio.createAnalyser();
+    analyser.fftSize = 512;
+    audio.createMediaStreamSource(stream).connect(analyser);
+    const samples = new Uint8Array(analyser.fftSize);
+    let frame = 0;
+    const measure = () => {
+      analyser.getByteTimeDomainData(samples);
+      let sum = 0;
+      for (const sample of samples) sum += ((sample - 128) / 128) ** 2;
+      onLevel(Math.min(1, 4 * Math.sqrt(sum / samples.length)));
+      frame = scope.requestAnimationFrame(measure);
+    };
+    measure();
+    finish = () => {
+      scope.cancelAnimationFrame(frame);
+      tracks();
+      audio.close();
+    };
+  }).catch(() => {});
+  return {
+    stop: () => {
+      over = true;
+      finish();
+      finish = () => {};
+    },
+  };
 }
 
 // The errors of an utterance that only say it was stopped.

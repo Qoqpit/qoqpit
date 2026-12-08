@@ -49,24 +49,6 @@ function showAction(parent, button, visible) {
   if (!visible) button.remove();
 }
 
-export function chatCompose(onDraft, onKey, onSend) {
-  const compose = element('form', 'chat-compose');
-  const box = element('textarea', 'chat-text');
-  box.rows = 1;
-  box.setAttribute('aria-label', 'Message');
-  box.addEventListener('input', () => onDraft(box.value));
-  box.addEventListener('keydown', onKey);
-  const send = iconButton('send', 'Send', () => {});
-  send.type = 'submit';
-  send.classList.add('chat-send');
-  compose.append(box, send);
-  compose.addEventListener('submit', (event) => {
-    event.preventDefault();
-    onSend();
-  });
-  return { compose, box, send };
-}
-
 export function sendAlert(onRetry, onDismiss) {
   const root = element('p', 'chat-unsent');
   const text = element('span', 'chat-unsent-text');
