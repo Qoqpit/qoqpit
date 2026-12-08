@@ -1,8 +1,10 @@
 """The sidebar's frame and status in a browser against a kernel with the fake harness: its
 edge drags its width within its bounds, a button and a key collapse it and bring it back,
 both kept across a reload; in a narrow window it starts collapsed and opens over the
-content; above Settings the indicators, a plugin's among them, with a warning in words; the
-warning sign by Settings opens Settings; and Update reloads only on a press, refusing while
+content; above Settings the indicators, the Place state plugin's disk and memory of the
+kernel's computer and another plugin's among them, with a warning in words, gone with the
+plugin; the warning sign by Settings names a place whose disk is nearly full and opens
+Settings; and Update reloads only on a press, refusing while
 a message is being written."""
 
 from collections.abc import Iterator
@@ -12,15 +14,15 @@ from typing import Any
 import pytest
 from playwright.sync_api import Browser, Page, expect
 
-from qoqpit.kernel import indicators, status_methods
+from qoqpit.kernel import status_methods
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.indicators import INDICATORS, Indicator
-from qoqpit.kernel.machine_figures import DiskReading
 from qoqpit.kernel.places import PlaceState
 from qoqpit.testing.fake_harness import FakeHarness
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.page_modules import modules
+from tests.place_state import MeasuredPlace, in_place_of_this_computer
 from tests.test_page_session_changes import PARAMS, Scheme
 
 MAX_WIDTH = 480
@@ -42,13 +44,19 @@ class Queue:
         )
 
 
-async def with_queue_and_a_lost_place(kernel: Kernel) -> None:
-    kernel.contributions.add(INDICATORS, "queue", Queue())
-    kernel.place_changed("fake", PlaceState(reachable=False, reason="the network is down"))
+@pytest.fixture
+def local() -> MeasuredPlace:
+    """The kernel's own computer, whose disk and memory the Place state plugin reads."""
+    return MeasuredPlace("local", "This computer")
 
 
 @pytest.fixture
-def kernel(tmp_path: Path) -> Iterator[Served]:
+def kernel(tmp_path: Path, local: MeasuredPlace) -> Iterator[Served]:
+    async def with_queue_and_a_lost_place(kernel: Kernel) -> None:
+        await in_place_of_this_computer(kernel, local)
+        kernel.contributions.add(INDICATORS, "queue", Queue())
+        kernel.place_changed("fake", PlaceState(reachable=False, reason="the network is down"))
+
     with served(tmp_path / "data", free_port(), FakeHarness(), with_queue_and_a_lost_place) as it:
         yield it
 
@@ -155,19 +163,17 @@ def test_in_a_narrow_window_it_starts_collapsed_and_opens_over_the_content(
 
 @pytest.mark.parametrize("used", [50, 95])
 def test_the_indicators_show_above_settings_with_a_warning_in_words_and_can_be_hidden(
-    browser: Browser, kernel: Served, monkeypatch: pytest.MonkeyPatch, used: int
+    browser: Browser, kernel: Served, local: MeasuredPlace, used: int
 ) -> None:
-    gb = 10**9
-    reading = DiskReading(total=100 * gb, used=used * gb, free=(100 - used) * gb)
-    monkeypatch.setattr(indicators, "read_disk", lambda _folder: reading)
+    local.set(used=used)
     shown = opened(browser, kernel)
     page = shown.page
     lines = page.locator("#indicators .indicator")
     expect(lines).to_have_count(4)
     labels = lines.locator(".indicator-label")
-    expect(labels).to_have_text(["Disk", "Memory", "Spent · Today", "Queue"])
-    expect(lines.nth(2).locator(".indicator-value")).to_have_text("$0.00")
-    assert lines.nth(2).locator(".indicator-bar").count() == 0
+    expect(labels).to_have_text(["Disk", "Memory", "Queue", "Spent · Today"])
+    expect(lines.nth(3).locator(".indicator-value")).to_have_text("$0.00")
+    assert lines.nth(3).locator(".indicator-bar").count() == 0
     queue = page.locator('.indicator[data-id="queue.waiting"]')
     expect(queue).to_have_attribute("data-level", "warning")
     expect(queue.locator(".indicator-meaning")).to_have_text("Nearly full, new jobs wait")
@@ -176,19 +182,37 @@ def test_the_indicators_show_above_settings_with_a_warning_in_words_and_can_be_h
     )
     fill = queue.locator(".indicator-fill")
     assert fill.evaluate("(node) => node.style.width") == "95%"
-    disk = page.locator('.indicator[data-id="kernel.disk"]')
+    disk = page.locator('.indicator[data-id="place-state.disk"]')
     detail = (
-        f"The disk of the kernel's computer, where its data is kept: {used:.1f} GB used of 100 GB, "
-        f"{100 - used:.1f} GB free."
+        f"The disk of this computer where sessions start (/workspaces): {used:.1f} GB used of "
+        f"100 GB, {100 - used:.1f} GB free."
     )
-    warning = "Nearly full, 5.0 GB free. " if used == 95 else ""
-    expect(disk).to_have_attribute("title", warning + detail)
+    warning = "Nearly full, 5.0 GB free" if used == 95 else None
+    expect(disk).to_have_attribute("title", f"{warning}. {detail}" if warning else detail)
+    expect(disk).to_have_attribute("data-level", "warning" if warning else "normal")
+    memory = page.locator('.indicator[data-id="place-state.memory"]')
+    expect(memory.locator(".indicator-value")).to_have_text("25%")
+    expect(memory).to_have_attribute(
+        "title", "The memory of this computer: 4.0 GB in use of 16.0 GB, 12.0 GB available."
+    )
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    sign = page.locator("#problems")
+    lost = "Fake place cannot be reached: the network is down"
+    full = f"This computer: disk nearly full, 5.0 GB free: {detail}"
+    count = "2 problems" if warning else "1 problem"
+    lines_shown = f"{lost}\n{full}" if warning else lost
+    expect(sign).to_have_attribute("title", f"{count}, click to open Settings:\n{lines_shown}")
 
+    kernel.call("kernel.plugins.disable", {"id": "place-state"})
+    expect(labels).to_have_text(["Queue", "Spent · Today"])
+    expect(sign).to_have_attribute("title", f"1 problem, click to open Settings:\n{lost}")
+    kernel.call("kernel.plugins.enable", {"id": "place-state"})
+    expect(labels).to_have_text(["Disk", "Memory", "Queue", "Spent · Today"])
     for name in ("sidebarDisk", "sidebarMemory"):
-        kernel.call("kernel.settings.set", {"key": f"kernel.{name}", "value": False})
-    expect(labels).to_have_text(["Spent · Today", "Queue"])
+        kernel.call("kernel.settings.set", {"key": f"place-state.{name}", "value": False})
+    expect(labels).to_have_text(["Queue", "Spent · Today"])
     kernel.call("kernel.settings.set", {"key": "kernel.spendingPeriod", "value": "week"})
-    expect(labels).to_have_text(["Spent · 7 days", "Queue"])
+    expect(labels).to_have_text(["Queue", "Spent · 7 days"])
     shown.close()
 
 

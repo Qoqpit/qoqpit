@@ -985,6 +985,42 @@
         "title": "ChatRead",
         "type": "object"
       },
+      "CommandOutcome": {
+        "additionalProperties": false,
+        "properties": {
+          "exitCode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exitcode"
+          },
+          "stderr": {
+            "title": "Stderr",
+            "type": "string"
+          },
+          "stdout": {
+            "title": "Stdout",
+            "type": "string"
+          },
+          "timedOut": {
+            "title": "Timedout",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "exitCode",
+          "timedOut",
+          "stdout",
+          "stderr"
+        ],
+        "title": "CommandOutcome",
+        "type": "object"
+      },
       "ContextSize": {
         "additionalProperties": false,
         "description": "How full the session's conversation is, by its harness's own figures.",
@@ -1211,6 +1247,30 @@
           "id"
         ],
         "title": "DeletePlace",
+        "type": "object"
+      },
+      "Disk": {
+        "additionalProperties": false,
+        "properties": {
+          "free": {
+            "title": "Free",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "used",
+          "free"
+        ],
+        "title": "Disk",
         "type": "object"
       },
       "FileContent": {
@@ -1819,6 +1879,30 @@
           "protected"
         ],
         "title": "MachineState",
+        "type": "object"
+      },
+      "Memory": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "integer"
+          },
+          "limited": {
+            "default": false,
+            "title": "Limited",
+            "type": "boolean"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "available"
+        ],
+        "title": "Memory",
         "type": "object"
       },
       "Message": {
@@ -3365,6 +3449,125 @@
         "title": "PlaceEntry",
         "type": "object"
       },
+      "PlaceFigures": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "At"
+          },
+          "disk": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Disk"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folder"
+          },
+          "fullIn": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Fullin"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Memory"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "measured",
+              "asleep",
+              "unreachable",
+              "unused",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "state"
+        ],
+        "title": "PlaceFigures",
+        "type": "object"
+      },
+      "PlaceFiguresList": {
+        "additionalProperties": false,
+        "properties": {
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceFigures"
+            },
+            "title": "Places",
+            "type": "array"
+          }
+        },
+        "required": [
+          "places"
+        ],
+        "title": "PlaceFiguresList",
+        "type": "object"
+      },
       "PlaceFolders": {
         "additionalProperties": false,
         "properties": {
@@ -3927,6 +4130,48 @@
           "event"
         ],
         "title": "RemoveWaiting",
+        "type": "object"
+      },
+      "RunCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Command",
+            "type": "array"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folder"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          },
+          "timeLimit": {
+            "default": 10.0,
+            "exclusiveMinimum": 0,
+            "maximum": 30.0,
+            "title": "Timelimit",
+            "type": "number"
+          }
+        },
+        "required": [
+          "place",
+          "command"
+        ],
+        "title": "RunCommand",
         "type": "object"
       },
       "ScreenInfo": {
@@ -6359,7 +6604,7 @@
           "$ref": "#/components/schemas/IndicatorList"
         }
       },
-      "summary": "The indicators to show above Settings: the kernel's disk, memory and spending, as far as Settings shows them, then those of the plugins. A source that fails or takes longer than five seconds is left out."
+      "summary": "The indicators to show above Settings: those of the plugins in the order they load, such as a place's disk and memory, then the kernel's spending, as far as Settings shows it. A source that fails or takes longer than five seconds is left out."
     },
     {
       "name": "kernel.info",
@@ -7491,6 +7736,66 @@
       "summary": "The configured lifecycle providers and the accounts they act as."
     },
     {
+      "name": "kernel.places.run",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "place",
+          "required": true,
+          "schema": {
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        {
+          "name": "command",
+          "required": true,
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Command",
+            "type": "array"
+          }
+        },
+        {
+          "name": "folder",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folder"
+          }
+        },
+        {
+          "name": "timeLimit",
+          "required": false,
+          "schema": {
+            "default": 10.0,
+            "exclusiveMinimum": 0,
+            "maximum": 30.0,
+            "title": "Timelimit",
+            "type": "number"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/CommandOutcome"
+        }
+      },
+      "summary": "Run a short command in a place to its end, or stop it after its time limit, at most 30 seconds. A machine that does not run is refused, never started for it, as is a place that cannot be reached, with the reason."
+    },
+    {
       "name": "kernel.places.start",
       "paramStructure": "by-name",
       "params": [
@@ -7852,7 +8157,7 @@
           "$ref": "#/components/schemas/ProblemList"
         }
       },
-      "summary": "What needs the person's attention: plugins that failed to load, places that cannot be reached while their machine runs, a failed backup, and the broken lines of the set-up checklist's harnesses and plugins, each with the Settings page that shows it."
+      "summary": "What needs the person's attention: plugins that failed to load, places that cannot be reached while their machine runs, a failed backup, the broken lines of the set-up checklist's harnesses and plugins, and the warnings plugins give, each with the Settings page that shows it."
     },
     {
       "name": "kernel.screens.list",
@@ -9702,6 +10007,18 @@
         }
       },
       "summary": "Wake the agent of the session the key names at these minutes of each hour."
+    },
+    {
+      "name": "place-state.places",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PlaceFiguresList"
+        }
+      },
+      "summary": "The figures of every place at the last round: its disk and memory, when they were read, when the disk fills as far as that can be told, and why a place was not measured then."
     },
     {
       "name": "rpc.discover",

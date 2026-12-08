@@ -1,8 +1,11 @@
-"""The public place lifecycle and the coordination with sessions."""
+"""The public place lifecycle, a short command run in a place, and the coordination with
+sessions."""
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
+
+from pydantic import Field
 
 from qoqpit.kernel import session_files
 from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED, ApiModel, Namespace, NoParams, RpcError
@@ -18,12 +21,17 @@ from qoqpit.kernel.place_lifecycle import (
     ManagedPlace,
     ProviderInfo,
 )
+from qoqpit.kernel.places import PlaceError
 from qoqpit.kernel.session_records import refused
 
 if TYPE_CHECKING:
     from qoqpit.kernel.sessions import Sessions
 
 PHASE_CHANGED = "kernel.places.phase.changed"
+LONGEST_RUN = 30.0
+"""The most seconds `kernel.places.run` lets a command run."""
+OUTPUT_LIMIT = 65536
+"""The most bytes of a command's output and of its errors `kernel.places.run` gives."""
 
 
 class PlaceID(ApiModel):
@@ -45,6 +53,26 @@ class DeletePlace(PlaceID):
 
 class Providers(ApiModel):
     providers: list[ProviderInfo]
+
+
+class RunCommand(ApiModel):
+    place: str
+    command: list[str] = Field(min_length=1)
+    """The program and its arguments, not a shell line."""
+    folder: str | None = None
+    """Where it runs; the place's own default when None."""
+    time_limit: Annotated[float, Field(gt=0, le=LONGEST_RUN)] = 10.0
+    """Seconds after which the command is stopped."""
+
+
+class CommandOutcome(ApiModel):
+    exit_code: int | None
+    """None when the command was stopped for running past its time limit."""
+    timed_out: bool
+    stdout: str
+    stderr: str
+    """Each read as UTF-8, a byte it cannot read replaced, and cut after its first
+    65536 bytes."""
 
 
 def phase_of(place: ManagedPlace) -> PlacePhase:
@@ -90,8 +118,33 @@ async def change(
         sessions.sources.changing.remove(place.id)
 
 
+async def run(sessions: "Sessions", params: RunCommand) -> CommandOutcome:
+    place = sessions.sources.place(params.place)
+    sessions.sources.require_place_running(place.id)
+    try:
+        result = await place.run(params.command, params.time_limit, params.folder)
+    except (OSError, PlaceError) as error:
+        raise refused(str(error) or type(error).__name__, place=place.id) from None
+    return CommandOutcome(
+        exit_code=result.exit_code,
+        timed_out=result.timed_out,
+        stdout=result.stdout[:OUTPUT_LIMIT].decode(errors="replace"),
+        stderr=result.stderr[:OUTPUT_LIMIT].decode(errors="replace"),
+    )
+
+
+def declare_run(kernel: Namespace, sessions: "Sessions") -> None:
+    @kernel.method("places.run")
+    async def run_command(params: RunCommand) -> CommandOutcome:
+        """Run a short command in a place to its end, or stop it after its time limit, at
+        most 30 seconds. A machine that does not run is refused, never started for it, as
+        is a place that cannot be reached, with the reason."""
+        return await run(sessions, params)
+
+
 def declare(kernel: Namespace, contributions: Contributions, sessions: "Sessions") -> None:
     declare_folders(kernel, sessions.sources)
+    declare_run(kernel, sessions)
     session_files.declare(kernel, sessions)
     kernel.topic("places.phase.changed", PlacePhase, "A machine appeared or changed phase.")
 

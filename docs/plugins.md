@@ -1,6 +1,6 @@
 # Writing a plugin
 
-A plugin adds to Qoqpit without changing the kernel. This guide shows the kinds of contribution delivered so far: **kinds of agents**, given in both ways a plugin can give things, by files and by Python code, **places of work**, **model sources**, **indicators** and **lines of the set-up checklist**, given by code, and **screens**, given by files. It is all you need to read, except for a harness, which has a guide of its own: [Writing a harness plugin](harnesses.md).
+A plugin adds to Qoqpit without changing the kernel. This guide shows the kinds of contribution delivered so far: **kinds of agents**, given in both ways a plugin can give things, by files and by Python code, **places of work**, **model sources**, **indicators**, **warnings** and **lines of the set-up checklist**, given by code, and **screens**, given by files. It is all you need to read, except for a harness, which has a guide of its own: [Writing a harness plugin](harnesses.md).
 
 ## Where plugins live
 
@@ -209,11 +209,13 @@ A source that always needs private environment variables sets `SourceCheck.priva
 
 A session is created with a source and a model (`kernel.sessions.create`, `source` and `model`), and with a reasoning effort, a permission mode and an auto-compact size where its harness takes them (see [Starting a session with choices](harnesses.md#starting-a-session-with-choices)), and is resumed with the same ones. A choice it does not name comes from its harness's defaults in Settings → Default sessions (`kernel.sessionDefaults.list` and `kernel.sessionDefaults.set`); `useDefaults: false` leaves each choice not named to the harness itself. The shared settings `kernel.sessions.source` and `kernel.sessions.model` of earlier versions are the defaults of every harness that has none of its own. `kernel.modelSources.list` offers the sources of a harness for a new session in a place, in PRoot with `runInProot`, each with its models and its check. The New session form offers the default model while a harness reads its models, says why they could not be read, and has them read again (`fresh`) when the person asks. A session shows the model that wrote its newest reply (`answered`) with that reply's reasoning effort (`effort`, null where its harness records none), and while that is another model than the one asked for, a warning naming both.
 
-## An indicator in the sidebar, by Python code
+## An indicator and a warning in the sidebar, by Python code
 
-The page shows small indicators above Settings: the disk and the memory of the kernel's computer and what the sessions have cost, each of which Settings can hide. A plugin adds one by contributing an `IndicatorSource` from `qoqpit.plugin_api` to `INDICATORS`: an `id`, unique among the sources, and `async indicator()`, which gives an `Indicator` or None while there is nothing to show (for instance while the plugin's own setting hides it). `kernel.indicators.list` reads every source about every ten seconds while a page shows the sidebar, the kernel's first; a source that fails or takes longer than five seconds is left out of that reading.
+The page shows small indicators above Settings: those the plugins add, such as the disk and the memory of the kernel's computer that the built-in Place state plugin measures, then what the sessions have cost, the kernel's own; each can be hidden in Settings. A plugin adds one by contributing an `IndicatorSource` from `qoqpit.plugin_api` to `INDICATORS`: an `id`, unique among the sources, and `async indicator()`, which gives an `Indicator` or None while there is nothing to show (for instance while the plugin's own setting hides it). `kernel.indicators.list` reads every source about every ten seconds while a page shows the sidebar, the plugins' in the order they load and the kernel's last; a source that fails or takes longer than five seconds is left out of that reading, so a source gives what the plugin already knows rather than measuring it then.
 
 An `Indicator` has a `label` and a short `value` beside it, a `detail` with the figures in words for its tooltip, an optional `share` from 0 to 1 that draws a bar, and a `level`: `"warning"` colours it and needs a `meaning`, the warning in words.
+
+A plugin warns by the sign beside Settings by contributing a `ProblemSource` to `PROBLEMS`: an `id`, unique among the sources, and `async problems()`, which gives `Problem`s, each with a `source` (`"plugin"`, or `"place"` for a warning about a place of work), an `id`, a `title` that names what it is about, an optional `reason` and the Settings `page` a click opens, the plugin's own page being its id. `kernel.problems.list` lists them after the kernel's own problems, read every thirty seconds while a page is open; a source that fails or takes longer than five seconds is left out.
 
 ```toml queue/plugin.toml
 id = "queue"
@@ -224,10 +226,12 @@ description = "Shows in the sidebar how many jobs wait."
 module = "plugin.py"
 
 [contributes.indicators]
+
+[contributes.problems]
 ```
 
 ```python queue/plugin.py
-from qoqpit.plugin_api import INDICATORS, Indicator, Plugin
+from qoqpit.plugin_api import INDICATORS, PROBLEMS, Indicator, Plugin, Problem
 
 LIMIT = 40
 
@@ -252,8 +256,21 @@ class Queue:
         )
 
 
+class Full:
+    id = "queue"
+
+    def __init__(self, plugin: Plugin) -> None:
+        self.plugin = plugin
+
+    async def problems(self) -> list[Problem]:
+        if len(await self.plugin.store.read("waiting.json")) < LIMIT:
+            return []
+        return [Problem(source="plugin", id="queue", title="The queue is full", page="queue")]
+
+
 def setup(plugin: Plugin) -> None:
     plugin.contribute(INDICATORS, Queue(plugin))
+    plugin.contribute(PROBLEMS, Full(plugin))
 ```
 
 ## A line of the set-up checklist, by Python code
@@ -456,7 +473,7 @@ button {
 
 WebSocket calls run concurrently. Closing the socket cancels its pending handlers by default. Declare a write with `plugin.method(name, finish_on_disconnect=True)` if it must finish after the socket closes.
 
-`plugin.topic(name, Payload, summary)` declares the event topic `<plugin id>.<name>`, and `plugin.publish(name, payload)` publishes on it. `await plugin.call(method, params)` calls any method of the public API, the kernel's or another plugin's; a plugin reaches others only that way.
+`plugin.topic(name, Payload, summary)` declares the event topic `<plugin id>.<name>`, and `plugin.publish(name, payload)` publishes on it. `await plugin.call(method, params)` calls any method of the public API, the kernel's or another plugin's; a plugin reaches others only that way. A plugin that needs to read something in a place, as the Place state plugin reads a place's disk, runs a short command there with `kernel.places.run`, which refuses a machine that does not run rather than start it.
 
 Methods and events appear in the published schema (`rpc.discover`) under the plugin's id while it is enabled. The schema committed in the repository holds only the kernel's and the built-in plugins' methods.
 

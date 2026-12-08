@@ -1,17 +1,20 @@
 """The problems the page signs by Settings: a plugin that failed to load, a place of work
 that cannot be reached while its machine runs, the kernel's own, such as a backup that
-failed, and a broken line of the set-up checklist. Each names the Settings page that shows
-it."""
+failed, a broken line of the set-up checklist, and the warnings a plugin gives through a
+`ProblemSource` contributed to `PROBLEMS`. Each names the Settings page that shows it."""
 
 import hashlib
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 from qoqpit.kernel.api.table import ApiModel
+from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.places import PlaceState
-from qoqpit.kernel.plugins import PluginInfo
 from qoqpit.kernel.setup_lines import SetupLine
+
+if TYPE_CHECKING:
+    from qoqpit.kernel.plugins import PluginInfo
 
 Source = Literal["kernel", "plugin", "place", "setup"]
 
@@ -31,12 +34,27 @@ class ProblemList(ApiModel):
     problems: list[Problem]
 
 
+@runtime_checkable
+class ProblemSource(Protocol):
+    """Gives a plugin's warnings for the sign by Settings, such as a place whose disk is
+    nearly full. `id` is unique among the sources; `problems` is read every thirty seconds
+    while a page is open, so it gives what the plugin already knows and measures nothing."""
+
+    @property
+    def id(self) -> str: ...
+
+    async def problems(self) -> Sequence[Problem]: ...
+
+
+PROBLEMS: Kind[ProblemSource] = Kind("problems", ProblemSource, lambda source: source.id)
+
+
 class PageVersion(ApiModel):
     version: str
     """Changes whenever a file of the page on the server changes."""
 
 
-def plugin_problems(plugins: Iterable[PluginInfo]) -> list[Problem]:
+def plugin_problems(plugins: Iterable["PluginInfo"]) -> list[Problem]:
     return [
         Problem(
             source="plugin",

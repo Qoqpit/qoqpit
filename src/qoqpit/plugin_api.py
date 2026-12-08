@@ -109,6 +109,7 @@ from qoqpit.kernel.plugin_store import PluginStore
 from qoqpit.kernel.plugins import Plugin
 from qoqpit.kernel.podman_runtime import DEFAULT_IMAGE
 from qoqpit.kernel.prices import Rates
+from qoqpit.kernel.problems import PROBLEMS, Problem, ProblemSource
 from qoqpit.kernel.screens import SCREENS, Screen
 from qoqpit.kernel.settings import Setting
 from qoqpit.kernel.setup_lines import SETUP, SetupButton, SetupLine, SetupSource
@@ -144,6 +145,7 @@ __all__ = [
     "MAX_COPY_FILE_BYTES",
     "MODEL_SOURCES",
     "PLACES",
+    "PROBLEMS",
     "RIGHT",
     "SCREENS",
     "SETUP",
@@ -224,6 +226,8 @@ __all__ = [
     "PlaceUnreachableError",
     "Plugin",
     "PluginStore",
+    "Problem",
+    "ProblemSource",
     "Program",
     "ProviderInfo",
     "Rates",

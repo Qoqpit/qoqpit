@@ -1,6 +1,6 @@
 // What the sidebar shows above and by Settings: the indicators of `kernel.indicators.list`
-// (the disk, the memory and the spending of the kernel, and any a plugin adds), each a
-// quiet line with its figures in the tooltip and its warning in words; a warning sign by
+// (those the plugins add, such as the disk and the memory of the kernel's computer, then the
+// kernel's spending), each a quiet line with its figures in the tooltip and its warning in words; a warning sign by
 // Settings while `kernel.problems.list` names a problem, with the list in its tooltip, that
 // opens Settings where the first one is; and an Update button once the page's files on the
 // server (`kernel.page.version`) are newer than the ones this page runs. Update reloads only
@@ -14,7 +14,6 @@ export const STATUS_TOPICS = ['kernel.plugins.changed', 'kernel.copies.changed',
 export const INDICATOR_POLL = 10000;
 export const PROBLEM_POLL = 30000;
 export const VERSION_POLL = 60000;
-const SHOWN_SETTINGS = ['kernel.sidebarDisk', 'kernel.sidebarMemory', 'kernel.sidebarSpending', 'kernel.spendingPeriod'];
 const PROBLEM_SETTINGS = ['kernel.voice'];
 
 // Why the page cannot be updated now, or null when it can.
@@ -53,7 +52,9 @@ export class SidebarStatus {
     chat.box.addEventListener('input', () => this.drawUpdate());
     kernel.onReady(() => this.refresh());
     for (const topic of STATUS_TOPICS) kernel.on(topic, () => this.readProblems());
-    store.onChange((key) => (key === null || SHOWN_SETTINGS.includes(key)) && this.readIndicators());
+    // Why: any setting, a plugin's own among them, may change what an indicator shows.
+    store.onChange(() => this.readIndicators());
+    kernel.on('kernel.plugins.changed', () => this.readIndicators());
     store.onChange((key) => (key === null || PROBLEM_SETTINGS.includes(key)) && this.readProblems());
     frame.onChange(() => !frame.collapsed && this.readIndicators());
     document.addEventListener('visibilitychange', () => !document.hidden && this.refresh());

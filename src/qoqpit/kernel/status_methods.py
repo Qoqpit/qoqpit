@@ -12,11 +12,14 @@ import anyio
 import anyio.to_thread
 
 from qoqpit.kernel.api.table import Namespace, NoParams
-from qoqpit.kernel.indicators import INDICATORS, Disk, Indicator, IndicatorList, Memory, Spending
+from qoqpit.kernel.indicators import INDICATORS, Indicator, IndicatorList, Spending
+from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.place_lifecycle import machine_state
 from qoqpit.kernel.places import PLACES
 from qoqpit.kernel.problems import (
+    PROBLEMS,
     PageVersion,
+    Problem,
     ProblemList,
     backup_problems,
     page_version,
@@ -33,29 +36,41 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 PAGE = Path(str(files("qoqpit") / "page"))
 READ_WAIT = 5.0
-"""Seconds an indicator's source has to give its indicator before it is left out."""
+"""Seconds an indicator's or a warning's source has to answer before it is left out."""
+
+
+async def contributed_problems(contributions: Contributions) -> list[Problem]:
+    """The warnings of every `ProblemSource`, leaving out a source that fails or takes
+    longer than five seconds."""
+    found: list[Problem] = []
+    for id, contribution in sorted(contributions.of(PROBLEMS).items()):
+        try:
+            with anyio.fail_after(READ_WAIT):
+                found.extend(await contribution.implementation.problems())
+        except Exception:
+            log.exception("the warnings of %s could not be read", id)
+    return found
 
 
 def declare(namespace: Namespace, kernel: "Kernel") -> None:
-    contributions, settings = kernel.contributions, kernel.settings
-    home = kernel.data if kernel.data is not None else Path.home()
-    for source in (
-        Disk(settings, lambda: home),
-        Memory(settings),
-        Spending(settings, kernel.usage),
-    ):
-        contributions.add(INDICATORS, "kernel", source)
+    contributions = kernel.contributions
+    contributions.add(INDICATORS, "kernel", Spending(kernel.settings, kernel.usage))
     checklist = Checklist(kernel)
     declare_setup(namespace, checklist)
 
     @namespace.method("indicators.list")
     async def list_indicators(_params: NoParams) -> IndicatorList:
-        """The indicators to show above Settings: the kernel's disk, memory and spending, as
-        far as Settings shows them, then those of the plugins. A source that fails or takes
-        longer than five seconds is left out."""
+        """The indicators to show above Settings: those of the plugins in the order they
+        load, such as a place's disk and memory, then the kernel's spending, as far as
+        Settings shows it. A source that fails or takes longer than five seconds is left
+        out."""
         found: list[Indicator] = []
-        given = contributions.of(INDICATORS)
-        for _id, contribution in sorted(given.items(), key=lambda item: item[1].plugin != "kernel"):
+        loaded = {id: index for index, id in enumerate(kernel.plugins.records)}
+        given = sorted(
+            contributions.of(INDICATORS).items(),
+            key=lambda item: (item[1].plugin == "kernel", loaded.get(item[1].plugin, len(loaded))),
+        )
+        for _id, contribution in given:
             try:
                 with anyio.fail_after(READ_WAIT):
                     indicator = await contribution.implementation.indicator()
@@ -69,9 +84,9 @@ def declare(namespace: Namespace, kernel: "Kernel") -> None:
     @namespace.method("problems.list")
     async def list_problems(_params: NoParams) -> ProblemList:
         """What needs the person's attention: plugins that failed to load, places that
-        cannot be reached while their machine runs, a failed backup, and the broken lines
-        of the set-up checklist's harnesses and plugins, each with the Settings page that
-        shows it."""
+        cannot be reached while their machine runs, a failed backup, the broken lines of
+        the set-up checklist's harnesses and plugins, and the warnings plugins give, each
+        with the Settings page that shows it."""
         places = {
             id: (contribution.implementation.name, contribution.plugin)
             for id, contribution in contributions.of(PLACES).items()
@@ -89,6 +104,7 @@ def declare(namespace: Namespace, kernel: "Kernel") -> None:
                 *plugin_problems(record.info() for record in kernel.plugins.records.values()),
                 *place_problems(states, places, resting),
                 *setup_problems(await checklist.broken()),
+                *await contributed_problems(contributions),
             ]
         )
 

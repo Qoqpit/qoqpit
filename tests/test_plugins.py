@@ -47,9 +47,12 @@ async def test_the_guide_examples_load_and_give_what_they_say(tmp_path: Path) ->
     assert plugins["overview"]["contributes"] == {"screens": ["overview", "overview-details"]}
     assert await agent_kind_ids(kernel) == ["code-reviewer", *BUILT_IN_KINDS, "standup"]
     assert len((await kernel.call("standup.questions"))["questions"]) == 3
-    assert plugins["queue"]["contributes"] == {"indicators": ["queue.waiting"]}
+    assert plugins["queue"]["contributes"] == {
+        "indicators": ["queue.waiting"],
+        "problems": ["queue"],
+    }
     indicators = (await kernel.call("kernel.indicators.list"))["indicators"]
-    assert indicators[-1] == {
+    assert indicators[-2] == {
         "id": "queue.waiting",
         "label": "Queue",
         "value": "0",
