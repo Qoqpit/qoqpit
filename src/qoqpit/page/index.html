@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="terminal-tabs.css">
 <link rel="stylesheet" href="note-history.css">
 <link rel="stylesheet" href="picture-viewer.css">
+<link rel="stylesheet" href="files.css">
 <link rel="stylesheet" href="shortcuts.css">
 <script type="module" src="app.js"></script>
 </head>
@@ -59,11 +60,13 @@
     </nav>
     <div class="segmented" id="views" role="radiogroup" aria-label="View" hidden></div>
     <button type="button" class="icon" id="open-terminal" title="Open a terminal in this session's folder" aria-label="Open a terminal in this session's folder" hidden></button>
+    <button type="button" class="icon" id="open-files" title="Files" aria-label="Files" aria-pressed="false" aria-controls="files" hidden></button>
   </header>
   <div class="workspace" id="workspace">
     <section class="chat" id="chat" data-slot="chat" aria-label="Chat"></section>
     <section class="terminal" id="terminal" data-slot="terminal" aria-label="Terminal" hidden></section>
     <section class="note" id="note" data-slot="note" aria-label="Note" hidden></section>
+    <aside class="files" id="files" aria-label="Files" hidden></aside>
   </div>
   <section class="screen" id="screen" data-slot="screen" hidden></section>
 </main>
