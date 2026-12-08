@@ -42,6 +42,23 @@ async def change(kernel: Kernel, id: str, kind: str, value: str) -> dict[str, An
     return answer
 
 
+async def made(kernel: Kernel, id: str, kind: str, value: str) -> dict[str, Any]:
+    """How a change given right after another ended, once it is made.
+
+    Why: the change before opened Claude Code's `/model` picker, and the session's look at
+    its screen, once a second, may still take the picker for a question and show the
+    session waiting until its next look; a change given meanwhile waits for the idle prompt
+    and is made there."""
+    answer = await change(kernel, id, kind, value)
+    if answer["outcome"] != "waiting":
+        return answer
+    with anyio.fail_after(30):
+        while (done := await call(kernel, "kernel.sessions.changes", id=id))["waiting"]:  # noqa: ASYNC110 - the API is polled
+            await anyio.sleep(0.1)
+    assert done["last"]["kind"] == kind
+    return {"outcome": done["last"]["outcome"], "reason": done["last"]["reason"]}
+
+
 def said(machine: Machine) -> list[str]:
     files = sorted((machine.home / ".claude" / "projects").rglob("*.jsonl"))
     return SAID.findall(files[0].read_text()) if files else []
@@ -62,10 +79,10 @@ async def test_an_idle_claude_code_changes_its_effort_model_and_window_for_this_
         id = await created(kernel, machine)
         options = await call(kernel, "kernel.sessions.changes", id=id)
         low = await change(kernel, id, "effort", "low")
-        sonnet = await change(kernel, id, "model", "claude-sonnet-5-5[1m]")
+        sonnet = await made(kernel, id, "model", "claude-sonnet-5-5[1m]")
         shown = await call(kernel, "kernel.sessions.get", id=id)
         assert kept(machine) == before
-        window = await change(kernel, id, "compact", "400k")
+        window = await made(kernel, id, "compact", "400k")
         await call(kernel, "kernel.sessions.send", id=id, text="After")
         after = await chat(kernel, id, 4, messages_only=True)
         replied = await newest_reply(kernel, id, ("claude-sonnet-5-5", "low"))
