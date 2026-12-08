@@ -2,12 +2,13 @@
 // reasoning effort, changed for this session only through `kernel.sessions.change`, and its
 // auto-compact size, which a harness with `compactKept` also keeps for that model. A change made while the agent works waits, shown with its
 // reason, and can be withdrawn; the outcome or the refusal is said under it. The header
-// itself names what the harness confirmed (main-area.js).
+// itself names what the harness confirmed (main-area.js). A compaction is asked for from the
+// context ring beside it (context-ring.js), which shows it.
 
 import { effortName } from './model-name.js';
 
 export const CHANGE_TOPICS = ['kernel.sessions.changes.changed'];
-const RUNNING = ['idle', 'working', 'waiting'];
+export const RUNNING = ['idle', 'working', 'waiting'];
 const MARGIN = 8;
 const WORDS = { model: 'Model', effort: 'Effort', compact: 'Auto-compact' };
 
@@ -47,7 +48,7 @@ export function changeRows(options) {
     compact: options.compact,
   };
   return options.kinds
-    .filter((kind) => choices[kind].length > 0)
+    .filter((kind) => choices[kind]?.length > 0)
     .map((kind) => {
       const waiting = waitingOf(options, kind);
       const value = waiting?.value ?? inUse[kind] ?? '';
@@ -58,7 +59,7 @@ export function changeRows(options) {
 
 // The waiting changes as the panel lists them: what, and why it still waits.
 export function waitingLines(options) {
-  return options.waiting.map((change) => ({
+  return options.waiting.filter((change) => change.kind in WORDS).map((change) => ({
     kind: change.kind,
     text: `${WORDS[change.kind]} → ${change.label}`,
     reason: change.reason,
@@ -74,7 +75,7 @@ export function keptWhere(name) {
 // the harness keeps past the session is not said to be for it; the note above says where.
 export function outcomeLine(options) {
   const last = options.last;
-  if (!last) return null;
+  if (!last || !(last.kind in WORDS)) return null;
   if (last.outcome === 'applied') {
     const kept = last.kind === 'compact' && options.compactKept;
     return { text: `${WORDS[last.kind]} set to ${last.label}${kept ? '.' : ' for this session.'}`, failed: false };

@@ -67,6 +67,12 @@ class EventLog(Protocol):
 
     def take(self, raw: bytes) -> datetime | None: ...
 
+    async def context(self) -> api.Context | None: ...
+
+    async def finished(
+        self, change: api.Change, typed: api.ChangeOutcome, ended: Callable[[], bool]
+    ) -> api.ChangeOutcome: ...
+
 
 Log: Callable[[Callable[[ConversationEvent], None]], EventLog] = runpy.run_path(
     str(Path(__file__).with_name("events.py"))
@@ -163,6 +169,7 @@ class Session:
         self.history.publish("idle", datetime.now(UTC))
         self.reader = api.JsonlReader(place)
         self.log = Log(self.add)
+        self.context = self.log.context
         self.screen = Screen()
         self.screen_ready = False
         self.typing = anyio.Lock()
@@ -383,8 +390,9 @@ class Session:
 
     async def change(self, change: api.Change) -> api.ChangeOutcome:
         async with self.typing:
-            outcome: api.ChangeOutcome = await CHOICES["change"](self, change)
-        return outcome
+            making = "compact" if change.kind == "compaction" else "change"
+            outcome: api.ChangeOutcome = await CHOICES[making](self, change)
+        return await self.log.finished(change, outcome, lambda: self.ended)
 
     async def stop(self) -> None:
         try:

@@ -34,6 +34,7 @@ SAVED_LOGIN = b'{"test":"remote-claude-login"}\n'
 HOLD_FIRST_REDRAW = ".fixture-hold-first-redraw"
 RULE = "─" * 24
 PICKER = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_picker.py")))
+COMPACT = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_compact.py")))
 COMPOSER = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_composer.py")))
 DRAFT_FIXTURE = COMPOSER["DRAFT_FIXTURE"]
 
@@ -403,6 +404,8 @@ class StandIn:
                 PICKER["keep_window"](CONFIGURATION / "settings.json", self.model, message[13:])
                 name = next((r[1] for r in MODEL_ROWS[1:] if f"({self.model})" in r[2]), self.model)
                 self.said(message, f"Auto-compact window for {name} set to {message[13:]} tokens")
+            elif message == "/compact":
+                COMPACT["compact"](self, show_prompt)
             elif message == "work on it":
                 self.work(message)
             else:

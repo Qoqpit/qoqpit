@@ -5,10 +5,10 @@ from collections.abc import Sequence
 
 import pytest
 
+from qoqpit.kernel.change_records import KINDS
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import FILES, HARNESSES, Harness, LoginTransfer
 from qoqpit.kernel.places import CommandResult, TerminalSpec
-from qoqpit.kernel.session_changes import KINDS
 from qoqpit.kernel.session_logins import (
     CarryLogin,
     login_folder,

@@ -1,15 +1,29 @@
-"""Read the fields a Codex rollout writes for the conversation and its tools."""
+"""Read the fields a Codex rollout writes for the conversation, its tools and its context.
+
+How full the conversation is comes from each `token_count`, as the Ona cockpit reads it: the
+last request's input and the window Codex names with it; the count that follows a compaction
+has no request, only what the compaction left, as its total. Codex compacts by itself at nine
+tenths of the window, or at a lower `model_auto_compact_token_limit` it was started with.
+"""
 
 import json
+import re
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from qoqpit.plugin_api import FileBoundary, Place, Usage
+import anyio
+
+from qoqpit.plugin_api import Change, ChangeOutcome, Context, FileBoundary, Place, Usage
 
 FIND = Path(__file__).with_name("find.py").read_text()
 TOOLS = {"function_call": "arguments", "custom_tool_call": "input", "local_shell_call": "action"}
+OWN_LIMIT = re.compile(r"model_auto_compact_token_limit=(\d+)")
+COMPACTING, LOOK, COUNTED = 600.0, 0.5, 10.0
+"""Seconds a compaction may take, between two looks for its end, and that Codex is given to
+count what a compaction left."""
 
 
 async def input_source(
@@ -74,18 +88,41 @@ def usage_of(payload: dict[str, Any], at: datetime, effort: str | None = None) -
     return Usage(reply, model, fresh, written, cached, output, at, effort=effort)
 
 
+def obj(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def whole(value: object) -> int | None:
+    return value if type(value) is int and value > 0 else None
+
+
 class Replies:
     """The usage of each reply, with the reasoning effort of the turn it was written in:
-    each turn's `turn_context` names its effort, and each record names its turn."""
+    each turn's `turn_context` names its effort, and each record names its turn. Beside it,
+    how full the conversation is and the compactions Codex reports."""
 
-    def __init__(self) -> None:
+    def __init__(self, command: Sequence[str] = ()) -> None:
         self.usage: dict[str, Usage] = {}
         self.efforts: dict[str, str] = {}
+        asked = (found for word in command if (found := OWN_LIMIT.fullmatch(word)) is not None)
+        self.own_limit = next((int(found[1]) for found in asked), None)
+        self.used: int | None = None
+        self.window: int | None = None
+        self.compactions, self.asked, self.awaiting, self.leaving = 0, 0, False, False
+        self.done: dict[int, tuple[int | None, int | None, float]] = {}
+        """Each compaction by its number: the tokens before and after it, and when it ended."""
+        self.refused: str | None = None
 
     def take(self, kind: object, payload: dict[str, Any], at: datetime) -> str | None:
         """The reply a `token_usage_record` counts, once kept."""
         turn, effort = payload.get("turn_id"), payload.get("effort")
-        if kind == "turn_context" and isinstance(turn, str) and isinstance(effort, str) and effort:
+        effort = effort if isinstance(effort, str) and effort else None
+        if kind == "event_msg" and payload.get("type") in ("token_count", "error"):
+            self.count(payload)
+        elif kind == "compacted":
+            self.compactions, self.leaving = self.compactions + 1, True
+            self.done[self.compactions] = (self.used, None, anyio.current_time())
+        elif kind == "turn_context" and isinstance(turn, str) and effort is not None:
             self.efforts[turn] = effort
         elif kind == "token_usage_record":
             known = self.efforts.get(turn) if isinstance(turn, str) else None
@@ -93,3 +130,55 @@ class Replies:
                 self.usage[usage.reply] = usage
                 return usage.reply
         return None
+
+    def count(self, payload: dict[str, Any]) -> None:
+        if payload.get("type") == "error":
+            if self.awaiting:
+                self.refused = str(payload.get("message") or "Codex reported an error.")
+            return
+        info = obj(payload.get("info"))
+        last = obj(info.get("last_token_usage"))
+        used = whole(last.get("input_tokens")) or whole(last.get("total_tokens"))
+        self.window = whole(info.get("model_context_window")) or self.window
+        self.used = used if used is not None else self.used
+        if self.leaving and used is not None:
+            before, _, at = self.done[self.compactions]
+            self.done[self.compactions], self.leaving = (before, used, at), False
+
+    async def context(self) -> Context | None:
+        if self.used is None and self.window is None:
+            return None
+        limit = None if self.window is None else self.window * 9 // 10
+        if limit is not None and self.own_limit is not None:
+            limit = min(limit, self.own_limit)
+        return Context(self.used, self.window, limit)
+
+    def expect(self) -> None:
+        """Begin to look for the compaction asked for now."""
+        self.asked, self.refused, self.awaiting = self.compactions, None, True
+
+    async def finished(
+        self, change: Change, typed: ChangeOutcome, ended: Callable[[], bool]
+    ) -> ChangeOutcome:
+        """A change's outcome; for a compaction once typed, its end."""
+        if change.kind != "compaction" or typed.result != "applied":
+            return typed
+        return await self.compacted(ended)
+
+    async def compacted(self, ended: Callable[[], bool]) -> ChangeOutcome:
+        """The end of the compaction asked for: the tokens before and after it once Codex
+        counts what it left, or the error it reported."""
+        try:
+            with anyio.move_on_after(COMPACTING):
+                while not ended():
+                    if (done := self.done.get(self.asked + 1)) is not None:
+                        before, after, at = done
+                        if after is not None or anyio.current_time() - at >= COUNTED:
+                            return ChangeOutcome("applied", before=before, after=after)
+                    if self.refused is not None:
+                        return ChangeOutcome("refused", f"Codex said: {self.refused}")
+                    await anyio.sleep(LOOK)
+                return ChangeOutcome("failed", "Codex ended before it had compacted.")
+            return ChangeOutcome("failed", "Codex did not finish compacting in 10 minutes.")
+        finally:
+            self.awaiting = False

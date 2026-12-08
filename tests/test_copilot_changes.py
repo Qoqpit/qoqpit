@@ -81,7 +81,7 @@ async def test_an_idle_copilot_changes_its_effort_and_model_for_this_session_onl
         await chat(kernel, id, 4)
         replied = await newest_reply(kernel, id, ("fixture-other", "low"))
 
-    assert options["kinds"] == ["model", "effort"]
+    assert options["kinds"] == ["model", "effort", "compaction"]
     assert [(a["outcome"], a["reason"]) for a in (low, other)] == [("applied", None)] * 2
     assert (shown["model"], shown["effort"]) == ("fixture-other", "low")
     assert changes(tmp_path) == [

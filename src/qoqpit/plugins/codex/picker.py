@@ -1,5 +1,6 @@
 """Follow a model picker opened by a specific chat submission, and drive the picker to change
-a running session's model or reasoning level for that session only."""
+a running session's model or reasoning level for that session only; type `/compact` to compact
+its conversation now, whose end the rollout says (`rollout.Replies.compacted`)."""
 
 import re
 from collections import Counter
@@ -49,7 +50,7 @@ EFFORTS = {
     "max": "Max",
     "ultra": "Ultra",
 }
-CHANGES = Changes(frozenset({"model", "effort"}), tuple(EFFORTS))
+CHANGES = Changes(frozenset({"model", "effort", "compaction"}), tuple(EFFORTS))
 SGR = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
 ROW = re.compile(r"^\x00*(\u203a)?\x00*\s*\d+\.\s+([^\x00]+)")
 CONFIRMED = re.compile(r"Model changed to (\S+)(?: (\S+))?( for this session only)?")
@@ -158,6 +159,12 @@ class ModelChoice:
         keys = TerminalKeys(session.place, session.terminal, self.timeout)
         if (busy := await self.not_ready(session)) is not None:
             return ChangeOutcome("busy", busy)
+        if change.kind == "compaction":
+            session.replies.expect()
+            await keys.press(paste_keys("/compact"))
+            await anyio.sleep(PASTE_PAUSE)
+            await keys.press(ENTER)
+            return ChangeOutcome("applied")
         model = change.model
         effort = change.value if change.kind == "effort" else change.effort
         earlier = confirmations(await keys.screen())
@@ -239,6 +246,7 @@ class Terminal(Protocol):
     terminal: str
     ended: bool
     history: HarnessHistory
+    replies: Any
 
     async def _composer(self, client: Attachment, expected: str | None) -> str | None: ...
 

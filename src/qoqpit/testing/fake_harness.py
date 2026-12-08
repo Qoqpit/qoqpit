@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 
 import anyio
 
+from qoqpit.kernel.harness_context import Context
 from qoqpit.kernel.harnesses import (
     Activity,
     AgentState,
@@ -132,6 +133,13 @@ CHANGING = replace(
     changes=Changes(frozenset({"model", "effort", "compact"}), compact=("auto", "200k")),
 )
 """A fake whose running sessions change their model, effort and auto-compact size."""
+COMPACTS = replace(
+    CHANGING,
+    changes=Changes(
+        frozenset({"model", "effort", "compact", "compaction"}), compact=("auto", "200k")
+    ),
+)
+"""A fake whose running sessions also compact their conversation when asked."""
 
 
 def fake_options(start: Start) -> list[str]:
@@ -201,7 +209,8 @@ class FakeSession:
     given. `received` holds every message sent to it, `queue` models the agent's own
     native queue, and `stops` counts the times it was told to stop while working;
     `conversation_id` is the conversation it reports. `changed` holds every change it
-    was given, and `outcomes` the outcomes it gives them in turn, `applied` after them."""
+    was given, and `outcomes` the outcomes it gives them in turn, `applied` after them; while
+    `holding` is set, a change waits for it. `measured` is the context it reports."""
 
     def __init__(
         self,
@@ -216,6 +225,8 @@ class FakeSession:
         self.stops = 0
         self.changed: list[Change] = []
         self.outcomes: list[ChangeOutcome] = []
+        self.holding: anyio.Event | None = None
+        self.measured: Context | None = None
         self.conversation_id = conversation
         self._answer = answer
         self._events: Log[ConversationEvent] = Log()
@@ -378,8 +389,13 @@ class FakeSession:
         if not self.ended:
             self.play(Ends())
 
+    async def context(self) -> Context | None:
+        return self.measured
+
     async def change(self, change: Change) -> ChangeOutcome:
         self.changed.append(change)
+        if self.holding is not None:
+            await self.holding.wait()
         return self.outcomes.pop(0) if self.outcomes else ChangeOutcome("applied")
 
 

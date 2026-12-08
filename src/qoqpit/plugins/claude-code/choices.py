@@ -3,12 +3,13 @@ and its auto-compact window, as the Ona cockpit does. Typing `/model` or `/effor
 saves it as the default of every new session, so the model and the effort are chosen in the
 `/model` picker and kept with its `s` ("use this session only"); the window is set with
 `/autocompact`, which Claude Code also keeps for the model in `settings.json` (`modelSettings`).
-Claude Code says what it did in the transcript, the only confirmation taken."""
+`/compact` compacts the conversation now, confirmed by the boundary it writes. Claude Code says
+what it did in the transcript, the only confirmation taken."""
 
 import json
 import re
 from contextlib import suppress
-from typing import Protocol
+from typing import Any, Protocol
 
 import anyio
 
@@ -32,7 +33,9 @@ from qoqpit.plugin_api import (
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 COMPACT = ("auto", *(f"{size}00k" for size in range(1, 10)), "1m")
-CHANGES = Changes(frozenset({"model", "effort", "compact"}), EFFORTS, COMPACT, compact_kept=True)
+CHANGES = Changes(
+    frozenset({"model", "effort", "compact", "compaction"}), EFFORTS, COMPACT, compact_kept=True
+)
 ANSI = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
 ROW = re.compile(r"^\s*(?:[↑↓]\s*)?(\u276f)?\s*(?:[↑↓]\s*)?(\d+)\.\s+(.+?)(?:\s{2,}(.*)|$)")
 MARKS = re.compile(r"\s*(?:\((?:recommended|current|default)\)|[✔✓])\s*$", re.IGNORECASE)
@@ -45,7 +48,10 @@ SET = re.compile(
 SWITCH = re.compile(r"^[\s│|]*\u276f\s*1\.\s+Yes, switch to")
 WINDOW = re.compile(r"Auto-compact window .*?(?:set to|unchanged)")
 SAID = re.compile(r"<local-command-stdout>(.*?)</local-command-stdout>", re.DOTALL)
+FAILED = re.compile(r"<local-command-stderr>(.*?)</local-command-stderr>|^(Error\b.*)", re.DOTALL)
 TIMEOUT, CONFIRM, TYPE_PAUSE, ESCAPE_PAUSE = 2.0, 10.0, 0.2, 0.6
+COMPACTING, LOOK = 600.0, 1.0
+"""Seconds a compaction may take, and between two readings of the transcript meanwhile."""
 
 
 class Session(Protocol):
@@ -56,6 +62,7 @@ class Session(Protocol):
     history: HarnessHistory
     sending: anyio.Lock
     typing: anyio.Lock
+    measure: Any
 
     async def _typable(self) -> bool: ...
 
@@ -63,6 +70,8 @@ class Session(Protocol):
 
 
 async def change(session: Session, change: Change) -> ChangeOutcome:
+    if change.kind == "compaction":
+        return await compact(session)
     async with session.sending, session.typing:
         if (busy := await not_ready(session)) is not None:
             return ChangeOutcome("busy", busy)
@@ -74,7 +83,9 @@ async def change(session: Session, change: Change) -> ChangeOutcome:
             await keys.press(paste_keys(f"/autocompact {change.value}", bracketed=False))
             await anyio.sleep(TYPE_PAUSE)
             await keys.press(ENTER)
-            return await confirmed(keys, transcript, size, change)
+            outcome = await confirmed(keys, transcript, size, change)
+            session.measure.forget()
+            return outcome
         await keys.press(paste_keys("/model", bracketed=False))
         await anyio.sleep(TYPE_PAUSE)
         await keys.press(ENTER)
@@ -92,6 +103,54 @@ async def change(session: Session, change: Change) -> ChangeOutcome:
                     break
                 await keys.press(ESCAPE)
                 await anyio.sleep(ESCAPE_PAUSE)
+
+
+async def compact(session: Session) -> ChangeOutcome:
+    """Type `/compact`, then wait, the keys free for a stop, for the boundary it writes."""
+    if (transcript := session.transcript) is None:
+        return ChangeOutcome("refused", "There is no conversation to compact yet.")
+    async with session.sending, session.typing:
+        if (busy := await not_ready(session)) is not None:
+            return ChangeOutcome("busy", busy)
+        keys = TerminalKeys(session.place, session.terminal, TIMEOUT)
+        size = len(await read(session.place, transcript))
+        await keys.press(paste_keys("/compact", bracketed=False))
+        await anyio.sleep(TYPE_PAUSE)
+        await keys.press(ENTER)
+    with anyio.move_on_after(COMPACTING):
+        while not session.ended:
+            for entry in entries((await read(session.place, transcript))[size:]):
+                facts = entry.get("compactMetadata")
+                if entry.get("subtype") == "compact_boundary" and isinstance(facts, dict):
+                    before, after = facts.get("preTokens"), facts.get("postTokens")
+                    return ChangeOutcome("applied", before=whole(before), after=whole(after))
+                if (said := refusal(entry)) is not None:
+                    return ChangeOutcome("refused", f"Claude Code said: {said}")
+            await anyio.sleep(LOOK)
+        return ChangeOutcome("failed", "Claude Code ended before it had compacted.")
+    return ChangeOutcome("failed", "Claude Code did not finish compacting in 10 minutes.")
+
+
+def entries(added: bytes) -> list[dict[str, Any]]:
+    found = []
+    for line in added.splitlines():
+        with suppress(ValueError):
+            if isinstance(entry := json.loads(line), dict) and not entry.get("isSidechain"):
+                found.append(entry)
+    return found
+
+
+def refusal(entry: dict[str, Any]) -> str | None:
+    """What Claude Code wrote of a command it could not do, from its stderr or an error."""
+    message = entry.get("message")
+    content = message.get("content") if isinstance(message, dict) else entry.get("content")
+    if isinstance(content, str) and (found := FAILED.search(content.strip())) is not None:
+        return " ".join((found[1] or found[2]).split()) or None
+    return None
+
+
+def whole(value: object) -> int | None:
+    return value if type(value) is int and value >= 0 else None
 
 
 async def not_ready(session: Session) -> str | None:

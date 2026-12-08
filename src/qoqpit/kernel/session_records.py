@@ -14,6 +14,7 @@ from pydantic import ConfigDict, Field, StringConstraints
 from qoqpit.kernel import worktrees
 from qoqpit.kernel.api.table import REFUSED, ApiModel, RpcError
 from qoqpit.kernel.data import KeptFiles
+from qoqpit.kernel.harness_context import ContextSize
 from qoqpit.kernel.harnesses import AgentState, Harness, HarnessSession, Launch, WaitingFor
 from qoqpit.kernel.model_sources import OWN_LOGIN
 from qoqpit.kernel.operation_keys import OperationKey, fingerprint
@@ -143,6 +144,8 @@ class SessionRecord(Record):
     named_by: NamedBy = "person"
     name_asked: bool = False
     """Whether a name was asked for from the first exchange; it is asked for once."""
+    context: ContextSize | None = None
+    """How full the conversation is, as its harness last said; None where it cannot say."""
 
 
 def repeated_start(
@@ -241,6 +244,9 @@ class SessionInfo(ApiModel):
     worktree: Worktree | None = Field(default=None, exclude_if=lambda value: value is None)
     run_in_proot: bool = False
     named_by: NamedBy = "person"
+    context: ContextSize | None = Field(default=None, exclude_if=lambda value: value is None)
+    """How full the conversation is, by its harness's own figures; absent where the harness
+    cannot establish both the tokens it holds and the window it runs with."""
 
 
 DATED = r"(?:-\d{8}|-\d{4}-\d{2}-\d{2})?"

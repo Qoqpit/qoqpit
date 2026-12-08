@@ -132,7 +132,7 @@ class CodexSession:
         self.rollout: str | None = None
         self.rollout_opened = False
         self.old_bytes = 0
-        self.replies = Replies()
+        self.replies = Replies(command)
         self.pending: list[ConversationEvent] = []
         self.failed: set[object] = set()
         self.history = api.HarnessHistory()
@@ -156,6 +156,7 @@ class CodexSession:
             submitted=self.model_choice.submitted,
         )
         self.pid: int | None = None
+        self.context = self.replies.context
         self.typing = anyio.Lock()
         self.following = anyio.CancelScope()
         self._publish(datetime.now(UTC))
@@ -290,9 +291,7 @@ class CodexSession:
                 self._call(id, kind, payload, at)
             case "response_item", str() if kind in RESULTS:
                 self._result(id, payload, at)
-            case "turn_context" | "token_usage_record", _ if (
-                reply := self.replies.take(entry["type"], payload, at)
-            ) is not None:
+            case _ if (reply := self.replies.take(entry["type"], payload, at)) is not None:
                 self._flush(reply)
 
     def _add(self, event: ConversationEvent) -> None:
@@ -460,7 +459,8 @@ class CodexSession:
 
     async def change(self, change: api.Change) -> api.ChangeOutcome:
         async with self.typing:
-            outcome: api.ChangeOutcome = await self.model_choice.change(self, change)
+            typed: api.ChangeOutcome = await self.model_choice.change(self, change)
+        outcome: api.ChangeOutcome = await self.replies.finished(change, typed, lambda: self.ended)
         return outcome
 
     async def stop(self) -> None:

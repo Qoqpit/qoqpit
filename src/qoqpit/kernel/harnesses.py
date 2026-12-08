@@ -28,7 +28,7 @@ EventKind = Literal[
     "person", "assistant", "tool-call", "tool-result", "notice", "input-accepted", "command-result"
 ]
 Delivery = Literal["delivered", "queued"]
-ChangeKind = Literal["model", "effort", "compact"]
+ChangeKind = Literal["model", "effort", "compact", "compaction"]
 ChangeResult = Literal["applied", "busy", "refused", "failed"]
 INPUT_RECOVERY = (
     "The message may have reached the terminal. Later messages wait for it. "
@@ -117,7 +117,7 @@ class Changes:
     """What a running session of the harness can change for itself: a model or an effort
     for that session only, never a default of the harness's new sessions, in its own
     settings or anywhere else. A model change is offered only under the harness's own
-    login."""
+    login. `compaction` compacts the conversation now, in the harness's own way."""
 
     kinds: frozenset[ChangeKind]
     efforts: Sequence[str] = ()
@@ -125,9 +125,8 @@ class Changes:
     compact: Sequence[str] = ()
     """The auto-compact sizes it takes (`auto`, `200k`, `1m`), for `compact`."""
     compact_kept: bool = False
-    """Whether the harness also keeps an auto-compact size it is given for that model in
-    its own settings, so that its later sessions of that model on that computer and account
-    take it too."""
+    """Whether the harness also keeps an auto-compact size it is given for that model in its
+    own settings, so that its later sessions of that model on that computer and account do."""
 
 
 @dataclass(frozen=True)
@@ -136,7 +135,7 @@ class Change:
 
     kind: ChangeKind
     value: str
-    """The model's id, the effort as the harness names it, or the auto-compact size."""
+    """The model's id, the effort as the harness names it, the auto-compact size, or `now`."""
     model: Model | None = None
     """For a model change the model chosen; for an effort the model in use, when known."""
     effort: str | None = None
@@ -158,6 +157,9 @@ class ChangeOutcome:
     """The model the harness confirmed in use, when it says."""
     effort: str | None = None
     """The effort the harness confirmed in use, when it says."""
+    before: int | None = None
+    after: int | None = None
+    """For a compaction, the tokens the conversation held before it and after, when known."""
 
 
 @runtime_checkable

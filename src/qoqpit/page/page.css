@@ -191,6 +191,28 @@ div.row-main { cursor: default; }
 .change-waiting { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5); border-radius: var(--radius-group); background: var(--hover); }
 .change-waiting > div { flex: 1; min-width: 0; }
 .change-waiting-what { color: var(--text); }
+/* The context ring beside the model: how full the conversation is, quiet until it nears the
+   point where the agent compacts by itself; it turns while a compaction is under way. Its
+   panel asks for a compaction now. */
+.context-ring { flex: none; align-self: center; display: inline-grid; place-items: center; width: 22px; height: 22px; min-height: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); }
+.context-ring:hover, .context-ring[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.context-ring[data-level="near"] { color: var(--warning); }
+.context-ring[data-level="full"] { color: var(--danger); }
+.session-model[hidden] ~ .context-ring { display: none; }
+.context-ring svg { width: 16px; height: 16px; rotate: -90deg; }
+.context-track, .context-arc { fill: none; stroke-width: 2; }
+.context-track { stroke: var(--line); }
+.context-arc { stroke: currentColor; stroke-linecap: round; }
+.context-ring.compacting svg { animation: context-turn 1.2s linear infinite; }
+@keyframes context-turn { to { rotate: 270deg; } }
+@media (prefers-reduced-motion: reduce) { .context-ring.compacting svg { animation: none; } .context-ring.compacting .context-arc { stroke-dasharray: 2 2; } }
+.context-panel { gap: var(--space-3); }
+.context-share { color: var(--text); font-weight: 600; }
+.context-sizes, .context-note, .context-making, .context-outcome { color: var(--text-muted); font-size: var(--text-sm); }
+.context-note.near { color: var(--warning); }
+.context-note.full, .context-outcome.failed { color: var(--danger); }
+.context-panel > button, .context-panel > .change-waiting { align-self: stretch; margin-top: var(--space-3); }
+.context-panel > button { align-self: flex-start; }
 .worktree-details { margin: var(--space-2) 0 0; color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .bar .segmented { align-self: center; }
 /* The chosen session's notes in the bar; one opens in the view "note". */

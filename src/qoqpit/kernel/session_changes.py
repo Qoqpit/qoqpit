@@ -1,5 +1,6 @@
 """Change a running session's model or reasoning effort for that session only, and its
-auto-compact size: `kernel.sessions.changes|change|withdrawChange` and their event.
+auto-compact size, or compact its conversation now:
+`kernel.sessions.changes|change|withdrawChange` and their event.
 
 A change waits while the agent is not idle and while a message given before it waits, and
 the messages given after it wait for it (`waiting_before`). It is given to the harness
@@ -12,12 +13,32 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal
 
 import anyio
 from anyio.abc import TaskGroup
 
-from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, Namespace, RpcError
+from qoqpit.kernel.api.table import ApiModel, Namespace, RpcError
+from qoqpit.kernel.change_records import (
+    COMPACT_NOW,
+    COMPACTING,
+    KINDS,
+    MAKING,
+    NOW,
+    ChangeAnswer,
+    ChangeChoice,
+    ChangeDone,
+    ChangeKey,
+    ChangeModel,
+    ChangeOptions,
+    ChangeRequest,
+    ChangesState,
+    SessionKey,
+    WaitingChange,
+    compact_label,
+    effort_label,
+    not_offered,
+    said,
+)
 from qoqpit.kernel.chat_records import Kept
 from qoqpit.kernel.harnesses import (
     Change,
@@ -41,17 +62,6 @@ STOPPED = "The agent is not running."
 CANNOT = "The agent cannot change this while it runs."
 NOTHING = "The agent offers no choice to make now."
 KEPT = "{} keeps this size for {} on this computer and account, past this session."
-KINDS: tuple[ChangeKind, ...] = ("model", "effort", "compact")
-WORDS = {"model": "Model", "effort": "Reasoning effort", "compact": "Auto-compact"}
-EFFORTS = {"xhigh": "Extra high"}
-
-
-def effort_label(effort: str) -> str:
-    return EFFORTS.get(effort, effort[:1].upper() + effort[1:])
-
-
-def compact_label(size: str) -> str:
-    return "Auto" if size == "auto" else size.upper() if size.endswith("m") else size
 
 
 def model_in_use(record: SessionRecord, models: list[Model]) -> Model | None:
@@ -70,88 +80,7 @@ def kinds_of(changes: Changes, models: list[Model]) -> list[ChangeKind]:
     """The kinds the harness changes that have something to choose from now."""
     efforts = bool(changes.efforts) or any(model.efforts for model in models)
     offered = {"model": bool(models), "effort": efforts, "compact": bool(changes.compact)}
-    return [kind for kind in KINDS if kind in changes.kinds and offered[kind]]
-
-
-class SessionKey(ApiModel):
-    id: str
-
-
-class ChangeRequest(ApiModel):
-    id: str
-    kind: ChangeKind
-    value: str
-    """A model's id, an effort as the harness names it, or an auto-compact size."""
-
-
-class ChangeKey(ApiModel):
-    id: str
-    kind: ChangeKind
-
-
-class WaitingChange(ApiModel):
-    kind: ChangeKind
-    value: str
-    label: str
-    at: datetime
-    reason: str
-    """Why it still waits."""
-
-
-class ChangeDone(ApiModel):
-    kind: ChangeKind
-    value: str
-    label: str
-    outcome: Literal["applied", "refused", "failed"]
-    reason: str | None
-    """Why it was not applied, as the harness or the kernel says."""
-    at: datetime
-
-
-class ChangesState(ApiModel):
-    id: str
-    waiting: list[WaitingChange]
-    """The changes that wait, the oldest first; at most one of each kind."""
-    last: ChangeDone | None
-    """The newest change that was made, refused or failed."""
-
-
-class ChangeModel(ApiModel):
-    id: str
-    name: str
-    efforts: list[str]
-    """The efforts it takes, lowest first; empty where the harness gives none."""
-
-
-class ChangeChoice(ApiModel):
-    value: str
-    label: str
-
-
-class ChangeOptions(ChangesState):
-    kinds: list[ChangeKind]
-    """What the person can change now; empty when nothing."""
-    reason: str | None
-    """Why nothing can be changed now."""
-    models: list[ChangeModel]
-    models_reason: str | None
-    """Why the models could not be read."""
-    model: str | None
-    """The offered model in use, by its id, when known."""
-    efforts: list[ChangeChoice]
-    """The efforts offered while the model in use is not known."""
-    effort: str | None
-    """The effort of the newest reply, when known."""
-    compact: list[ChangeChoice]
-    compact_kept: bool
-    """Whether the harness also keeps a size it is given for that model on that computer and
-    account, past the session."""
-
-
-class ChangeAnswer(ApiModel):
-    outcome: Literal["applied", "waiting", "refused", "failed"]
-    reason: str | None
-    state: ChangesState
+    return [kind for kind in KINDS if kind in changes.kinds and offered.get(kind, True)]
 
 
 @dataclass
@@ -193,6 +122,8 @@ class SessionChanges:
     """When the session's model or effort last changed, by its id."""
     locks: dict[str, anyio.Lock] = field(default_factory=dict)
     wakes: dict[str, anyio.Event] = field(default_factory=dict)
+    made: Callable[[str], object] = lambda _id: None
+    """Told the session's id after each change it made, so that what it reports is read anew."""
     _tasks: TaskGroup | None = None
 
     @asynccontextmanager
@@ -211,9 +142,13 @@ class SessionChanges:
         return any(pending.at < at for pending in self.waiting.get(id, {}).values())
 
     def state(self, id: str) -> ChangesState:
+        making = self.applying.get(id)
         waiting = sorted(self.waiting.get(id, {}).values(), key=lambda pending: pending.at)
         return ChangesState(
-            id=id, waiting=[pending.shown() for pending in waiting], last=self.last.get(id)
+            id=id,
+            waiting=[pending.shown() for pending in waiting],
+            making=None if making is None else making.shown(),
+            last=self.last.get(id),
         )
 
     async def offer(self, id: str) -> Offer:
@@ -301,6 +236,11 @@ class SessionChanges:
 
     def pending(self, offer: Offer, changes: Changes, params: ChangeRequest) -> Pending:
         record, models, at = offer.record, offer.models, now()
+        if params.kind == "compaction":
+            if params.value != NOW:
+                raise not_offered(params, [NOW])
+            change = Change("compaction", NOW, None, record.effort, models)
+            return Pending("compaction", NOW, COMPACT_NOW, at, change)
         if params.kind == "model":
             chosen = next((m for m in models if m.id == params.value), None)
             if chosen is None:
@@ -390,12 +330,18 @@ class SessionChanges:
         async with chat.dispatch:
             reason = self.blocked(id, pending, chat.kept)
             if reason is None:
+                waited, pending.reason = pending.reason, making(pending)
                 self.applying[id] = pending
+                self.announce(id)
                 try:
                     outcome = await give(session, pending.change)
                 finally:
                     self.applying.pop(id, None)
-                reason = (outcome.reason or WORKING) if outcome.result == "busy" else None
+                    pending.reason = waited
+                if outcome.result == "busy":
+                    pending.reason = outcome.reason or WORKING
+                    self.announce(id)
+                    return False
         if reason is not None:
             if reason != pending.reason:
                 pending.reason = reason
@@ -425,14 +371,19 @@ class SessionChanges:
             outcome=result,
             reason=outcome.reason if result != "applied" else None,
             at=now(),
+            before=outcome.before,
+            after=outcome.after,
         )
         if result == "applied":
             await self.keep(id, pending, outcome)
+            self.made(id)
         if notice:
-            await self.sessions.chats.notice(id, said(pending, result, outcome.reason))
+            await self.sessions.chats.notice(id, said(self.last[id], pending.kept))
         self.announce(id)
 
     async def keep(self, id: str, pending: Pending, outcome: ChangeOutcome) -> None:
+        if pending.kind == "compaction":
+            return
         fields: dict[str, object] = {"compact": pending.value} if pending.kind == "compact" else {}
         if pending.kind == "model":
             fields = {"model": pending.value, "resolved_model": pending.resolved, "answered": None}
@@ -447,6 +398,10 @@ class SessionChanges:
             self.sessions.changed(id)
 
 
+def making(pending: Pending) -> str:
+    return COMPACTING if pending.kind == "compaction" else MAKING
+
+
 async def give(session: ChangingSession, change: Change) -> ChangeOutcome:
     try:
         return await session.change(change)
@@ -454,25 +409,13 @@ async def give(session: ChangingSession, change: Change) -> ChangeOutcome:
         return ChangeOutcome("failed", str(error) or type(error).__name__)
 
 
-def said(pending: Pending, result: str, reason: str | None) -> str:
-    word = WORDS[pending.kind]
-    if result == "applied":
-        ending = f". {pending.kept}" if pending.kept else " for this session."
-        return f"{word} set to {pending.label}{ending}"
-    return f"{word} was not set to {pending.label}: {reason or 'the outcome is unclear'}"
-
-
-def not_offered(params: ChangeRequest, offered: list[str]) -> RpcError:
-    data = {"kind": params.kind, "value": params.value, "offered": offered}
-    return RpcError(INVALID_PARAMS, "Not offered for this session", data)
-
-
 def declare(kernel: Namespace, changes: SessionChanges) -> None:
     kernel.topic(
         "sessions.changes.changed",
         ChangesState,
-        "A change of a running session's model, effort or auto-compact size began to wait, "
-        "was withdrawn, or was made, refused or failed.",
+        "A change of a running session's model, effort or auto-compact size, or a compaction "
+        "of its conversation, began to wait, was withdrawn, began, or was made, refused or "
+        "failed.",
     )
 
     @kernel.method("sessions.changes")
@@ -485,7 +428,9 @@ def declare(kernel: Namespace, changes: SessionChanges) -> None:
     async def change(params: ChangeRequest) -> ChangeAnswer:
         """Change the session's model or effort for this session only, never a default of
         the harness's new sessions, or its auto-compact size, which a harness with
-        `compactKept` also keeps for that model past the session.
+        `compactKept` also keeps for that model past the session; or compact its
+        conversation now (`compaction`, `now`) with the harness's own command, the tokens it
+        held before and after said in `last` once the harness confirms it.
 
         Made at once while the agent is idle; otherwise it waits (`waiting`) and is made
         once the agent is idle and the messages given before it have reached the agent,

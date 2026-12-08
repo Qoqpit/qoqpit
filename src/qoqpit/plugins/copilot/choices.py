@@ -3,7 +3,8 @@ Ona cockpit does: the model with `/model --session <id>`, the effort in the `/mo
 the row of the model in use, found by typing its id into the picker's search. Copilot writes
 each change to its event log as `session.model_change`; before the first message, while it
 keeps no log yet, the line it shows ("Model changed from … to … (medium) for this session")
-is the confirmation."""
+is the confirmation. A compaction is `/compact`, whose end the event log says
+(`session.compaction_complete`)."""
 
 import json
 import re
@@ -31,7 +32,7 @@ from qoqpit.plugin_api import (
     paste_keys,
 )
 
-CHANGES = Changes(frozenset({"model", "effort"}))
+CHANGES = Changes(frozenset({"model", "effort", "compaction"}))
 EFFORTS = {
     "none": "None",
     "low": "Low",
@@ -62,6 +63,9 @@ class Log(Protocol):
     working: bool
     permissions: dict[str, tuple[str, str]]
     questions: set[str]
+    used: int | None
+
+    def expect(self) -> None: ...
 
 
 class Session(Protocol):
@@ -90,6 +94,20 @@ async def change(session: Session, change: Change) -> ChangeOutcome:
             return ChangeOutcome("failed", "The model in use is not known.")
         return await set_effort(keys, session.place, log, change.model, change.value)
     return await set_model(keys, session.place, log, change)
+
+
+async def compact(session: Session, _change: Change) -> ChangeOutcome:
+    """Type `/compact`; its end is what the event log says next (`Log.finished`)."""
+    if session.log.used is None:
+        return ChangeOutcome("refused", "There is no conversation to compact yet.")
+    if (busy := await not_ready(session)) is not None:
+        return ChangeOutcome("busy", busy)
+    keys = TerminalKeys(session.place, session.terminal, TIMEOUT)
+    session.log.expect()
+    await keys.press(paste_keys("/compact"))
+    await anyio.sleep(TYPE_PAUSE)
+    await keys.press(ENTER)
+    return ChangeOutcome("applied")
 
 
 async def set_model(keys: TerminalKeys, place: Place, log: str, change: Change) -> ChangeOutcome:

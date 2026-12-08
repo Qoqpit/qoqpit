@@ -23,6 +23,7 @@ from pydantic import Field, ValidationError
 
 from qoqpit.kernel.api.table import ApiModel
 from qoqpit.kernel.data import DataWriter, KeptFiles, keep_unreadable, read_json, stored_fields
+from qoqpit.kernel.harness_context import Context, ContextSession
 from qoqpit.kernel.harnesses import AgentState, BackgroundUsage, HarnessSession, Usage
 from qoqpit.kernel.prices import KINDS, Prices, PriceSource, Rates
 from qoqpit.kernel.session_records import Live, now
@@ -140,6 +141,7 @@ class UsageBook:
         answered: Callable[[str, str, str | None], Awaitable[None]] | None = None,
         *,
         writer: DataWriter | None = None,
+        measured: Callable[[str, Context], Awaitable[None]] | None = None,
     ) -> None:
         self.data = data
         self.writer = writer or DataWriter()
@@ -149,6 +151,9 @@ class UsageBook:
         self.answered = answered
         """Told the session's id and the model and effort of its newest reply after each
         reading that found a new or changed reply."""
+        self.measured = measured
+        """Told the session's id and how full its conversation is, as its harness reads it,
+        after each reading of a harness that reads it."""
         self.publish = publish
         self.interval = INTERVAL
         self.replies: dict[str, dict[str, Reply]] = {}
@@ -204,6 +209,10 @@ class UsageBook:
                 self._reading.add(id)
                 tasks.start_soon(self._take, id, harness)
 
+    def again(self, id: str) -> None:
+        """Read the session again at the next look, as something it reports has changed."""
+        self._seen.pop(id, None)
+
     @asynccontextmanager
     async def counting(self, id: str, session: HarnessSession) -> AsyncIterator[None]:
         """Read the session's usage once more when the context ends, before its harness
@@ -219,6 +228,10 @@ class UsageBook:
             async with self._locks.setdefault(id, anyio.Lock()):
                 if id not in self._gone:
                     await self._read(id, await session.usage())
+                if self.measured is not None and isinstance(session, ContextSession):
+                    context = await session.context()
+                    if context is not None and id not in self._gone:
+                        await self.measured(id, context)
         except Exception as error:  # noqa: BLE001 - a failed reading is tried again at the next look
             log.warning("the usage of session %s could not be read: %s", id, error)
             self._seen.pop(id, None)

@@ -89,6 +89,7 @@ def instructions() -> str | None:
 
 QUESTIONS = runpy.run_path(str(Path(__file__).with_name("codex_stand_in_questions.py")))
 PICKER = runpy.run_path(str(Path(__file__).with_name("codex_stand_in_picker.py")))
+COMPACT = runpy.run_path(str(Path(__file__).with_name("codex_stand_in_compact.py")))
 
 
 def login_status() -> None:
@@ -189,6 +190,9 @@ class StandIn:
         self.write("event_msg", {"type": kind, **fields})
 
     def take(self, text: str) -> None:
+        if text == "/compact":
+            COMPACT["compact"](self)
+            return
         if not self.working:
             self.turn = str(uuid4())
             self.event("task_started", turn_id=self.turn)
@@ -241,8 +245,7 @@ class StandIn:
             "usage": usage,
         }
         self.write("token_usage_record", record)
-        for _ in range(2):
-            self.event("token_count", info={"last_token_usage": usage})
+        COMPACT["count"](self, usage)
         self.event("task_complete", last_agent_message=words)
         self.working = False
         self.composer(f"• {words}")

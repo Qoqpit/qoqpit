@@ -50,7 +50,9 @@ USAGE = {
     "cacheWriteTokens": 20,
     "outputTokens": 5,
     "reasoningEffort": "medium",
+    "maxPromptTokens": 922_000,
 }
+COMPACTED = {"preCompactionTokens": 60, "postCompactionTokens": 16, "tokenLimit": 922_000}
 
 
 def stand_in(folder: Path) -> Path:
@@ -187,6 +189,12 @@ class Fixture:
     def prompt(self, text: str) -> None:
         if text.startswith("/model"):
             self.command(text.removeprefix("/model").split())
+            return
+        if text == "/compact":
+            attempt: dict[str, object] = {"compactionAttemptId": str(uuid4())}
+            self.write("session.compaction_start", attempt)
+            self.write("session.compaction_complete", {**attempt, "success": True, **COMPACTED})
+            draw()
             return
         self.write("user.message", {"content": text})
         self.write("assistant.turn_start", {})

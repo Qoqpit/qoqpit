@@ -1,7 +1,7 @@
 """The kernel: its method table, its events and its own methods."""
 
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -26,6 +26,7 @@ from qoqpit.kernel.api.table import (
     RpcError,
 )
 from qoqpit.kernel.appearance import TEXT_SIZE, THEME
+from qoqpit.kernel.change_records import KINDS
 from qoqpit.kernel.chat_methods import declare as declare_chats
 from qoqpit.kernel.chat_records import Kept
 from qoqpit.kernel.chats import CHAT_CHANGED
@@ -33,6 +34,7 @@ from qoqpit.kernel.copy_destinations import CopySnapshot
 from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.data_copy import COPY_CHANGED, DataCopy
 from qoqpit.kernel.data_copy import declare as declare_copies
+from qoqpit.kernel.harness_context import Context, same_size, size_of
 from qoqpit.kernel.harnesses import HARNESSES, ChangeKind, Changes
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.message_methods import declare as declare_messages
@@ -49,7 +51,7 @@ from qoqpit.kernel.plugin_cleanup import close_callbacks
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
 from qoqpit.kernel.prices import PriceSource
 from qoqpit.kernel.screens import declare as declare_screens
-from qoqpit.kernel.session_changes import KINDS, SessionChanges
+from qoqpit.kernel.session_changes import SessionChanges
 from qoqpit.kernel.session_changes import declare as declare_changes
 from qoqpit.kernel.session_defaults import StartInfo, start_info
 from qoqpit.kernel.session_defaults import declare as declare_defaults
@@ -199,6 +201,7 @@ class Kernel:
             self._source_prices,
             self._answered,
             writer=self.data_writer,
+            measured=self._measured,
         )
         kinds = SessionKinds(data, self.agent_kinds, self.data_writer)
         self.terminals = Terminals(
@@ -220,7 +223,7 @@ class Kernel:
         self.messages = Messages(
             data, self.sessions, self.events.publish, self.settings, self.data_writer
         )
-        self.changes = SessionChanges(self.sessions, self.events.publish)
+        self.changes = SessionChanges(self.sessions, self.events.publish, made=self.usage.again)
         self.sessions.chats.waiting_before = self._waiting_before
         self.events.listen(SESSIONS_CHANGED, self.messages.session_changed)
         self.events.listen(SESSION_REMOVED, self.messages.session_removed)
@@ -248,6 +251,15 @@ class Kernel:
         newest = max((reply.at for reply in replies if not reply.is_subagent), default=None)
         if newest is None or not self.changes.outdated(id, newest):
             await self.sessions.answered(id, model, effort)
+
+    async def _measured(self, id: str, context: Context) -> None:
+        record = self.sessions.records.get(id)
+        size = size_of(context, now())
+        if record is None or record.ended is not None or same_size(record.context, size):
+            return
+        with suppress(RpcError):
+            await self.sessions.update(id, context=size)
+        self.sessions.changed(id)
 
     def _source_prices(self, session: str) -> PriceSource | None:
         """The prices of the model source the session uses."""

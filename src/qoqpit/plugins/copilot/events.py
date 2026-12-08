@@ -1,4 +1,9 @@
-"""Read Copilot's conversation, activity and usage from its event log."""
+"""Read Copilot's conversation, activity, usage and context from its event log.
+
+How full the conversation is comes from each `session.usage_record` of the main agent, as the
+Ona cockpit reads it: the request's input and the prompt budget Copilot names with it, or what
+a `session.compaction_complete` left. Copilot compacts by itself at four fifths of that window.
+"""
 
 import json
 from collections.abc import Callable
@@ -6,10 +11,14 @@ from contextlib import suppress
 from datetime import datetime
 from typing import Any
 
-from qoqpit.plugin_api import ConversationEvent, Usage
+import anyio
+
+from qoqpit.plugin_api import Change, ChangeOutcome, Context, ConversationEvent, Usage
 
 FORM_TOOLS = {"ask_user", "exit_plan_mode"}
 MAIN = ("", "")
+COMPACTING, LOOK = 600.0, 0.5
+"""Seconds a compaction may take, and between two looks for its end."""
 
 
 def obj(value: object) -> dict[str, Any]:
@@ -30,6 +39,10 @@ def count(value: object) -> int:
     return max(0, value) if type(value) is int else 0
 
 
+def whole(value: object) -> int | None:
+    return value if type(value) is int and value > 0 else None
+
+
 def moment(value: object) -> datetime | None:
     with suppress(ValueError):
         at = datetime.fromisoformat(string(value))
@@ -47,6 +60,11 @@ class Log:
         self.permissions: dict[str, tuple[str, str]] = {}
         self.cancelled: set[str] = set()
         self.questions: set[str] = set()
+        self.used: int | None = None
+        self.window: int | None = None
+        self.compactions = self.asked = 0
+        self.done: dict[int, tuple[int | None, int | None, str | None]] = {}
+        """Each compaction by its number: the tokens before and after it, or why it failed."""
 
     def take(self, raw: bytes) -> datetime | None:
         entry = decode(raw)
@@ -57,6 +75,8 @@ class Log:
         data = obj(entry.get("data"))
         if kind == "session.usage_record":
             self.usage(id, at, obj(data.get("usage")), is_subagent=bool(entry.get("agentId")))
+        if not entry.get("agentId"):
+            self.measure(kind, data)
         owner = (string(entry.get("agentId")), string(data.get("parentToolCallId")))
         self.permission(kind, data, owner)
         if entry.get("agentId") or data.get("parentToolCallId"):
@@ -83,6 +103,50 @@ class Log:
                 is_subagent=is_subagent,
                 effort=effort or None,
             )
+
+    def measure(self, kind: object, data: dict[str, Any]) -> None:
+        if kind == "session.usage_record":
+            usage = obj(data.get("usage"))
+            self.used = whole(usage.get("inputTokens")) or self.used
+            self.window = whole(usage.get("maxPromptTokens")) or self.window
+        elif kind == "session.compaction_complete":
+            self.compactions += 1
+            before, after = whole(data.get("preCompactionTokens")), data.get("postCompactionTokens")
+            if data.get("success") is True and type(after) is int:
+                self.used, self.window = after, self.window or whole(data.get("tokenLimit"))
+                self.done[self.compactions] = (before, after, None)
+            else:
+                error = data.get("error")
+                why = string(error) or string(obj(error).get("message"))
+                why = why or string(data.get("outcomeReason"))
+                self.done[self.compactions] = (None, None, why or "it did not compact")
+
+    async def context(self) -> Context | None:
+        if self.used is None and self.window is None:
+            return None
+        limit = None if self.window is None else self.window * 4 // 5
+        return Context(self.used, self.window, limit)
+
+    def expect(self) -> None:
+        """Begin to look for the compaction asked for now."""
+        self.asked = self.compactions
+
+    async def finished(
+        self, change: Change, typed: ChangeOutcome, ended: Callable[[], bool]
+    ) -> ChangeOutcome:
+        """A change's outcome; for a compaction once typed, the end Copilot logs."""
+        if change.kind != "compaction" or typed.result != "applied":
+            return typed
+        with anyio.move_on_after(COMPACTING):
+            while not ended():
+                if (done := self.done.get(self.asked + 1)) is not None:
+                    before, after, why = done
+                    if why is not None:
+                        return ChangeOutcome("refused", f"GitHub Copilot said: {why}")
+                    return ChangeOutcome("applied", before=before, after=after)
+                await anyio.sleep(LOOK)
+            return ChangeOutcome("failed", "GitHub Copilot ended before it had compacted.")
+        return ChangeOutcome("failed", "GitHub Copilot did not finish compacting in 10 minutes.")
 
     def permission(self, kind: object, data: dict[str, Any], owner: tuple[str, str]) -> None:
         match kind:

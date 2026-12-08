@@ -68,7 +68,7 @@ async def test_an_idle_codex_changes_its_level_and_model_for_this_session_only(
         after = await chat(kernel, id, 4, messages_only=True)
         assert machine.digest() == config
 
-    assert options["kinds"] == ["model", "effort"]
+    assert options["kinds"] == ["model", "effort", "compaction"]
     assert [m["efforts"] for m in options["models"]] == [
         ["low", "medium", "high", "xhigh", "max", "ultra"],
         ["low", "medium", "high"],

@@ -270,7 +270,8 @@
               "enum": [
                 "model",
                 "effort",
-                "compact"
+                "compact",
+                "compaction"
               ],
               "type": "string"
             },
@@ -395,16 +396,41 @@
       "ChangeDone": {
         "additionalProperties": false,
         "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "After"
+          },
           "at": {
             "format": "date-time",
             "title": "At",
             "type": "string"
           },
+          "before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          },
           "kind": {
             "enum": [
               "model",
               "effort",
-              "compact"
+              "compact",
+              "compaction"
             ],
             "title": "Kind",
             "type": "string"
@@ -460,7 +486,8 @@
             "enum": [
               "model",
               "effort",
-              "compact"
+              "compact",
+              "compaction"
             ],
             "title": "Kind",
             "type": "string"
@@ -541,7 +568,8 @@
               "enum": [
                 "model",
                 "effort",
-                "compact"
+                "compact",
+                "compaction"
               ],
               "type": "string"
             },
@@ -557,6 +585,17 @@
                 "type": "null"
               }
             ]
+          },
+          "making": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitingChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "model": {
             "anyOf": [
@@ -634,7 +673,8 @@
             "enum": [
               "model",
               "effort",
-              "compact"
+              "compact",
+              "compaction"
             ],
             "title": "Kind",
             "type": "string"
@@ -668,6 +708,17 @@
                 "type": "null"
               }
             ]
+          },
+          "making": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitingChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "waiting": {
             "items": {
@@ -908,6 +959,40 @@
           "id"
         ],
         "title": "ChatRead",
+        "type": "object"
+      },
+      "ContextSize": {
+        "additionalProperties": false,
+        "description": "How full the session's conversation is, by its harness's own figures.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "limit": {
+            "exclusiveMinimum": 0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "used": {
+            "minimum": 0,
+            "title": "Used",
+            "type": "integer"
+          },
+          "window": {
+            "exclusiveMinimum": 0,
+            "title": "Window",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used",
+          "window",
+          "limit",
+          "at"
+        ],
+        "title": "ContextSize",
         "type": "object"
       },
       "CopyStatus": {
@@ -3119,6 +3204,17 @@
             "default": null,
             "title": "Compact"
           },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContextSize"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "conversation": {
             "anyOf": [
               {
@@ -4651,7 +4747,8 @@
             "enum": [
               "model",
               "effort",
-              "compact"
+              "compact",
+              "compaction"
             ],
             "title": "Kind",
             "type": "string"
@@ -5955,7 +6052,8 @@
             "enum": [
               "model",
               "effort",
-              "compact"
+              "compact",
+              "compaction"
             ],
             "title": "Kind",
             "type": "string"
@@ -5976,7 +6074,7 @@
           "$ref": "#/components/schemas/ChangeAnswer"
         }
       },
-      "summary": "Change the session's model or effort for this session only, never a default of the harness's new sessions, or its auto-compact size, which a harness with `compactKept` also keeps for that model past the session."
+      "summary": "Change the session's model or effort for this session only, never a default of the harness's new sessions, or its auto-compact size, which a harness with `compactKept` also keeps for that model past the session; or compact its conversation now (`compaction`, `now`) with the harness's own command, the tokens it held before and after said in `last` once the harness confirms it."
     },
     {
       "name": "kernel.sessions.changes",
@@ -6584,7 +6682,8 @@
             "enum": [
               "model",
               "effort",
-              "compact"
+              "compact",
+              "compaction"
             ],
             "title": "Kind",
             "type": "string"
@@ -7416,7 +7515,7 @@
         "payload": {
           "$ref": "#/components/schemas/ChangesState"
         },
-        "summary": "A change of a running session's model, effort or auto-compact size began to wait, was withdrawn, or was made, refused or failed."
+        "summary": "A change of a running session's model, effort or auto-compact size, or a compaction of its conversation, began to wait, was withdrawn, began, or was made, refused or failed."
       },
       {
         "name": "kernel.sessions.chat.changed",

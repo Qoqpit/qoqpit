@@ -124,6 +124,7 @@ PAGE_FILES = (
     "session-resume.js",
     "model-name.js",
     "session-changes.js",
+    "context-ring.js",
     "chat.css",
     "chat.js",
     "chat-elements.js",

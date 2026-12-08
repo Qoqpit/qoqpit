@@ -71,7 +71,7 @@ async def test_an_idle_claude_code_changes_its_effort_model_and_window_for_this_
         replied = await newest_reply(kernel, id, ("claude-sonnet-5-5", "low"))
         events = (await call(kernel, "kernel.sessions.chat", id=id))["events"]
 
-    assert options["kinds"] == ["model", "effort", "compact"]
+    assert options["kinds"] == ["model", "effort", "compact", "compaction"]
     assert options["compactKept"] is True
     outcomes = [(answer["outcome"], answer["reason"]) for answer in (low, sonnet, window)]
     assert outcomes == [("applied", None)] * 3

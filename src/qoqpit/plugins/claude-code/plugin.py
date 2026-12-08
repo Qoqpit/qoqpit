@@ -36,6 +36,7 @@ MODELS = runpy.run_path(str(Path(__file__).with_name("models.py")))["MODELS"]
 START: api.StartChoices = runpy.run_path(str(Path(__file__).with_name("start.py")))["START"]
 ONE_SHOT = runpy.run_path(str(Path(__file__).with_name("one_shot.py")))["ONE_SHOT"]
 CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
+CONTEXT = runpy.run_path(str(Path(__file__).with_name("context.py")))
 TEXT = runpy.run_path(str(Path(__file__).with_name("text.py")))
 person_text: Callable[[str], str] = TEXT["person_text"]
 question_on: Callable[[bytes], WaitingFor | None] = TEXT["question_on"]
@@ -163,10 +164,11 @@ class ClaudeSession:
         self.rejection: ConversationEvent | None = None
         self.rejection_since = 0.0
         self.check_menu_until = 0.0
-        self.sending = anyio.Lock()
-        self.typing = anyio.Lock()
+        self.sending, self.typing = anyio.Lock(), anyio.Lock()
         self.following = anyio.CancelScope()
         self.change = lambda change: CHOICES["change"](self, change)
+        self.measure = CONTEXT["Measure"](place, running.terminal)
+        self.context = lambda: self.measure.context(self.replies)
 
     async def begin(self, tasks: TaskGroup) -> None:
         self.tasks = tasks
@@ -236,6 +238,7 @@ class ClaudeSession:
     def _take(self, path: str, _index: int, line: api.FileLine) -> None:
         self.input.read(path, line.data, offset=line.offset)
         entry = parse(line.data)
+        self.measure.take(entry, moment(entry.get("timestamp")))
         if self._flush_rejection(entry):
             return
         if outcome := command_rejection(entry, self.conversation_id, self.input.record):
