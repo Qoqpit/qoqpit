@@ -1,5 +1,5 @@
 // The page: the API client, the sidebar, the main area with its chat, terminal and note
-// views, the voice, the plugins' screens and the settings, put together.
+// views and the Files panel, the voice, the plugins' screens and the settings, put together.
 
 import { KernelClient, Submissions, apiAddress, deviceId, pageStorage } from './api.js';
 import { followAppearance } from './appearance.js';
@@ -7,6 +7,7 @@ import { ChatView } from './chat.js';
 import { CHAT_TOPICS } from './chat-model.js';
 import { ContextRing } from './context-ring.js';
 import { COPY_TOPICS, CopySettings } from './copy-settings.js';
+import { FilesPanel } from './files.js';
 import { MainArea } from './main-area.js';
 import { MessageHistory } from './message-history.js';
 import { CHANGE_TOPICS, ChangePanel } from './session-changes.js';
@@ -72,6 +73,7 @@ const terminal = new TerminalTabs({
   plain: { opened: (info) => sidebar.plain.opened(info, true), say: (text) => sidebar.plain.say(text), askToEnd: (entry, why) => sidebar.plain.askToEnd(entry, why) },
 });
 const main = new MainArea({ kernel, root: document.body, storage, chat, terminal });
+const files = new FilesPanel({ kernel, root: document.body, storage });
 const changes = new ChangePanel({ kernel, root: document.body });
 const ring = new ContextRing({ kernel, root: document.body });
 const notes = new NotesView({
@@ -128,6 +130,7 @@ const sidebar = new Sidebar({
     changes.show(session, sidebar.harnesses ?? []);
     ring.show(session, sidebar.harnesses ?? []);
     notes.show(session);
+    files.show(session);
     host.setSession(session);
     list.draw();
   },

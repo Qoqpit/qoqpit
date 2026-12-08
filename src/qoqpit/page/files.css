@@ -1,0 +1,115 @@
+/* The Files panel (files.js, file-view.js): beside the chat or the terminal, on the page's own
+   surface, its tree on the side's quieter one; the left edge drags its width. Below the
+   page's narrow width it takes the whole room, with Back in its head. */
+#open-files { align-self: center; }
+#open-files[aria-pressed="true"] { background: var(--selected); color: var(--text); }
+.main:has(> .screen:not([hidden])) #open-files { display: none; }
+@media (max-width: 900px) {
+  .main:has(> .screen[hidden]) > .bar:has(> #open-terminal:not([hidden])) > #open-files { order: 2; }
+}
+
+.files { position: relative; flex: none; display: flex; flex-direction: column; width: min(var(--files-width), 50%); min-width: var(--files-min-width); max-width: calc(100% - var(--files-beside)); min-height: 0; border-left: 1px solid var(--line); background: var(--surface); container-type: inline-size; }
+/* Beside two views, the chat and the terminal or the chat and a note, it starts narrower
+   and leaves each of them room; at the narrow width it takes the whole room (below). */
+@media not all and (max-width: 900px) {
+  .workspace:is([data-view="both"], [data-view="note"]) > .files { width: min(var(--files-width), 34%); max-width: calc(100% - 2 * var(--files-beside)); }
+}
+.files-edge { position: absolute; z-index: 2; top: 0; bottom: 0; left: -3px; width: 6px; cursor: col-resize; touch-action: none; }
+.files-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: transparent; transition: background .12s; }
+.files-edge:hover::after, .files-edge:focus-visible::after, .files-resizing .files-edge::after { background: var(--accent); }
+.files-edge:focus-visible { outline: none; }
+.files-resizing { cursor: col-resize; user-select: none; }
+.files-resizing iframe { pointer-events: none; }
+
+.files-head { flex: none; display: flex; align-items: center; gap: var(--space-3); min-height: 41px; padding: var(--space-2) var(--space-4) var(--space-2) var(--space-7); border-bottom: 1px solid var(--line); }
+.files-heading { margin: 0; font-size: var(--text-md); font-weight: 600; }
+.files-root { flex: 1; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.files-head .files-back { display: none; }
+.files-body { flex: 1; min-height: 0; display: flex; }
+.files-list { flex: none; display: flex; flex-direction: column; width: var(--files-list-width); max-width: 45%; min-height: 0; overflow: auto; padding: var(--space-3) 0; border-right: 1px solid var(--line); background: var(--surface-side); }
+.files-body:has(.files-idle) > .files-list { flex: 1; max-width: none; border-right: 0; }
+.files-body:has(.files-idle) > .files-file { display: none; }
+@container (max-width: 560px) {
+  .files-body { flex-direction: column; }
+  .files-list { width: auto; max-width: none; max-height: 40%; border-right: 0; border-bottom: 1px solid var(--line); }
+  .files-body:has(.files-idle) > .files-list { max-height: none; border-bottom: 0; }
+}
+
+/* The tree: quiet rows indented by depth, the open file shaded, what the repository ignores
+   dimmed, a link not followed in italics. */
+.files-tree { display: flex; flex-direction: column; padding: 0 var(--space-3); }
+.files-row, .files-note { display: flex; align-items: center; gap: var(--space-2); min-height: var(--files-row); padding: 0 var(--space-3) 0 calc(var(--space-2) + var(--depth, 0) * var(--files-indent)); border-radius: var(--radius); font-size: var(--text-md); white-space: nowrap; }
+.files-row { color: var(--text); cursor: pointer; user-select: none; }
+.files-row:hover { background: var(--hover); }
+.files-row.current { background: var(--selected); }
+.files-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.files-row > svg { flex: none; width: var(--small-icon); height: var(--small-icon); color: var(--text-muted); }
+.files-chevron { flex: none; display: grid; place-items: center; width: 12px; color: var(--text-muted); }
+.files-chevron svg { width: 12px; height: 12px; rotate: -90deg; transition: rotate .1s; }
+.files-row[aria-expanded="true"] .files-chevron svg { rotate: 0deg; }
+.files-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.files-row.ignored { opacity: .5; }
+.files-row.link { color: var(--text-muted); font-style: italic; cursor: default; }
+.files-row.link:hover { background: transparent; }
+.files-note { padding-left: calc(var(--space-2) + var(--depth, 0) * var(--files-indent) + 16px); color: var(--text-muted); font-size: var(--text-sm); }
+.files-note.error { color: var(--warning); }
+.files-error { margin: var(--space-3) var(--space-6); color: var(--danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
+
+/* The open file: its name and folder, kind and size, a mark once it changed, and its body. */
+.files-file { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.files-empty { margin: auto; padding: var(--space-9); color: var(--text-muted); font-size: var(--text-md); text-align: center; }
+.file-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-height: 41px; padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--line); }
+.file-title { flex: 1 1 8rem; min-width: 0; display: flex; align-items: baseline; gap: var(--space-3); overflow: hidden; white-space: nowrap; }
+.file-name { flex: none; max-width: 100%; overflow: hidden; font-size: var(--text-md); font-weight: 600; text-overflow: ellipsis; }
+.file-folder { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); text-overflow: ellipsis; }
+.file-about { color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
+.file-changed { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-1) 0 var(--space-4); border-radius: var(--radius-pill); background: var(--note-changed); }
+.file-changed-text { color: var(--text); font-size: var(--text-sm); font-weight: 500; }
+.file-changed-text::before { content: ""; display: inline-block; width: var(--dot-small); height: var(--dot-small); margin-right: var(--space-3); border-radius: 50%; background: var(--note-changed-edge); vertical-align: 1px; }
+button.file-reload { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 22px; padding: 0 var(--space-4); border: 0; border-radius: var(--radius-pill); }
+button.file-reload:hover { background: var(--hover); }
+.file-reload svg { width: 12px; height: 12px; }
+.file-raw button { min-height: 22px; }
+.file-scroll { flex: 1; min-height: 0; overflow: auto; }
+
+.file-code { display: grid; grid-template-columns: auto minmax(max-content, 1fr); align-content: start; font: var(--text-sm) / 1.6 var(--font-mono); }
+.file-code pre { margin: 0; font: inherit; }
+.file-lines { position: sticky; left: 0; padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6); background: var(--surface); color: var(--text-muted); text-align: right; user-select: none; opacity: .75; }
+.file-text { padding: var(--space-4) var(--space-8) var(--space-4) var(--space-4); color: var(--text); tab-size: 4; white-space: pre; }
+.file-markdown { padding: var(--space-8) var(--space-9) var(--space-9); }
+.file-markdown .markdown { max-width: var(--chat-width); font-size: var(--text-base); line-height: var(--leading-chat); overflow-wrap: anywhere; }
+.file-picture { display: grid; place-items: center; padding: var(--space-8); background: var(--surface-side); }
+.file-picture img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.file-pdf { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--surface-side); }
+.file-notice { flex: 1; display: grid; place-content: center; justify-items: center; gap: var(--space-3); padding: var(--space-9); color: var(--text-muted); text-align: center; }
+.file-notice svg { width: 28px; height: 28px; margin-bottom: var(--space-2); }
+.file-notice p { margin: 0; }
+.file-notice-title { color: var(--text); font-size: var(--text-md); font-weight: 500; }
+.file-notice-about { font-size: var(--text-sm); }
+
+/* The colours of code, by highlight.js's names. */
+.hljs-keyword, .hljs-doctag, .hljs-meta .hljs-keyword, .hljs-template-tag, .hljs-template-variable, .hljs-type, .hljs-variable.language_, .hljs-deletion { color: var(--code-keyword); }
+.hljs-string, .hljs-regexp, .hljs-meta .hljs-string { color: var(--code-string); }
+.hljs-number, .hljs-literal, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-property, .hljs-operator, .hljs-symbol, .hljs-selector-attr, .hljs-selector-class, .hljs-selector-id, .hljs-section, .hljs-link { color: var(--code-number); }
+.hljs-comment, .hljs-code, .hljs-formula, .hljs-meta { color: var(--code-comment); }
+.hljs-comment { font-style: italic; }
+.hljs-title, .hljs-title.function_ { color: var(--code-title); }
+.hljs-title.class_, .hljs-title.class_.inherited__, .hljs-built_in, .hljs-bullet { color: var(--code-type); }
+.hljs-name, .hljs-quote, .hljs-selector-tag, .hljs-selector-pseudo, .hljs-addition { color: var(--code-tag); }
+.hljs-addition { background: var(--code-added); }
+.hljs-deletion { background: var(--code-removed); }
+.hljs-section, .hljs-strong { font-weight: 600; }
+.hljs-emphasis { font-style: italic; }
+
+/* A path in the agent's answer that opens its file in the panel. */
+.markdown code.file-link { color: var(--accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; cursor: pointer; }
+.markdown code.file-link:hover { background: var(--selected); }
+.markdown code.file-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+@media (max-width: 900px) {
+  .workspace:has(> .files:not([hidden])) > :not(.files) { display: none; }
+  .files { flex: 1; width: auto !important; min-width: 0; max-width: none; border-left: 0; }
+  .files-edge, .files-head .files-close { display: none; }
+  .files-head .files-back { display: grid; }
+  .files-head { padding-left: var(--space-4); }
+}

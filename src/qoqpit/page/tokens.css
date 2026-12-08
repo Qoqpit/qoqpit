@@ -44,6 +44,16 @@
   --note-removed: #b42318;
   --note-removed-surface: rgb(220 38 38 / 10%);
 
+  --code-keyword: #cf222e;
+  --code-string: #0a3069;
+  --code-number: #0550ae;
+  --code-comment: #6e7781;
+  --code-title: #8250df;
+  --code-type: #953800;
+  --code-tag: #116329;
+  --code-added: rgb(46 160 67 / 15%);
+  --code-removed: rgb(220 38 38 / 12%);
+
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --text-scale: 1;
@@ -112,6 +122,12 @@
   --menu-width: 200px;
   --menu-wide: 320px;
   --menu-row: 30px;
+  --files-width: 520px;
+  --files-min-width: 260px;
+  --files-beside: 320px;
+  --files-list-width: 240px;
+  --files-indent: 14px;
+  --files-row: 24px;
 }
 
 :root[data-theme="dark"] {
@@ -143,4 +159,14 @@
   --note-changed-edge: #e3b341;
   --note-removed: #ff8a80;
   --note-removed-surface: rgb(248 81 73 / 16%);
+
+  --code-keyword: #ff7b72;
+  --code-string: #a5d6ff;
+  --code-number: #79c0ff;
+  --code-comment: #8b949e;
+  --code-title: #d2a8ff;
+  --code-type: #ffa657;
+  --code-tag: #7ee787;
+  --code-added: rgb(46 160 67 / 20%);
+  --code-removed: rgb(248 81 73 / 18%);
 }

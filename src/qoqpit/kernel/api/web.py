@@ -47,11 +47,12 @@ PAGE = Path(str(files("qoqpit") / "page"))
 PAGE_POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; "
     "style-src-elem 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; "
-    "img-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; "
+    "img-src 'self' data:; connect-src 'self'; frame-src 'self' blob:; base-uri 'none'; "
     "form-action 'none'; frame-ancestors 'none'"
 )
-"""The page loads its own files, frames the plugins' screens and reaches the kernel's API
-only. The terminal view needs inline styles, which xterm.js writes as it draws: `<style>`
+"""The page loads its own files, frames the plugins' screens and a session's PDF, which it
+hands the browser's own viewer as a `blob:` address, and reaches the kernel's API only.
+The terminal view needs inline styles, which xterm.js writes as it draws: `<style>`
 elements for its cells and the colours of its theme (`style-src-elem`), and a `style`
 attribute on every cell drawn in a 24-bit colour (`style-src-attr`). Scripts and
 connections stay the page's own."""

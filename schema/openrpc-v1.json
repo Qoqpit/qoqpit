@@ -1213,6 +1213,181 @@
         "title": "DeletePlace",
         "type": "object"
       },
+      "FileContent": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "kind": {
+            "enum": [
+              "text",
+              "image",
+              "pdf",
+              "binary"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "large": {
+            "title": "Large",
+            "type": "boolean"
+          },
+          "mime": {
+            "title": "Mime",
+            "type": "string"
+          },
+          "modified": {
+            "title": "Modified",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "size",
+          "modified",
+          "kind",
+          "mime",
+          "large",
+          "data"
+        ],
+        "title": "FileContent",
+        "type": "object"
+      },
+      "FileEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "ignored": {
+            "default": false,
+            "title": "Ignored",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "folder",
+              "file",
+              "link"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "modified": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modified"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "kind",
+          "size",
+          "modified"
+        ],
+        "title": "FileEntry",
+        "type": "object"
+      },
+      "FolderListing": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/FileEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "enum": [
+                  "outside",
+                  "missing",
+                  "unreadable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Error"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "FolderListing",
+        "type": "object"
+      },
+      "FolderListings": {
+        "additionalProperties": false,
+        "properties": {
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/FolderListing"
+            },
+            "title": "Folders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folders"
+        ],
+        "title": "FolderListings",
+        "type": "object"
+      },
       "FolderLocation": {
         "additionalProperties": false,
         "properties": {
@@ -3718,6 +3893,25 @@
         "title": "Sent",
         "type": "object"
       },
+      "SessionFile": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path"
+        ],
+        "title": "SessionFile",
+        "type": "object"
+      },
       "SessionFolder": {
         "additionalProperties": false,
         "properties": {
@@ -3735,6 +3929,30 @@
           "folder"
         ],
         "title": "SessionFolder",
+        "type": "object"
+      },
+      "SessionFolders": {
+        "additionalProperties": false,
+        "properties": {
+          "folders": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Folders",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "folders"
+        ],
+        "title": "SessionFolders",
         "type": "object"
       },
       "SessionGroup": {
@@ -7918,6 +8136,69 @@
         }
       },
       "summary": "Stop a session's agent and keep its record, as ended."
+    },
+    {
+      "name": "kernel.sessions.files.list",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "folders",
+          "required": true,
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Folders",
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FolderListings"
+        }
+      },
+      "summary": "The entries of folders under the session's folder, each read on its place: its folders first, then its files, by name. The version control's folder is left out, what the repository ignores is marked, and a link that points outside the folder is listed as a link and not followed. Reading only."
+    },
+    {
+      "name": "kernel.sessions.files.read",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "title": "Path",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FileContent"
+        }
+      },
+      "summary": "A file under the session's folder, with its size, kind and, for text, an image or a PDF within its limit, its content. A path or link that ends outside the folder, or in the version control's folder, is refused. Reading only."
     },
     {
       "name": "kernel.sessions.get",

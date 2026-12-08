@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
+from qoqpit.kernel import session_files
 from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED, ApiModel, Namespace, NoParams, RpcError
 from qoqpit.kernel.folders import declare_folders
 from qoqpit.kernel.kinds import Contributions
@@ -91,6 +92,7 @@ async def change(
 
 def declare(kernel: Namespace, contributions: Contributions, sessions: "Sessions") -> None:
     declare_folders(kernel, sessions.sources)
+    session_files.declare(kernel, sessions)
     kernel.topic("places.phase.changed", PlacePhase, "A machine appeared or changed phase.")
 
     def managed(params: PlaceID) -> ManagedPlace:
