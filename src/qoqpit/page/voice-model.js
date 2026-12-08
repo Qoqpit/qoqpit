@@ -86,6 +86,13 @@ function tidy(text) {
     .replace(/\s+([,.!?:;])/g, '$1').replace(/([.!?:;])(?:\s*[.])+/g, '$1').trim();
 }
 
+// Whether `speaker` can read aloud now: the browser has speech and at least one voice. A
+// browser may give its voices only after the page started; call this again on
+// `speaker.onVoices`. Nothing is spoken to find out.
+export function canSpeak(speaker) {
+  return Boolean(speaker.available) && speaker.voices().length > 0;
+}
+
 export function base(language) {
   return String(language ?? '').split('-')[0].toLowerCase();
 }
@@ -186,12 +193,6 @@ export function makerOf(userAgent) {
   if (/Chrome\/|CriOS/.test(userAgent)) return 'Google';
   if (/Safari\//.test(userAgent)) return 'Apple';
   return null;
-}
-
-// Whether a speaker can read aloud: the browser's speech alone is not enough, it needs at
-// least one voice, and a browser may offer its voices late (`onVoices`) or none at all.
-export function canReadAloud(speaker) {
-  return speaker.available && speaker.voices().length > 0;
 }
 
 // What the voice settings say about listening: whether the microphone is offered, and

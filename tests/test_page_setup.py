@@ -289,7 +289,7 @@ def test_the_page_s_logic_words_the_voice_groups_the_lines_and_sums_them_up(
         found: list[Any] = page.evaluate(
             """async () => {
                 const setup = await import('/setup-page.js');
-                const { canReadAloud } = await import('/voice-model.js');
+                const { canSpeak } = await import('/voice-model.js');
                 const { voiceLine, grouped, summary, voiceProblems } = setup;
                 const speaker = (available, voices) => ({ available, voices: () => voices });
                 const on = { on: true, listens: true, reads: true, secure: true };
@@ -316,7 +316,7 @@ def test_the_page_s_logic_words_the_voice_groups_the_lines_and_sums_them_up(
                     summary([parts[0]]),
                     voiceProblems(lines[2]),
                     voiceProblems(lines[1]),
-                    [speaker(true, []), speaker(true, [{}]), speaker(false, [])].map(canReadAloud),
+                    [speaker(true, []), speaker(true, [{}]), speaker(false, [])].map(canSpeak),
                 ];
             }"""
         )

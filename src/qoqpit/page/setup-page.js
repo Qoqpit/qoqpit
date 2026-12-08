@@ -9,7 +9,7 @@
 // Settings (`voiceProblems`). The functions above `SetupPage` hold its logic.
 
 import { icon } from './icons.js';
-import { canReadAloud } from './voice-model.js';
+import { canSpeak } from './voice-model.js';
 
 export const SETUP_PAGE = 'setup';
 const GROUPS = [
@@ -106,7 +106,7 @@ export class SetupPage {
       on: this.voice(),
       listens: this.listener.available,
       speech: this.speaker.available,
-      reads: canReadAloud(this.speaker),
+      reads: canSpeak(this.speaker),
       secure: this.scope.isSecureContext,
     });
   }
