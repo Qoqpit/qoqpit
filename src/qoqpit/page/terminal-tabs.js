@@ -72,9 +72,10 @@ export function closeQuestion(busy) {
 export class TerminalTabs {
   // `entries()` are the sidebar's sessions and plain terminals, `places()` the kernel's
   // places, `plain` the sidebar's plain terminals (plain-terminals.js), which ask before an
-  // end and say what failed.
-  constructor({ kernel, root, storage, entries, places, plain }) {
+  // end and say what failed, and `copyOnDrag()` whether dragging copies (terminal-mouse.js).
+  constructor({ kernel, root, storage, entries, places, plain, copyOnDrag }) {
     this.kernel = kernel;
+    this.copyOnDrag = copyOnDrag;
     this.root = root;
     this.storage = storage;
     this.entries = entries;
@@ -155,7 +156,7 @@ export class TerminalTabs {
     pane.setAttribute('role', 'tabpanel');
     this.panes.append(pane);
     const printed = () => this.printed(tab.id);
-    this.views.set(tab.id, { view: new TerminalView({ kernel: this.kernel, root: pane, events: false, printed }), pane });
+    this.views.set(tab.id, { view: new TerminalView({ kernel: this.kernel, root: pane, events: false, printed, copyOnDrag: this.copyOnDrag }), pane });
   }
 
   printed(id) {

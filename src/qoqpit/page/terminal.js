@@ -4,6 +4,7 @@
 // `TerminalView` draws them.
 
 import { UNREACHABLE } from './api.js';
+import { TerminalMouse } from './terminal-mouse.js';
 import { FitAddon } from './vendor/xterm/addon-fit.js';
 import { Terminal } from './vendor/xterm/xterm.js';
 
@@ -168,10 +169,12 @@ function isMac() {
 
 // One terminal drawn in `root`. With `events`, it takes the kernel's notifications and
 // events itself; without, its owner hands them on (terminal-tabs.js). `printed` learns of
-// output beyond the screen the kernel first sends.
+// output beyond the screen the kernel first sends; `copyOnDrag()` whether a selection made
+// by dragging is copied (terminal-mouse.js).
 export class TerminalView {
-  constructor({ kernel, root, mac = isMac(), events = true, printed = () => {} }) {
+  constructor({ kernel, root, mac = isMac(), events = true, printed = () => {}, copyOnDrag = () => true }) {
     this.kernel = kernel;
+    this.copyOnDrag = copyOnDrag;
     this.root = root;
     this.mac = mac;
     this.printed = printed;
@@ -260,6 +263,7 @@ export class TerminalView {
     });
     this.fitter = new FitAddon();
     this.term.loadAddon(this.fitter);
+    this.mouse = new TerminalMouse({ term: this.term, screen: this.screen, mac: this.mac, copyOnDrag: this.copyOnDrag });
     this.attach();
     const handled = (accept) => (params) => this.tmuxReplies && accept(params[0]);
     this.term.parser.registerCsiHandler({ final: 'n' }, handled((mode) => mode === 5 || mode === 6));
@@ -287,6 +291,7 @@ export class TerminalView {
     this.themes.disconnect();
     document.removeEventListener('visibilitychange', this.again);
     document.removeEventListener('qoqpit:appearance', this.restyle);
+    this.mouse?.dispose();
     this.term?.dispose();
     this.term = null;
   }

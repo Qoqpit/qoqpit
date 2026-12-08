@@ -26,3 +26,15 @@ TEXT_SIZE = Setting(
     choice_labels=tuple(f"{size} px" for size in SIZES),
     order=2,
 )
+
+COPY_ON_DRAG = Setting(
+    name="terminalCopyOnDrag",
+    value_type=bool,
+    default=True,
+    label="Copy by dragging in the terminal",
+    description=(
+        "Text selected by dragging in a terminal is copied when the drag ends. "
+        "The copy key works either way."
+    ),
+    order=3,
+)

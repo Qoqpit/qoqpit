@@ -281,9 +281,15 @@ def test_the_shortcuts_page_lists_every_key_and_every_control_names_its_own(
     page.keyboard.press("Alt+Slash")
 
     expect(page.locator("#settings-page-title")).to_have_text("Keyboard shortcuts")
-    expect(page.locator(".shortcut-title")).to_have_text(["Anywhere", "Voice", "Message field"])
+    expect(page.locator(".shortcut-title")).to_have_text(
+        ["Anywhere", "Voice", "Message field", "Terminal"]
+    )
     rows = page.locator(".shortcut-row")
-    expect(rows).to_have_count(21)
+    expect(rows).to_have_count(23)
+    link = rows.filter(has_text="Open the link under the pointer")
+    expect(link.locator("kbd")).to_have_text("Ctrl+click")
+    select = rows.filter(has_text="Select where the program")
+    expect(select.locator("kbd")).to_have_text("Shift+drag")
     tabs = rows.filter(has_text="Go to the terminal tab at that place")
     expect(tabs.locator("kbd")).to_have_text("Alt+1…9")
     first = rows.first
