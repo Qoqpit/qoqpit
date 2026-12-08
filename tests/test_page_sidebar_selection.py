@@ -23,12 +23,10 @@ from tests.test_chat_selection_page import (
 )
 
 __all__ = ["kernel"]
-# Whether the chat starts at `left` and the bar lies inside it, once both have moved.
-SETTLED = """(left) => {
-    const bar = document.querySelector('.chat-selection').getBoundingClientRect();
-    const chat = document.querySelector('#chat .chat-view').getBoundingClientRect();
-    return Math.round(chat.left) === left && bar.left >= chat.left && bar.right <= chat.right;
-}"""
+# Wait for the next frame to be drawn. The chat moves as soon as the sidebar does, and the
+# bar follows when the chat's size is observed, in that frame's drawing before it is shown;
+# a reading in between finds the chat moved and the bar where it was.
+DRAWN = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -45,14 +43,16 @@ def test_the_bar_stays_beside_the_selection_as_the_sidebar_collapses_and_comes_b
     page.keyboard.press("Alt+Backslash")
     expect(page.locator(".sidebar")).to_be_hidden()
     expect(bar(page)).to_be_visible()
-    page.wait_for_function(SETTLED, arg=0)
+    page.evaluate(DRAWN)
     collapsed = beside(page)
+    assert collapsed["chat"][0] == 0
     assert collapsed["bar"][0] < before["bar"][0]
     page.keyboard.press("Alt+Backslash")
     expect(page.locator(".sidebar")).to_be_visible()
     expect(bar(page)).to_be_visible()
-    page.wait_for_function(SETTLED, arg=before["chat"][0])
-    beside(page)
+    page.evaluate(DRAWN)
+    restored = beside(page)
+    assert (restored["chat"], restored["bar"]) == (before["chat"], before["bar"])
     assert opened.console == []
     opened.close()
 
