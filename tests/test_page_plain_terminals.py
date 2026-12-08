@@ -221,7 +221,7 @@ BAR = """() => {
     const box = (s) => document.querySelector(s).getBoundingClientRect();
     const [bar, title, model] = [box('.bar'), box('#title'), box('#session-model')];
     const shown = document.querySelector('#session-model');
-    const tail = ['#notes', '#views', '#open-terminal'].map(box);
+    const tail = ['#notes', '#views', '#open-terminal', '#open-files'].map(box);
     const apart = (a, b) =>
         a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
     return {
@@ -262,6 +262,7 @@ def test_at_a_narrow_width_the_bar_still_offers_a_terminal_and_keeps_the_model_w
         narrow = page.evaluate(BAR)
         button.click()
         expect(page.locator("#terminal")).to_be_visible()
+        expect(page.locator("#terminal .terminal-tab", has_text="Terminal 1")).to_be_visible()
         expect(page.locator("#title")).to_have_text(LONG_NAME)
         beside = kernel.call("kernel.plainTerminals.list")["terminals"][-1]
         opened.close()
