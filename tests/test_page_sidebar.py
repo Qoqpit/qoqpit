@@ -5,7 +5,6 @@ content; above Settings the indicators, a plugin's among them, with a warning in
 warning sign by Settings opens Settings; and Update reloads only on a press, refusing while
 a message is being written."""
 
-import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -13,9 +12,10 @@ from typing import Any
 import pytest
 from playwright.sync_api import Browser, Page, expect
 
-from qoqpit.kernel import status_methods
+from qoqpit.kernel import indicators, status_methods
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.indicators import INDICATORS, Indicator
+from qoqpit.kernel.machine_figures import DiskReading
 from qoqpit.kernel.places import PlaceState
 from qoqpit.testing.fake_harness import FakeHarness
 from tests.kernel import free_port
@@ -153,9 +153,13 @@ def test_in_a_narrow_window_it_starts_collapsed_and_opens_over_the_content(
     shown.close()
 
 
+@pytest.mark.parametrize("used", [50, 95])
 def test_the_indicators_show_above_settings_with_a_warning_in_words_and_can_be_hidden(
-    browser: Browser, kernel: Served
+    browser: Browser, kernel: Served, monkeypatch: pytest.MonkeyPatch, used: int
 ) -> None:
+    gb = 10**9
+    reading = DiskReading(total=100 * gb, used=used * gb, free=(100 - used) * gb)
+    monkeypatch.setattr(indicators, "read_disk", lambda _folder: reading)
     shown = opened(browser, kernel)
     page = shown.page
     lines = page.locator("#indicators .indicator")
@@ -173,7 +177,12 @@ def test_the_indicators_show_above_settings_with_a_warning_in_words_and_can_be_h
     fill = queue.locator(".indicator-fill")
     assert fill.evaluate("(node) => node.style.width") == "95%"
     disk = page.locator('.indicator[data-id="kernel.disk"]')
-    expect(disk).to_have_attribute("title", re.compile(r"^The disk of the kernel's computer"))
+    detail = (
+        f"The disk of the kernel's computer, where its data is kept: {used:.1f} GB used of 100 GB, "
+        f"{100 - used:.1f} GB free."
+    )
+    warning = "Nearly full, 5.0 GB free. " if used == 95 else ""
+    expect(disk).to_have_attribute("title", warning + detail)
 
     for name in ("sidebarDisk", "sidebarMemory"):
         kernel.call("kernel.settings.set", {"key": f"kernel.{name}", "value": False})
