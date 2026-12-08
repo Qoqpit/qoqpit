@@ -4,7 +4,8 @@ It takes what the plugin gives Claude Code (`--session-id` or `--resume`, `--set
 runs the settings' hooks with the events Claude Code gives them, keeps its transcript
 and its status where Claude Code keeps them, under `$HOME/.claude`, and answers each
 message with `Echo: <message>`, ending on `/exit`; `/model` opens the picker of
-`claude_stand_in_picker.py` and `work on it` works until Esc. In a folder `$HOME/.claude.json` does
+`claude_stand_in_picker.py`, its input box is drawn by `claude_stand_in_composer.py`, and
+`work on it` works until Esc. In a folder `$HOME/.claude.json` does
 not trust it shows the trust question and waits, as Claude Code does, before any hook: for a
 folder inside a Git repository it asks about the repository and keeps the trust for its root, the
 main repository's for a linked worktree, and for a folder with `.claude/settings.json` it says
@@ -20,24 +21,21 @@ import subprocess
 import sys
 import time
 import tty
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-PASTE = ("\x1b[200~", "\x1b[201~")
 CONFIGURATION = Path.home() / ".claude"
 LOGIN_VARIABLE = "CLAUDE_CODE_OAUTH_TOKEN"
 LOGIN_SIGNAL = "invented-claude-setup-login"
 LOGIN_FILE = ".claude/.credentials.json"
 SAVED_LOGIN = b'{"test":"remote-claude-login"}\n'
-DRAFT_FIXTURE = ".fixture-claude-composer"
 HOLD_FIRST_REDRAW = ".fixture-hold-first-redraw"
 RULE = "─" * 24
-COLLAPSE = 800
-"""Claude Code shows a paste of more characters, or of more than three lines, as one row."""
 PICKER = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_picker.py")))
+COMPOSER = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_composer.py")))
+DRAFT_FIXTURE = COMPOSER["DRAFT_FIXTURE"]
 
 
 def login() -> str:
@@ -148,73 +146,10 @@ def option(name: str) -> str | None:
     return arguments[arguments.index(name) + 1] if name in arguments else None
 
 
-def wrapped(line: str, width: int) -> list[str]:
-    """The rows Claude Code draws a line in: broken at a space, which it leaves out, and inside
-    a word longer than the row."""
-    rows, row = [], ""
-    for word in re.findall(r" *[^ ]+", line) or [""]:
-        if row and len(row) + len(word) > width:
-            rows.append(row)
-            row = ""
-        row += word.lstrip(" ") if not row and rows else word
-        while len(row) > width:
-            rows.append(row[:width])
-            row = row[width:]
-    return [*rows, row]
-
-
-def composer(draft: str) -> None:
-    height, width = os.get_terminal_size(0).lines, os.get_terminal_size(0).columns
-    lines = draft.split("\n")
-    if len(lines) > 3 or len(draft) > COLLAPSE:
-        lines = [f"[Pasted text #1 +{len(lines) - 1} lines]"]
-    shown = [row for line in lines for row in wrapped(line, width - 4)]
-    rows = [f"\u276f\xa0{shown[0]}", *(f"  {row}" for row in shown[1:])]
-    rows = [row.rstrip(" ") for row in rows[:-1]] + rows[-1:]
-    # A taller draft scrolls to its last rows and says how many are out of view above.
-    hidden = max(0, len(rows) - max(3, (height - 10) // 2))
-    rows = rows[hidden:]
-    above = f"─── ↑ {hidden} more ".ljust(width, "─") if hidden else "─" * width
-    top = height - len(rows) - 2
-    contents = "\r\n".join([above, *rows, "─" * width, "  Fixture status"])
-    caret = f"\x1b[{top + len(rows)};{len(rows[-1]) + 1}H"
-    sys.stdout.write(f"\x1b[2J\x1b[{top};1H{contents}{caret}")
-    sys.stdout.flush()
-
-
 def show_prompt(*status: str) -> None:
     rows = (RULE, "\u276f", RULE, *status, ">")
     sys.stdout.write("".join(f"\r\n\x1b[2K{row}" for row in rows) + "\r\n\x1b[J")
     sys.stdout.flush()
-
-
-def composer_messages() -> Iterator[str]:
-    tty.setraw(0)
-    dedicated = (Path.home() / DRAFT_FIXTURE).exists()
-    if dedicated:
-        composer("")
-    paste, end = (mark.encode() for mark in PASTE)
-    pending = b""
-    while chunk := os.read(0, 4096):
-        redraw = False
-        for byte in chunk:
-            if byte == 0x15:
-                pending = b""
-            elif byte == 0x0D:
-                message, pending = pending, b""
-                yield message.replace(paste, b"").replace(end, b"").decode()
-                if dedicated:
-                    composer("")
-                redraw = False
-                continue
-            else:
-                pending += bytes([byte])
-            redraw = True
-        paste_started = (pending and paste.startswith(pending)) or pending.count(
-            paste
-        ) > pending.count(end)
-        if redraw and not paste_started:
-            composer(pending.replace(paste, b"").replace(end, b"").decode(errors="replace"))
 
 
 def main_root(path: Path) -> Path:
@@ -377,7 +312,7 @@ class StandIn:
 
     def native_queue(self) -> None:
         queued: list[str] = []
-        for number, message in enumerate(composer_messages()):
+        for number, message in enumerate(COMPOSER["composer_messages"]()):
             if message == "/exit":
                 return
             if message == "Hold the fixture turn":
@@ -454,7 +389,7 @@ class StandIn:
 
     def echo(self) -> None:
         show_reply = not (Path.home() / DRAFT_FIXTURE).exists()
-        for number, message in enumerate(composer_messages()):
+        for number, message in enumerate(COMPOSER["composer_messages"]()):
             if message == "/exit":
                 break
             if message.partition(" ")[0] == "/fixture-unsupported":
