@@ -75,6 +75,16 @@ button.icon.chat-latest { position: absolute; bottom: calc(100% + var(--space-5)
 .chat-state { flex: none; color: var(--text); }
 .chat-status[data-state="waiting"] .chat-state { color: var(--state-waiting); }
 .chat-state-note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-status .dot[data-moving] { animation: chat-working 1.6s ease-in-out infinite; }
+@keyframes chat-working { 0%, 100% { opacity: .4; transform: scale(.75); } 50% { opacity: 1; transform: scale(1.15); } }
+.chat-elapsed { flex: none; font-variant-numeric: tabular-nums; }
+.chat-doing { display: flex; flex: 1; gap: var(--space-2); min-width: 0; white-space: nowrap; }
+.chat-doing-tool { flex: none; color: var(--text); }
+.chat-doing[data-kind="tool"] .chat-doing-tool { font-weight: 500; }
+.chat-doing-words { flex: 1; min-width: 0; overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; }
+.chat-announce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.msg-took { color: var(--text-muted); }
+@media (prefers-reduced-motion: reduce) { .chat-status .dot[data-moving] { animation: none; } }
 .chat-stop { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 24px; margin-left: auto; padding: 0 var(--space-4); color: var(--danger); font-size: var(--text-sm); }
 .chat-stop svg { width: 12px; height: 12px; }
 .chat-resume { display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--space-4); min-width: 0; margin-left: auto; }

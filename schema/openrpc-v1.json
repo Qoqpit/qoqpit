@@ -4804,6 +4804,19 @@
             "title": "Reason",
             "type": "string"
           },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Since"
+          },
           "value": {
             "title": "Value",
             "type": "string"

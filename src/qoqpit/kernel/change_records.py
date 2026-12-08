@@ -1,7 +1,7 @@
 """What the API says of the changes a running session makes for itself
 (`kernel.sessions.changes|change|withdrawChange`), and the words said of them."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from pydantic import Field
@@ -15,7 +15,7 @@ EFFORTS = {"xhigh": "Extra high"}
 NOW, COMPACT_NOW = "now", "Compact now"
 MAKING = "The agent is making it now."
 COMPACTING = "The agent is compacting the conversation."
-THOUSAND, MILLION = 1000, 1_000_000
+THOUSAND, MILLION, MINUTE = 1000, 1_000_000, 60
 
 
 def effort_label(effort: str) -> str:
@@ -59,6 +59,8 @@ class WaitingChange(ApiModel):
     at: datetime
     reason: str
     """Why it still waits, or, for the change being made, what the agent does."""
+    since: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
+    """For the change being made, when the agent began making it."""
 
 
 class ChangeDone(ApiModel):
@@ -124,15 +126,30 @@ class ChangeAnswer(ApiModel):
     state: ChangesState
 
 
-def said(done: ChangeDone, kept: str | None) -> str:
-    """The chat's notice of a change made, refused or failed."""
+def took_words(took: timedelta) -> str:
+    """How long something took, as the chat says it: `8s`, `2m 05s`, `1h 04m`."""
+    seconds = int(took.total_seconds())
+    if seconds < 1:
+        return "under a second"
+    if seconds < MINUTE:
+        return f"{seconds}s"
+    minutes, seconds = divmod(seconds, MINUTE)
+    if minutes < MINUTE:
+        return f"{minutes}m {seconds:02d}s"
+    return f"{minutes // MINUTE}h {minutes % MINUTE:02d}m"
+
+
+def said(done: ChangeDone, kept: str | None, took: timedelta | None = None) -> str:
+    """The chat's notice of a change made, refused or failed; a compaction's says that it
+    was asked for, its sizes where the harness gives them, and how long it took."""
     if done.kind == "compaction":
         if done.outcome != "applied":
             return f"The conversation was not compacted: {done.reason or 'the outcome is unclear'}"
+        sizes = ""
         if done.before is not None and done.after is not None:
-            sizes = f"{tokens(done.before)} to {tokens(done.after)}"
-            return f"Compacted the conversation from {sizes} tokens."
-        return "Compacted the conversation."
+            sizes = f" from {tokens(done.before)} to {tokens(done.after)} tokens"
+        length = "" if took is None else f" in {took_words(took)}"
+        return f"Compacted the conversation on request{sizes}{length}."
     word = WORDS[done.kind]
     if done.outcome == "applied":
         return f"{word} set to {done.label}{f'. {kept}' if kept else ' for this session.'}"

@@ -3,6 +3,7 @@
 // naming its state, and the box that sends it messages. The logic is in chat-model.js.
 
 import { Submissions, pageStorage } from './api.js';
+import { ActivityLine } from './chat-activity.js';
 import {
   Conversation,
   Drafts,
@@ -22,7 +23,7 @@ import {
   stopSession,
   toolLine,
 } from './chat-model.js';
-import { chatCompose, clock, toolDetail, element, iconButton, messageResult, sendAlert, stopButton } from './chat-elements.js';
+import { chatCompose, clock, toolDetail, element, iconButton, messageResult, sendAlert } from './chat-elements.js';
 import { markdown } from './markdown.js';
 import { errorText } from './sidebar.js';
 
@@ -73,12 +74,8 @@ export class ChatView {
     this.list.addEventListener('scroll', () => this.scrolled());
     this.latest = iconButton('down', 'Jump to the newest', () => this.toNewest());
     this.latest.classList.add('chat-latest');
-    this.status = element('div', 'chat-status');
-    this.dot = element('span', 'dot');
-    this.label = element('span', 'chat-state');
-    this.note = element('span', 'chat-state-note');
-    this.stop = stopButton(() => this.stopTurn());
-    this.status.append(this.dot, this.label, this.note, this.stop);
+    this.activity = new ActivityLine({ kernel: this.kernel, items: this.items, stop: () => this.stopTurn() });
+    ({ status: this.status, dot: this.dot, label: this.label, note: this.note, stop: this.stop } = this.activity);
     ({ root: this.unsent, show: this.showSendAlert } =
       sendAlert(() => this.retryMessage(), () => this.dismissMessage()));
     ({ compose: this.compose, box: this.box, send: this.send } = chatCompose(
@@ -221,6 +218,7 @@ export class ChatView {
     }
     this.queue.replaceChildren(...conversation.waiting.map((event) => this.message(event, true)));
     this.drawError();
+    this.activity.draw(this.session, conversation, this.capabilities);
   }
 
   block(block) {
@@ -370,6 +368,7 @@ export class ChatView {
     this.box.placeholder = line.canSend ? `Message ${this.session.name}` : 'This session has ended';
     this.voice?.stateChanged(this.session);
     this.drawError();
+    this.activity.draw(this.session, this.conversation, this.capabilities);
   }
 
   drawError() {

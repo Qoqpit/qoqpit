@@ -94,10 +94,16 @@ class Pending:
     reason: str = WORKING
     kept: str | None = None
     """Where the harness also keeps the change past the session, said once it is made."""
+    began: datetime | None = None
 
     def shown(self) -> WaitingChange:
         return WaitingChange(
-            kind=self.kind, value=self.value, label=self.label, at=self.at, reason=self.reason
+            kind=self.kind,
+            value=self.value,
+            label=self.label,
+            at=self.at,
+            reason=self.reason,
+            since=self.began,
         )
 
 
@@ -330,7 +336,7 @@ class SessionChanges:
         async with chat.dispatch:
             reason = self.blocked(id, pending, chat.kept)
             if reason is None:
-                waited, pending.reason = pending.reason, making(pending)
+                waited, pending.reason, pending.began = pending.reason, making(pending), now()
                 self.applying[id] = pending
                 self.announce(id)
                 try:
@@ -339,7 +345,7 @@ class SessionChanges:
                     self.applying.pop(id, None)
                     pending.reason = waited
                 if outcome.result == "busy":
-                    pending.reason = outcome.reason or WORKING
+                    pending.reason, pending.began = outcome.reason or WORKING, None
                     self.announce(id)
                     return False
         if reason is not None:
@@ -378,7 +384,8 @@ class SessionChanges:
             await self.keep(id, pending, outcome)
             self.made(id)
         if notice:
-            await self.sessions.chats.notice(id, said(self.last[id], pending.kept))
+            took = None if pending.began is None else self.last[id].at - pending.began
+            await self.sessions.chats.notice(id, said(self.last[id], pending.kept, took))
         self.announce(id)
 
     async def keep(self, id: str, pending: Pending, outcome: ChangeOutcome) -> None:

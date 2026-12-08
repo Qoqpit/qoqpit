@@ -63,7 +63,8 @@ async def test_claude_code_shows_its_window_once_given_one_and_compacts_when_ask
     assert left is not None
     assert left["window"] == 200_000
     notices = [event["text"] for event in events if event["kind"] == "notice"]
-    assert "Compacted the conversation from 60 to 12 tokens." in notices
+    sized = "Compacted the conversation on request from 60 to 12 tokens in "
+    assert any(notice.startswith(sized) for notice in notices)
 
 
 async def test_a_window_chosen_at_the_start_shows_from_the_first_reply(

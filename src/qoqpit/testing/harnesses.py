@@ -53,6 +53,7 @@ from qoqpit.testing.fake_harness import (
     Step,
     Takes,
 )
+from qoqpit.testing.harness_activity import HarnessActivityContract
 from qoqpit.testing.harness_events import offer, take, to_the_end, until, until_text
 from qoqpit.testing.harness_login import HarnessLoginContract
 from qoqpit.testing.harness_models import HarnessModelsContract
@@ -97,7 +98,11 @@ def told(events: list[ConversationEvent]) -> list[tuple[str, str]]:
 
 
 class HarnessContract(
-    HarnessLoginContract, HarnessModelsContract, HarnessQuestionsContract, StartChoicesContract
+    HarnessActivityContract,
+    HarnessLoginContract,
+    HarnessModelsContract,
+    HarnessQuestionsContract,
+    StartChoicesContract,
 ):
     @pytest.fixture
     def harness(self) -> Harness:

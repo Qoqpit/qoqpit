@@ -136,7 +136,9 @@ async def test_a_compaction_waits_while_the_agent_works_and_keeps_its_place() ->
     assert [(c.kind, c.value) for c in session.changed] == [("compaction", "now")]
     assert session.received == ["Before", "After"]
     assert (done["last"]["before"], done["last"]["after"]) == (120_000, 20_500)
-    assert said == ["Compacted the conversation from 120k to 20.5k tokens."]
+    assert said == [
+        "Compacted the conversation on request from 120k to 20.5k tokens in under a second."
+    ]
 
 
 async def test_a_compaction_under_way_is_shown_and_a_refusal_says_why() -> None:
@@ -165,6 +167,7 @@ async def test_a_compaction_under_way_is_shown_and_a_refusal_says_why() -> None:
     assert [w["kind"] for w in making["waiting"]] == ["compaction"]
     assert (making["making"]["kind"], making["making"]["label"]) == ("compaction", "Compact now")
     assert making["making"]["reason"] == "The agent is compacting the conversation."
+    assert making["making"]["since"] >= making["making"]["at"]
     assert (answers[0]["outcome"], answers[0]["reason"]) == (
         "refused",
         "There is nothing to compact yet.",

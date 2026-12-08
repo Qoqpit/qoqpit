@@ -57,7 +57,7 @@ async def test_copilot_shows_its_context_and_compacts_with_what_it_left(
     assert left is not None
     assert left["window"] == 922_000
     notices = [event["text"] for event in events if event["kind"] == "notice"]
-    assert notices[-1] == "Compacted the conversation from 60 to 16 tokens."
+    assert notices[-1].startswith("Compacted the conversation on request from 60 to 16 tokens in ")
 
 
 def line(kind: str, data: dict[str, Any]) -> bytes:

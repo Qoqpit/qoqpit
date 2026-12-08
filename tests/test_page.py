@@ -127,6 +127,7 @@ PAGE_FILES = (
     "context-ring.js",
     "chat.css",
     "chat.js",
+    "chat-activity.js",
     "chat-elements.js",
     "chat-model.js",
     "message-history.js",
