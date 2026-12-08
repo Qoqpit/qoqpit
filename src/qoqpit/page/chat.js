@@ -23,8 +23,9 @@ import {
   stopSession,
   toolLine,
 } from './chat-model.js';
-import { chatCompose, clock, toolDetail, element, iconButton, messageResult, sendAlert } from './chat-elements.js';
+import { chatCompose, clock, element, foldable, iconButton, messageResult, sendAlert, toolDetail } from './chat-elements.js';
 import { markdown } from './markdown.js';
+import { QuestionView } from './question-view.js';
 import { errorText } from './sidebar.js';
 
 const NEAR_TOP = 300;
@@ -32,8 +33,9 @@ const NO_SESSION = 'Choose a session on the left, or start a new one with +.';
 
 export class ChatView {
   // `nameOf` gives a session's name by its id, for messages from other sessions' agents;
-  // `voice`, when given, is the voice's view (voice-view.js), told what the chat shows.
-  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), nameOf = () => null, voice = null }) {
+  // `voice`, when given, is the voice's view (voice-view.js), told what the chat shows;
+  // `settings`, the setting store, says whether quick answers are offered.
+  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), nameOf = () => null, voice = null, settings = null }) {
     this.kernel = kernel;
     this.submissions = submissions;
     this.voice = voice;
@@ -52,6 +54,7 @@ export class ChatView {
     this.nodes = new Map();
     this.open = new Set();
     this.texts = new WeakMap();
+    this.questions = new QuestionView({ kernel, settings, say: (id, text) => this.say(id, text) });
     this.build();
     kernel.on('kernel.sessions.chat.changed', (change) => this.changed(change));
     kernel.onReady(({ reload }) => this.ready(reload));
@@ -74,7 +77,7 @@ export class ChatView {
     this.list.addEventListener('scroll', () => this.scrolled());
     this.latest = iconButton('down', 'Jump to the newest', () => this.toNewest());
     this.latest.classList.add('chat-latest');
-    this.activity = new ActivityLine({ kernel: this.kernel, items: this.items, stop: () => this.stopTurn() });
+    this.activity = new ActivityLine({ kernel: this.kernel, items: this.items, stop: () => this.stopTurn(), answering: () => this.questions.answering });
     ({ status: this.status, dot: this.dot, label: this.label, note: this.note, stop: this.stop } = this.activity);
     ({ root: this.unsent, show: this.showSendAlert } =
       sendAlert(() => this.retryMessage(), () => this.dismissMessage()));
@@ -84,7 +87,7 @@ export class ChatView {
       () => this.sendMessage(),
     ));
     const foot = element('div', 'chat-foot');
-    foot.append(this.latest, this.status, this.unsent, this.compose);
+    foot.append(this.latest, this.status, this.questions.card, this.unsent, this.questions.quick, this.compose);
     this.voice?.attach({ compose: this.compose, box: this.box, foot, before: this.send });
     this.view.append(this.list, foot);
     this.empty = element('p', 'placeholder', NO_SESSION);
@@ -217,6 +220,7 @@ export class ChatView {
       else this.items.insertBefore(node, next);
     }
     this.queue.replaceChildren(...conversation.waiting.map((event) => this.message(event, true)));
+    this.questions.show(this.session, conversation.events);
     this.drawError();
     this.activity.draw(this.session, conversation, this.capabilities);
   }
@@ -309,7 +313,7 @@ export class ChatView {
 
   tool(event) {
     const line = toolLine(event);
-    const node = this.foldable('tool', event.id, () => toolDetail(event));
+    const node = foldable(this.open, 'tool', event.id, () => toolDetail(event));
     node.dataset.outcome = line.outcome;
     node.summary.append(
       element('span', 'tool-name', line.name),
@@ -321,7 +325,7 @@ export class ChatView {
 
   run(block) {
     const line = runLine(block.events);
-    const node = this.foldable('tools', block.key, () => block.events.map((event) => this.tool(event)));
+    const node = foldable(this.open, 'tools', block.key, () => block.events.map((event) => this.tool(event)));
     node.dataset.outcome = line.outcome;
     const outcome = line.failed ? `${line.failed} failed` : OUTCOMES[line.outcome];
     node.summary.append(
@@ -332,31 +336,9 @@ export class ChatView {
     return node.root;
   }
 
-  // A line opened on demand; what it holds is drawn when it is first opened, and stays
-  // open while the conversation changes around it.
-  foldable(className, key, content) {
-    const root = element('details', className);
-    const summary = element('summary', 'fold-line');
-    const inside = element('div', 'fold-content');
-    root.append(summary, inside);
-    const fill = () => inside.childElementCount === 0 && inside.append(...content());
-    root.addEventListener('toggle', () => {
-      if (root.open) {
-        this.open.add(key);
-        fill();
-      } else {
-        this.open.delete(key);
-      }
-    });
-    if (this.open.has(key)) {
-      root.open = true;
-      fill();
-    }
-    return { root, summary, dataset: root.dataset };
-  }
-
   drawState() {
     const line = stateLine(this.session, this.capabilities);
+    this.questions.show(this.session, this.conversation.events);
     this.dot.dataset.state = line.state;
     this.label.textContent = line.label;
     this.note.textContent = line.note ?? '';
@@ -365,7 +347,7 @@ export class ChatView {
     this.stop.hidden = !line.canStop;
     this.box.disabled = !line.canSend;
     this.send.disabled = this.box.disabled;
-    this.box.placeholder = line.canSend ? `Message ${this.session.name}` : 'This session has ended';
+    this.box.placeholder = line.canSend ? this.questions.placeholder ?? `Message ${this.session.name}` : 'This session has ended';
     this.voice?.stateChanged(this.session);
     this.drawError();
     this.activity.draw(this.session, this.conversation, this.capabilities);

@@ -61,6 +61,7 @@ const chat = new ChatView({
   storage,
   nameOf: (id) => sidebar.list.get(id)?.name ?? null,
   voice,
+  settings: store,
 });
 const terminal = new TerminalTabs({
   kernel,

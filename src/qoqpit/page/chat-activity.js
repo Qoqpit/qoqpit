@@ -12,6 +12,7 @@ const TICK = 1000;
 const KEYS = ['command', 'cmd', 'file_path', 'path', 'pattern', 'url', 'query', 'description', 'prompt', 'input'];
 const SHELLS = new Set(['-c', '-lc']);
 const INNER = /\b(?:command|cmd|file_path|path|pattern|url|query)"?\s*:\s*"((?:[^"\\]|\\.)*)"/;
+const ASKED = 'Choose an answer below, or answer in the terminal.';
 const ANNOUNCED = { working: 'The agent is working.', compacting: 'The agent is compacting the conversation.' };
 
 function isInput(event) {
@@ -140,10 +141,12 @@ export function activity(session, events, changes = null) {
 }
 
 // The chat's state line, which this part draws while the agent works, and the lengths of the
-// finished turns on their answers.
+// finished turns on their answers. `answering` says whether an answer to the agent's question
+// is on its way from the chat, which the question's card then shows in place of the note.
 export class ActivityLine {
-  constructor({ kernel, items, stop }) {
+  constructor({ kernel, items, stop, answering = () => false }) {
     this.kernel = kernel;
+    this.answering = answering;
     this.items = items;
     this.session = null;
     this.changes = null;
@@ -172,6 +175,9 @@ export class ActivityLine {
     const other = session.id !== this.session?.id;
     this.session = session;
     this.events = conversation.events;
+    const answering = this.answering();
+    if (session.question || answering) this.note.textContent = answering ? '' : session.reason ?? ASKED;
+    this.note.hidden = this.note.textContent === '';
     if (other) {
       this.changes = null;
       this.offered = capabilities?.changes?.includes('compaction') ?? false;
