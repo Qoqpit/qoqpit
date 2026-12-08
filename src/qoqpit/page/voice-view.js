@@ -6,6 +6,7 @@
 // voice-model.js, listening and speaking behind its two interfaces.
 
 import { icon } from './icons.js';
+import { hint } from './shortcut-keys.js';
 import { QUIET, Reader, dictated, listeningError, readVoices } from './voice-model.js';
 import { Talk, talkLine } from './voice-talk.js';
 
@@ -93,6 +94,7 @@ export class VoiceView {
     this.leaveButton = element('button', 'small ghost voice-leave', 'Stop talking');
     this.leaveButton.type = 'button';
     this.leaveButton.addEventListener('click', () => this.talk.leave());
+    hint(this.leaveButton, 'Stop talking', 'talk');
     this.line.append(this.lineTitle, this.lineStep, this.leaveButton);
     this.note = element('p', 'voice-note');
     this.note.setAttribute('role', 'alert');
@@ -109,6 +111,9 @@ export class VoiceView {
     read.dataset.read = event.id;
     read.hidden = !this.offers().read;
     foot.append(read);
+    // The last answer's control names the reading key, once the chat has drawn it.
+    if (!this.relabelling) queueMicrotask(() => { this.relabelling = false; this.drawReading(); });
+    this.relabelling = true;
   }
 
   // The chat shows `session`, or none; `visible` says whether the chat is on the screen.
@@ -281,7 +286,7 @@ export class VoiceView {
     this.mic.disabled = !usable;
     this.mic.classList.toggle('on', this.dictation !== null);
     this.mic.setAttribute('aria-pressed', String(this.dictation !== null));
-    label(this.mic, this.dictation === null ? 'Dictate' : 'Stop dictating');
+    label(this.mic, this.dictation === null ? 'Dictate' : 'Stop dictating', 'dictate');
     this.talkButton.hidden = !listen || !read;
     this.talkButton.disabled = !usable;
     for (const node of this.box.closest('.chat-view')?.querySelectorAll('.voice-read') ?? []) node.hidden = !read;
@@ -302,25 +307,27 @@ export class VoiceView {
     this.note.textContent = problem ?? '';
     this.talkButton.classList.toggle('on', on);
     this.talkButton.setAttribute('aria-pressed', String(on));
-    label(this.talkButton, on ? 'Stop talking' : 'Talk to this session');
+    label(this.talkButton, on ? 'Stop talking' : 'Talk to this session', 'talk');
     this.mic.hidden = !this.offers().listen || on;
   }
 
   drawReading() {
     if (this.box === undefined) return;
     const root = this.box.closest('.chat-view') ?? this.scope;
-    for (const node of root.querySelectorAll('.voice-read')) {
+    const nodes = [...root.querySelectorAll('.voice-read')];
+    for (const node of nodes) {
       const on = this.reader.key === node.dataset.read;
       node.classList.toggle('on', on);
       node.replaceChildren(icon(on ? 'stop' : 'speak'));
-      label(node, on ? 'Stop reading' : 'Read aloud');
+      label(node, on ? 'Stop reading' : 'Read aloud', node === nodes.at(-1) ? 'read' : null);
     }
   }
 }
 
-function label(node, text) {
-  node.title = text;
+// A control's name, and its tooltip with the key of the shortcut `keys`, when it has one.
+function label(node, text, keys = null) {
   node.setAttribute('aria-label', text);
+  hint(node, text, keys);
 }
 
 function element(tag, className, text) {

@@ -11,6 +11,7 @@ import { NameField } from './session-name.js';
 import { StartFields } from './start-fields.js';
 import { Resumes } from './session-resume.js';
 import { markFacts, markOf, sessionMark } from './session-mark.js';
+import { markPlace } from './shortcut-keys.js';
 import { applyPlaceWorkspace, fill, fillHarnesses, newSession, placeChoices, SessionPreparation, showWorkspaceTrust, workspaceTrustFor } from './session-preparation.js';
 
 export { modelChoices, newSession, placeChoices };
@@ -196,7 +197,7 @@ export class Sidebar {
     this.resumes.drawPlaces(sessions, this.names.places);
     this.naming.keep(() => this.container.replaceChildren(
       ...(sessions.length
-        ? sessions.map((session) => this.row(session, session.id === current))
+        ? sessions.map((session, index) => this.row(session, session.id === current, index))
         : [this.emptyNote()]),
     ));
     if (this.loaded) this.onChoose(current === null ? null : this.list.get(current));
@@ -209,7 +210,7 @@ export class Sidebar {
     return note;
   }
 
-  row(session, isCurrent) {
+  row(session, isCurrent, index) {
     const shown = describe(session, this.names);
     const row = element('div', 'row');
     row.dataset.id = session.id;
@@ -235,6 +236,7 @@ export class Sidebar {
       facts.append(model);
     }
     main.append(sessionMark(shown.mark), renaming ? this.naming.input : element('span', 'row-name', shown.name), facts);
+    if (!renaming) markPlace(main, index);
     row.append(main, this.actions(session, shown));
     return row;
   }

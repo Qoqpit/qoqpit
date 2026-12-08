@@ -7,6 +7,7 @@
 import { modelLine } from './model-name.js';
 import { markOf, markWords, sessionMark } from './session-mark.js';
 import { NameField } from './session-name.js';
+import { hint } from './shortcut-keys.js';
 import { errorText, FROM_CONVERSATION } from './sidebar.js';
 import { hasTerminal } from './terminal.js';
 
@@ -186,6 +187,7 @@ export class MainArea {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = view.label;
+      hint(button, view.label, view.id);
       button.setAttribute('role', 'radio');
       button.setAttribute('aria-checked', String(view.id === current));
       button.addEventListener('click', () => this.choose(view.id));

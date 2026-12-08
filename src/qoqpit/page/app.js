@@ -20,6 +20,7 @@ import { LIMITS, ScreenHost, refusalError } from './screen-host.js';
 import { SCREEN_TOPICS, Screens } from './screens.js';
 import { SETTINGS_TOPICS, SettingStore } from './settings-store.js';
 import { SettingsWindow } from './settings-window.js';
+import { Shortcuts, shortcutPage } from './shortcuts.js';
 import { Sidebar, TOPICS } from './sidebar.js';
 import { TERMINAL_TOPICS, TerminalView } from './terminal.js';
 import { BrowserListener, BrowserSpeaker } from './voice.js';
@@ -45,6 +46,7 @@ const voice = new VoiceView({ store, listener, speaker, send: (id, text, instruc
 const voiceSettings = new VoiceSettings({ store, window: settings, listener, speaker, reader: voice.reader });
 settings.addPage(new DefaultSessions({ kernel, settings }).page());
 settings.addPage(voiceSettings.page());
+settings.addPage(shortcutPage());
 settings.addPage(new CopySettings({ kernel, settings }).page());
 settings.addPage(new PluginList({ kernel, refresh: () => settings.refresh('plugins') }).page());
 const chat = new ChatView({
@@ -116,6 +118,7 @@ const sidebar = new Sidebar({
 });
 sidebar.resumes.attachChat(chat.status);
 new MessageHistory(chat);
+new Shortcuts({ root: document.body, sidebar, main, chat, voice, settings });
 
 const connection = document.getElementById('connection');
 kernel.onStatus((status) => {
