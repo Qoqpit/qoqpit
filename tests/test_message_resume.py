@@ -21,7 +21,7 @@ from qoqpit.kernel.places import (
 from qoqpit.kernel.tmux import TmuxAttachment
 from tests.claude_stand_in import DRAFT_FIXTURE
 from tests.codex_stand_in import PASTE
-from tests.messages import listed, reached
+from tests.messages import listed, reached, shown_turn
 from tests.test_codex_local import call, chat, state
 from tests.test_waiting_broker import codex_prompt, screen_contains, start, wait_for_uncertainty
 from tests.test_waiting_drafts import OCCUPIED, LostPaste, terminal_client, waiting_reason
@@ -273,17 +273,7 @@ async def test_resume_waits_until_it_can_check_the_previous_rollout(
 
 
 async def assert_only_turn(host: Machine, id: str, sender: str, text: str) -> None:
-    """The conversation's one turn of another session's words, once shown: a message is
-    delivered once the agent takes its Enter, and its turn shows once the agent's
-    transcript records it."""
-    with anyio.fail_after(5):
-        while True:
-            page = await call(host.kernel, "kernel.sessions.chat", id=id)
-            turns = [row for row in page["events"] if row["sender"]["kind"] == "session"]
-            if turns:
-                break
-            await anyio.sleep(0.01)
-    [turn] = turns
+    page, turn = await shown_turn(host.kernel, id)
     assert turn["sender"]["session"] == sender
     assert turn["text"].endswith(text)
     assert page["waiting"] == []
