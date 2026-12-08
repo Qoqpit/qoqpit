@@ -46,8 +46,7 @@ pytestmark = pytest.mark.anyio
 STAND_IN = Path(__file__).with_name("claude_stand_in.py")
 WAIT = 8
 DRAFT_END = ("\u2500" * TerminalSpec.width, "  Fixture status")
-"""The end of the stand-in's input box with a draft, whose borders span the terminal
-(claude_stand_in_composer.py), as wide as a session's terminal starts."""
+"""The end of the stand-in's draft box, its borders as wide as a session's terminal."""
 
 
 @pytest.fixture
