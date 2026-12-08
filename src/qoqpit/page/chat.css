@@ -28,7 +28,9 @@
 .msg-from { color: var(--accent); font-size: var(--text-sm); font-weight: 600; }
 .msg.waiting { opacity: .7; }
 .msg.waiting .msg-body { border: 1px dashed var(--line); background: transparent; }
-.msg-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4); min-height: var(--foot-button); color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.msg-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-height: var(--foot-button); color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.msg.person .msg-foot { padding-right: var(--space-2); }
+.msg-foot > .msg-mark, .msg-foot > .msg-remove { margin-left: var(--space-2); }
 .msg-mark { color: var(--text-muted); }
 .msg.waiting .msg-mark { color: var(--state-waiting); }
 .msg-remove { min-height: 22px; padding: 0 var(--space-4); font-size: var(--text-xs); }
@@ -38,19 +40,33 @@
 
 .markdown > :first-child { margin-top: 0; }
 .markdown > :last-child { margin-bottom: 0; }
-.markdown p, .markdown ul, .markdown ol, .markdown pre, .markdown blockquote, .markdown table { margin: 0 0 var(--space-4); }
-.markdown h1, .markdown h2, .markdown h3, .markdown h4 { margin: var(--space-6) 0 var(--space-3); font-size: var(--text-base); line-height: var(--leading); }
-.markdown h1 { font-size: var(--text-xl); }
-.markdown h2 { font-size: var(--text-lg); }
-.markdown ul, .markdown ol { padding-left: var(--space-9); }
-.markdown a { color: var(--accent); }
-.markdown code { padding: 1px var(--space-2); border-radius: var(--radius-sm); background: var(--hover); font: var(--text-sm) / var(--leading-chat) var(--font-mono); }
-.markdown pre { overflow-x: auto; padding: var(--space-5) var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--surface-side); }
-.markdown pre code { padding: 0; background: none; }
+.markdown p, .markdown ul, .markdown ol, .markdown pre, .markdown blockquote, .markdown table, .markdown .code-block { margin: 0 0 var(--space-6); }
+.markdown h1, .markdown h2, .markdown h3, .markdown h4 { margin: var(--space-8) 0 var(--space-3); font-size: var(--text-base); font-weight: 700; line-height: var(--leading); }
+.markdown h1, .markdown h2 { margin: var(--space-9) 0 var(--space-6); padding-bottom: .3em; border-bottom: 1px solid var(--line); line-height: 1.5; }
+.markdown h1 { font-size: 1.6em; }
+.markdown h2 { font-size: var(--text-h2); }
+.markdown h3 { font-size: 1.1em; }
+.markdown ul, .markdown ol { padding-left: 2em; }
+.markdown li + li { margin-top: var(--space-1); }
+.markdown a { color: var(--accent); text-decoration: none; }
+.markdown a:hover { text-decoration: underline; }
+.markdown strong { font-weight: 700; }
+.markdown code { padding: 1px var(--space-2); border-radius: var(--radius-sm); background: var(--surface-code); font: var(--text-code) / 1 var(--font-mono); }
+.markdown pre { overflow-x: auto; margin: 0; padding: var(--space-5) var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--surface-raised); font: var(--text-code) / 1.55 var(--font-mono); }
+.markdown pre code { padding: 0; background: none; font: inherit; }
 .markdown blockquote { padding-left: var(--space-6); border-left: 3px solid var(--line); color: var(--text-muted); }
-.markdown table { display: block; overflow-x: auto; border-collapse: collapse; }
+.markdown table { display: block; overflow-x: auto; overflow-wrap: normal; border-collapse: collapse; }
 .markdown th, .markdown td { padding: var(--space-2) var(--space-4); border: 1px solid var(--line); text-align: left; }
+.markdown th { font-weight: 700; }
 .markdown hr { border: 0; border-top: 1px solid var(--line); }
+/* A block of code of an answer (markdown.js): a card with its language on the left of a
+   quiet head and Copy on the right (chat-copy.js), its code in the colours of files.css. */
+.code-block { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--surface-raised); }
+.markdown .code-block > pre { border: 0; border-radius: 0; }
+.code-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 32px; padding: 0 var(--space-2) 0 var(--space-6); border-bottom: 1px solid var(--line); color: var(--text-muted); font-size: var(--text-sm); user-select: none; }
+.code-language { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-block .hljs-section, .code-block .hljs-strong { font-weight: inherit; }
+@media (max-width: 600px) { .markdown table { font-size: var(--text-sm); } }
 
 .tool, .tools { min-width: 0; color: var(--text-muted); font-size: var(--text-sm); }
 .fold-line { display: flex; align-items: baseline; gap: var(--space-4); min-width: 0; padding: var(--space-1) var(--space-3); border-radius: var(--radius); cursor: pointer; list-style: none; }
@@ -121,8 +137,12 @@ button.icon.voice-mic.on { color: var(--danger); }
 .voice-line[data-phase="speaking"] .voice-step { color: var(--state-working); }
 .voice-leave { flex: none; }
 .voice-note { max-width: calc(var(--chat-width) + 2 * var(--space-7)); margin: 0 auto; padding: var(--space-2) var(--space-7); color: var(--danger); font-size: var(--text-md); }
-button.icon.voice-read { width: 20px; height: 16px; min-height: 0; padding: 0; color: var(--text-muted); }
-button.icon.voice-read svg { width: 13px; height: 13px; }
-button.icon.voice-read:hover, button.icon.voice-read.on { color: var(--accent); }
+button.icon.voice-read { position: relative; width: var(--foot-button); height: var(--foot-button); min-height: 0; padding: 0; border-radius: var(--radius-sm); color: var(--text-muted); opacity: 0; }
+button.icon.voice-read::after { content: ""; position: absolute; inset: -4px; }
+button.icon.voice-read svg { width: var(--foot-icon); height: var(--foot-icon); }
+button.icon.voice-read:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+button.icon.voice-read.on { color: var(--accent); }
+.msg:hover button.icon.voice-read, button.icon.voice-read:focus-visible, button.icon.voice-read.on { opacity: 1; }
+@media (hover: none) { button.icon.voice-read { opacity: 1; } }
 #settings-body > .set-card + .set-card { margin-top: var(--space-8); }
 .voice-voices > .voice-where { margin: 0; padding: var(--space-6) var(--space-8); color: var(--text-muted); font-size: var(--text-sm); }

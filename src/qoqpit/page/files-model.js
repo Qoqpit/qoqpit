@@ -216,6 +216,7 @@ const LANGUAGE_NAMES = {
   sql: 'SQL file', typescript: 'TypeScript file', xml: 'Markup file', yaml: 'YAML file',
 };
 export const EMBEDDED = { xml: ['css', 'javascript'] };
+export const GRAMMARS = new Set(Object.keys(EXTENSIONS));
 const BY_EXTENSION = new Map(Object.entries(EXTENSIONS).flatMap(([language, endings]) => endings.map((ending) => [ending, language])));
 
 // The grammar of the file at `path`, or null for text without one.

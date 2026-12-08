@@ -340,6 +340,66 @@ def test_markdown_is_formatted_and_anything_that_runs_or_loads_is_text_or_gone(p
     assert result["ran"] is False
 
 
+def test_an_answer_puts_each_block_of_code_in_a_card_named_by_its_language_and_colours_it(
+    page: Page,
+) -> None:
+    result = run(
+        page,
+        """
+        const { answer, colourCode } = await import('/markdown.js');
+        const { grammarOf } = await import('/code-colours.js');
+        const box = document.createElement('div');
+        box.append(answer('Fix:\\n\\n```ts\\nconst a = 1;\\n```\\n\\n```\\nplain\\n```'));
+        const cards = [...box.querySelectorAll('.code-block')].map((card) => ({
+          parts: [...card.children].map((part) => part.className || part.localName),
+          name: card.querySelector('.code-head > .code-language').textContent,
+          hidden: card.querySelector('.code-language').getAttribute('aria-hidden'),
+          code: card.querySelector('pre > code').textContent,
+        }));
+        document.body.append(box);
+        colourCode(box);
+        const code = box.querySelector('code.language-ts');
+        for (let i = 0; i < 100 && code.dataset.language === undefined; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        const words = ['ts', 'TSX', 'python', 'py', 'sh', 'shell', 'yml', 'html', 'c++', 'patch'];
+        words.push('text', 'kotlin');
+        return {
+          first: box.firstElementChild.outerHTML,
+          cards,
+          coloured: code.dataset.language,
+          keyword: code.querySelector('.hljs-keyword')?.textContent,
+          text: code.textContent,
+          plain: box.querySelectorAll('.code-block')[1].querySelector('code').children.length,
+          grammars: words.map(grammarOf),
+        };
+        """,
+    )
+
+    assert result["first"] == "<p>Fix:</p>"
+    assert result["cards"] == [
+        {"parts": ["code-head", "pre"], "name": "ts", "hidden": "true", "code": "const a = 1;\n"},
+        {"parts": ["code-head", "pre"], "name": "text", "hidden": "true", "code": "plain\n"},
+    ]
+    assert (result["coloured"], result["keyword"]) == ("typescript", "const")
+    assert result["text"] == "const a = 1;\n"
+    assert result["plain"] == 0
+    assert result["grammars"] == [
+        "typescript",
+        "typescript",
+        "python",
+        "python",
+        "bash",
+        "bash",
+        "yaml",
+        "xml",
+        "cpp",
+        "diff",
+        None,
+        None,
+    ]
+
+
 def test_the_cleaner_keeps_only_listed_tags_and_attributes(page: Page) -> None:
     result = run(
         page,

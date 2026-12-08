@@ -1,10 +1,12 @@
 """The chat's three ways of copying, in a browser against a kernel with the fake harness and
 a scripted conversation: Copy in the bar for selected text, the button of each message,
-which copies the message as it was written, Markdown and all, and the button of each block
-of code, which copies the code exactly. A button shows on hover, on keyboard focus and
-always on a touch screen, beside the time and never over it; it is named for a screen
-reader, says "Copied" in place and to a screen reader, and says so when the browser
-refuses, in both themes and at a narrow width."""
+which copies the message as it was written, Markdown and all, and Copy in the head of each
+block of code, which copies the code exactly. A message's button shows on hover, on
+keyboard focus and always on a touch screen, beside the time and never over it, before the
+time of the person's message and after that of an answer; a code's Copy is always shown.
+Each is named for a screen reader, says "Copied" in place and to a screen reader, and says
+so when the browser refuses, in both themes and at a narrow width; none of them adds to a
+message's height."""
 
 from collections.abc import Iterator
 from dataclasses import replace
@@ -124,14 +126,15 @@ def test_three_ways_of_copying_the_message_as_written_the_code_exact_and_the_sel
     code = code_button(page, "def login")
     expect(code).to_have_accessible_name("Copy the code")
     expect(code).to_have_attribute("title", "Copy the code")
+    expect(code.locator("xpath=..")).to_have_class("code-head")
+    expect(code.locator("xpath=..")).to_have_text("pythonCopy")
     away(page)
-    expect(code).to_have_css("opacity", "0")
-    page.locator("#chat .code-block", has_text="def login").hover()
     expect(code).to_have_css("opacity", "1")
     code.click()
     expect(code).to_have_text("Copied")
     expect(announced(page)).to_have_text("Code copied")
     assert page.evaluate(CLIPBOARD) == CODE
+    expect(code).to_have_text("Copy")
     spaces = code_button(page, "first line")
     page.locator("#chat .code-block", has_text="first line").hover()
     spaces.click()
@@ -268,4 +271,35 @@ def test_at_a_narrow_width_the_buttons_stay_in_place_beside_the_time_and_the_spe
         }"""
     )
     assert inside
+    opened.close()
+
+
+@pytest.mark.parametrize("size", [WIDE, NARROW])
+def test_the_buttons_keep_the_foot_in_order_and_add_nothing_to_a_message_height(
+    browser: Browser, kernel: Served, size: ViewportSize
+) -> None:
+    opened = open_page(browser, kernel, size=size)
+    page = opened.page
+    page.evaluate(
+        "for (const read of document.querySelectorAll('#chat .voice-read')) read.hidden = false"
+    )
+    order = page.evaluate(
+        """() => Object.fromEntries(['person', 'agent'].map((kind) => {
+            const foot = document.querySelector(`#chat .msg.${kind} > .msg-foot`);
+            const parts = [...foot.children].map((part) => part.classList.contains('msg-time')
+                ? 'time' : part.classList.contains('copy-message') ? 'copy' : 'read');
+            return [kind, parts];
+        }))"""
+    )
+    assert order == {"person": ["copy", "time"], "agent": ["time", "copy", "read"]}
+    heights = page.evaluate(
+        """() => {
+            const items = [...document.querySelectorAll('#chat .msg')];
+            const measure = () => items.map((item) => item.getBoundingClientRect().height);
+            const kept = measure();
+            for (const button of document.querySelectorAll('#chat .copy-button')) button.remove();
+            return { kept, bare: measure() };
+        }"""
+    )
+    assert heights["kept"] == heights["bare"]
     opened.close()

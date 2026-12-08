@@ -22,6 +22,8 @@ from tests.test_page import PAGE_FILES, SECOND
 
 Scheme = Literal["light", "dark"]
 NEW = {"harness": "fake", "place": "fake", "folder": "/work"}
+PYTHON_COLOURS = ("vendor/highlight/core.js", "vendor/highlight/languages/python.js")
+"""What the page loads to colour the scripted answer's block of Python."""
 
 
 @pytest.fixture
@@ -109,6 +111,11 @@ def test_a_scripted_conversation_shows_words_markdown_and_folded_tool_calls(
     answer = chat.locator(".msg.agent .markdown", has_text="sends the password")
     expect(answer.locator("strong")).to_have_text("twice")
     expect(answer.locator("pre code.language-python")).to_contain_text("def login(form):")
+    card = answer.locator(".code-block")
+    expect(card.locator(".code-head .code-language")).to_have_text("python")
+    expect(card.locator("pre code .hljs-keyword").first).to_have_text("def")
+    raised = {"light": "rgb(255, 255, 255)", "dark": "rgb(38, 38, 38)"}[scheme]
+    expect(card.locator("pre")).to_have_css("background-color", raised)
     expect(answer.locator("a")).to_have_attribute("href", "https://example.com/guide")
     markup = chat.locator(".msg.agent", has_text="Shown as text")
     expect(markup.locator(".msg-body")).to_have_text(chat_script.MARKUP)
@@ -125,7 +132,7 @@ def test_a_scripted_conversation_shows_words_markdown_and_folded_tool_calls(
 
     origin = kernel.address.rstrip("/")
     api = {f"{origin}/api/v1", f"ws://{origin.removeprefix('http://')}/api/v1/ws"}
-    static = {f"{origin}/{name}" for name in PAGE_FILES}
+    static = {f"{origin}/{name}" for name in (*PAGE_FILES, *PYTHON_COLOURS)}
     assert set(opened.requests) <= api | static, set(opened.requests) - api - static
     assert opened.console == []
     opened.close()

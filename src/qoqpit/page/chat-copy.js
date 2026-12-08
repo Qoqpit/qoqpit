@@ -1,10 +1,14 @@
 // The copy buttons of the chat: one on every message, the person's and the agent's, that
-// copies the whole message as it was written, Markdown and all, and one on every block of
-// code, that copies its code exactly. A button shows on hover and on keyboard focus, and
-// always on a touch screen. It says in place, briefly, that the text was copied, or that
-// the browser refused, and a screen reader hears the same; nothing is said as copied that
-// was not. The copy itself is the one of the bar for selected text (chat-selection.js),
-// so it works over plain HTTP too. The functions above `ChatCopy` know nothing of the page.
+// copies the whole message as it was written, Markdown and all, and Copy in the head of
+// every block of code (markdown.js draws the head), that copies its code exactly. A
+// message's button sits in its foot, before the time of the person's message and after
+// the time of any other, and shows on hover and on keyboard focus, and always on a touch
+// screen; a code's Copy is always there. Each says in place, briefly, that the text was
+// copied, or that the browser refused, and a screen reader hears the same; nothing is said
+// as copied that was not. The copy itself is the one of the bar for selected text
+// (chat-selection.js), so it works over plain HTTP too. The functions above `ChatCopy`
+// know nothing of the page. A button takes no room the message did not keep for it when
+// it was drawn, so the chat's height stays as it was.
 
 import { element } from './chat-elements.js';
 import { canCopy, copyText } from './chat-selection.js';
@@ -66,23 +70,25 @@ export class ChatCopy {
     const answer = body.classList.contains('markdown');
     const what = answer ? 'Answer' : 'Message';
     const hint = answer ? 'Copy the whole answer, as Markdown' : 'Copy the whole message';
-    time.after(this.button('copy-message', `Copy the ${what.toLowerCase()}`, hint, what,
-      () => messageSource(this.chat.conversation, id, waiting)));
-    for (const pre of body.querySelectorAll('pre')) {
-      const block = element('div', 'code-block');
-      pre.replaceWith(block);
-      block.append(pre, this.button('copy-code', 'Copy the code', 'Copy the code', 'Code', () => codeText(pre)));
+    const copy = this.button('copy-message foot-btn', `Copy the ${what.toLowerCase()}`, hint, what,
+      () => messageSource(this.chat.conversation, id, waiting));
+    if (node.classList.contains('person')) time.before(copy);
+    else time.after(copy);
+    for (const head of body.querySelectorAll('.code-block > .code-head')) {
+      const pre = head.nextElementSibling;
+      head.append(this.button('copy-code', 'Copy the code', 'Copy the code', 'Code', () => codeText(pre), 'Copy'));
     }
   }
 
-  // A button that copies what `text` gives when it is pressed, and says how it went.
-  button(className, label, hint, what, text) {
+  // A button that copies what `text` gives when it is pressed, and says how it went; at
+  // rest it shows its icon and the words `shown`.
+  button(className, label, hint, what, text, shown = '') {
     const button = element('button', `copy-button ${className}`);
     button.type = 'button';
     button.title = hint;
     button.setAttribute('aria-label', label);
-    const said = element('span', 'copy-said');
-    button.append(icon('copy'), said);
+    button.rest = shown;
+    button.append(icon('copy'), element('span', 'copy-said', shown));
     button.addEventListener('click', () => {
       const source = text();
       const made = source === null ? false : copyText(source, this.browser);
@@ -102,7 +108,7 @@ export class ChatCopy {
     setTimeout(() => { this.announce.textContent = heard; }, 50);
     button.saying = setTimeout(() => {
       delete button.dataset.said;
-      button.replaceChildren(icon('copy'), element('span', 'copy-said'));
+      button.replaceChildren(icon('copy'), element('span', 'copy-said', button.rest));
     }, refused ? SAID_REFUSED : SAID);
   }
 }

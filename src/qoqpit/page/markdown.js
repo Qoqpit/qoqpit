@@ -4,6 +4,9 @@
 
 import { Marked } from './vendor/marked.js';
 
+// An answer's blocks of code are coloured once drawn, each drawing anew (code-colours.js).
+export { colourCode } from './code-colours.js';
+
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ESCAPES[c]);
 
@@ -68,4 +71,27 @@ function cleanElement(node) {
 // The Markdown as a fragment of cleaned elements, ready to be put on the page.
 export function markdown(text) {
   return clean(marked.parse(text, { async: false }));
+}
+
+// An agent's answer: its Markdown with each block of code in a card, under a head that
+// names the language its fence gives (`text` for none), where chat-copy.js puts Copy. The
+// card is whole from the first drawing, so what is added to it later leaves the chat's
+// height as it was. The name is a label, left out of a selection's text.
+export function answer(text) {
+  const words = markdown(text);
+  for (const pre of words.querySelectorAll('pre')) {
+    const language = /^language-([\w+-]+)$/.exec(pre.querySelector(':scope > code')?.className ?? '')?.[1];
+    const card = document.createElement('div');
+    card.className = 'code-block';
+    const head = document.createElement('div');
+    head.className = 'code-head';
+    const name = document.createElement('span');
+    name.className = 'code-language';
+    name.textContent = language ?? 'text';
+    name.setAttribute('aria-hidden', 'true');
+    head.append(name);
+    pre.replaceWith(card);
+    card.append(head, pre);
+  }
+  return words;
 }

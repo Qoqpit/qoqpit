@@ -87,7 +87,8 @@ button.file-reload:hover { background: var(--hover); }
 .file-notice-title { color: var(--text); font-size: var(--text-md); font-weight: 500; }
 .file-notice-about { font-size: var(--text-sm); }
 
-/* The colours of code, by highlight.js's names. */
+/* The colours of code, by highlight.js's names (code-colours.js): the Files panel's text
+   and the blocks of code in the chat's answers. */
 .hljs-keyword, .hljs-doctag, .hljs-meta .hljs-keyword, .hljs-template-tag, .hljs-template-variable, .hljs-type, .hljs-variable.language_, .hljs-deletion { color: var(--code-keyword); }
 .hljs-string, .hljs-regexp, .hljs-meta .hljs-string { color: var(--code-string); }
 .hljs-number, .hljs-literal, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-property, .hljs-operator, .hljs-symbol, .hljs-selector-attr, .hljs-selector-class, .hljs-selector-id, .hljs-section, .hljs-link { color: var(--code-number); }

@@ -197,6 +197,7 @@ PAGE_FILES = (
     "files.css",
     "files.js",
     "file-view.js",
+    "code-colours.js",
     "files-model.js",
     "voice.js",
     "voice-model.js",

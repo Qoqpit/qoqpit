@@ -24,7 +24,7 @@ import {
   toolLine,
 } from './chat-model.js';
 import { chatCompose, clock, toolDetail, element, iconButton, messageResult, sendAlert, wakeLine } from './chat-elements.js';
-import { markdown } from './markdown.js';
+import { answer, colourCode } from './markdown.js';
 import { errorText } from './sidebar.js';
 
 const NEAR_TOP = 300;
@@ -302,10 +302,10 @@ export class ChatView {
   formatted(event) {
     let html = this.texts.get(event);
     if (html === undefined) {
-      html = markdown(event.text);
+      html = answer(event.text);
       this.texts.set(event, html);
     }
-    return html.cloneNode(true);
+    return colourCode(html.cloneNode(true));
   }
 
   tool(event) {

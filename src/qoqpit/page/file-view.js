@@ -5,10 +5,10 @@
 // `blob:` address, and for a file too large or not text, its kind and size, with nothing
 // of it loaded. A file that changed since it was read is marked, and Reload reads it again.
 
+import { coloured, highlighter } from './code-colours.js';
 import { icon } from './icons.js';
 import {
   COLOUR_LIMIT,
-  EMBEDDED,
   decodeBytes,
   decodeText,
   isMarkdown,
@@ -21,38 +21,6 @@ import {
   sizeText,
 } from './files-model.js';
 import { markdown } from './markdown.js';
-
-let core = null;
-const grammars = new Map();
-
-// highlight.js with the grammar of `language` and those it embeds registered.
-async function highlighter(language) {
-  core ??= import('./vendor/highlight/core.js').then((module) => module.default.newInstance());
-  const hljs = await core;
-  for (const name of [...(EMBEDDED[language] ?? []), language]) {
-    if (!grammars.has(name)) {
-      grammars.set(name, import(`./vendor/highlight/languages/${name}.js`).then((module) => hljs.registerLanguage(name, module.default)));
-    }
-    await grammars.get(name);
-  }
-  return hljs;
-}
-
-// highlight.js's HTML as elements: its spans with their classes, and text; anything else
-// it could hold is kept as text.
-function coloured(html) {
-  const template = document.createElement('template');
-  template.innerHTML = html;
-  for (const node of [...template.content.querySelectorAll('*')].reverse()) {
-    const kept = node.localName === 'span' && [...node.classList].every((name) => /^[\w-]+$/.test(name));
-    if (!kept) {
-      node.replaceWith(...node.childNodes);
-      continue;
-    }
-    for (const { name } of [...node.attributes]) if (name !== 'class') node.removeAttribute(name);
-  }
-  return template.content;
-}
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
