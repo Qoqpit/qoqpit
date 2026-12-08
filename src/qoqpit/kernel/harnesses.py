@@ -15,29 +15,22 @@ from datetime import UTC, datetime
 from typing import Literal, Protocol, runtime_checkable
 from uuid import uuid4
 
-from qoqpit.kernel.event_images import EventImage
-from qoqpit.kernel.harness_endpoint import Endpoint
-from qoqpit.kernel.input_confirmation import InputPosition, WaitingInput
+from qoqpit.kernel.input_confirmation import INPUT_RECOVERY, InputPosition, WaitingInput
 from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.one_shot import OneShot
 from qoqpit.kernel.places import Place, TerminalSpec
+from qoqpit.kernel.questions import Question
 from qoqpit.kernel.start_choices import StartChoices
 from qoqpit.kernel.terminal_order import TerminalInputOrder
 
 Activity = Literal["starting", "working", "idle", "waiting", "ended"]
-WaitingFor = Literal["question", "permission", "login"]
+WaitingFor = Literal["question", "permission"]
 EventKind = Literal[
     "person", "assistant", "tool-call", "tool-result", "notice", "input-accepted", "command-result"
 ]
 Delivery = Literal["delivered", "queued"]
 ChangeKind = Literal["model", "effort", "compact", "compaction"]
 ChangeResult = Literal["applied", "busy", "refused", "failed"]
-INPUT_RECOVERY = (
-    "The message may have reached the terminal. Later messages wait for it. "
-    "Check the conversation. If the message is missing, submit the full draft in the terminal. "
-    "If you cleared it, copy the exact waiting text from the conversation into the terminal "
-    "and press Enter. Ending the terminal clears the waiting messages."
-)
 
 
 class HarnessError(Exception):
@@ -105,8 +98,8 @@ class ModelReader:
     in PRoot with the settings a new isolated session starts with. It must call no model,
     ask nothing, and leave no default model, trust decision or conversation behind. It
     exits 0 with output that `models` turns into the models, in the harness's own order,
-    raising ValueError with a reason safe to show the person when it cannot; 127 says its
-    program is not installed there, and on another exit status its last error line is why.
+    raising ValueError with a reason safe to show the person when it cannot; on another
+    exit status the last line of its error output is the reason.
     """
 
     command: Sequence[str]
@@ -178,16 +171,18 @@ class ChangingSession(Protocol):
 class Login:
     """How this harness checks and can carry its own login.
 
-    The noninteractive probe runs in the launch folder with the place's own environment. Its command
-    contains no credentials. It exits 0 for an existing login, 1 for a definite absence, 3 if login
-    is required but cannot be carried, or 4 to use an explicitly configured native authentication
-    path. Another status means the probe cannot decide. It must neither sign in nor refresh an
-    account.
+    The noninteractive probe runs in the launch folder with the place's own
+    environment. Its command contains no credentials. It exits 0 for an existing
+    login, 1 for a definite absence, 3 if login is required but cannot be
+    carried, or 4 to use an explicitly configured native authentication path.
+    Another status means the probe cannot decide.
+    It must neither sign in nor refresh an account.
 
-    When defined, `transfer` returns the private login material to carry from the kernel's computer,
-    or raises HarnessError with a reason safe to show to the person. It carries credentials suited
-    to use on another computer or a native bootstrap whose documented refresh behavior the person
-    has accepted."""
+    When defined, `transfer` returns the private login material to carry from the
+    kernel's computer, or raises HarnessError with a reason safe to show to the person.
+    It carries credentials suited to use on another computer or a native bootstrap
+    whose documented refresh behavior the person has accepted.
+    """
 
     probe: Sequence[str]
     transfer: Callable[[], "LoginTransfer"] | None = None
@@ -219,7 +214,6 @@ class Capabilities:
     """Asks its smallest model one question; without it, the kernel asks none."""
     start: StartChoices | None = field(default=None, kw_only=True)
     """What a new session can start with besides its model; None for nothing."""
-    endpoint: Endpoint | None = field(default=None, kw_only=True)
 
 
 FILES = "{files}"
@@ -332,8 +326,6 @@ class Running:
     """The order of terminal API writes while the kernel is following this session."""
     trust_workspace: bool = field(default=False, kw_only=True)
     """The person consented to ordinary workspace trust when starting this agent."""
-    side_chat: bool = field(default=False, kw_only=True)
-    """A side chat's agent, whose questions a harness leaves to the person."""
 
 
 @dataclass(frozen=True)
@@ -342,13 +334,17 @@ class AgentState:
     since: datetime
     """When the activity began."""
     waiting_for: WaitingFor | None = None
-    """What the agent waits for from the person; `login`: its harness says it is signed out."""
+    """What the agent waits for, while it waits for the person."""
     reason: str | None = field(default=None, kw_only=True)
     """A reason the harness can give for its current activity."""
+    question: Question | None = field(default=None, kw_only=True)
+    """The question the agent waits on, when the harness recognised it completely."""
 
     def __post_init__(self) -> None:
         if (self.activity == "waiting") != (self.waiting_for is not None):
             raise ValueError("an agent waits for something exactly while it is waiting")
+        if self.question is not None and self.activity != "waiting":
+            raise ValueError("an agent asks a question only while it is waiting")
 
 
 @dataclass(frozen=True)
@@ -393,9 +389,12 @@ class BackgroundUsage(Protocol):
 
 @dataclass(frozen=True)
 class ConversationEvent:
-    """One event of a conversation: `person`, the person's message, and `assistant`, the
-    agent's words, in `text`; `tool-call`, the agent calls `tool` with its input in `text`, as
-    JSON; `tool-result`, the output of the call `call`, in `text`. Pictures are in `images`."""
+    """One event of a conversation.
+
+    `person`: the person's message, in `text`. `assistant`: the agent's words, in
+    `text`. `tool-call`: the agent calls `tool` with its input in `text`, as
+    JSON. `tool-result`: the output of the call `call`, in `text`.
+    """
 
     id: str
     """Stable: the same event has the same id every time it is read."""
@@ -413,8 +412,6 @@ class ConversationEvent:
     """For input: the start of its record in the followed transcript."""
     result: str | None = None
     """For a command result: what the harness reported about the submitted text."""
-    images: tuple[EventImage, ...] = ()
-    """For the person's message, the pictures sent with it; for a tool result, its own."""
 
 
 def uncertain_input_notice() -> ConversationEvent:
@@ -471,8 +468,11 @@ class HarnessSession(Protocol):
 
 @runtime_checkable
 class Harness(Protocol):
-    """A harness: `id` is lowercase letters, digits and dashes, starting with a letter;
-    `name` is one line for people."""
+    """A harness.
+
+    `id` is lowercase letters, digits and dashes, starting with a letter; `name` is one
+    line for people.
+    """
 
     @property
     def id(self) -> str: ...

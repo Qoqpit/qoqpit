@@ -260,133 +260,116 @@
         "title": "AgentKindList",
         "type": "object"
       },
-      "AttachLimits": {
+      "AgentQuestion": {
         "additionalProperties": false,
+        "description": "A question the agent waits on, as its harness read it, with the agent's choices.",
         "properties": {
-          "part": {
-            "title": "Part",
-            "type": "integer"
-          },
-          "size": {
-            "title": "Size",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "size",
-          "part"
-        ],
-        "title": "AttachLimits",
-        "type": "object"
-      },
-      "AttachPart": {
-        "additionalProperties": false,
-        "description": "A part of a file to attach to a session's next message.",
-        "properties": {
-          "data": {
-            "title": "Data",
+          "action": {
+            "title": "Action",
             "type": "string"
+          },
+          "asks": {
+            "enum": [
+              "question",
+              "permission"
+            ],
+            "title": "Asks",
+            "type": "string"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/ChoiceInfo"
+            },
+            "title": "Choices",
+            "type": "array"
           },
           "id": {
             "title": "Id",
             "type": "string"
           },
-          "mime": {
-            "default": "",
-            "maxLength": 127,
-            "title": "Mime",
+          "text": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Text",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
             "type": "string"
           },
-          "name": {
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "offset": {
-            "default": 0,
-            "minimum": 0,
-            "title": "Offset",
-            "type": "integer"
-          },
-          "size": {
-            "minimum": 1,
-            "title": "Size",
-            "type": "integer"
-          },
-          "upload": {
-            "pattern": "^[A-Za-z0-9_-]{8,64}$",
-            "title": "Upload",
-            "type": "string"
+          "typed": {
+            "title": "Typed",
+            "type": "boolean"
           }
         },
         "required": [
           "id",
-          "upload",
-          "name",
-          "size",
-          "data"
+          "asks",
+          "title",
+          "text",
+          "action",
+          "choices",
+          "typed"
         ],
-        "title": "AttachPart",
+        "title": "AgentQuestion",
         "type": "object"
       },
-      "Attached": {
+      "Answer": {
         "additionalProperties": false,
         "properties": {
-          "file": {
+          "choice": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ChatFile"
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "title": "Choice"
           },
-          "received": {
-            "title": "Received",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "received"
-        ],
-        "title": "Attached",
-        "type": "object"
-      },
-      "BackgroundTask": {
-        "additionalProperties": false,
-        "properties": {
           "id": {
             "title": "Id",
             "type": "string"
           },
-          "kind": {
-            "enum": [
-              "command",
-              "subagent"
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "since": {
-            "format": "date-time",
-            "title": "Since",
-            "type": "string"
+            "default": null,
+            "title": "Text"
           }
         },
         "required": [
           "id",
-          "kind",
-          "label",
-          "since"
+          "question"
         ],
-        "title": "BackgroundTask",
+        "title": "Answer",
+        "type": "object"
+      },
+      "Answered": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "Answered",
         "type": "object"
       },
       "BrowseFolders": {
@@ -430,17 +413,6 @@
             },
             "title": "Changes",
             "type": "array"
-          },
-          "endpoint": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EndpointInfo"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
           },
           "loginTransfer": {
             "default": false,
@@ -939,24 +911,6 @@
         "additionalProperties": false,
         "description": "One event of a conversation.\n\n`message`: words, in `text`, from the person, another session's agent or this\nsession's agent. `tool`: the agent calls `tool` with its input in `text`, as JSON;\n`result` is its output once it returns. `notice`: the kernel's words, in `text`.",
         "properties": {
-          "answerLength": {
-            "anyOf": [
-              {
-                "enum": [
-                  "regular",
-                  "medium",
-                  "short",
-                  "veryShort"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Answerlength"
-          },
           "at": {
             "format": "date-time",
             "title": "At",
@@ -979,23 +933,9 @@
             "title": "Error",
             "type": "boolean"
           },
-          "files": {
-            "items": {
-              "$ref": "#/components/schemas/ChatFile"
-            },
-            "title": "Files",
-            "type": "array"
-          },
           "id": {
             "title": "Id",
             "type": "string"
-          },
-          "images": {
-            "items": {
-              "$ref": "#/components/schemas/ChatImage"
-            },
-            "title": "Images",
-            "type": "array"
           },
           "kind": {
             "enum": [
@@ -1094,151 +1034,6 @@
         "title": "ChatEvent",
         "type": "object"
       },
-      "ChatFile": {
-        "additionalProperties": false,
-        "description": "A file given to the agent with a message, kept on the session's place\n(`kernel.sessions.attach`) until the session ends.",
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "image": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ChatImage"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "mime": {
-            "title": "Mime",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "path": {
-            "title": "Path",
-            "type": "string"
-          },
-          "size": {
-            "title": "Size",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "mime",
-          "size",
-          "path"
-        ],
-        "title": "ChatFile",
-        "type": "object"
-      },
-      "ChatImage": {
-        "additionalProperties": false,
-        "description": "A picture of an event, read with `kernel.sessions.chat.image` by its event and its\nplace among the event's pictures.",
-        "properties": {
-          "digest": {
-            "title": "Digest",
-            "type": "string"
-          },
-          "height": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Height"
-          },
-          "large": {
-            "default": false,
-            "title": "Large",
-            "type": "boolean"
-          },
-          "mime": {
-            "title": "Mime",
-            "type": "string"
-          },
-          "size": {
-            "title": "Size",
-            "type": "integer"
-          },
-          "width": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Width"
-          }
-        },
-        "required": [
-          "mime",
-          "size",
-          "digest"
-        ],
-        "title": "ChatImage",
-        "type": "object"
-      },
-      "ChatImageRead": {
-        "additionalProperties": false,
-        "description": "A picture of a session's conversation: the `index`th picture of the event `event`, or\nthe file at `path`.",
-        "properties": {
-          "event": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Event"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "index": {
-            "default": 0,
-            "minimum": 0,
-            "title": "Index",
-            "type": "integer"
-          },
-          "path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Path"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "title": "ChatImageRead",
-        "type": "object"
-      },
       "ChatPage": {
         "additionalProperties": false,
         "properties": {
@@ -1267,42 +1062,6 @@
           "waiting"
         ],
         "title": "ChatPage",
-        "type": "object"
-      },
-      "ChatPicture": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Data"
-          },
-          "large": {
-            "title": "Large",
-            "type": "boolean"
-          },
-          "mime": {
-            "title": "Mime",
-            "type": "string"
-          },
-          "size": {
-            "title": "Size",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "mime",
-          "size",
-          "large",
-          "data"
-        ],
-        "title": "ChatPicture",
         "type": "object"
       },
       "ChatRead": {
@@ -1338,174 +1097,28 @@
         "title": "ChatRead",
         "type": "object"
       },
-      "CheckResult": {
-        "additionalProperties": false,
-        "description": "What a setting's check (`Setting.checker`) found, in plain words.",
-        "properties": {
-          "ok": {
-            "title": "Ok",
-            "type": "boolean"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "ok",
-          "text"
-        ],
-        "title": "CheckResult",
-        "type": "object"
-      },
-      "CommandInfo": {
-        "additionalProperties": false,
-        "description": "A command or skill as the page lists it.",
-        "properties": {
-          "builtIn": {
-            "title": "Builtin",
-            "type": "boolean"
-          },
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "command",
-              "skill"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "menu": {
-            "title": "Menu",
-            "type": "boolean"
-          },
-          "name": {
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "plugin": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Plugin"
-          },
-          "sign": {
-            "enum": [
-              "/",
-              "$"
-            ],
-            "title": "Sign",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "description",
-          "kind",
-          "sign",
-          "builtIn",
-          "menu"
-        ],
-        "title": "CommandInfo",
-        "type": "object"
-      },
-      "CommandList": {
+      "ChoiceInfo": {
         "additionalProperties": false,
         "properties": {
-          "commands": {
-            "items": {
-              "$ref": "#/components/schemas/CommandInfo"
-            },
-            "title": "Commands",
-            "type": "array"
+          "detail": {
+            "title": "Detail",
+            "type": "string"
           },
-          "known": {
-            "title": "Known",
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "wider": {
+            "title": "Wider",
             "type": "boolean"
           }
         },
         "required": [
-          "commands",
-          "known"
+          "label",
+          "detail",
+          "wider"
         ],
-        "title": "CommandList",
-        "type": "object"
-      },
-      "CommandOutcome": {
-        "additionalProperties": false,
-        "properties": {
-          "exitCode": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exitcode"
-          },
-          "stderr": {
-            "title": "Stderr",
-            "type": "string"
-          },
-          "stdout": {
-            "title": "Stdout",
-            "type": "string"
-          },
-          "timedOut": {
-            "title": "Timedout",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "exitCode",
-          "timedOut",
-          "stdout",
-          "stderr"
-        ],
-        "title": "CommandOutcome",
-        "type": "object"
-      },
-      "Compacting": {
-        "additionalProperties": false,
-        "properties": {
-          "since": {
-            "format": "date-time",
-            "title": "Since",
-            "type": "string"
-          },
-          "trigger": {
-            "anyOf": [
-              {
-                "enum": [
-                  "auto",
-                  "manual"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Trigger"
-          }
-        },
-        "required": [
-          "trigger",
-          "since"
-        ],
-        "title": "Compacting",
+        "title": "ChoiceInfo",
         "type": "object"
       },
       "ContextSize": {
@@ -1736,386 +1349,6 @@
         "title": "DeletePlace",
         "type": "object"
       },
-      "Deletion": {
-        "additionalProperties": false,
-        "properties": {
-          "action": {
-            "title": "Action",
-            "type": "string"
-          },
-          "effect": {
-            "title": "Effect",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action",
-          "effect"
-        ],
-        "title": "Deletion",
-        "type": "object"
-      },
-      "Disk": {
-        "additionalProperties": false,
-        "properties": {
-          "free": {
-            "title": "Free",
-            "type": "integer"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          },
-          "used": {
-            "title": "Used",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "total",
-          "used",
-          "free"
-        ],
-        "title": "Disk",
-        "type": "object"
-      },
-      "EndpointInfo": {
-        "additionalProperties": false,
-        "properties": {
-          "address": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Address"
-          },
-          "gatewayKey": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Gatewaykey"
-          },
-          "gatewaySuffix": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Gatewaysuffix"
-          },
-          "key": {
-            "default": "",
-            "title": "Key",
-            "type": "string"
-          },
-          "provider": {
-            "enum": [
-              "anthropic",
-              "openai",
-              "github"
-            ],
-            "title": "Provider",
-            "type": "string"
-          }
-        },
-        "required": [
-          "provider"
-        ],
-        "title": "EndpointInfo",
-        "type": "object"
-      },
-      "EngineRef": {
-        "additionalProperties": false,
-        "properties": {
-          "engine": {
-            "title": "Engine",
-            "type": "string"
-          }
-        },
-        "required": [
-          "engine"
-        ],
-        "title": "EngineRef",
-        "type": "object"
-      },
-      "EngineVoice": {
-        "additionalProperties": false,
-        "description": "A voice an engine reads in: its id, its name with whose voice it is, and its\nlanguage.",
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "isDefault": {
-            "default": false,
-            "title": "Isdefault",
-            "type": "boolean"
-          },
-          "language": {
-            "enum": [
-              "pl",
-              "en"
-            ],
-            "title": "Language",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "language"
-        ],
-        "title": "EngineVoice",
-        "type": "object"
-      },
-      "FileContent": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Data"
-          },
-          "kind": {
-            "enum": [
-              "text",
-              "image",
-              "pdf",
-              "binary"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "large": {
-            "title": "Large",
-            "type": "boolean"
-          },
-          "mime": {
-            "title": "Mime",
-            "type": "string"
-          },
-          "modified": {
-            "title": "Modified",
-            "type": "integer"
-          },
-          "path": {
-            "title": "Path",
-            "type": "string"
-          },
-          "size": {
-            "title": "Size",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "path",
-          "size",
-          "modified",
-          "kind",
-          "mime",
-          "large",
-          "data"
-        ],
-        "title": "FileContent",
-        "type": "object"
-      },
-      "FileEntry": {
-        "additionalProperties": false,
-        "properties": {
-          "ignored": {
-            "default": false,
-            "title": "Ignored",
-            "type": "boolean"
-          },
-          "kind": {
-            "enum": [
-              "folder",
-              "file",
-              "link"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "modified": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Modified"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "path": {
-            "title": "Path",
-            "type": "string"
-          },
-          "size": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Size"
-          }
-        },
-        "required": [
-          "name",
-          "path",
-          "kind",
-          "size",
-          "modified"
-        ],
-        "title": "FileEntry",
-        "type": "object"
-      },
-      "FileWrite": {
-        "additionalProperties": false,
-        "properties": {
-          "base": {
-            "title": "Base",
-            "type": "integer"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "path": {
-            "title": "Path",
-            "type": "string"
-          },
-          "text": {
-            "maxLength": 1048576,
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "path",
-          "text",
-          "base"
-        ],
-        "title": "FileWrite",
-        "type": "object"
-      },
-      "FileWritten": {
-        "additionalProperties": false,
-        "properties": {
-          "modified": {
-            "title": "Modified",
-            "type": "integer"
-          },
-          "path": {
-            "title": "Path",
-            "type": "string"
-          },
-          "size": {
-            "title": "Size",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "path",
-          "size",
-          "modified"
-        ],
-        "title": "FileWritten",
-        "type": "object"
-      },
-      "FolderListing": {
-        "additionalProperties": false,
-        "properties": {
-          "entries": {
-            "items": {
-              "$ref": "#/components/schemas/FileEntry"
-            },
-            "title": "Entries",
-            "type": "array"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "enum": [
-                  "outside",
-                  "missing",
-                  "unreadable"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Error"
-          },
-          "path": {
-            "title": "Path",
-            "type": "string"
-          },
-          "truncated": {
-            "default": false,
-            "title": "Truncated",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "path"
-        ],
-        "title": "FolderListing",
-        "type": "object"
-      },
-      "FolderListings": {
-        "additionalProperties": false,
-        "properties": {
-          "folders": {
-            "items": {
-              "$ref": "#/components/schemas/FolderListing"
-            },
-            "title": "Folders",
-            "type": "array"
-          }
-        },
-        "required": [
-          "folders"
-        ],
-        "title": "FolderListings",
-        "type": "object"
-      },
       "FolderLocation": {
         "additionalProperties": false,
         "properties": {
@@ -2133,264 +1366,6 @@
           "path"
         ],
         "title": "FolderLocation",
-        "type": "object"
-      },
-      "ForkOptions": {
-        "additionalProperties": false,
-        "description": "What the Fork form offers for a session.",
-        "properties": {
-          "base": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Base"
-          },
-          "folder": {
-            "title": "Folder",
-            "type": "string"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Reason"
-          },
-          "suggested": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Suggested"
-          },
-          "worktree": {
-            "title": "Worktree",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "folder",
-          "worktree"
-        ],
-        "title": "ForkOptions",
-        "type": "object"
-      },
-      "ForkParams": {
-        "additionalProperties": false,
-        "properties": {
-          "branch": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Branch"
-          },
-          "folder": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Folder"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "minLength": 1,
-                "pattern": "^[^\\n]*\\S[^\\n]*$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Name"
-          },
-          "operationKey": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "minLength": 1,
-                "pattern": "\\S",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Operationkey"
-          },
-          "trustWorkspace": {
-            "default": false,
-            "title": "Trustworkspace",
-            "type": "boolean"
-          },
-          "workspace": {
-            "default": "folder",
-            "enum": [
-              "folder",
-              "worktree"
-            ],
-            "title": "Workspace",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "title": "ForkParams",
-        "type": "object"
-      },
-      "Forked": {
-        "additionalProperties": false,
-        "description": "Where a fork's conversation was copied from, and when: what its chat holds from\nbefore is the copy.",
-        "properties": {
-          "at": {
-            "format": "date-time",
-            "title": "At",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "session": {
-            "title": "Session",
-            "type": "string"
-          }
-        },
-        "required": [
-          "session",
-          "name",
-          "at"
-        ],
-        "title": "Forked",
-        "type": "object"
-      },
-      "ForkedSession": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "title": "ForkedSession",
-        "type": "object"
-      },
-      "FormChoice": {
-        "additionalProperties": false,
-        "properties": {
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "value": {
-            "title": "Value",
-            "type": "string"
-          }
-        },
-        "required": [
-          "value",
-          "label"
-        ],
-        "title": "FormChoice",
-        "type": "object"
-      },
-      "FormField": {
-        "additionalProperties": false,
-        "properties": {
-          "choices": {
-            "items": {
-              "$ref": "#/components/schemas/FormChoice"
-            },
-            "title": "Choices",
-            "type": "array"
-          },
-          "help": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Help"
-          },
-          "key": {
-            "pattern": "^[a-z][A-Za-z0-9]{0,39}$",
-            "title": "Key",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "placeholder": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Placeholder"
-          },
-          "required": {
-            "default": false,
-            "title": "Required",
-            "type": "boolean"
-          },
-          "value": {
-            "default": "",
-            "title": "Value",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "label"
-        ],
-        "title": "FormField",
         "type": "object"
       },
       "GroupChange": {
@@ -2642,86 +1617,6 @@
         "title": "HarnessList",
         "type": "object"
       },
-      "Indicator": {
-        "additionalProperties": false,
-        "description": "One indicator as the page draws it: a label, a short figure, an optional bar, the\nfigures in words for its tooltip, and a warning with its meaning.",
-        "properties": {
-          "detail": {
-            "title": "Detail",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "level": {
-            "default": "normal",
-            "enum": [
-              "normal",
-              "warning"
-            ],
-            "title": "Level",
-            "type": "string"
-          },
-          "meaning": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Meaning"
-          },
-          "share": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Share"
-          },
-          "value": {
-            "title": "Value",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "label",
-          "value",
-          "detail"
-        ],
-        "title": "Indicator",
-        "type": "object"
-      },
-      "IndicatorList": {
-        "additionalProperties": false,
-        "properties": {
-          "indicators": {
-            "items": {
-              "$ref": "#/components/schemas/Indicator"
-            },
-            "title": "Indicators",
-            "type": "array"
-          }
-        },
-        "required": [
-          "indicators"
-        ],
-        "title": "IndicatorList",
-        "type": "object"
-      },
       "Instructions": {
         "additionalProperties": false,
         "properties": {
@@ -2734,40 +1629,6 @@
           "text"
         ],
         "title": "Instructions",
-        "type": "object"
-      },
-      "ItemFieldInfo": {
-        "additionalProperties": false,
-        "properties": {
-          "example": {
-            "title": "Example",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "number": {
-            "title": "Number",
-            "type": "boolean"
-          },
-          "optional": {
-            "title": "Optional",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "name",
-          "label",
-          "number",
-          "optional",
-          "example"
-        ],
-        "title": "ItemFieldInfo",
         "type": "object"
       },
       "JsonValue": {},
@@ -2793,93 +1654,6 @@
           "apiVersion"
         ],
         "title": "KernelInfo",
-        "type": "object"
-      },
-      "LengthOption": {
-        "additionalProperties": false,
-        "properties": {
-          "about": {
-            "title": "About",
-            "type": "string"
-          },
-          "id": {
-            "enum": [
-              "regular",
-              "medium",
-              "short",
-              "veryShort"
-            ],
-            "title": "Id",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "limit": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Limit"
-          },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Note"
-          }
-        },
-        "required": [
-          "id",
-          "label",
-          "about",
-          "limit",
-          "note"
-        ],
-        "title": "LengthOption",
-        "type": "object"
-      },
-      "LengthOptions": {
-        "additionalProperties": false,
-        "properties": {
-          "default": {
-            "enum": [
-              "regular",
-              "medium",
-              "short",
-              "veryShort"
-            ],
-            "title": "Default",
-            "type": "string"
-          },
-          "options": {
-            "items": {
-              "$ref": "#/components/schemas/LengthOption"
-            },
-            "title": "Options",
-            "type": "array"
-          },
-          "spoken": {
-            "title": "Spoken",
-            "type": "string"
-          }
-        },
-        "required": [
-          "options",
-          "default",
-          "spoken"
-        ],
-        "title": "LengthOptions",
         "type": "object"
       },
       "ListTasks": {
@@ -2928,30 +1702,6 @@
         "title": "MachineState",
         "type": "object"
       },
-      "Memory": {
-        "additionalProperties": false,
-        "properties": {
-          "available": {
-            "title": "Available",
-            "type": "integer"
-          },
-          "limited": {
-            "default": false,
-            "title": "Limited",
-            "type": "boolean"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "total",
-          "available"
-        ],
-        "title": "Memory",
-        "type": "object"
-      },
       "Message": {
         "additionalProperties": false,
         "description": "A message from one session's agent to another's.\n\n`queued`: kept, waiting until the recipient's agent runs. `offered`: given to its\nharness. `delivered`: in the recipient's conversation. `read`: the recipient marked\nit read, which sends nothing back. `refused`: it cannot be delivered, see `reason`.",
@@ -2968,18 +1718,6 @@
             ],
             "default": null,
             "title": "Delivered"
-          },
-          "held": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Held"
           },
           "id": {
             "title": "Id",
@@ -3379,32 +2117,6 @@
         "additionalProperties": false,
         "description": "A message from the person; another session's agent sends one through\n`kernel.messages.send`, where the kernel establishes who sends it.",
         "properties": {
-          "answerLength": {
-            "anyOf": [
-              {
-                "enum": [
-                  "regular",
-                  "medium",
-                  "short",
-                  "veryShort"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Answerlength"
-          },
-          "files": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Files",
-            "type": "array"
-          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -3439,85 +2151,17 @@
             "title": "Operationkey"
           },
           "text": {
-            "default": "",
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Text",
             "type": "string"
           }
         },
         "required": [
-          "id"
+          "id",
+          "text"
         ],
         "title": "NewMessage",
-        "type": "object"
-      },
-      "NewPlainTerminal": {
-        "additionalProperties": false,
-        "properties": {
-          "beside": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Beside"
-          },
-          "folder": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Folder"
-          },
-          "group": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Group"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "minLength": 1,
-                "pattern": "^[^\\n]*\\S[^\\n]*$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Name"
-          },
-          "place": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Place"
-          }
-        },
-        "title": "NewPlainTerminal",
         "type": "object"
       },
       "NewSession": {
@@ -3550,18 +2194,6 @@
           "folder": {
             "title": "Folder",
             "type": "string"
-          },
-          "group": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Group"
           },
           "harness": {
             "anyOf": [
@@ -3742,11 +2374,6 @@
             "title": "Id",
             "type": "string"
           },
-          "person": {
-            "default": false,
-            "title": "Person",
-            "type": "boolean"
-          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -3868,11 +2495,6 @@
             ],
             "default": null,
             "title": "Key"
-          },
-          "person": {
-            "default": false,
-            "title": "Person",
-            "type": "boolean"
           },
           "session": {
             "anyOf": [
@@ -3996,11 +2618,6 @@
             "title": "Id",
             "type": "string"
           },
-          "person": {
-            "default": false,
-            "title": "Person",
-            "type": "boolean"
-          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -4068,79 +2685,6 @@
         "title": "NoteList",
         "type": "object"
       },
-      "NoteOpen": {
-        "additionalProperties": false,
-        "properties": {
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "note": {
-            "minLength": 1,
-            "title": "Note",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "note"
-        ],
-        "title": "NoteOpen",
-        "type": "object"
-      },
-      "NoteOpened": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "kept": {
-            "title": "Kept",
-            "type": "boolean"
-          },
-          "pages": {
-            "title": "Pages",
-            "type": "integer"
-          },
-          "said": {
-            "title": "Said",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "title",
-          "pages",
-          "kept",
-          "said"
-        ],
-        "title": "NoteOpened",
-        "type": "object"
-      },
-      "NotePdf": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "title": "Data",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "data"
-        ],
-        "title": "NotePdf",
-        "type": "object"
-      },
       "NotePlace": {
         "additionalProperties": false,
         "properties": {
@@ -4165,58 +2709,6 @@
           "note"
         ],
         "title": "NotePlace",
-        "type": "object"
-      },
-      "NotePoint": {
-        "additionalProperties": false,
-        "properties": {
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Note"
-          },
-          "part": {
-            "maxLength": 300,
-            "minLength": 1,
-            "title": "Part",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "part"
-        ],
-        "title": "NotePoint",
-        "type": "object"
-      },
-      "NotePointed": {
-        "additionalProperties": false,
-        "properties": {
-          "pages": {
-            "title": "Pages",
-            "type": "integer"
-          },
-          "said": {
-            "title": "Said",
-            "type": "string"
-          }
-        },
-        "required": [
-          "pages",
-          "said"
-        ],
-        "title": "NotePointed",
         "type": "object"
       },
       "NoteQuery": {
@@ -4315,54 +2807,9 @@
         "title": "NoteRename",
         "type": "object"
       },
-      "NoteRestore": {
-        "additionalProperties": false,
-        "properties": {
-          "base": {
-            "minimum": 1,
-            "title": "Base",
-            "type": "integer"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "version": {
-            "minimum": 1,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "version",
-          "base"
-        ],
-        "title": "NoteRestore",
-        "type": "object"
-      },
-      "NoteUnpoint": {
-        "additionalProperties": false,
-        "properties": {
-          "key": {
-            "title": "Key",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key"
-        ],
-        "title": "NoteUnpoint",
-        "type": "object"
-      },
       "NoteVersionInfo": {
         "additionalProperties": false,
         "properties": {
-          "person": {
-            "default": false,
-            "title": "Person",
-            "type": "boolean"
-          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -4444,11 +2891,6 @@
             "default": null,
             "title": "Key"
           },
-          "person": {
-            "default": false,
-            "title": "Person",
-            "type": "boolean"
-          },
           "title": {
             "anyOf": [
               {
@@ -4471,329 +2913,6 @@
           "base"
         ],
         "title": "NoteWrite",
-        "type": "object"
-      },
-      "OfferedValue": {
-        "additionalProperties": false,
-        "properties": {
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "mark": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Mark"
-          },
-          "value": {
-            "title": "Value",
-            "type": "string"
-          }
-        },
-        "required": [
-          "value",
-          "label"
-        ],
-        "title": "OfferedValue",
-        "type": "object"
-      },
-      "OfferedValues": {
-        "additionalProperties": false,
-        "description": "What an offered setting (`Setting.offered`) is chosen from, as found now.",
-        "properties": {
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Reason"
-          },
-          "values": {
-            "items": {
-              "$ref": "#/components/schemas/OfferedValue"
-            },
-            "title": "Values",
-            "type": "array"
-          }
-        },
-        "required": [
-          "values"
-        ],
-        "title": "OfferedValues",
-        "type": "object"
-      },
-      "PageAnswer": {
-        "additionalProperties": false,
-        "properties": {
-          "move": {
-            "title": "Move",
-            "type": "string"
-          },
-          "said": {
-            "default": "",
-            "maxLength": 300,
-            "title": "Said",
-            "type": "string"
-          },
-          "taken": {
-            "title": "Taken",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "move",
-          "taken"
-        ],
-        "title": "PageAnswer",
-        "type": "object"
-      },
-      "PageCommand": {
-        "additionalProperties": false,
-        "properties": {
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "op": {
-            "enum": [
-              "session",
-              "view",
-              "note",
-              "settings",
-              "theme",
-              "text-size",
-              "voice",
-              "speed",
-              "terminal",
-              "rename"
-            ],
-            "title": "Op",
-            "type": "string"
-          },
-          "session": {
-            "anyOf": [
-              {
-                "maxLength": 300,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Session"
-          },
-          "value": {
-            "anyOf": [
-              {
-                "maxLength": 300,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Value"
-          }
-        },
-        "required": [
-          "key",
-          "op"
-        ],
-        "title": "PageCommand",
-        "type": "object"
-      },
-      "PageDone": {
-        "additionalProperties": false,
-        "properties": {
-          "kept": {
-            "default": false,
-            "title": "Kept",
-            "type": "boolean"
-          },
-          "pages": {
-            "title": "Pages",
-            "type": "integer"
-          },
-          "said": {
-            "title": "Said",
-            "type": "string"
-          }
-        },
-        "required": [
-          "said",
-          "pages"
-        ],
-        "title": "PageDone",
-        "type": "object"
-      },
-      "PageMove": {
-        "additionalProperties": false,
-        "properties": {
-          "args": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "title": "Args",
-            "type": "object"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "kept": {
-            "default": false,
-            "title": "Kept",
-            "type": "boolean"
-          },
-          "op": {
-            "title": "Op",
-            "type": "string"
-          },
-          "session": {
-            "title": "Session",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "session",
-          "op"
-        ],
-        "title": "PageMove",
-        "type": "object"
-      },
-      "PageOperation": {
-        "additionalProperties": false,
-        "properties": {
-          "about": {
-            "title": "About",
-            "type": "string"
-          },
-          "name": {
-            "enum": [
-              "session",
-              "view",
-              "note",
-              "settings",
-              "theme",
-              "text-size",
-              "voice",
-              "speed",
-              "terminal",
-              "rename"
-            ],
-            "title": "Name",
-            "type": "string"
-          },
-          "usage": {
-            "title": "Usage",
-            "type": "string"
-          },
-          "values": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Values",
-            "type": "array"
-          }
-        },
-        "required": [
-          "name",
-          "usage",
-          "about",
-          "values"
-        ],
-        "title": "PageOperation",
-        "type": "object"
-      },
-      "PageOperations": {
-        "additionalProperties": false,
-        "properties": {
-          "operations": {
-            "items": {
-              "$ref": "#/components/schemas/PageOperation"
-            },
-            "title": "Operations",
-            "type": "array"
-          }
-        },
-        "required": [
-          "operations"
-        ],
-        "title": "PageOperations",
-        "type": "object"
-      },
-      "PageOperationsAsk": {
-        "additionalProperties": false,
-        "properties": {
-          "key": {
-            "title": "Key",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key"
-        ],
-        "title": "PageOperationsAsk",
-        "type": "object"
-      },
-      "PageShows": {
-        "additionalProperties": false,
-        "properties": {
-          "follows": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Follows"
-          },
-          "session": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Session"
-          }
-        },
-        "title": "PageShows",
-        "type": "object"
-      },
-      "PageVersion": {
-        "additionalProperties": false,
-        "properties": {
-          "version": {
-            "title": "Version",
-            "type": "string"
-          }
-        },
-        "required": [
-          "version"
-        ],
-        "title": "PageVersion",
         "type": "object"
       },
       "Peer": {
@@ -4909,74 +3028,9 @@
         "title": "Pinged",
         "type": "object"
       },
-      "PlaceAbout": {
-        "additionalProperties": false,
-        "description": "What a place says of itself for people.",
-        "properties": {
-          "delete": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Deletion"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "detail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Detail"
-          },
-          "icon": {
-            "enum": [
-              "computer",
-              "cloud",
-              "remote",
-              "container"
-            ],
-            "title": "Icon",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "own": {
-            "default": false,
-            "title": "Own",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "kind",
-          "icon"
-        ],
-        "title": "PlaceAbout",
-        "type": "object"
-      },
       "PlaceEntry": {
         "additionalProperties": false,
         "properties": {
-          "about": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PlaceAbout"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -4995,18 +3049,6 @@
           "name": {
             "title": "Name",
             "type": "string"
-          },
-          "plugin": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Plugin"
           },
           "reachable": {
             "title": "Reachable",
@@ -5036,23 +3078,6 @@
           "reachable"
         ],
         "title": "PlaceEntry",
-        "type": "object"
-      },
-      "PlaceFiguresList": {
-        "additionalProperties": false,
-        "properties": {
-          "places": {
-            "items": {
-              "$ref": "#/components/schemas/ShownFigures"
-            },
-            "title": "Places",
-            "type": "array"
-          }
-        },
-        "required": [
-          "places"
-        ],
-        "title": "PlaceFiguresList",
         "type": "object"
       },
       "PlaceFolders": {
@@ -5102,45 +3127,6 @@
         "title": "PlaceFolders",
         "type": "object"
       },
-      "PlaceForm": {
-        "additionalProperties": false,
-        "description": "The short form a provider makes a new place from.",
-        "properties": {
-          "fields": {
-            "items": {
-              "$ref": "#/components/schemas/FormField"
-            },
-            "title": "Fields",
-            "type": "array"
-          },
-          "icon": {
-            "enum": [
-              "computer",
-              "cloud",
-              "remote",
-              "container"
-            ],
-            "title": "Icon",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "summary": {
-            "title": "Summary",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "summary",
-          "icon",
-          "fields"
-        ],
-        "title": "PlaceForm",
-        "type": "object"
-      },
       "PlaceID": {
         "additionalProperties": false,
         "properties": {
@@ -5153,53 +3139,6 @@
           "id"
         ],
         "title": "PlaceID",
-        "type": "object"
-      },
-      "PlaceList": {
-        "additionalProperties": false,
-        "properties": {
-          "places": {
-            "items": {
-              "$ref": "#/components/schemas/PlaceEntry"
-            },
-            "title": "Places",
-            "type": "array"
-          }
-        },
-        "required": [
-          "places"
-        ],
-        "title": "PlaceList",
-        "type": "object"
-      },
-      "PlaceOutcome": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "machine": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MachineState"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name"
-        ],
-        "title": "PlaceOutcome",
         "type": "object"
       },
       "PlacePhase": {
@@ -5223,154 +3162,6 @@
           "machine"
         ],
         "title": "PlacePhase",
-        "type": "object"
-      },
-      "PlainTerminalBusy": {
-        "additionalProperties": false,
-        "properties": {
-          "busy": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Busy"
-          },
-          "programs": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Programs",
-            "type": "array"
-          }
-        },
-        "required": [
-          "busy",
-          "programs"
-        ],
-        "title": "PlainTerminalBusy",
-        "type": "object"
-      },
-      "PlainTerminalId": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "title": "PlainTerminalId",
-        "type": "object"
-      },
-      "PlainTerminalInfo": {
-        "additionalProperties": false,
-        "properties": {
-          "beside": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Beside"
-          },
-          "created": {
-            "format": "date-time",
-            "title": "Created",
-            "type": "string"
-          },
-          "folder": {
-            "title": "Folder",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "place": {
-            "title": "Place",
-            "type": "string"
-          },
-          "terminal": {
-            "title": "Terminal",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "place",
-          "folder",
-          "beside",
-          "terminal",
-          "created"
-        ],
-        "title": "PlainTerminalInfo",
-        "type": "object"
-      },
-      "PlainTerminalList": {
-        "additionalProperties": false,
-        "properties": {
-          "terminals": {
-            "items": {
-              "$ref": "#/components/schemas/PlainTerminalInfo"
-            },
-            "title": "Terminals",
-            "type": "array"
-          }
-        },
-        "required": [
-          "terminals"
-        ],
-        "title": "PlainTerminalList",
-        "type": "object"
-      },
-      "PlainTerminalName": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "maxLength": 200,
-            "minLength": 1,
-            "pattern": "^[^\\n]*\\S[^\\n]*$",
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name"
-        ],
-        "title": "PlainTerminalName",
-        "type": "object"
-      },
-      "PlainTerminalRemoved": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "title": "PlainTerminalRemoved",
         "type": "object"
       },
       "PluginId": {
@@ -5514,70 +3305,6 @@
         "title": "PriceInfo",
         "type": "object"
       },
-      "Problem": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "page": {
-            "title": "Page",
-            "type": "string"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Reason"
-          },
-          "source": {
-            "enum": [
-              "kernel",
-              "plugin",
-              "place",
-              "setup"
-            ],
-            "title": "Source",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "source",
-          "id",
-          "title",
-          "page"
-        ],
-        "title": "Problem",
-        "type": "object"
-      },
-      "ProblemList": {
-        "additionalProperties": false,
-        "properties": {
-          "problems": {
-            "items": {
-              "$ref": "#/components/schemas/Problem"
-            },
-            "title": "Problems",
-            "type": "array"
-          }
-        },
-        "required": [
-          "problems"
-        ],
-        "title": "ProblemList",
-        "type": "object"
-      },
       "ProviderInfo": {
         "additionalProperties": false,
         "properties": {
@@ -5591,17 +3318,6 @@
               }
             ],
             "title": "Account"
-          },
-          "form": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PlaceForm"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
           },
           "id": {
             "title": "Id",
@@ -5716,48 +3432,6 @@
         "title": "RemoveWaiting",
         "type": "object"
       },
-      "RunCommand": {
-        "additionalProperties": false,
-        "properties": {
-          "command": {
-            "items": {
-              "type": "string"
-            },
-            "minItems": 1,
-            "title": "Command",
-            "type": "array"
-          },
-          "folder": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Folder"
-          },
-          "place": {
-            "title": "Place",
-            "type": "string"
-          },
-          "timeLimit": {
-            "default": 10.0,
-            "exclusiveMinimum": 0,
-            "maximum": 30.0,
-            "title": "Timelimit",
-            "type": "number"
-          }
-        },
-        "required": [
-          "place",
-          "command"
-        ],
-        "title": "RunCommand",
-        "type": "object"
-      },
       "ScreenInfo": {
         "additionalProperties": false,
         "properties": {
@@ -5825,53 +3499,10 @@
         "title": "ScreenList",
         "type": "object"
       },
-      "SendBack": {
-        "additionalProperties": false,
-        "description": "The side chat's last Send back: its agent writing the summary, the summary given to\nthe session, or why it was not.",
-        "properties": {
-          "asked": {
-            "format": "date-time",
-            "title": "Asked",
-            "type": "string"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Reason"
-          },
-          "state": {
-            "enum": [
-              "writing",
-              "sent",
-              "failed"
-            ],
-            "title": "State",
-            "type": "string"
-          }
-        },
-        "required": [
-          "state",
-          "asked"
-        ],
-        "title": "SendBack",
-        "type": "object"
-      },
       "Sender": {
         "additionalProperties": false,
         "description": "Who an event is from: the person, the session's own agent, another session's\nagent, or the kernel.",
         "properties": {
-          "fork": {
-            "default": false,
-            "title": "Fork",
-            "type": "boolean"
-          },
           "kind": {
             "enum": [
               "person",
@@ -5893,16 +3524,6 @@
             ],
             "default": null,
             "title": "Session"
-          },
-          "sideChat": {
-            "default": false,
-            "title": "Sidechat",
-            "type": "boolean"
-          },
-          "wake": {
-            "default": false,
-            "title": "Wake",
-            "type": "boolean"
           }
         },
         "required": [
@@ -5933,64 +3554,6 @@
         "title": "Sent",
         "type": "object"
       },
-      "SessionCommands": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "title": "SessionCommands",
-        "type": "object"
-      },
-      "SessionDraft": {
-        "additionalProperties": false,
-        "properties": {
-          "device": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
-            "title": "Device",
-            "type": "string"
-          },
-          "draft": {
-            "title": "Draft",
-            "type": "boolean"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "device",
-          "draft"
-        ],
-        "title": "SessionDraft",
-        "type": "object"
-      },
-      "SessionFile": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "path": {
-            "title": "Path",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "path"
-        ],
-        "title": "SessionFile",
-        "type": "object"
-      },
       "SessionFolder": {
         "additionalProperties": false,
         "properties": {
@@ -6008,114 +3571,6 @@
           "folder"
         ],
         "title": "SessionFolder",
-        "type": "object"
-      },
-      "SessionFolders": {
-        "additionalProperties": false,
-        "properties": {
-          "folders": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 64,
-            "minItems": 1,
-            "title": "Folders",
-            "type": "array"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "folders"
-        ],
-        "title": "SessionFolders",
-        "type": "object"
-      },
-      "SessionGroup": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "open": {
-            "default": true,
-            "title": "Open",
-            "type": "boolean"
-          },
-          "sessions": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Sessions",
-            "type": "array"
-          }
-        },
-        "required": [
-          "id",
-          "name"
-        ],
-        "title": "SessionGroup",
-        "type": "object"
-      },
-      "SessionGroupCreate": {
-        "additionalProperties": false,
-        "properties": {
-          "before": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Before"
-          },
-          "name": {
-            "maxLength": 80,
-            "minLength": 1,
-            "pattern": "^[^\\n]*\\S[^\\n]*$",
-            "title": "Name",
-            "type": "string"
-          },
-          "sessions": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Sessions",
-            "type": "array"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "title": "SessionGroupCreate",
-        "type": "object"
-      },
-      "SessionGroups": {
-        "additionalProperties": false,
-        "properties": {
-          "units": {
-            "items": {
-              "$ref": "#/components/schemas/SessionUnit"
-            },
-            "title": "Units",
-            "type": "array"
-          }
-        },
-        "required": [
-          "units"
-        ],
-        "title": "SessionGroups",
         "type": "object"
       },
       "SessionId": {
@@ -6139,24 +3594,6 @@
             "format": "date-time",
             "title": "Active",
             "type": "string"
-          },
-          "answerLength": {
-            "anyOf": [
-              {
-                "enum": [
-                  "regular",
-                  "medium",
-                  "short",
-                  "veryShort"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Answerlength"
           },
           "answered": {
             "anyOf": [
@@ -6222,17 +3659,6 @@
           "folder": {
             "title": "Folder",
             "type": "string"
-          },
-          "fork": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Forked"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
           },
           "harness": {
             "title": "Harness",
@@ -6305,6 +3731,17 @@
             "title": "Place",
             "type": "string"
           },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "reason": {
             "anyOf": [
               {
@@ -6339,17 +3776,6 @@
             "title": "Since",
             "type": "string"
           },
-          "sleep": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Sleep"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
           "source": {
             "title": "Source",
             "type": "string"
@@ -6374,22 +3800,10 @@
               "waiting",
               "interrupted",
               "unknown",
-              "sleeping",
               "ended"
             ],
             "title": "State",
             "type": "string"
-          },
-          "switch": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SwitchInfo"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
           },
           "terminal": {
             "anyOf": [
@@ -6407,8 +3821,7 @@
               {
                 "enum": [
                   "question",
-                  "permission",
-                  "login"
+                  "permission"
                 ],
                 "type": "string"
               },
@@ -6418,17 +3831,6 @@
             ],
             "default": null,
             "title": "Waitingfor"
-          },
-          "wake": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WakeInfo"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
           },
           "warning": {
             "anyOf": [
@@ -6440,17 +3842,6 @@
               }
             ],
             "title": "Warning"
-          },
-          "work": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SessionWork"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
           },
           "worktree": {
             "anyOf": [
@@ -6554,38 +3945,6 @@
         "title": "SessionKey",
         "type": "object"
       },
-      "SessionLength": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "length": {
-            "anyOf": [
-              {
-                "enum": [
-                  "regular",
-                  "medium",
-                  "short",
-                  "veryShort"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Length"
-          }
-        },
-        "required": [
-          "id",
-          "length"
-        ],
-        "title": "SessionLength",
-        "type": "object"
-      },
       "SessionList": {
         "additionalProperties": false,
         "properties": {
@@ -6625,44 +3984,6 @@
         "title": "SessionName",
         "type": "object"
       },
-      "SessionPlace": {
-        "additionalProperties": false,
-        "properties": {
-          "before": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Before"
-          },
-          "group": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Group"
-          },
-          "session": {
-            "title": "Session",
-            "type": "string"
-          }
-        },
-        "required": [
-          "session"
-        ],
-        "title": "SessionPlace",
-        "type": "object"
-      },
       "SessionRemoved": {
         "additionalProperties": false,
         "properties": {
@@ -6675,37 +3996,6 @@
           "id"
         ],
         "title": "SessionRemoved",
-        "type": "object"
-      },
-      "SessionUnit": {
-        "additionalProperties": false,
-        "description": "A place in the list: a session or plain terminal in no group, or a group with its\nsessions.",
-        "properties": {
-          "group": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SessionGroup"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "session": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Session"
-          }
-        },
-        "title": "SessionUnit",
         "type": "object"
       },
       "SessionUsage": {
@@ -6763,32 +4053,6 @@
         "title": "SessionUsage",
         "type": "object"
       },
-      "SessionWork": {
-        "additionalProperties": false,
-        "description": "What a running agent does beside its answers to the person.",
-        "properties": {
-          "background": {
-            "items": {
-              "$ref": "#/components/schemas/BackgroundTask"
-            },
-            "title": "Background",
-            "type": "array"
-          },
-          "compacting": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Compacting"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          }
-        },
-        "title": "SessionWork",
-        "type": "object"
-      },
       "SettingChanged": {
         "additionalProperties": false,
         "properties": {
@@ -6828,25 +4092,6 @@
         "additionalProperties": false,
         "description": "A setting as a client sees it: enough to draw a control for it.",
         "properties": {
-          "advanced": {
-            "title": "Advanced",
-            "type": "boolean"
-          },
-          "checker": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Checker"
-          },
-          "checkerLabel": {
-            "title": "Checkerlabel",
-            "type": "string"
-          },
           "choiceLabels": {
             "anyOf": [
               {
@@ -6886,16 +4131,6 @@
             "title": "Isset",
             "type": "boolean"
           },
-          "items": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SettingListInfo"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "key": {
             "title": "Key",
             "type": "string"
@@ -6914,17 +4149,6 @@
           "minimum": {
             "$ref": "#/components/schemas/JsonValue"
           },
-          "offered": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Offered"
-          },
           "order": {
             "title": "Order",
             "type": "integer"
@@ -6941,17 +4165,9 @@
             "title": "Secret",
             "type": "boolean"
           },
-          "section": {
-            "title": "Section",
-            "type": "string"
-          },
           "type": {
             "title": "Type",
             "type": "string"
-          },
-          "typed": {
-            "title": "Typed",
-            "type": "boolean"
           },
           "value": {
             "$ref": "#/components/schemas/JsonValue"
@@ -6970,14 +4186,7 @@
           "minimum",
           "maximum",
           "order",
-          "section",
-          "items",
           "listed",
-          "offered",
-          "typed",
-          "advanced",
-          "checker",
-          "checkerLabel",
           "default",
           "value",
           "isSet"
@@ -7029,51 +4238,6 @@
         "title": "SettingList",
         "type": "object"
       },
-      "SettingListInfo": {
-        "additionalProperties": false,
-        "description": "A string setting's value as a list of items, each with its fields.",
-        "properties": {
-          "fields": {
-            "items": {
-              "$ref": "#/components/schemas/ItemFieldInfo"
-            },
-            "title": "Fields",
-            "type": "array"
-          },
-          "item": {
-            "title": "Item",
-            "type": "string"
-          },
-          "place": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Place"
-          },
-          "shape": {
-            "enum": [
-              "strings",
-              "objects",
-              "keyed"
-            ],
-            "title": "Shape",
-            "type": "string"
-          }
-        },
-        "required": [
-          "item",
-          "fields",
-          "shape",
-          "place"
-        ],
-        "title": "SettingListInfo",
-        "type": "object"
-      },
       "SettingWrite": {
         "additionalProperties": false,
         "properties": {
@@ -7123,415 +4287,6 @@
           }
         },
         "title": "SettingsQuery",
-        "type": "object"
-      },
-      "SetupButton": {
-        "additionalProperties": false,
-        "description": "Where Qoqpit leads to what the line asks: a Settings page, or an address opened\nin a new tab.",
-        "properties": {
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "page": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Page"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Url"
-          }
-        },
-        "required": [
-          "label"
-        ],
-        "title": "SetupButton",
-        "type": "object"
-      },
-      "SetupLine": {
-        "additionalProperties": false,
-        "properties": {
-          "button": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SetupButton"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "group": {
-            "default": "plugin",
-            "enum": [
-              "harness",
-              "place",
-              "copy",
-              "plugin"
-            ],
-            "title": "Group",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "owner": {
-            "default": "",
-            "title": "Owner",
-            "type": "string"
-          },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
-          },
-          "state": {
-            "enum": [
-              "ready",
-              "missing",
-              "broken",
-              "unknown"
-            ],
-            "title": "State",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "todo": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Todo"
-          }
-        },
-        "required": [
-          "id",
-          "title",
-          "state",
-          "reason"
-        ],
-        "title": "SetupLine",
-        "type": "object"
-      },
-      "SetupList": {
-        "additionalProperties": false,
-        "properties": {
-          "lines": {
-            "items": {
-              "$ref": "#/components/schemas/SetupLine"
-            },
-            "title": "Lines",
-            "type": "array"
-          }
-        },
-        "required": [
-          "lines"
-        ],
-        "title": "SetupList",
-        "type": "object"
-      },
-      "ShownFigures": {
-        "additionalProperties": false,
-        "description": "A place's figures with what the page says of them.",
-        "properties": {
-          "at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "At"
-          },
-          "disk": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Disk"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "diskDetail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Diskdetail"
-          },
-          "diskWarning": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Diskwarning"
-          },
-          "folder": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Folder"
-          },
-          "fullIn": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Fullin"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "memory": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Memory"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "memoryDetail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Memorydetail"
-          },
-          "memoryWarning": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Memorywarning"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Reason"
-          },
-          "state": {
-            "enum": [
-              "measured",
-              "asleep",
-              "unreachable",
-              "unused",
-              "failed"
-            ],
-            "title": "State",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "state"
-        ],
-        "title": "ShownFigures",
-        "type": "object"
-      },
-      "SideChat": {
-        "additionalProperties": false,
-        "properties": {
-          "chat": {
-            "$ref": "#/components/schemas/SessionInfo"
-          },
-          "sendBack": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SendBack"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "session": {
-            "title": "Session",
-            "type": "string"
-          }
-        },
-        "required": [
-          "session",
-          "chat"
-        ],
-        "title": "SideChat",
-        "type": "object"
-      },
-      "SideChatList": {
-        "additionalProperties": false,
-        "properties": {
-          "harnesses": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Harnesses",
-            "type": "array"
-          },
-          "sideChats": {
-            "items": {
-              "$ref": "#/components/schemas/SideChat"
-            },
-            "title": "Sidechats",
-            "type": "array"
-          }
-        },
-        "required": [
-          "sideChats",
-          "harnesses"
-        ],
-        "title": "SideChatList",
-        "type": "object"
-      },
-      "SideChatOf": {
-        "additionalProperties": false,
-        "description": "A session, for `open`, or a side chat, for the others, by its id.",
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "title": "SideChatOf",
-        "type": "object"
-      },
-      "Sleep": {
-        "additionalProperties": false,
-        "description": "A session's sleep: asked for and pending until its agent's current work has ended,\nthen sleeping, its agent ended and its conversation kept for a wake, which starts the\nagent again in it.",
-        "properties": {
-          "asked": {
-            "format": "date-time",
-            "title": "Asked",
-            "type": "string"
-          },
-          "by": {
-            "enum": [
-              "person",
-              "idle"
-            ],
-            "title": "By",
-            "type": "string"
-          },
-          "idle": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Idle"
-          },
-          "since": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Since"
-          },
-          "state": {
-            "enum": [
-              "pending",
-              "sleeping"
-            ],
-            "title": "State",
-            "type": "string"
-          }
-        },
-        "required": [
-          "state",
-          "by",
-          "asked"
-        ],
-        "title": "Sleep",
         "type": "object"
       },
       "SourceInfo": {
@@ -7672,67 +4427,6 @@
         "title": "SourcesQuery",
         "type": "object"
       },
-      "Speak": {
-        "additionalProperties": false,
-        "properties": {
-          "engine": {
-            "title": "Engine",
-            "type": "string"
-          },
-          "language": {
-            "enum": [
-              "pl",
-              "en"
-            ],
-            "title": "Language",
-            "type": "string"
-          },
-          "text": {
-            "maxLength": 2000,
-            "minLength": 1,
-            "title": "Text",
-            "type": "string"
-          },
-          "voice": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Voice"
-          }
-        },
-        "required": [
-          "engine",
-          "text",
-          "language"
-        ],
-        "title": "Speak",
-        "type": "object"
-      },
-      "Speech": {
-        "additionalProperties": false,
-        "properties": {
-          "audio": {
-            "title": "Audio",
-            "type": "string"
-          },
-          "type": {
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "audio",
-          "type"
-        ],
-        "title": "Speech",
-        "type": "object"
-      },
       "StartInfo": {
         "additionalProperties": false,
         "description": "What a new session of the harness can start with besides its model.",
@@ -7744,36 +4438,12 @@
             "title": "Compact",
             "type": "array"
           },
-          "compactDefault": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Compactdefault"
-          },
           "efforts": {
             "items": {
               "type": "string"
             },
             "title": "Efforts",
             "type": "array"
-          },
-          "permissionDefault": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Permissiondefault"
           },
           "permissionModes": {
             "items": {
@@ -8015,184 +4685,6 @@
           "run"
         ],
         "title": "Subscription",
-        "type": "object"
-      },
-      "SwitchChoice": {
-        "additionalProperties": false,
-        "properties": {
-          "current": {
-            "default": false,
-            "title": "Current",
-            "type": "boolean"
-          },
-          "harness": {
-            "title": "Harness",
-            "type": "string"
-          },
-          "model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Model"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Reason"
-          }
-        },
-        "required": [
-          "harness",
-          "name"
-        ],
-        "title": "SwitchChoice",
-        "type": "object"
-      },
-      "SwitchChoices": {
-        "additionalProperties": false,
-        "properties": {
-          "choices": {
-            "items": {
-              "$ref": "#/components/schemas/SwitchChoice"
-            },
-            "title": "Choices",
-            "type": "array"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Reason"
-          }
-        },
-        "required": [
-          "id",
-          "choices"
-        ],
-        "title": "SwitchChoices",
-        "type": "object"
-      },
-      "SwitchInfo": {
-        "additionalProperties": false,
-        "description": "A switch of a session's agent to another harness (`kernel.sessions.switch`): its\nearlier agent ending, the new one starting in a new conversation, or failed, the\nsession left with its earlier agent until it is resumed or switched again.",
-        "properties": {
-          "asked": {
-            "format": "date-time",
-            "title": "Asked",
-            "type": "string"
-          },
-          "harness": {
-            "title": "Harness",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "previous": {
-            "title": "Previous",
-            "type": "string"
-          },
-          "previousName": {
-            "title": "Previousname",
-            "type": "string"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Reason"
-          },
-          "state": {
-            "enum": [
-              "ending",
-              "starting",
-              "failed"
-            ],
-            "title": "State",
-            "type": "string"
-          }
-        },
-        "required": [
-          "harness",
-          "name",
-          "previous",
-          "previousName",
-          "state",
-          "asked"
-        ],
-        "title": "SwitchInfo",
-        "type": "object"
-      },
-      "SwitchQuery": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "title": "SwitchQuery",
-        "type": "object"
-      },
-      "SwitchRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "harness": {
-            "title": "Harness",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "stopWork": {
-            "default": false,
-            "title": "Stopwork",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "harness"
-        ],
-        "title": "SwitchRequest",
         "type": "object"
       },
       "Task": {
@@ -8629,49 +5121,6 @@
         "title": "Tokens",
         "type": "object"
       },
-      "Transcribe": {
-        "additionalProperties": false,
-        "properties": {
-          "audio": {
-            "maxLength": 4194304,
-            "title": "Audio",
-            "type": "string"
-          },
-          "engine": {
-            "title": "Engine",
-            "type": "string"
-          },
-          "language": {
-            "enum": [
-              "pl",
-              "en"
-            ],
-            "title": "Language",
-            "type": "string"
-          }
-        },
-        "required": [
-          "engine",
-          "audio",
-          "language"
-        ],
-        "title": "Transcribe",
-        "type": "object"
-      },
-      "Transcript": {
-        "additionalProperties": false,
-        "properties": {
-          "text": {
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "text"
-        ],
-        "title": "Transcript",
-        "type": "object"
-      },
       "Unsubscribe": {
         "additionalProperties": false,
         "properties": {
@@ -8709,72 +5158,6 @@
           "sessions"
         ],
         "title": "UsageList",
-        "type": "object"
-      },
-      "VoiceEngineInfo": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "listens": {
-            "title": "Listens",
-            "type": "boolean"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "speaks": {
-            "title": "Speaks",
-            "type": "boolean"
-          },
-          "state": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "State"
-          },
-          "voices": {
-            "items": {
-              "$ref": "#/components/schemas/EngineVoice"
-            },
-            "title": "Voices",
-            "type": "array"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "speaks",
-          "listens",
-          "state",
-          "voices"
-        ],
-        "title": "VoiceEngineInfo",
-        "type": "object"
-      },
-      "VoiceEngineList": {
-        "additionalProperties": false,
-        "properties": {
-          "engines": {
-            "items": {
-              "$ref": "#/components/schemas/VoiceEngineInfo"
-            },
-            "title": "Engines",
-            "type": "array"
-          }
-        },
-        "required": [
-          "engines"
-        ],
-        "title": "VoiceEngineList",
         "type": "object"
       },
       "WaitingChange": {
@@ -8861,153 +5244,9 @@
         "title": "WaitingRemoved",
         "type": "object"
       },
-      "WakeInfo": {
-        "additionalProperties": false,
-        "properties": {
-          "last": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Last"
-          },
-          "minutes": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Minutes",
-            "type": "array"
-          },
-          "since": {
-            "format": "date-time",
-            "title": "Since",
-            "type": "string"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "minutes",
-          "text",
-          "since"
-        ],
-        "title": "WakeInfo",
-        "type": "object"
-      },
-      "WakeOwner": {
-        "additionalProperties": false,
-        "description": "Whose wake: the session the message key names, for its agent, or the session, for\nthe person; exactly one of them.",
-        "properties": {
-          "key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Key"
-          },
-          "session": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Session"
-          }
-        },
-        "title": "WakeOwner",
-        "type": "object"
-      },
-      "WakeSet": {
-        "additionalProperties": false,
-        "properties": {
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "minutes": {
-            "items": {
-              "maximum": 59,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "maxItems": 12,
-            "minItems": 1,
-            "title": "Minutes",
-            "type": "array"
-          },
-          "text": {
-            "maxLength": 8000,
-            "minLength": 1,
-            "pattern": "^[^\\x00]*[^\\x00\\s][^\\x00]*$",
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "minutes",
-          "text"
-        ],
-        "title": "WakeSet",
-        "type": "object"
-      },
-      "WakeShown": {
-        "additionalProperties": false,
-        "properties": {
-          "session": {
-            "title": "Session",
-            "type": "string"
-          },
-          "wake": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WakeInfo"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "session",
-          "wake"
-        ],
-        "title": "WakeShown",
-        "type": "object"
-      },
       "WorkspaceOptions": {
         "additionalProperties": false,
         "properties": {
-          "folder": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Folder"
-          },
           "worktree": {
             "title": "Worktree",
             "type": "boolean"
@@ -9073,78 +5312,6 @@
   },
   "methods": [
     {
-      "name": "container-place.images",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/OfferedValues"
-        }
-      },
-      "summary": "The images installed in this computer's Podman, which Container image is chosen from, or why they could not be listed."
-    },
-    {
-      "name": "endpoint-source.addressVariables",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/OfferedValues"
-        }
-      },
-      "summary": "What Address variable means while empty: the kind's own variables; another is typed."
-    },
-    {
-      "name": "endpoint-source.harnesses",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/OfferedValues"
-        }
-      },
-      "summary": "The harnesses that can use the endpoint's kind, which Harnesses are ticked from, each with its mark."
-    },
-    {
-      "name": "endpoint-source.keyVariables",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/OfferedValues"
-        }
-      },
-      "summary": "What Key variable means while empty: the kind's own variables; another is typed."
-    },
-    {
-      "name": "endpoint-source.models",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/OfferedValues"
-        }
-      },
-      "summary": "The models the endpoint lists, read with the key, which Models are ticked from; a model ticked with its name keeps it."
-    },
-    {
-      "name": "endpoint-source.test",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/CheckResult"
-        }
-      },
-      "summary": "Whether the endpoint answers at its address and takes the key, in plain words."
-    },
-    {
       "name": "kernel.agentKinds.get",
       "paramStructure": "by-name",
       "params": [
@@ -9199,18 +5366,6 @@
       "summary": "Every kind of agent, the plugins' and the person's own, failed ones with why."
     },
     {
-      "name": "kernel.answerLengths.list",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/LengthOptions"
-        }
-      },
-      "summary": "The answer lengths a typed message may ask for, each with the note it gives the agent after the message, and the default of a session without its own choice."
-    },
-    {
       "name": "kernel.copies.status",
       "paramStructure": "by-name",
       "params": [],
@@ -9233,18 +5388,6 @@
         }
       },
       "summary": "The harnesses the enabled plugins give, with what each can do."
-    },
-    {
-      "name": "kernel.indicators.list",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/IndicatorList"
-        }
-      },
-      "summary": "The indicators to show above Settings: those of the plugins in the order they load, such as a place's disk and memory, then the kernel's spending, as far as Settings shows it. A source that fails or takes longer than five seconds is left out."
     },
     {
       "name": "kernel.info",
@@ -9342,7 +5485,7 @@
           "$ref": "#/components/schemas/PeerList"
         }
       },
-      "summary": "The sessions a message can be sent to: every one not ended, side chats left out."
+      "summary": "The sessions a message can be sent to: every one not ended."
     },
     {
       "name": "kernel.messages.read",
@@ -9773,28 +5916,7 @@
           "$ref": "#/components/schemas/Note"
         }
       },
-      "summary": "Let one more session hold a note: it is listed for that session too, and the session's agent is told, once."
-    },
-    {
-      "name": "kernel.notes.clearPoint",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "key",
-          "required": true,
-          "schema": {
-            "title": "Key",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/NotePointed"
-        }
-      },
-      "summary": "Take the frame of the last point away on the pages of the session the key names; refused with no page of the session open."
+      "summary": "Let one more session hold a note: it is listed for that session too."
     },
     {
       "name": "kernel.notes.create",
@@ -9869,15 +5991,6 @@
             "default": null,
             "title": "Id"
           }
-        },
-        {
-          "name": "person",
-          "required": false,
-          "schema": {
-            "default": false,
-            "title": "Person",
-            "type": "boolean"
-          }
         }
       ],
       "result": {
@@ -9886,7 +5999,7 @@
           "$ref": "#/components/schemas/Note"
         }
       },
-      "summary": "Create a note at version 1, held by the session the key names and by `session`. The agent of `session` is told it holds the note, unless its session created it."
+      "summary": "Create a note at version 1, held by the session the key names and by `session`."
     },
     {
       "name": "kernel.notes.delete",
@@ -9936,7 +6049,7 @@
           "$ref": "#/components/schemas/Note"
         }
       },
-      "summary": "Take a note from a session, whose agent is told, once; the other sessions that hold it keep it."
+      "summary": "Take a note from a session; the other sessions that hold it keep it."
     },
     {
       "name": "kernel.notes.get",
@@ -10006,121 +6119,6 @@
       "summary": "Every note, or those a session holds, without their content, the oldest first."
     },
     {
-      "name": "kernel.notes.open",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "key",
-          "required": true,
-          "schema": {
-            "title": "Key",
-            "type": "string"
-          }
-        },
-        {
-          "name": "note",
-          "required": true,
-          "schema": {
-            "minLength": 1,
-            "title": "Note",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/NoteOpened"
-        }
-      },
-      "summary": "Open a note the session the key names holds beside its chat on the pages that show that session, and only those the person has not moved elsewhere since."
-    },
-    {
-      "name": "kernel.notes.pdf",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        {
-          "name": "version",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Version"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/NotePdf"
-        }
-      },
-      "summary": "A note, or a kept earlier version of it, as a PDF made on the kernel's computer by a Chromium-family browser found there, with nothing sent elsewhere: A4, the light theme, the note style without change marks, under its title and the date of its version, named after its title. Refused with the reason when it cannot be made."
-    },
-    {
-      "name": "kernel.notes.point",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "key",
-          "required": true,
-          "schema": {
-            "title": "Key",
-            "type": "string"
-          }
-        },
-        {
-          "name": "part",
-          "required": true,
-          "schema": {
-            "maxLength": 300,
-            "minLength": 1,
-            "title": "Part",
-            "type": "string"
-          }
-        },
-        {
-          "name": "note",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Note"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/NotePointed"
-        }
-      },
-      "summary": "Point at a part of the note shown beside the chat on the pages of the session the key names: each scrolls it into view and frames it, a heading with its whole section, until the agent's answer has ended, the next point or clear, the person's own scroll or click in the note, or a new version of the note."
-    },
-    {
       "name": "kernel.notes.rename",
       "paramStructure": "by-name",
       "params": [
@@ -10151,45 +6149,6 @@
         }
       },
       "summary": "Give a note another title; its content and version stay."
-    },
-    {
-      "name": "kernel.notes.restore",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        {
-          "name": "version",
-          "required": true,
-          "schema": {
-            "minimum": 1,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        {
-          "name": "base",
-          "required": true,
-          "schema": {
-            "minimum": 1,
-            "title": "Base",
-            "type": "integer"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/Note"
-        }
-      },
-      "summary": "Make a kept earlier version's content the newest version of a note, written by the person; its title stays. It removes no version, though like every write it may push the oldest out of the last 20 kept."
     },
     {
       "name": "kernel.notes.versions",
@@ -10277,15 +6236,6 @@
             "default": null,
             "title": "Key"
           }
-        },
-        {
-          "name": "person",
-          "required": false,
-          "schema": {
-            "default": false,
-            "title": "Person",
-            "type": "boolean"
-          }
         }
       ],
       "result": {
@@ -10295,198 +6245,6 @@
         }
       },
       "summary": "Write a new version of a note, based on version `base`."
-    },
-    {
-      "name": "kernel.page.version",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/PageVersion"
-        }
-      },
-      "summary": "The version of the page's files on the server; a page that runs older files sees another and can offer to load the newer ones."
-    },
-    {
-      "name": "kernel.pages.answer",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "move",
-          "required": true,
-          "schema": {
-            "title": "Move",
-            "type": "string"
-          }
-        },
-        {
-          "name": "taken",
-          "required": true,
-          "schema": {
-            "title": "Taken",
-            "type": "boolean"
-          }
-        },
-        {
-          "name": "said",
-          "required": false,
-          "schema": {
-            "default": "",
-            "maxLength": 300,
-            "title": "Said",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "type": "null"
-        }
-      },
-      "summary": "Say whether this page took a move offered to it, and what it did or why not (WebSocket only); an answer to a move not offered to this page is ignored."
-    },
-    {
-      "name": "kernel.pages.command",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "key",
-          "required": true,
-          "schema": {
-            "title": "Key",
-            "type": "string"
-          }
-        },
-        {
-          "name": "op",
-          "required": true,
-          "schema": {
-            "enum": [
-              "session",
-              "view",
-              "note",
-              "settings",
-              "theme",
-              "text-size",
-              "voice",
-              "speed",
-              "terminal",
-              "rename"
-            ],
-            "title": "Op",
-            "type": "string"
-          }
-        },
-        {
-          "name": "value",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "maxLength": 300,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Value"
-          }
-        },
-        {
-          "name": "session",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "maxLength": 300,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Session"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/PageDone"
-        }
-      },
-      "summary": "Do what the agent of the session the key names was asked about the person's page: show a session, a view, a note or a Settings page, open a plain terminal beside the session, set the theme, the text size, the voice or its speed, or rename the session."
-    },
-    {
-      "name": "kernel.pages.commands",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "key",
-          "required": true,
-          "schema": {
-            "title": "Key",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/PageOperations"
-        }
-      },
-      "summary": "The operations of the page command, each with its usage and the values it takes now for the session the key names: the sessions, its notes, the Settings pages, the themes, sizes and speeds."
-    },
-    {
-      "name": "kernel.pages.show",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "session",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Session"
-          }
-        },
-        {
-          "name": "follows",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Follows"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "type": "null"
-        }
-      },
-      "summary": "Say which session this page shows and which session's agent moved it last, the one it follows until the person moves it by a click or a key (WebSocket only)."
     },
     {
       "name": "kernel.ping",
@@ -10548,10 +6306,10 @@
       "result": {
         "name": "result",
         "schema": {
-          "$ref": "#/components/schemas/PlaceOutcome"
+          "$ref": "#/components/schemas/PlacePhase"
         }
       },
-      "summary": "Create a place using a lifecycle provider, from the fields of its form: `name`, and the others as `options`. A refusal of the service behind it, such as a limit of machines, has its reason and the provider's figures in the error's data."
+      "summary": "Create a machine using a lifecycle provider."
     },
     {
       "name": "kernel.places.delete",
@@ -10578,10 +6336,10 @@
       "result": {
         "name": "result",
         "schema": {
-          "$ref": "#/components/schemas/PlaceOutcome"
+          "$ref": "#/components/schemas/PlacePhase"
         }
       },
-      "summary": "Request deletion of a machine, or forget a place without one that Qoqpit added, ending active sessions only if requested. The kernel's own computer and a place Qoqpit did not make are refused."
+      "summary": "Request deletion of a machine, ending active sessions only if requested."
     },
     {
       "name": "kernel.places.folders",
@@ -10621,18 +6379,6 @@
       "summary": "List child directories and starting locations on the place's repository host."
     },
     {
-      "name": "kernel.places.list",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/PlaceList"
-        }
-      },
-      "summary": "Every place, reachable or not and why, with the plugin that gives it and what it says of itself: its kind, a line about it, and whether Qoqpit may delete it. A disconnected remote place is listed from what is known without connecting, and one that does not answer within five seconds as unreachable."
-    },
-    {
       "name": "kernel.places.phase",
       "paramStructure": "by-name",
       "params": [
@@ -10663,67 +6409,7 @@
           "$ref": "#/components/schemas/Providers"
         }
       },
-      "summary": "The configured lifecycle providers, the accounts they act as, and the form each makes a new place from."
-    },
-    {
-      "name": "kernel.places.run",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "place",
-          "required": true,
-          "schema": {
-            "title": "Place",
-            "type": "string"
-          }
-        },
-        {
-          "name": "command",
-          "required": true,
-          "schema": {
-            "items": {
-              "type": "string"
-            },
-            "minItems": 1,
-            "title": "Command",
-            "type": "array"
-          }
-        },
-        {
-          "name": "folder",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Folder"
-          }
-        },
-        {
-          "name": "timeLimit",
-          "required": false,
-          "schema": {
-            "default": 10.0,
-            "exclusiveMinimum": 0,
-            "maximum": 30.0,
-            "title": "Timelimit",
-            "type": "number"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/CommandOutcome"
-        }
-      },
-      "summary": "Run a short command in a place to its end, or stop it after its time limit, at most 30 seconds. A machine that does not run is refused, never started for it, as is a place that cannot be reached, with the reason."
+      "summary": "The configured lifecycle providers and the accounts they act as."
     },
     {
       "name": "kernel.places.start",
@@ -10766,209 +6452,6 @@
         }
       },
       "summary": "Request that a machine stop, keeping its sessions for explicit resumption."
-    },
-    {
-      "name": "kernel.plainTerminals.busy",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/PlainTerminalBusy"
-        }
-      },
-      "summary": "Whether a program its shell started still runs in it, as before ending it: None when the place could not say."
-    },
-    {
-      "name": "kernel.plainTerminals.end",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "type": "null"
-        }
-      },
-      "summary": "End its shell and what runs in it, and remove the plain terminal."
-    },
-    {
-      "name": "kernel.plainTerminals.list",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/PlainTerminalList"
-        }
-      },
-      "summary": "Every plain terminal, the oldest first."
-    },
-    {
-      "name": "kernel.plainTerminals.open",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/PlainTerminalInfo"
-        }
-      },
-      "summary": "Make sure its shell runs before watching it: a shell that is gone, as after its place started again, or that has ended, is started again, empty, in its folder."
-    },
-    {
-      "name": "kernel.plainTerminals.rename",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        {
-          "name": "name",
-          "required": true,
-          "schema": {
-            "maxLength": 200,
-            "minLength": 1,
-            "pattern": "^[^\\n]*\\S[^\\n]*$",
-            "title": "Name",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/PlainTerminalInfo"
-        }
-      },
-      "summary": "Rename a plain terminal."
-    },
-    {
-      "name": "kernel.plainTerminals.start",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "place",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Place"
-          }
-        },
-        {
-          "name": "folder",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Folder"
-          }
-        },
-        {
-          "name": "name",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "minLength": 1,
-                "pattern": "^[^\\n]*\\S[^\\n]*$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Name"
-          }
-        },
-        {
-          "name": "beside",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Beside"
-          }
-        },
-        {
-          "name": "group",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Group"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/PlainTerminalInfo"
-        }
-      },
-      "summary": "Start a plain terminal: the place's login shell in the folder, with no agent."
     },
     {
       "name": "kernel.plugins.disable",
@@ -11076,18 +6559,6 @@
         }
       },
       "summary": "A model's list price per million tokens of each kind, and where it comes from: the person's prices in settings, else, with `source` and `harness`, that model source's prices, else the table shipped with the kernel."
-    },
-    {
-      "name": "kernel.problems.list",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/ProblemList"
-        }
-      },
-      "summary": "What needs the person's attention: plugins that failed to load, places that cannot be reached while their machine runs, a failed backup, the broken lines of the set-up checklist's harnesses and plugins, and the warnings plugins give, each with the Settings page that shows it."
     },
     {
       "name": "kernel.screens.list",
@@ -11215,7 +6686,7 @@
       "summary": "Keep a harness's defaults for a new session, all of them at once. The model and effort are checked when a session starts, as the models depend on the computer and account; there a default the model does not take is left to the harness."
     },
     {
-      "name": "kernel.sessionGroups.change",
+      "name": "kernel.sessions.answer",
       "paramStructure": "by-name",
       "params": [
         {
@@ -11227,77 +6698,31 @@
           }
         },
         {
-          "name": "name",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "minLength": 1,
-                "pattern": "^[^\\n]*\\S[^\\n]*$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Name"
-          }
-        },
-        {
-          "name": "open",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Open"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/SessionGroup"
-        }
-      },
-      "summary": "Rename a group, or fold or unfold it."
-    },
-    {
-      "name": "kernel.sessionGroups.create",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "name",
+          "name": "question",
           "required": true,
           "schema": {
-            "maxLength": 80,
-            "minLength": 1,
-            "pattern": "^[^\\n]*\\S[^\\n]*$",
-            "title": "Name",
+            "title": "Question",
             "type": "string"
           }
         },
         {
-          "name": "sessions",
+          "name": "choice",
           "required": false,
           "schema": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Sessions",
-            "type": "array"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Choice"
           }
         },
         {
-          "name": "before",
+          "name": "text",
           "required": false,
           "schema": {
             "anyOf": [
@@ -11309,229 +6734,17 @@
               }
             ],
             "default": null,
-            "title": "Before"
+            "title": "Text"
           }
         }
       ],
       "result": {
         "name": "result",
         "schema": {
-          "$ref": "#/components/schemas/SessionGroup"
+          "$ref": "#/components/schemas/Answered"
         }
       },
-      "summary": "Make a group, with the sessions or plain terminals named taken from where they were."
-    },
-    {
-      "name": "kernel.sessionGroups.dissolve",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "type": "null"
-        }
-      },
-      "summary": "Remove a group; its sessions stay, in its place."
-    },
-    {
-      "name": "kernel.sessionGroups.list",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/SessionGroups"
-        }
-      },
-      "summary": "Every session and plain terminal once, in the person's order: one in no group, or a group with its sessions."
-    },
-    {
-      "name": "kernel.sessionGroups.move",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        {
-          "name": "before",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Before"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "type": "null"
-        }
-      },
-      "summary": "Move a group before another group or a session in no group, or after the last."
-    },
-    {
-      "name": "kernel.sessionGroups.place",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "session",
-          "required": true,
-          "schema": {
-            "title": "Session",
-            "type": "string"
-          }
-        },
-        {
-          "name": "group",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Group"
-          }
-        },
-        {
-          "name": "before",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Before"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "type": "null"
-        }
-      },
-      "summary": "Move a session or plain terminal to another place in the list: into a group, out of it, or before another session or group."
-    },
-    {
-      "name": "kernel.sessions.attach",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        {
-          "name": "upload",
-          "required": true,
-          "schema": {
-            "pattern": "^[A-Za-z0-9_-]{8,64}$",
-            "title": "Upload",
-            "type": "string"
-          }
-        },
-        {
-          "name": "name",
-          "required": true,
-          "schema": {
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        {
-          "name": "mime",
-          "required": false,
-          "schema": {
-            "default": "",
-            "maxLength": 127,
-            "title": "Mime",
-            "type": "string"
-          }
-        },
-        {
-          "name": "size",
-          "required": true,
-          "schema": {
-            "minimum": 1,
-            "title": "Size",
-            "type": "integer"
-          }
-        },
-        {
-          "name": "offset",
-          "required": false,
-          "schema": {
-            "default": 0,
-            "minimum": 0,
-            "title": "Offset",
-            "type": "integer"
-          }
-        },
-        {
-          "name": "data",
-          "required": true,
-          "schema": {
-            "title": "Data",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/Attached"
-        }
-      },
-      "summary": "Attach a file to a session's next message, sent in parts of at most `part` bytes in order, each with the same `upload` key (WebSocket only, so the page alone sends files). Once whole, it is kept in a folder of the session on its place, outside the session's folder, until the session ends, and named in the answer; a picture is also kept beside the conversation. A file over the limit, or one that could not be stored, is refused with the reason."
-    },
-    {
-      "name": "kernel.sessions.attachLimits",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/AttachLimits"
-        }
-      },
-      "summary": "The largest file `kernel.sessions.attach` takes and the largest part of one."
+      "summary": "Answer the question a session's agent waits on, from the chat."
     },
     {
       "name": "kernel.sessions.change",
@@ -11644,90 +6857,6 @@
         }
       },
       "summary": "The latest events of a session's conversation, or those before an event."
-    },
-    {
-      "name": "kernel.sessions.chat.image",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        {
-          "name": "event",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Event"
-          }
-        },
-        {
-          "name": "index",
-          "required": false,
-          "schema": {
-            "default": 0,
-            "minimum": 0,
-            "title": "Index",
-            "type": "integer"
-          }
-        },
-        {
-          "name": "path",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Path"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/ChatPicture"
-        }
-      },
-      "summary": "A picture of a session's conversation: one an event holds (`images`), by the event and its place among them, or an image file a message or a tool's input names, by its path, read on the session's place by the rule `kernel.sessions.files.read` reads by. A file outside the session's folder, one the conversation does not name and one that is not an image are refused with the reason; one too large comes without its data."
-    },
-    {
-      "name": "kernel.sessions.commands",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/CommandList"
-        }
-      },
-      "summary": "The commands and skills the session's agent takes in its message box."
     },
     {
       "name": "kernel.sessions.create",
@@ -11953,22 +7082,6 @@
           }
         },
         {
-          "name": "group",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Group"
-          }
-        },
-        {
           "name": "operationKey",
           "required": false,
           "schema": {
@@ -11997,44 +7110,6 @@
       "summary": "Start a session: launch the harness's agent in the place and open it."
     },
     {
-      "name": "kernel.sessions.draft",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        {
-          "name": "device",
-          "required": true,
-          "schema": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
-            "title": "Device",
-            "type": "string"
-          }
-        },
-        {
-          "name": "draft",
-          "required": true,
-          "schema": {
-            "title": "Draft",
-            "type": "boolean"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "type": "null"
-        }
-      },
-      "summary": "Say whether a device's message box holds an unsent message for a session."
-    },
-    {
       "name": "kernel.sessions.end",
       "paramStructure": "by-name",
       "params": [
@@ -12053,250 +7128,7 @@
           "$ref": "#/components/schemas/SessionInfo"
         }
       },
-      "summary": "Stop a session's agent and keep its record, as ended; its side chat is closed."
-    },
-    {
-      "name": "kernel.sessions.files.list",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        {
-          "name": "folders",
-          "required": true,
-          "schema": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 64,
-            "minItems": 1,
-            "title": "Folders",
-            "type": "array"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/FolderListings"
-        }
-      },
-      "summary": "The entries of folders under the session's folder, each read on its place: its folders first, then its files, by name. The version control's folder is left out, what the repository ignores is marked, and a link that points outside the folder is listed as a link and not followed. Reading only. While the session's folder itself is not there, the refusal's data names it as `missing`."
-    },
-    {
-      "name": "kernel.sessions.files.read",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        {
-          "name": "path",
-          "required": true,
-          "schema": {
-            "title": "Path",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/FileContent"
-        }
-      },
-      "summary": "A file under the session's folder, with its size, kind and, for text, an image or a PDF within its limit, its content. A path or link that ends outside the folder, or in the version control's folder, is refused. Reading only."
-    },
-    {
-      "name": "kernel.sessions.files.write",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        {
-          "name": "path",
-          "required": true,
-          "schema": {
-            "title": "Path",
-            "type": "string"
-          }
-        },
-        {
-          "name": "text",
-          "required": true,
-          "schema": {
-            "maxLength": 1048576,
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        {
-          "name": "base",
-          "required": true,
-          "schema": {
-            "title": "Base",
-            "type": "integer"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/FileWritten"
-        }
-      },
-      "summary": "Write a text file under the session's folder, in place of all it holds, on its place, by the same rule as reading: a path or link that ends outside the folder, or in the version control's folder, is refused, as is a file that is not text, too large to show, or one the computer does not let be written, with the reason. A file whose `modified` is no longer `base` is not written: the refusal's data holds its newer `modified`."
-    },
-    {
-      "name": "kernel.sessions.fork",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        {
-          "name": "workspace",
-          "required": false,
-          "schema": {
-            "default": "folder",
-            "enum": [
-              "folder",
-              "worktree"
-            ],
-            "title": "Workspace",
-            "type": "string"
-          }
-        },
-        {
-          "name": "folder",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Folder"
-          }
-        },
-        {
-          "name": "branch",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Branch"
-          }
-        },
-        {
-          "name": "name",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "minLength": 1,
-                "pattern": "^[^\\n]*\\S[^\\n]*$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Name"
-          }
-        },
-        {
-          "name": "trustWorkspace",
-          "required": false,
-          "schema": {
-            "default": false,
-            "title": "Trustworkspace",
-            "type": "boolean"
-          }
-        },
-        {
-          "name": "operationKey",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "minLength": 1,
-                "pattern": "\\S",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Operationkey"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/SessionInfo"
-        }
-      },
-      "summary": "Start a new session that goes on from a copy of the session's conversation as it stands, with its harness, model source, model, effort, kind of agent and place, in its folder or in a new Git worktree, named after it with \"(copy)\" unless named."
-    },
-    {
-      "name": "kernel.sessions.forkOptions",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/ForkOptions"
-        }
-      },
-      "summary": "What the session's fork can go on in: its folder, shared with it, and whether a new Git worktree, with a free folder for it beside the repository and the branch it starts from. Refused where `kernel.sessions.fork` is."
+      "summary": "Stop a session's agent and keep its record, as ended."
     },
     {
       "name": "kernel.sessions.get",
@@ -12350,7 +7182,7 @@
           "$ref": "#/components/schemas/SessionList"
         }
       },
-      "summary": "Every session, the oldest first, ended ones too until they are removed; the person's order and groups are `kernel.sessionGroups.list`. Side chats are `kernel.sideChats.list`."
+      "summary": "Every session, the oldest first, ended ones too until they are removed."
     },
     {
       "name": "kernel.sessions.remove",
@@ -12371,7 +7203,7 @@
           "type": "null"
         }
       },
-      "summary": "Remove an ended session's record and its token use, and its side chats'."
+      "summary": "Remove an ended session's record and its token use."
     },
     {
       "name": "kernel.sessions.removeWaiting",
@@ -12469,23 +7301,12 @@
         },
         {
           "name": "text",
-          "required": false,
+          "required": true,
           "schema": {
-            "default": "",
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Text",
             "type": "string"
-          }
-        },
-        {
-          "name": "files",
-          "required": false,
-          "schema": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Files",
-            "type": "array"
           }
         },
         {
@@ -12504,28 +7325,6 @@
             ],
             "default": null,
             "title": "Instruction"
-          }
-        },
-        {
-          "name": "answerLength",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "enum": [
-                  "regular",
-                  "medium",
-                  "short",
-                  "veryShort"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Answerlength"
           }
         },
         {
@@ -12557,69 +7356,6 @@
       "summary": "Give a session's agent a message from the person."
     },
     {
-      "name": "kernel.sessions.setAnswerLength",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        {
-          "name": "length",
-          "required": true,
-          "schema": {
-            "anyOf": [
-              {
-                "enum": [
-                  "regular",
-                  "medium",
-                  "short",
-                  "veryShort"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Length"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/SessionInfo"
-        }
-      },
-      "summary": "Choose the length of answers a session's typed messages ask for, the same on every page and after a restart; null follows the default again. A client asks for it with each message (`kernel.sessions.send`'s `answerLength`)."
-    },
-    {
-      "name": "kernel.sessions.sleep",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/SessionInfo"
-        }
-      },
-      "summary": "Put a session to sleep once its agent's current work has ended."
-    },
-    {
       "name": "kernel.sessions.stop",
       "paramStructure": "by-name",
       "params": [
@@ -12639,86 +7375,6 @@
         }
       },
       "summary": "Stop the current turn of a session's agent; nothing when it is not working."
-    },
-    {
-      "name": "kernel.sessions.switch",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        {
-          "name": "harness",
-          "required": true,
-          "schema": {
-            "title": "Harness",
-            "type": "string"
-          }
-        },
-        {
-          "name": "stopWork",
-          "required": false,
-          "schema": {
-            "default": false,
-            "title": "Stopwork",
-            "type": "boolean"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/SessionInfo"
-        }
-      },
-      "summary": "Go on with a session in a new conversation of another harness: the same session, with its name, kind, folder, place, notes and place in the list."
-    },
-    {
-      "name": "kernel.sessions.switchChoices",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/SwitchChoices"
-        }
-      },
-      "summary": "The harnesses a session's agent can be switched to: its own first, then every other one, with the model it would start with or why it cannot start in the session's place now, such as not installed or not signed in there."
-    },
-    {
-      "name": "kernel.sessions.wake",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/SessionInfo"
-        }
-      },
-      "summary": "Withdraw a session's pending sleep, or wake a sleeping session."
     },
     {
       "name": "kernel.sessions.withdrawChange",
@@ -12782,7 +7438,7 @@
           "$ref": "#/components/schemas/WorkspaceOptions"
         }
       },
-      "summary": "Whether the folder in this place can be used to start a Git worktree, and the full path a session started with it works in."
+      "summary": "Whether the folder in this place can be used to start a Git worktree."
     },
     {
       "name": "kernel.settings.get",
@@ -12934,93 +7590,6 @@
         }
       },
       "summary": "Store a setting's value; a value that does not fit its type is refused."
-    },
-    {
-      "name": "kernel.setup.list",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/SetupList"
-        }
-      },
-      "summary": "One line per thing Qoqpit needs or can use: each harness, each place, the copy of the data outside this computer and what each plugin asks for, each ready, missing, broken or unknown, with why and what to do. Checking calls no model, wakes no machine, starts no sign-in and writes nothing."
-    },
-    {
-      "name": "kernel.sideChats.close",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/SideChat"
-        }
-      },
-      "summary": "End the side chat `id`'s agent; its conversation stays readable until its session is removed."
-    },
-    {
-      "name": "kernel.sideChats.list",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/SideChatList"
-        }
-      },
-      "summary": "Every side chat of every session, the oldest first, closed ones too until their session is removed. A side chat's conversation is `kernel.sessions.chat` of its id, and the person writes and stops it with `kernel.sessions.send` and `stop`. With the harnesses whose sessions offer one."
-    },
-    {
-      "name": "kernel.sideChats.open",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/SideChat"
-        }
-      },
-      "summary": "Open a side chat beside the session `id`, or give the one it has open."
-    },
-    {
-      "name": "kernel.sideChats.sendBack",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "id",
-          "required": true,
-          "schema": {
-            "title": "Id",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/SideChat"
-        }
-      },
-      "summary": "Have the side chat `id` write a complete summary of what was settled in it and, once written, give it to its session's agent as one message from the side chat."
     },
     {
       "name": "kernel.subscribe",
@@ -13444,337 +8013,6 @@
       "summary": "The same as kernel.usage.get for every session, the oldest first, in one call."
     },
     {
-      "name": "kernel.voiceEngines.list",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/VoiceEngineList"
-        }
-      },
-      "summary": "The voice engines the plugins add, by name, each with its voices and why it cannot be used yet, if it cannot."
-    },
-    {
-      "name": "kernel.voiceEngines.prepare",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "engine",
-          "required": true,
-          "schema": {
-            "title": "Engine",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/VoiceEngineInfo"
-        }
-      },
-      "summary": "Ask an engine to get ready, as when the person chooses it: an engine not installed yet starts installing in the background. Returns at once."
-    },
-    {
-      "name": "kernel.voiceEngines.speak",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "engine",
-          "required": true,
-          "schema": {
-            "title": "Engine",
-            "type": "string"
-          }
-        },
-        {
-          "name": "text",
-          "required": true,
-          "schema": {
-            "maxLength": 2000,
-            "minLength": 1,
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        {
-          "name": "language",
-          "required": true,
-          "schema": {
-            "enum": [
-              "pl",
-              "en"
-            ],
-            "title": "Language",
-            "type": "string"
-          }
-        },
-        {
-          "name": "voice",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Voice"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/Speech"
-        }
-      },
-      "summary": "One part read aloud by an engine, as a WAV recording in base64. Refused, with the reason, while the engine cannot read."
-    },
-    {
-      "name": "kernel.voiceEngines.transcribe",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "engine",
-          "required": true,
-          "schema": {
-            "title": "Engine",
-            "type": "string"
-          }
-        },
-        {
-          "name": "audio",
-          "required": true,
-          "schema": {
-            "maxLength": 4194304,
-            "title": "Audio",
-            "type": "string"
-          }
-        },
-        {
-          "name": "language",
-          "required": true,
-          "schema": {
-            "enum": [
-              "pl",
-              "en"
-            ],
-            "title": "Language",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/Transcript"
-        }
-      },
-      "summary": "What was said in the recording of one phrase, written down by an engine. Refused, with the reason, while the engine cannot listen."
-    },
-    {
-      "name": "kernel.wakes.get",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "key",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Key"
-          }
-        },
-        {
-          "name": "session",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Session"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/WakeShown"
-        }
-      },
-      "summary": "The wake of the session the key names, or of the session named by its id."
-    },
-    {
-      "name": "kernel.wakes.off",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "key",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Key"
-          }
-        },
-        {
-          "name": "session",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Session"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/WakeShown"
-        }
-      },
-      "summary": "Turn off the wake of the session the key names, as its agent, or of the session named by its id, as the person."
-    },
-    {
-      "name": "kernel.wakes.set",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "key",
-          "required": true,
-          "schema": {
-            "title": "Key",
-            "type": "string"
-          }
-        },
-        {
-          "name": "minutes",
-          "required": true,
-          "schema": {
-            "items": {
-              "maximum": 59,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "maxItems": 12,
-            "minItems": 1,
-            "title": "Minutes",
-            "type": "array"
-          }
-        },
-        {
-          "name": "text",
-          "required": true,
-          "schema": {
-            "maxLength": 8000,
-            "minLength": 1,
-            "pattern": "^[^\\x00]*[^\\x00\\s][^\\x00]*$",
-            "title": "Text",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/WakeShown"
-        }
-      },
-      "summary": "Wake the agent of the session the key names at these minutes of each hour."
-    },
-    {
-      "name": "ona-place.check",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/CheckResult"
-        }
-      },
-      "summary": "Whether Ona answers with the chosen configuration and context, and as whom."
-    },
-    {
-      "name": "ona-place.configs",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/OfferedValues"
-        }
-      },
-      "summary": "The Ona CLI configurations found for Qoqpit, which Ona configuration is chosen from; first the empty value, which leaves Ona places off."
-    },
-    {
-      "name": "ona-place.contexts",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/OfferedValues"
-        }
-      },
-      "summary": "The contexts of the chosen Ona configuration, which Ona context is chosen from; first the empty value, which stands for the configuration's active context."
-    },
-    {
-      "name": "ona-place.environments",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/OfferedValues"
-        }
-      },
-      "summary": "The account's environments by name, which the kernel's Ona environment is chosen from; first the empty value, which stands for the one found by itself."
-    },
-    {
-      "name": "place-state.places",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/PlaceFiguresList"
-        }
-      },
-      "summary": "The figures of every place at the last round: its disk and memory, when they were read, when the disk fills as far as that can be told, and why a place was not measured then, with the warnings near the limits of the settings and the details in words."
-    },
-    {
       "name": "rpc.discover",
       "paramStructure": "by-name",
       "params": [],
@@ -13786,30 +8024,6 @@
         }
       },
       "summary": "The OpenRPC description of every method and event topic."
-    },
-    {
-      "name": "tasks.harnesses",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/OfferedValues"
-        }
-      },
-      "summary": "The harnesses enabled now, which Agent for tasks without a kind is chosen from; first the empty value, which stands for the first enabled harness and names it."
-    },
-    {
-      "name": "tasks.kinds",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/OfferedValues"
-        }
-      },
-      "summary": "The kinds of agent a task may start as, which Default agent kind is chosen from."
     },
     {
       "name": "tasks.list",
@@ -13832,18 +8046,6 @@
         }
       },
       "summary": "The assigned issues, task states and defaults. Set refresh to read GitHub now."
-    },
-    {
-      "name": "tasks.places",
-      "paramStructure": "by-name",
-      "params": [],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/OfferedValues"
-        }
-      },
-      "summary": "The places a task may start in, which Default place is chosen from."
     },
     {
       "name": "tasks.remove",
@@ -14001,25 +8203,11 @@
         "summary": "A note was deleted."
       },
       {
-        "name": "kernel.pages.moves",
-        "payload": {
-          "$ref": "#/components/schemas/PageMove"
-        },
-        "summary": "A move an agent makes on the pages of its own session, sent only to the pages that belong to that session, on their own connection, and never replayed; each answers with kernel.pages.answer whether it took it."
-      },
-      {
         "name": "kernel.ping",
         "payload": {
           "$ref": "#/components/schemas/Ping"
         },
         "summary": "Published by kernel.ping; for testing clients."
-      },
-      {
-        "name": "kernel.places.changed",
-        "payload": {
-          "$ref": "#/components/schemas/PlaceID"
-        },
-        "summary": "A place was added or withdrawn, or found reachable or unreachable; kernel.places.list reads it again."
       },
       {
         "name": "kernel.places.phase.changed",
@@ -14029,32 +8217,11 @@
         "summary": "A machine appeared or changed phase."
       },
       {
-        "name": "kernel.plainTerminals.changed",
-        "payload": {
-          "$ref": "#/components/schemas/PlainTerminalInfo"
-        },
-        "summary": "A plain terminal was started or renamed."
-      },
-      {
-        "name": "kernel.plainTerminals.removed",
-        "payload": {
-          "$ref": "#/components/schemas/PlainTerminalRemoved"
-        },
-        "summary": "A plain terminal was ended."
-      },
-      {
         "name": "kernel.plugins.changed",
         "payload": {
           "$ref": "#/components/schemas/PluginInfo"
         },
         "summary": "A plugin was enabled, disabled or failed."
-      },
-      {
-        "name": "kernel.sessionGroups.changed",
-        "payload": {
-          "$ref": "#/components/schemas/SessionGroups"
-        },
-        "summary": "The person's order of the sessions or their groups changed: every session and plain terminal once, in no group or in its group."
       },
       {
         "name": "kernel.sessions.changed",
@@ -14090,13 +8257,6 @@
           "$ref": "#/components/schemas/SettingChanged"
         },
         "summary": "Published on every change of a setting, with its key and new value; a secret's value is never sent. A device setting's change reaches only the subscribers of that device."
-      },
-      {
-        "name": "kernel.sideChats.changed",
-        "payload": {
-          "$ref": "#/components/schemas/SideChat"
-        },
-        "summary": "A side chat was opened, its state changed, it sent a summary back or it was closed."
       },
       {
         "name": "kernel.terminals.changed",

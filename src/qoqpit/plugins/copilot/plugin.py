@@ -1,11 +1,13 @@
 """Copilot's terminal, session events and model catalog. See docs/harnesses.md."""
 
+import asyncio
 import os
 import re
 import runpy
+import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple, Protocol, cast
@@ -21,12 +23,7 @@ NATIVE = runpy.run_path(str(Path(__file__).with_name("native.py")))
 CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
 START: api.StartChoices = runpy.run_path(str(Path(__file__).with_name("start.py")))["START"]
 TRUST = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))["DIALOG"]
-APPROVALS = runpy.run_path(str(Path(__file__).with_name("approvals.py")))
-SKILLS = runpy.run_path(str(Path(__file__).with_name("commands.py")))["Skills"]
-SIDE = runpy.run_path(str(Path(__file__).with_name("side_work.py")))
 COMPACT_PASTE = re.compile(r"\[Paste #\d+ - (\d+) lines\]")
-COMMAND = re.compile(r"\s*(?:!|/[^/\s]*(?:\s|$))")
-"""A shell line or a slash command; a message starting with an attached file's path is neither."""
 ROW_MARGIN = 5
 """Copilot's input rows hold the terminal's width less five columns."""
 STOP, CANCEL = b"\x03", b"\x1b"
@@ -41,14 +38,27 @@ class Screen(NamedTuple):
     tool_permission: bool = False
 
 
+class ScreenReader(Protocol):
+    def __call__(
+        self, raw: bytes, *, joined: bool = False
+    ) -> tuple[str | None, bool, WaitingFor | None, bool]: ...
+
+
 SCREEN = runpy.run_path(str(Path(__file__).with_name("screen.py")))
-Read = tuple[str | None, bool, WaitingFor | None, bool]
-read_screen = cast("Callable[..., Read]", SCREEN["screen_of"])
+read_screen = cast("ScreenReader", SCREEN["screen_of"])
 typed_draft = cast("Callable[[str, bytes], str]", SCREEN["typed_draft"])
-box_rows = cast("Callable[[int], int]", SCREEN["box_rows"])
-shows_end = cast("Callable[[str, str, int, int], bool]", SCREEN["shows_end"])
-same_end = cast("Callable[[str, str], bool]", SCREEN["same_end"])
-reason_of = cast("Callable[..., str | None]", SCREEN["reason_of"])
+
+
+def same_end(draft: str, expected: str) -> bool:
+    """The draft's last row ends with as many spaces as the text it should show."""
+    last, line = draft.rpartition("\n")[2], expected.rpartition("\n")[2]
+    return len(last) - len(last.rstrip(" ")) == len(line) - len(line.rstrip(" "))
+
+
+QUESTIONS = runpy.run_path(str(Path(__file__).with_name("questions.py")))
+question_of: Callable[
+    [bytes, list[ConversationEvent], set[str], dict[str, tuple[str, str]]], api.Found | None
+] = QUESTIONS["question_of"]
 
 
 class EventLog(Protocol):
@@ -59,7 +69,6 @@ class EventLog(Protocol):
     abort: str
     working: bool
     permissions: dict[str, tuple[str, str]]
-    titles: dict[str, tuple[str, str]]
     cancelled: set[str]
     questions: set[str]
 
@@ -72,8 +81,9 @@ class EventLog(Protocol):
     ) -> api.ChangeOutcome: ...
 
 
-EVENTS = runpy.run_path(str(Path(__file__).with_name("events.py")))
-Log: Callable[[Callable[[ConversationEvent], None]], EventLog] = EVENTS["Log"]
+Log: Callable[[Callable[[ConversationEvent], None]], EventLog] = runpy.run_path(
+    str(Path(__file__).with_name("events.py"))
+)["Log"]
 
 
 @dataclass
@@ -83,29 +93,23 @@ class Copilot(api.NativeFileHistory):
         ".copilot",
         "session-state/{id}/events.jsonl",
         ("session-state/{id}/workspace.yaml", "session-state/{id}/checkpoints/*.md"),
-        ("session-state/{id}", "session-state/.{id}.copying"),
     )
     models: tuple[api.Model, ...] = ()
     poll: float = 0.5
     confirm: float = 5
-    pace: object = field(default_factory=APPROVALS["Pace"])
-    approving: Callable[[api.Running], bool] = lambda running: not running.side_chat
-    """Whether Qoqpit approves Copilot's requests in a session (`approvals.py`)."""
     id: str = "copilot"
     name: str = "GitHub Copilot"
-    mark = "mark.svg"
-    check_setup = runpy.run_path(str(Path(__file__).with_name("setup_check.py")))["check_setup"]
-    copy = runpy.run_path(str(Path(__file__).with_name("conversation_copy.py")))["copy"]
 
     @property
     def capabilities(self) -> api.Capabilities:
         native = cast("api.Capabilities", NATIVE["capabilities"](self.models))
-        endpoint = api.Endpoint(provider="github", key="COPILOT_GITHUB_TOKEN")
-        return replace(native, changes=CHOICES["CHANGES"], start=START, endpoint=endpoint)
+        return replace(native, changes=CHOICES["CHANGES"], start=START)
 
     async def launch(self, request: api.LaunchRequest, place: api.Place) -> api.Launch:
-        known = {None, *(model.id for model in self.models)}
-        if request.source is None and request.model not in known:
+        if request.source is None and request.model not in {
+            None,
+            *(model.id for model in self.models),
+        }:
             raise ValueError(f"GitHub Copilot offers no model {request.model!r}")
         conversation = str(uuid4()) if request.resume is None else request.resume
         valid = False
@@ -132,8 +136,13 @@ class Copilot(api.NativeFileHistory):
             files[f".github/agents/{agent}.agent.md"] = (profile + body + "\n").encode()
         folder = await place.prepare(request.session, files)
         fixed_id = "--session-id" if request.resume is None else "--resume"
-        options = [*source.options, f"{fixed_id}={conversation}"]
-        command = [*WRAPPER_COMMAND, f"{folder}/launch.py", conversation, *options]
+        command = [
+            *WRAPPER_COMMAND,
+            f"{folder}/launch.py",
+            conversation,
+            *source.options,
+            f"{fixed_id}={conversation}",
+        ]
         if request.instructions:
             command += ["--add-dir", folder, "--agent", agent]
         command += START.options(api.Start.of(request))
@@ -147,15 +156,13 @@ class Copilot(api.NativeFileHistory):
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(session.follow)
             tasks.start_soon(session.watch)
-            tasks.start_soon(session.skills.keep)
-            tasks.start_soon(session.approvals.run, lambda: session.ended)
             try:
                 yield session
             finally:
                 tasks.cancel_scope.cancel()
 
 
-class Session:
+class Session(api.ScreenQuestions):
     def __init__(self, running: api.Running, place: api.Place, harness: Copilot) -> None:
         terminal, launch = running.terminal, running.launch
         prefix = tuple(launch.command[: len(WRAPPER_COMMAND)])
@@ -165,24 +172,21 @@ class Session:
         self.conversation_id = launch.conversation
         self.metadata = str(PurePosixPath(launch.command[2]).with_name("transcript"))
         self.path: str | None = None
-        self.history, self.reader = api.HarnessHistory(), api.JsonlReader(place)
+        self.history = api.HarnessHistory(self.question)
         self.history.publish("idle", datetime.now(UTC))
+        self.reader = api.JsonlReader(place)
         self.log = Log(self.add)
-        self.context, self.screen = self.log.context, Screen()
-        self.side_take, self.side_work = SIDE["reading"]()
-        self.skills = SKILLS(place, launch.folder, lambda: self.path)
-        self.commands = self.skills.commands
+        self.context = self.log.context
+        self.screen = Screen()
         self.screen_ready = self.composed = False
         self.trust = api.WorkspaceTrust(running, place, TRUST) if running.trust_workspace else None
         self.trust_reason: str | None = None
         self.pid: int | None = None
-        self.typing, self.following = anyio.Lock(), anyio.CancelScope()
-        approvals = APPROVALS["Approvals"](place, terminal, launch.conversation, self.log)
-        approvals.history, approvals.pace = self.history, harness.pace
-        approvals.typing, approvals.allowed = self.typing, lambda: harness.approving(running)
-        self.approvals = approvals
-        self.ended = self.draft_visible = False
+        self.typing = anyio.Lock()
+        self.following = anyio.CancelScope()
+        self.ended = False
         self.draft: api.WaitingInput | None = None
+        self.draft_visible = False
         self.sent: api.WaitingInput | None = None
         self.input = api.InputConfirmation()
         self.attempted: set[str] = set()
@@ -194,8 +198,6 @@ class Session:
             waiting = "permission"
         elif self.log.questions:
             waiting = "question"
-        titles = {} if self.approvals.allowed() else self.log.titles
-        reason = reason or reason_of(waiting, self.place.name, self.log.permissions, titles)
         if self.ended:
             self.history.publish("ended", at)
         elif waiting:
@@ -207,6 +209,10 @@ class Session:
         else:
             self.history.publish("idle", at)
 
+    def question(self, screen: bytes) -> api.Found | None:
+        events, log = self.history.snapshot(), self.log
+        return question_of(screen, events, log.questions, log.permissions)
+
     async def locate(self) -> str | None:
         if self.path is None:
             with suppress(FileNotFoundError):
@@ -217,7 +223,6 @@ class Session:
 
     def take(self, path: str, _index: int, line: api.FileLine) -> None:
         self.input.read(path, line.data, offset=line.offset)
-        self.side_take(line.data)
         if (at := self.log.take(line.data)) is not None:
             self.publish(at)
 
@@ -278,8 +283,7 @@ class Session:
             not self.screen_ready
             or self.screen.waiting is not None
             or self.draft is not None
-            or self.sent is not None
-            or bool(self.log.permissions or self.log.questions)
+            or bool(self.log.permissions or self.log.questions or self.history.asked.shown)
         )
 
     async def input_history(self) -> list[ConversationEvent] | None:
@@ -294,7 +298,9 @@ class Session:
             if self.screen.draft is not None:
                 self.screen = self.screen._replace(draft=typed_draft(self.screen.draft, plain))
         else:
-            self.screen = Screen(*read_screen(await terminal.read()))
+            raw = await terminal.read()
+            self.screen = Screen(*read_screen(raw))
+            self.history.look(raw)
         if self.log.seen and self.screen.draft is not None and not self.screen.working:
             self.screen_ready = True
         self.composed = self.composed or self.screen.draft is not None
@@ -303,10 +309,6 @@ class Session:
         elif self.draft is not None and self.draft_visible and self.screen.draft == "":
             self.release_draft()
         self.publish(datetime.now(UTC))
-        if self.screen.waiting == "login" and self.sent is not None:
-            with suppress(OSError):
-                await self.sent.not_taken()
-            self.sent = None
         return self.screen
 
     def release_draft(self) -> None:
@@ -327,27 +329,21 @@ class Session:
         if summary := COMPACT_PASTE.fullmatch(screen.draft):
             return expected if expected.count("\n") + 1 == int(summary[1]) else screen.draft
         # Rows before the last may keep spaces Copilot wrote over a longer, earlier draft.
-        room = (await self._room())[0] if screen.draft.endswith("\n") else None
+        room = await self._room() if screen.draft.endswith("\n") else None
         shown = api.wrapped_rows_match(screen.draft, expected, padded=True, room=room)
-        if not shown:
-            # A box at its full height shows only the end of a taller draft.
-            room, rows = await self._room()
-            shown = room is not None and shows_end(screen.draft, expected, room, rows)
         return expected if shown and same_end(screen.draft, expected) else screen.draft
 
-    async def _room(self) -> tuple[int | None, int]:
-        """The columns each row of the input box holds and the rows it shows at most."""
+    async def _room(self) -> int | None:
         terminals = await self.place.terminals()
-        info = next((info for info in terminals if info.name == self.terminal), None)
-        if info is None or not info.width:
-            return None, 0
-        return info.width - ROW_MARGIN, box_rows(info.height)
+        width = next((info.width for info in terminals if info.name == self.terminal), 0)
+        return width - ROW_MARGIN if width else None
 
     async def _prepare_keys(self, message: api.WaitingInput) -> bool:
         boundary = None
         if message.changed is not None:
-            path, confirm = await self.locate(), self.harness.confirm
-            boundary = await api.file_boundary(self.place, path, confirm)
+            boundary = await api.file_boundary(
+                self.place, await self.locate(), self.harness.confirm
+            )
             if boundary is None:
                 return False
         if not await message.begin_paste(boundary):
@@ -399,7 +395,7 @@ class Session:
 
     def check_chat_input(self, text: str) -> str:
         text = api.typed_text(text)
-        if not text.strip() or COMMAND.match(text) or text.strip() == "$":
+        if not text.strip() or text.lstrip().startswith(("/", "!")) or text.strip() == "$":
             raise api.HarnessError("Use the Copilot terminal for commands.")
         return text
 
@@ -482,19 +478,18 @@ class Session:
                 raise api.HarnessError("GitHub Copilot's terminal end could not be confirmed")
 
 
-STOP_REFUSED = "GitHub Copilot did not confirm the interruption. Check its terminal."
-
-
-def stop_refused(reason: str = STOP_REFUSED) -> api.RpcError:
+def stop_refused(
+    reason: str = "GitHub Copilot did not confirm the interruption. Check its terminal.",
+) -> api.RpcError:
     return api.RpcError(-32004, "Refused", {"reason": reason})
 
 
 def setup(plugin: api.Plugin) -> None:
-    harness = Copilot(approving=APPROVALS["approving"](plugin))
+    harness = Copilot()
     environment = {name: value for name, value in os.environ.items() if name != "GH_TOKEN"}
 
-    async def read_catalog() -> None:
-        harness.models = await NATIVE["read_models"](environment)
+    def read_catalog() -> None:
+        harness.models = asyncio.run(NATIVE["read_models"](environment))
 
-    plugin.run(read_catalog)
+    threading.Thread(target=read_catalog, name="copilot-models", daemon=True).start()
     plugin.contribute(api.HARNESSES, harness)

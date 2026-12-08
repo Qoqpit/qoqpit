@@ -1,10 +1,11 @@
-"""Claude Code in a terminal: hooks record state and name the transcript. See docs/harnesses.md."""
+"""Claude Code in a terminal. Launch hooks record state and name the transcript.
+See docs/harnesses.md for its input and question handling."""
 
 import json
 import runpy
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
@@ -22,51 +23,57 @@ SETTINGS, STATE = FILES["SETTINGS"], FILES["STATE"]
 HOOK_SOURCES: dict[str, bytes] = FILES["HOOK_SOURCES"]
 settings: Callable[[str, str | None], bytes] = FILES["settings"]
 read: Callable[[Place, str], Awaitable[bytes]] = FILES["read"]
-reference_of: Callable[[Place, str | None], Awaitable[str | None]] = FILES["reference_of"]
 State = tuple[Activity, WaitingFor | None]
-Events = AsyncIterator[ConversationEvent]
 KNOWN = (("idle", None), ("working", None), ("waiting", "question"), ("waiting", "permission"))
 USAGE = runpy.run_path(str(Path(__file__).with_name("accounting.py")))
 main_reply: Callable[[dict[str, Usage], dict[str, Any], datetime], None] = USAGE["main_reply"]
-collect: Callable[..., Callable[[set[str]], Awaitable[list[Usage]]]] = USAGE["collector"]
+collect: Callable[[Place, dict[str, Usage]], Callable[[set[str]], Awaitable[list[Usage]]]] = USAGE[
+    "collector"
+]
 STOP, EXIT = b"\x1b", "/exit"
-ASKS_IN_TERMINAL = "Claude Code asks a question in its terminal; end the terminal"
 LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 MODELS = runpy.run_path(str(Path(__file__).with_name("models.py")))["MODELS"]
 START: api.StartChoices = runpy.run_path(str(Path(__file__).with_name("start.py")))["START"]
 ONE_SHOT = runpy.run_path(str(Path(__file__).with_name("one_shot.py")))["ONE_SHOT"]
 CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
 CONTEXT = runpy.run_path(str(Path(__file__).with_name("context.py")))
-COMMANDS = runpy.run_path(str(Path(__file__).with_name("commands.py")))
-SIDE = runpy.run_path(str(Path(__file__).with_name("side_work.py")))
 TEXT = runpy.run_path(str(Path(__file__).with_name("text.py")))
 person_text: Callable[[str], str] = TEXT["person_text"]
 question_on: Callable[[bytes], WaitingFor | None] = TEXT["question_on"]
 box_text: Callable[[bytes], str | None] = TEXT["box_text"]
 WORKSPACE = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))["DIALOG"]
-BYPASS = runpy.run_path(str(Path(__file__).with_name("bypass.py")))["bypass_for"]
 composer: Callable[[api.Attachment, str | None], Awaitable[str | None]] = TEXT["composer"]
-box_drawn: Callable[[Place, str, datetime, "Timing"], Awaitable[None]] = TEXT["box_drawn"]
 MOVES: tuple[str, ...] = TEXT["MOVES"]
 followed: Callable[[bytes], bytes] = TEXT["followed"]
 parse: Callable[[bytes], dict[str, Any]] = TEXT["parse"]
 moment: Callable[[object], datetime] = TEXT["moment"]
 blocks: Callable[[object], list[dict[str, Any]]] = TEXT["blocks"]
-Parts = tuple[list[dict[str, Any]], list[str], bool]
-user_content: Callable[[object], Parts] = TEXT["user_content"]
+user_content: Callable[[object], tuple[list[dict[str, Any]], list[str], bool]] = TEXT[
+    "user_content"
+]
 user_notice: Callable[[dict[str, Any]], str | None] = TEXT["user_notice"]
 queued_prompt: Callable[[object], tuple[list[str], str | None]] = TEXT["queued_prompt"]
 prompt_text: Callable[[list[str]], str] = TEXT["prompt_text"]
-user_events: Callable[..., Iterator[ConversationEvent]] = TEXT["user_events"]
-command_rejection: Callable[..., ConversationEvent | None] = TEXT["command_rejection"]
-with_arguments: Callable[..., ConversationEvent | None] = TEXT["with_arguments"]
-signed_out: Callable[..., bool] = TEXT["signed_out"]
-SIGNED_OUT: str = TEXT["SIGNED_OUT"]
-CAPABILITIES_OF: Callable[..., api.Capabilities] = runpy.run_path(
-    str(Path(__file__).with_name("capabilities.py"))
-)["capabilities"]
-CAPABILITIES = CAPABILITIES_OF(LOGIN, MODELS, CHOICES["CHANGES"], ONE_SHOT, START)
-ARGUMENT_WAIT = 0.3  # Claude Code can append the argument warning in a separate write.
+enqueued: Callable[..., ConversationEvent | None] = TEXT["enqueued"]
+QUESTIONS = runpy.run_path(str(Path(__file__).with_name("questions.py")))
+question_reader: Callable[[Any], Callable[[bytes], api.Found | None]] = QUESTIONS["reader"]
+tool_results: Callable[[str, list[dict[str, Any]], datetime], Iterator[ConversationEvent]] = TEXT[
+    "tool_results"
+]
+command_rejection: Callable[
+    [dict[str, Any], str | None, api.InputPosition | None], ConversationEvent | None
+] = TEXT["command_rejection"]
+with_arguments: Callable[
+    [ConversationEvent, dict[str, Any], str | None], ConversationEvent | None
+] = TEXT["with_arguments"]
+IN_A_TERMINAL = api.Capabilities(
+    terminal=True, resume=True, reports_state=True, login=LOGIN, workspace_trust_on_start=True
+)
+CAPABILITIES = replace(
+    IN_A_TERMINAL, model_reader=MODELS, changes=CHOICES["CHANGES"], one_shot=ONE_SHOT, start=START
+)
+# Claude Code can append the argument warning in a separate write.
+ARGUMENT_WAIT = 0.3
 REFERENCE = "Your reference material is in {}; read files there when you need them."
 
 
@@ -89,19 +96,17 @@ class ClaudeCode(api.NativeFileHistory):
     timing: Timing = field(default_factory=Timing)
     id: str = "claude-code"
     name: str = "Claude Code"
-    mark = "mark.svg"
     capabilities: api.Capabilities = CAPABILITIES
     folders: dict[tuple[str, str], str] = field(default_factory=dict)
-    check_setup = runpy.run_path(str(Path(__file__).with_name("setup_check.py")))["check_setup"]
-    copy = runpy.run_path(str(Path(__file__).with_name("conversation_copy.py")))["copy"]
-    copies_in_original_folder: bool = True
 
     async def launch(self, request: api.LaunchRequest, place: Place) -> api.Launch:
         try:
             conversation = str(UUID(request.resume or str(uuid5(NAMESPACE, request.session))))
         except ValueError:
             raise ValueError(f"Claude Code cannot resume {request.resume!r}") from None
-        reference = await reference_of(place, request.kind_folder)
+        reference = None if request.kind_folder is None else f"{request.kind_folder}/reference"
+        if reference is not None and (await place.run(["test", "-d", reference], 10)).exit_code:
+            reference = None
         earlier = self.folders.get((place.id, request.session))
         kept = b"" if earlier is None else followed(await read(place, f"{earlier}/{STATE}"))
         folder = await place.prepare(request.session, {STATE: kept})
@@ -132,7 +137,7 @@ class ClaudeCode(api.NativeFileHistory):
                 tasks.cancel_scope.cancel()
 
 
-class ClaudeSession:
+class ClaudeSession(api.ScreenQuestions):
     background_usage_interval = 2.0
 
     def __init__(self, place: Place, running: api.Running, timing: Timing) -> None:
@@ -142,32 +147,31 @@ class ClaudeSession:
         self.place, self.terminal, self.timing = place, running.terminal, timing
         self.terminal_input = running.terminal_input
         launched = PurePosixPath(command[command.index("--settings") + 1]).parent
-        self.state_file, self.conversation_id = f"{launched}/{STATE}", running.launch.conversation
+        self.state_file = f"{launched}/{STATE}"
+        self.conversation_id = running.launch.conversation
         self.transcript: str | None = None
         self.replies: dict[str, Usage] = {}
         self.transcripts, self.collect_usage = set[str](), collect(place, self.replies)
-        self.history, self.reader = api.HarnessHistory(), api.JsonlReader(place)
+        self.history = api.HarnessHistory(question_reader(self))
+        self.reader = api.JsonlReader(place)
         self.base: State = ("idle", None)
         self.screen: WaitingFor | None = None
         self.screen_reason: str | None = None
-        self.bypass, trusting = BYPASS(running), running.trust_workspace
-        self.starting = trusting or self.bypass.asks
-        self.trust = api.WorkspaceTrust(running, place, WORKSPACE) if trusting else None
+        self.starting = running.trust_workspace
+        self.trust = api.WorkspaceTrust(running, place, WORKSPACE) if self.starting else None
         self.started: datetime | None = None
         self.asking = self.prompted = self.ended = self.finished = False
-        self.signed_out = False  # Its transcript says it is not signed in (`signed_out`).
         self.reported = datetime.min.replace(tzinfo=UTC)
         """When the hooks last reported a state."""
         self.input = api.InputConfirmation()
         self.rejection: ConversationEvent | None = None
-        self.rejection_since = self.check_menu_until = 0.0
+        self.rejection_since = 0.0
+        self.check_menu_until = 0.0
         self.sending, self.typing = anyio.Lock(), anyio.Lock()
-        self.following, self.driving = anyio.CancelScope(), CHOICES["Driving"]()
+        self.following = anyio.CancelScope()
         self.change = lambda change: CHOICES["change"](self, change)
         self.measure = CONTEXT["Measure"](place, running.terminal, str(launched))
         self.context = lambda: self.measure.context(self.replies)
-        self.read_skills, self.commands = COMMANDS["listing"]()
-        self.side_take, self.side_hook, self.side_work = SIDE["reading"]()
 
     async def begin(self, tasks: TaskGroup) -> None:
         self.tasks = tasks
@@ -183,15 +187,16 @@ class ClaudeSession:
 
     def _publish(self, at: datetime) -> None:
         activity, waiting = ("ended", None) if self.ended else self.base
-        if (self.screen or self.signed_out) and not self.ended:
-            activity, waiting = "waiting", self.screen or "login"
+        if self.screen is not None and not self.ended:
+            activity, waiting = "waiting", self.screen
         if self.starting and activity == "idle":
             activity = "starting"
-        why = SIGNED_OUT.format(place=self.place.name) if waiting == "login" else self.screen_reason
-        self.history.publish(activity, at, waiting, reason=why if waiting else None)
+        self.history.publish(activity, at, waiting, reason=self.screen_reason if waiting else None)
 
     def _set(self, state: State, at: datetime, *, asking: bool) -> None:
         self.base, self.asking = state, asking
+        if not asking:
+            self.history.asked.see(None)
         self._publish(at)
 
     def _later(self, activity: Activity, at: datetime) -> None:
@@ -202,13 +207,13 @@ class ClaudeSession:
     def _take_hook(self, _path: str, _index: int, record: api.FileLine) -> None:
         line = parse(record.data)
         at, event, path = moment(line.get("at")), line.get("event"), line.get("transcript")
-        self.side_hook(line, at)
         if isinstance(path, str) and (event in MOVES or self.transcript is None):
             self._move(path, line.get("conversation"))
         self.reported = max(self.reported, at) if event in MOVES else self.reported
         self.started = at if event == "SessionStart" else self.started
         self.prompted = self.prompted or event == "UserPromptSubmit"
-        self.starting = self.starting and not self.prompted
+        if self.prompted:
+            self.starting = False
         state = tuple(line.get("state") or ())
         if state == ("ended", None):
             self._end(at)
@@ -238,9 +243,7 @@ class ClaudeSession:
     def _take(self, path: str, _index: int, line: api.FileLine) -> None:
         self.input.read(path, line.data, offset=line.offset)
         entry = parse(line.data)
-        self.measure.take(entry, at := moment(entry.get("timestamp")))
-        self.side_take(entry, at)
-        self.read_skills(entry)
+        self.measure.take(entry, moment(entry.get("timestamp")))
         if self._flush_rejection(entry):
             return
         if outcome := command_rejection(entry, self.conversation_id, self.input.record):
@@ -259,12 +262,9 @@ class ClaudeSession:
         return joined is not None
 
     def _entry(self, entry: dict[str, Any]) -> None:
-        if (out := signed_out(entry, before=self.signed_out)) != self.signed_out:
-            self.signed_out = out
-            self._publish(moment(entry.get("timestamp")))
         message, uuid = entry.get("message"), entry.get("uuid")
-        if entry.get("type") == "queue-operation" and entry.get("operation") == "enqueue":
-            self._enqueue(entry)
+        if (event := enqueued(entry, self.input.record, NAMESPACE)) is not None:
+            self._add(event)
         if entry.get("isSidechain") or not isinstance(uuid, str):
             return
         at, attachment = moment(entry.get("timestamp")), entry.get("attachment")
@@ -275,7 +275,7 @@ class ClaudeSession:
             case "user" if isinstance(message, dict):
                 if notice := user_notice(entry):
                     self._add(ConversationEvent(uuid, "notice", at, notice))
-                elif not (entry.get("isMeta") or entry.get("isCompactSummary")):
+                elif not entry.get("isMeta"):
                     self._user(uuid, message.get("content"), at)
             case "attachment":
                 words, notice = queued_prompt(attachment)
@@ -283,16 +283,6 @@ class ClaudeSession:
                     self._add(ConversationEvent(uuid, "notice", at, notice))
                 else:
                     self._person(uuid, words, at)
-
-    def _enqueue(self, entry: dict[str, Any]) -> None:
-        content, position = entry.get("content"), self.input.record
-        if not isinstance(content, str) or position is None or entry.get("isSidechain"):
-            return
-        text = prompt_text([content])
-        if text:
-            id = str(uuid5(NAMESPACE, f"enqueue:{position.path}:{position.offset}"))
-            at = moment(entry.get("timestamp"))
-            self._add(ConversationEvent(id, "input-accepted", at, text, position=position))
 
     def _add(self, event: ConversationEvent) -> None:
         if self.history.add(event) and event.kind in ("person", "input-accepted", "command-result"):
@@ -316,9 +306,10 @@ class ClaudeSession:
         if interrupted:
             self._later("idle", at)
             return
-        for event in user_events(uuid, parts, words, at, self.input.record):
+        for event in tool_results(uuid, parts, at):
             self._add(event)
             self._later("working", at)
+        self._person(uuid, words, at)
 
     def _person(self, uuid: str, words: list[str], at: datetime) -> None:
         if text := prompt_text(words):
@@ -347,8 +338,10 @@ class ClaudeSession:
         return None
 
     def _rejection_ready(self) -> bool:
-        waited = anyio.current_time() - self.rejection_since >= ARGUMENT_WAIT
-        return self.rejection is not None and waited
+        return (
+            self.rejection is not None
+            and anyio.current_time() - self.rejection_since >= ARGUMENT_WAIT
+        )
 
     async def _check(self) -> None:
         while not self.ended:
@@ -360,22 +353,23 @@ class ClaudeSession:
                     return
                 if self._rejection_ready():
                     await self.input_history()
-                if not self.prompted or self.screen or anyio.current_time() < self.check_menu_until:
+                menu = anyio.current_time() < self.check_menu_until
+                if not self.prompted or self.screen or self.asking or menu:
                     await self._look(info.pid)
                 await self._quiet(info.pid)
             await anyio.sleep(self.timing.check)
 
     async def _look(self, pid: int | None = None) -> None:
-        screen, mark = b"", self.driving.mark()
+        screen = b""
         reason = None
         with anyio.move_on_after(self.timing.read_timeout):
             async with self.place.attach(self.terminal) as attachment:
                 screen = await attachment.read()
-            await self.bypass.answer(self.place, self.terminal, screen)
         if self.trust is not None and self.started is None and pid is not None:
             reason = await self.trust.look(self.terminal, pid, lambda: self.started is None)
-        if (not screen and reason is None) or not self.driving.free(mark):
+        if not screen and reason is None:
             return
+        self.history.look(screen)
         question: WaitingFor | None = "permission" if reason is not None else question_on(screen)
         ready = self.starting and self.started is not None and box_text(screen) is not None
         if ready or (question, reason) != (self.screen, self.screen_reason):
@@ -396,11 +390,12 @@ class ClaudeSession:
 
     async def _typable(self) -> bool:
         """Whether a key typed now goes into the message box rather than answering a
-        question: Claude Code has started, draws its box and asks nothing."""
+        question: Claude Code has started and asks nothing."""
         if self.ended or self.started is None or self.asking:
             return False
         if not self.prompted:
-            await box_drawn(self.place, self.terminal, self.started, self.timing)
+            settled = self.started + timedelta(seconds=self.timing.settle)
+            await anyio.sleep(max(0, (settled - datetime.now(UTC)).total_seconds()))
             await self._look()
         return self.screen is None and not self.starting
 
@@ -442,7 +437,9 @@ class ClaudeSession:
     def events(self, after: str | None = None) -> AsyncIterator[ConversationEvent]:
         return self._conversation(self.history.events(after, lambda: self.finished))
 
-    async def _conversation(self, events: Events) -> Events:
+    async def _conversation(
+        self, events: AsyncIterator[ConversationEvent]
+    ) -> AsyncIterator[ConversationEvent]:
         async for event in events:
             if event.kind not in ("input-accepted", "command-result"):
                 yield event
@@ -466,7 +463,7 @@ class ClaudeSession:
                 raise api.SessionEndedError("Claude Code has ended")
             if not await self.input.confirmed(self.place, self.timing.read_timeout):
                 return None
-            if self.signed_out or not await self._typable():
+            if not await self._typable():
                 return None
             working = self.history.state.activity == "working"
             if await self._type_message(message, working=working):
@@ -486,7 +483,9 @@ class ClaudeSession:
             if not await self.input.confirmed(self.place, self.timing.read_timeout):
                 raise api.HarnessError("Confirm the pending input in the Claude Code terminal.")
             if not await self._typable():
-                raise api.HarnessError(ASKS_IN_TERMINAL)
+                raise api.HarnessError(
+                    "Claude Code asks a question in its terminal; end the terminal"
+                )
             if not await self._type_message(api.WaitingInput(EXIT), working=False):
                 raise api.HarnessError("Claude Code's terminal input could not be prepared.")
         await self.history.until(lambda: self.ended, self.timing.end)

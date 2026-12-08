@@ -23,6 +23,7 @@ from qoqpit.kernel.model_sources import OWN_LOGIN
 from qoqpit.kernel.operation_keys import OperationKey, StartOperation, fingerprint
 from qoqpit.kernel.places import Place, PlaceError
 from qoqpit.kernel.prices import REGION, VERSION
+from qoqpit.kernel.questions import AgentQuestion, Question
 from qoqpit.kernel.record_files import Record, Remainder, load_records, save_records
 from qoqpit.kernel.wake_records import Wake, WakeInfo, shown
 from qoqpit.kernel.worktrees import Worktree
@@ -341,6 +342,8 @@ class SessionInfo(ApiModel):
     resume_refused: str | None = Field(default=None, exclude_if=lambda value: value is None)
     """Why an interrupted session cannot be resumed now: another session runs or may run
     its conversation, or its harness, place, machine, folder, model source or login is gone."""
+    question: AgentQuestion | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The question it waits on, where its harness recognised it completely."""
     worktree: Worktree | None = Field(default=None, exclude_if=lambda value: value is None)
     run_in_proot: bool = False
     named_by: NamedBy = "person"
@@ -407,6 +410,13 @@ def session_info(  # noqa: PLR0913 - the record and what the open agent says of 
         fields["start_pending"] = not record.start_operation.finished
     fields["work"] = work if state in ("idle", "working", "waiting") else None
     return SessionInfo(**fields, state=state, since=since, waiting_for=waiting_for, reason=reason)
+
+
+def asking(info: SessionInfo, question: Question | None) -> SessionInfo:
+    """The session with the question its agent waits on."""
+    if question is None:
+        return info
+    return info.model_copy(update={"question": AgentQuestion.of(question)})
 
 
 class SessionRemoved(ApiModel):
