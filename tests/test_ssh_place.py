@@ -29,7 +29,6 @@ from qoqpit.kernel.places import (
 from qoqpit.kernel.ssh_place import SshPlace
 from qoqpit.kernel.ssh_transport import Transport
 from qoqpit.testing.places import POLISH, read_until
-from tests.claude_stand_in import RULE as CLAUDE_RULE
 from tests.ssh_place import (
     Computer,
     GatedEnter,
@@ -46,7 +45,9 @@ from tests.ssh_place import (
 pytestmark = pytest.mark.anyio
 STAND_IN = Path(__file__).with_name("claude_stand_in.py")
 WAIT = 8
-DRAFT_END = (CLAUDE_RULE, "  Fixture status")
+DRAFT_END = ("\u2500" * TerminalSpec.width, "  Fixture status")
+"""The end of the stand-in's input box with a draft, whose borders span the terminal
+(claude_stand_in_composer.py), as wide as a session's terminal starts."""
 
 
 @pytest.fixture
