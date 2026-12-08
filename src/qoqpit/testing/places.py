@@ -26,6 +26,7 @@ import pytest
 from qoqpit.kernel.agent_kinds import ID
 from qoqpit.kernel.file_lines import FileLine, LineBuffer, line_bytes
 from qoqpit.kernel.input_confirmation import FILE_BOUNDARY
+from qoqpit.kernel.shell_children import CHILDREN
 from qoqpit.kernel.places import (
     Attachment,
     CommandResult,
@@ -49,6 +50,9 @@ class FakeTerminal:
     screen: bytearray = field(default_factory=bytearray)
     watchers: set[asyncio.Queue[bytes]] = field(default_factory=set)
     capture: Callable[[bytes], bytes] = bytes
+    programs: list[str] | None = field(default_factory=list)
+    """What its command started and still runs, as the place's process reading tells it;
+    None makes that reading fail."""
 
     def output(self, data: bytes) -> None:
         self.screen += data
@@ -80,7 +84,8 @@ class FakeFile:
 
 class FakePlace:
     """A place in memory. Its terminals echo what is typed; `run` knows `echo`, `sleep`,
-    `true` and `false` and keeps each command in `runs`; its files are kept in `files`,
+    `true`, `false` and the reading of what a terminal's process started (its terminal's
+    `programs`), and keeps each command in `runs`; its files are kept in `files`,
     and a test gives it files with `write_file`, `append_file` and `replace_file`."""
 
     LAUNCHES = "/fake/launches"
@@ -159,6 +164,8 @@ class FakePlace:
             file = self.files.get(arguments[3])
             output = b"missing\n" if file is None else f"0 {id(file)} {len(file.data)}\n".encode()
             return CommandResult(0, output, b"", timed_out=False)
+        if program == "python3" and arguments[:3] == ["-I", "-c", CHILDREN]:
+            return self._children(int(arguments[3]))
         if program == "echo":
             return CommandResult(0, (" ".join(arguments) + "\n").encode(), b"", timed_out=False)
         if program == "sleep":
@@ -171,6 +178,14 @@ class FakePlace:
         if program in ("true", "false"):
             return CommandResult(int(program == "false"), b"", b"", timed_out=False)
         return CommandResult(127, b"", f"{program}: not found\n".encode(), timed_out=False)
+
+    def _children(self, pid: int) -> CommandResult:
+        found = (each for each in self.terminals_by_name.values() if each.info.pid == pid)
+        programs = next(found, FakeTerminal(TerminalInfo("", True, 1, 1))).programs
+        if programs is None:
+            return CommandResult(1, b"", b"no process reading here\n", timed_out=False)
+        output = "".join(f"{name}\n" for name in sorted(programs))
+        return CommandResult(0, output.encode(), b"", timed_out=False)
 
     def write_file(self, path: str, data: bytes) -> None:
         self.files.setdefault(path, FakeFile(b"")).data = data

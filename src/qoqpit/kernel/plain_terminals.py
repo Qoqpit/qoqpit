@@ -32,6 +32,7 @@ from qoqpit.kernel.places import (
 from qoqpit.kernel.record_files import Record, Remainder, load_records, save_records
 from qoqpit.kernel.session_records import Name, default_name, now, refused
 from qoqpit.kernel.sessions import Sessions
+from qoqpit.kernel.shell_children import children
 from qoqpit.kernel.terminal_wire import TERMINAL_NOT_FOUND, TerminalRef, place_errors
 
 FILE = "plain-terminals.json"
@@ -85,6 +86,13 @@ class NewPlainTerminal(ApiModel):
 
 class PlainTerminalRemoved(ApiModel):
     id: str
+
+
+class PlainTerminalBusy(ApiModel):
+    busy: bool | None
+    """Whether a program its shell started still runs; None when that could not be read."""
+    programs: list[str]
+    """Their names, as the place gives them."""
 
 
 def load(data: Path) -> tuple[dict[str, PlainTerminalRecord], Remainder]:
@@ -204,6 +212,21 @@ class PlainTerminals:
                 with suppress(TerminalExistsError):
                     await self._shell(place, self.record(id))
         return info(self.record(id))
+
+    async def busy(self, id: str) -> PlainTerminalBusy:
+        """Whether something the shell started still runs in it. A shell that is gone or
+        has ended runs nothing."""
+        record = self.record(id)
+        place = self._place(record.place)
+        with place_errors(record.place, id):
+            found = {terminal.name: terminal for terminal in await place.terminals()}
+        terminal = found.get(id)
+        if terminal is None or not terminal.alive:
+            return PlainTerminalBusy(busy=False, programs=[])
+        programs = None if terminal.pid is None else await children(place, terminal.pid)
+        if programs is None:
+            return PlainTerminalBusy(busy=None, programs=[])
+        return PlainTerminalBusy(busy=bool(programs), programs=programs)
 
     async def rename(self, id: str, name: Name) -> PlainTerminalInfo:
         async with self._lock:

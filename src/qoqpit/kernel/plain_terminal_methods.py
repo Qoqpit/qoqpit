@@ -5,6 +5,7 @@ from functools import partial
 from qoqpit.kernel.api.table import ApiModel, Namespace, NoParams
 from qoqpit.kernel.plain_terminals import (
     NewPlainTerminal,
+    PlainTerminalBusy,
     PlainTerminalInfo,
     PlainTerminalRemoved,
     PlainTerminals,
@@ -54,6 +55,12 @@ def declare(kernel: Namespace, terminals: PlainTerminals, groups: SessionGroupSt
         """Make sure its shell runs before watching it: a shell that is gone, as after its
         place started again, or that has ended, is started again, empty, in its folder."""
         return await terminals.open(params.id)
+
+    @kernel.method("plainTerminals.busy")
+    async def busy(params: PlainTerminalId) -> PlainTerminalBusy:
+        """Whether a program its shell started still runs in it, as before ending it: None
+        when the place could not say."""
+        return await terminals.busy(params.id)
 
     @kernel.method("plainTerminals.rename", finish_on_disconnect=True)
     async def rename(params: PlainTerminalName) -> PlainTerminalInfo:
