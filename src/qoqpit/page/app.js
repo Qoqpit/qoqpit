@@ -6,6 +6,7 @@ import { KernelClient, Submissions, apiAddress, deviceId, pageStorage } from './
 import { followAppearance } from './appearance.js';
 import { ChatView } from './chat.js';
 import { CHAT_TOPICS } from './chat-model.js';
+import { ChatCopy } from './chat-copy.js';
 import { ChatSelection } from './chat-selection.js';
 import { SelectionReading } from './selection-reading.js';
 import { ContextRing } from './context-ring.js';
@@ -74,6 +75,7 @@ const chat = new ChatView({
 const selection = new ChatSelection({ chat });
 selection.add(new SelectionReading({ chat, voice }).action());
 speaker.onVoices(() => selection.refresh());
+new ChatCopy({ chat });
 const terminal = new TerminalTabs({
   kernel,
   root: document.getElementById('terminal'),

@@ -195,22 +195,31 @@ export function copyBySelection(text, doc = document) {
   return made && carried;
 }
 
-// The page's own Copy: the selected text into the clipboard, or why the browser refused.
-// The clipboard API is used where the page has it, and its refusal stands; without it, the
+// `text` into the clipboard: whether the browser took it, or a promise of that. The
+// clipboard API is used where the page has it, and its refusal stands; without it, the
 // copy event, which must run in the click or key itself, before anything is awaited.
+export function copyText(text, { clipboard = navigator.clipboard, doc = document } = {}) {
+  if (typeof clipboard?.writeText === 'function') return clipboard.writeText(text).then(() => true, () => false);
+  return copyBySelection(text, doc);
+}
+
+// Whether the page can copy at all: with the clipboard API, or with the copy event.
+export function canCopy({ clipboard = navigator.clipboard, doc = document } = {}) {
+  return typeof clipboard?.writeText === 'function' || doc.queryCommandSupported?.('copy') === true;
+}
+
+// The page's own Copy: the selected text into the clipboard, or why the browser refused.
 export function copyAction({ clipboard = navigator.clipboard, mac = isMac(), doc = document } = {}) {
-  const modern = typeof clipboard?.writeText === 'function';
-  const copied = { said: 'Copied' };
-  const refused = { said: refusalText(mac), refused: true };
+  const said = (made) => (made ? { said: 'Copied' } : { said: refusalText(mac), refused: true });
   return {
     id: 'copy',
     label: 'Copy',
     icon: 'copy',
     hint: 'Copy the selected text',
-    available: () => modern || doc.queryCommandSupported?.('copy') === true,
+    available: () => canCopy({ clipboard, doc }),
     run({ text }) {
-      if (modern) return clipboard.writeText(text).then(() => copied, () => refused);
-      return copyBySelection(text, doc) ? copied : refused;
+      const made = copyText(text, { clipboard, doc });
+      return typeof made === 'boolean' ? said(made) : made.then(said);
     },
   };
 }

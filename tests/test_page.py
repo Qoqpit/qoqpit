@@ -130,6 +130,8 @@ PAGE_FILES = (
     "chat-activity.js",
     "chat-elements.js",
     "chat-model.js",
+    "chat-copy.css",
+    "chat-copy.js",
     "chat-selection.css",
     "chat-selection.js",
     "message-history.js",
