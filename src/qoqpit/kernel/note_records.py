@@ -45,7 +45,10 @@ class NoteInfo(ApiModel):
     """The sessions that hold it, in the order they came to: the one that created it, and
     those it was attached to."""
     writer: str | None
-    """The session whose agent wrote this version, or None for another client."""
+    """The session whose agent wrote this version, or None for the person or another
+    client."""
+    person: bool = False
+    """Whether the person wrote this version, from the page or another client of theirs."""
     version: int
     """1 when created, one more with every write; a write names the version it is based on."""
     created: datetime
@@ -68,6 +71,7 @@ class NoteVersion(ApiModel):
     writer: str | None
     written: datetime
     content: str
+    person: bool = False
 
 
 class NoteVersionInfo(ApiModel):
@@ -75,6 +79,7 @@ class NoteVersionInfo(ApiModel):
     title: str
     writer: str | None
     written: datetime
+    person: bool = False
 
 
 class NoteQuery(ApiModel):
@@ -108,6 +113,8 @@ class NoteCreate(ApiModel):
     id: NoteId | None = None
     """The note's id; without it, one made from the title. Creating again with the same
     id, title and content creates nothing new."""
+    person: bool = False
+    """Made by the person, not with a key: the agent of `session` is told it exists."""
 
 
 class NoteWrite(ApiModel):
@@ -119,6 +126,9 @@ class NoteWrite(ApiModel):
     title: Title | None = None
     key: str | None = None
     """The writing session's message key; without it, another client writes."""
+    person: bool = False
+    """Written by the person, not with a key: every session that holds the note and runs
+    is told, once, to read it again before it writes."""
 
 
 class NoteRename(ApiModel):
@@ -159,6 +169,7 @@ def version_of(note: Note) -> NoteVersion:
         writer=note.writer,
         written=note.updated,
         content=note.content,
+        person=note.person,
     )
 
 

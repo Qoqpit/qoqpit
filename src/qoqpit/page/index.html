@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="chat.css">
 <link rel="stylesheet" href="list-groups.css">
 <link rel="stylesheet" href="note-list.css">
+<link rel="stylesheet" href="note-editor.css">
 <link rel="stylesheet" href="shortcuts.css">
 <script type="module" src="app.js"></script>
 </head>
@@ -50,7 +51,8 @@
     </div>
     <nav class="note-bar" id="notes" data-slot="notes" aria-label="Notes" hidden>
       <div class="note-tabs" id="note-tabs"></div>
-      <button type="button" class="small ghost" id="attach-note" aria-haspopup="dialog">Attach a note</button>
+      <button type="button" class="small ghost" id="attach-note" aria-haspopup="dialog" aria-label="Attach a note" title="Attach a note">Attach<span class="note-bar-more"> a note</span></button>
+      <button type="button" class="small ghost new-note" id="new-note" aria-haspopup="dialog" aria-label="New note" title="New note"><span class="new-note-text">New note</span></button>
     </nav>
     <div class="segmented" id="views" role="radiogroup" aria-label="View" hidden></div>
     <button type="button" class="icon" id="open-terminal" title="Open a terminal in this session's folder" aria-label="Open a terminal in this session's folder" hidden></button>
@@ -145,6 +147,18 @@
     <div class="actions">
       <button type="button" class="cancel">Cancel</button>
       <button type="submit" class="primary">Attach</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="dialog note-dialog" id="new-note-dialog" aria-labelledby="new-note-title" aria-describedby="new-note-detail">
+  <form method="dialog">
+    <h2 id="new-note-title">New note</h2>
+    <label class="field">Title <input name="title" maxlength="200" autocomplete="off" required></label>
+    <p class="note-text" id="new-note-detail"></p>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" class="cancel">Cancel</button>
+      <button type="submit" class="primary">Create</button>
     </div>
   </form>
 </dialog>

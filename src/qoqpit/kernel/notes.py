@@ -5,9 +5,10 @@ version it is based on, the one its writer read, and is refused when the note ha
 since, so that no writer destroys a change it has not seen; the check and the write that
 keeps the new version are one step under one lock, whoever writes. An agent writes as the
 session its message key names (Task 12), and a session writes only the notes it holds,
-unless none of the sessions that hold one is still kept. Each note is kept in a file of
-its own, read once when the kernel starts, so that a list reads no file, and its last
-versions with it.
+unless none of the sessions that hold one is still kept. The person writes with no key,
+as the person; every session that holds the note is then told (`note_notices`). Each note
+is kept in a file of its own, read once when the kernel starts, so that a list reads no
+file, and its last versions with it.
 """
 
 from collections.abc import Callable
@@ -27,14 +28,17 @@ from qoqpit.kernel.message_envelopes import INSTRUCTIONS as MESSAGE_INSTRUCTIONS
 from qoqpit.kernel.messages import Messages
 from qoqpit.kernel.note_content import problems
 from qoqpit.kernel.note_groups import NoteGroupStore
+from qoqpit.kernel.note_notices import NoteNotices
 from qoqpit.kernel.note_records import (
     KEPT_VERSIONS,
     Change,
     Note,
     NoteChanged,
+    NoteCreate,
     NoteInfo,
     NoteRemoved,
     NoteVersion,
+    NoteWrite,
     info,
     slug,
     version_of,
@@ -54,6 +58,30 @@ INSTRUCTIONS = (
     "Notes use safe HTML with inline SVG. Show a note before writing it and pass the version "
     "you read as `--base`. A write is refused if the note has changed."
 )
+
+
+def edited(note: Note) -> str:
+    """What the sessions that hold the note are told when the person has written it."""
+    return (
+        f'[The person changed the note "{note.title}" ({note.id}); it is at version '
+        f'{note.version}. Show it with "${FOLDER_VARIABLE}/{COMMAND}" show {note.id} '
+        "before you write it again.]"
+    )
+
+
+def started(note: Note) -> str:
+    """What the session the person started a note for is told."""
+    return (
+        f'[The person started the note "{note.title}" ({note.id}) for this session. Show it '
+        f'with "${FOLDER_VARIABLE}/{COMMAND}" show {note.id} before you write it.]'
+    )
+
+
+def by_person(params: NoteCreate | NoteWrite) -> bool:
+    """Whether the person writes; refused with a session's key."""
+    if params.person and params.key is not None:
+        raise refused("the person writes without a session's key")
+    return params.person
 
 
 def checked(content: str) -> str:
@@ -80,9 +108,12 @@ class Notes:
     _lock: anyio.Lock = field(default_factory=anyio.Lock)
     groups: NoteGroupStore = field(init=False)
     """The groups the person puts the notes in."""
+    notices: NoteNotices = field(init=False)
+    """What the holders are told of the person's changes."""
 
     def __post_init__(self) -> None:
         self.groups = NoteGroupStore(self.data, lambda: self.notes, self.publish, self.writer)
+        self.notices = NoteNotices(self.sessions)
 
     async def prepare_commands(
         self, record: SessionRecord, place: Place
@@ -131,6 +162,7 @@ class Notes:
                 "version": kept.version,
                 "title": kept.title,
                 "writer": kept.writer,
+                "person": kept.person,
                 "updated": kept.written,
                 "written": kept.written,
                 "content": kept.content,
@@ -150,10 +182,12 @@ class Notes:
         self.sessions.record(id)
         return id
 
-    async def create(
-        self, title: str, content: str, key: str | None, session: str | None, id: str | None
-    ) -> Note:
-        writer = await self._writer(key)
+    async def create(self, params: NoteCreate) -> Note:
+        """Create the note at version 1, held by the session the key names and `session`;
+        the agent of `session` is told of a note the person starts."""
+        title, content, session, id = params.title, params.content, params.session, params.id
+        person = by_person(params)
+        writer = await self._writer(params.key)
         author = None if writer is None else writer.id
         named = [] if author is None else [author]
         holders = list(dict.fromkeys([*named, *([self._holder(session)] if session else [])]))
@@ -166,8 +200,8 @@ class Notes:
                 raise refused("the id names an unreadable note", id=id, taken="unreadable")
             if id is not None and id in self.notes:
                 known = self.notes[id]
-                same = (known.title, known.content, known.writer, known.version)
-                if same != (title, content, author, 1):
+                same = (known.title, known.content, known.writer, known.person, known.version)
+                if same != (title, content, author, person, 1):
                     raise refused(f"there is a note {id} already", id=id, taken="note")
                 return known
             created = now()
@@ -177,6 +211,7 @@ class Notes:
                 content=checked(content),
                 holders=holders,
                 writer=author,
+                person=person,
                 version=1,
                 created=created,
                 updated=created,
@@ -184,6 +219,8 @@ class Notes:
             )
             await self._keep(note, version=True)
         self._changed(note, "created")
+        if person and session is not None:
+            await self.notices.tell(note, started(note), [session])
         return note
 
     def _new_id(self, title: str) -> str:
@@ -191,14 +228,15 @@ class Notes:
         ids = (f"{base}-{number}" for number in range(2, len(taken) + 3))
         return base if base not in taken else next(id for id in ids if id not in taken)
 
-    async def write(
-        self, id: str, content: str, base: int, title: str | None, key: str | None
-    ) -> Note:
+    async def write(self, params: NoteWrite) -> Note:
         """Write a new version of the note, based on version `base`; refused, and the note
-        left as it is, when it has moved on since."""
+        left as it is, when it has moved on since. The person's write is told to every
+        session that holds the note."""
+        id, content, base, title = params.id, params.content, params.base, params.title
         self.note(id)
         checked(content)
-        writer = await self._writer(key)
+        person = by_person(params)
+        writer = await self._writer(params.key)
         async with self._lock:
             note = self.note(id)
             if writer is not None:
@@ -214,6 +252,7 @@ class Notes:
                     "content": content,
                     "title": title or note.title,
                     "writer": None if writer is None else writer.id,
+                    "person": person,
                     "version": note.version + 1,
                     "updated": at,
                     "written": at,
@@ -222,6 +261,8 @@ class Notes:
             )
             await self._keep(written, version=True)
         self._changed(written, "written")
+        if person:
+            await self.notices.tell(written, edited(written), written.holders)
         return written
 
     def _may_write(self, note: Note, writer: SessionRecord) -> None:
@@ -239,7 +280,9 @@ class Notes:
     def _stale(self, note: Note, base: int) -> RpcError:
         record = None if note.writer is None else self.sessions.records.get(note.writer)
         who = (
-            "another client"
+            "the person"
+            if note.person
+            else "another client"
             if note.writer is None
             else f'session "{record.name}"'
             if record

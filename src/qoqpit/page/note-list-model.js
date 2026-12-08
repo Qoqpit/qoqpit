@@ -62,8 +62,9 @@ export function ago(iso, now = Date.now()) {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-// Who wrote the note's current version: a session by its name, or another client.
+// Who wrote the note's current version: a session by its name, the person, or another client.
 export function writerName(note, nameOf) {
+  if (note.person) return 'you';
   return note.writer === null ? 'another client' : nameOf(note.writer) ?? 'a removed session';
 }
 

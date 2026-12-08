@@ -1,0 +1,66 @@
+/* The person's editor of a note (note-editor.js), in place of the read frame: a quiet
+   toolbar, the link field, the notice of a newer version, and the note in its editing frame;
+   and New note in the bar of a session's notes. Drawn only with the tokens of tokens.css. */
+
+.new-note { display: inline-flex; align-items: center; gap: var(--space-2); }
+.new-note svg { width: var(--small-icon); height: var(--small-icon); }
+
+.note-editing > .note-frame, .note-editing > .note-page-frame, .note-editing > .placeholder,
+.note-editing .note-actions, .note-editing .note-page-actions { display: none; }
+
+.note-editor { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.note-edit-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-9);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.note-edit-group { display: flex; align-items: center; gap: var(--space-1); padding-right: var(--space-4); border-right: 1px solid var(--line); }
+.note-edit-group:has(+ .note-edit-end) { border-right: 0; }
+button.note-tool { color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
+button.note-tool:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.note-edit-end { display: flex; gap: var(--space-2); margin-left: auto; }
+
+.note-edit-hint { margin: 0; padding: var(--space-3) var(--space-9) 0; color: var(--text-muted); font-size: var(--text-sm); }
+.note-edit-error { padding: var(--space-3) var(--space-9) 0; }
+
+.note-edit-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-4) var(--space-9);
+  border-bottom: 1px solid var(--line);
+}
+.note-edit-link .field { flex: 1 1 220px; max-width: var(--rename-width); }
+.note-edit-link-actions { display: flex; gap: var(--space-2); }
+.note-edit-link .error { flex: 0 0 100%; }
+
+.note-conflict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-6);
+  margin: var(--space-4) var(--space-9) 0;
+  padding: var(--space-5) var(--space-7);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--warning);
+  border-radius: var(--radius-group);
+  background: var(--surface-raised);
+}
+.note-conflict-text { flex: 1 1 240px; margin: 0; font-size: var(--text-md); }
+.note-conflict-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+.note-edit-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--surface); }
+
+@media (max-width: 640px) {
+  /* The bar's buttons in short, so that the session's name and model keep their room. */
+  .new-note-text, .note-bar-more { display: none; }
+  .note-edit-bar, .note-edit-link { padding-inline: var(--space-6); }
+  .note-edit-hint, .note-edit-error { padding-inline: var(--space-6); }
+  .note-conflict { margin-inline: var(--space-6); }
+  .note-edit-group { padding-right: var(--space-2); }
+}

@@ -52,14 +52,13 @@ def declare(kernel: Namespace, notes: Notes) -> None:
     @kernel.method("notes.create", finish_on_disconnect=True)
     async def create(params: NoteCreate) -> Note:
         """Create a note at version 1, held by the session the key names and by `session`.
+        The person's note (`person`) is told to the agent of `session`.
 
         Refused when the content holds what a note may not: an element outside the safe
         subset, such as a script, an event handler, or a resource from outside the note,
         such as an outside image; the reason names each.
         """
-        return await notes.create(
-            params.title, params.content, params.key, params.session, params.id
-        )
+        return await notes.create(params)
 
     @kernel.method("notes.write", finish_on_disconnect=True)
     async def write(params: NoteWrite) -> Note:
@@ -67,9 +66,10 @@ def declare(kernel: Namespace, notes: Notes) -> None:
 
         Refused, and the note left as it is, when it is no longer at that version, when the
         content holds what a note may not, and when the session the key names does not
-        hold the note while one of its holders is kept.
+        hold the note while one of its holders is kept. After the person's write (`person`)
+        every session that holds the note and runs is told, once, to read it again.
         """
-        return await notes.write(params.id, params.content, params.base, params.title, params.key)
+        return await notes.write(params)
 
     @kernel.method("notes.rename", finish_on_disconnect=True)
     async def rename(params: NoteRename) -> Note:

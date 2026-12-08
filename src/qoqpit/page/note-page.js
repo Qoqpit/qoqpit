@@ -1,12 +1,14 @@
 // A note shown by itself in the main area, opened from the list of every note
 // (note-list.js) without choosing a session: the marks of the sessions that hold it, when it
 // changed and who wrote it, opening it beside a session that holds it, attaching it to
-// another, renaming and deleting it, and the note in a frame that runs no script, with what
-// changed since the person last had it open marked. It is shown as the main area's tab, in
-// the room of the plugins' screens, and goes when another tab or a session takes its place.
+// another, editing (note-editor.js), renaming and deleting it, and the note in a frame that
+// runs no script, with what changed since the person last had it open marked. It is shown as
+// the main area's tab, in the room of the plugins' screens, and goes when another tab or a
+// session takes its place.
 
 import { noteDocument } from './note-document.js';
 import { nameField } from './menu.js';
+import { NoteEditor } from './note-editor.js';
 import { keepSeen, markBase, readSeen, unseen } from './note-model.js';
 import { themeOf, tokenNames } from './screen-host.js';
 import { markOf, markWords, sessionMark } from './session-mark.js';
@@ -63,6 +65,13 @@ export class NotePage {
     this.ticket = 0;
     this.renaming = false;
     this.build();
+    this.editor = new NoteEditor({
+      kernel,
+      room: this.node,
+      frame: this.frame,
+      nameOf: (id) => sessions.get(id)?.name ?? null,
+      ended: (how) => how !== 'left' && this.actions.querySelector('[data-action="Edit"]')?.focus(),
+    });
     document.addEventListener('qoqpit:appearance', () => this.shown && this.render());
     document.addEventListener('visibilitychange', () => this.seenNow());
   }
@@ -91,7 +100,10 @@ export class NotePage {
   // Show the note `id` by itself in the main area.
   open(id) {
     if (this.notes.notes.get(id) === undefined) return;
-    if (this.id !== id) this.clear();
+    if (this.id !== id) {
+      this.editor.leave();
+      this.clear();
+    }
     this.closeScreens();
     this.id = id;
     this.renaming = false;
@@ -107,6 +119,7 @@ export class NotePage {
   }
 
   leave() {
+    this.editor.leave();
     this.id = null;
     this.tab = null;
     this.node.remove();
@@ -161,6 +174,7 @@ export class NotePage {
       live.length === 1 ? button(`Open beside ${live[0].name}`, () => this.openBeside(live[0].id, note.id), 'small') : null,
       live.length > 1 ? this.besideButton(note, live) : null,
       button('Attach to a session', (control) => this.attachMenu(control, note)),
+      button('Edit', () => this.shown?.id === note.id && this.editor.start(this.shown)),
       button('Rename', () => this.startRename(note)),
       button('Delete', () => this.notes.askToDelete(note.id, null)),
     ].filter((control) => control !== null);

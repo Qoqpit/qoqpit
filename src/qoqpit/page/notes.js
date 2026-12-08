@@ -1,10 +1,12 @@
 // The notes of the chosen session: listed in the bar above its views, and the view "note",
 // which shows the open one beside the chat in a frame that runs no script and loads nothing
 // from another site, with what changed since the person last had it open marked. An open
-// note is drawn again by itself when it is written. The logic is in note-model.js and
-// note-document.js.
+// note is drawn again by itself when it is written, and Edit opens the person's editor in
+// its place (note-editor.js). The logic is in note-model.js and note-document.js.
 
 import { noteDocument } from './note-document.js';
+import { NoteEditor } from './note-editor.js';
+import { writerName } from './note-list-model.js';
 import {
   attachChoices,
   deleteDetail,
@@ -48,7 +50,7 @@ function showError(line, text = '') {
 
 // The line under a note's title: its version, who wrote it and when.
 export function aboutLine(note, nameOf) {
-  const writer = note.writer === null ? 'another client' : nameOf(note.writer) ?? 'a removed session';
+  const writer = writerName(note, nameOf);
   const when = note.written ? ` · ${new Date(note.written).toLocaleString()}` : '';
   return `Version ${note.version} · written by ${writer}${when}`;
 }
@@ -74,6 +76,7 @@ export class NotesView {
     this.editing = null;
     this.headingId = null;
     this.build();
+    this.editor = new NoteEditor({ kernel, room: this.room, frame: this.frame, nameOf, ended: (how) => how !== 'left' && this.editButton.focus() });
     this.setUpDialogs();
     kernel.on('kernel.notes.changed', (change) => this.changed(change));
     kernel.on('kernel.notes.removed', ({ id }) => this.removed(id));
@@ -93,12 +96,13 @@ export class NotesView {
     this.head = element('header', 'note-head');
     this.title = element('h2', 'note-title');
     this.about = element('p', 'note-about');
+    this.editButton = button('Edit', () => this.startEdit());
     this.rename = button('Rename', () => this.startRename());
     this.detach = button('Detach', () => this.detachNote());
     const remove = button('Delete', () => this.askToDelete());
     remove.setAttribute('aria-haspopup', 'dialog');
     this.actions = element('div', 'note-actions');
-    this.actions.append(this.rename, this.detach, remove);
+    this.actions.append(this.editButton, this.rename, this.detach, remove);
     this.actionError = element('p', 'error');
     this.actionError.setAttribute('role', 'alert');
     this.actionError.hidden = true;
@@ -133,6 +137,11 @@ export class NotesView {
     this.renameForm.addEventListener('keydown', (event) => {
       if (event.code === 'Escape') this.endRename(true);
     });
+  }
+
+  // Edit the note shown, from the version shown.
+  startEdit() {
+    if (this.shown !== null && this.shown.id === this.current()?.id) this.editor.start(this.shown);
   }
 
   startRename() {
@@ -435,6 +444,7 @@ export class NotesView {
 
   resetHeading(id = null) {
     this.headingId = id;
+    this.editor.leave();
     this.endRename();
     showError(this.actionError);
   }

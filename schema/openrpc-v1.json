@@ -2320,6 +2320,11 @@
             "title": "Id",
             "type": "string"
           },
+          "person": {
+            "default": false,
+            "title": "Person",
+            "type": "boolean"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -2442,6 +2447,11 @@
             "default": null,
             "title": "Key"
           },
+          "person": {
+            "default": false,
+            "title": "Person",
+            "type": "boolean"
+          },
           "session": {
             "anyOf": [
               {
@@ -2563,6 +2573,11 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "person": {
+            "default": false,
+            "title": "Person",
+            "type": "boolean"
           },
           "title": {
             "title": "Title",
@@ -2756,6 +2771,11 @@
       "NoteVersionInfo": {
         "additionalProperties": false,
         "properties": {
+          "person": {
+            "default": false,
+            "title": "Person",
+            "type": "boolean"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -2836,6 +2856,11 @@
             ],
             "default": null,
             "title": "Key"
+          },
+          "person": {
+            "default": false,
+            "title": "Person",
+            "type": "boolean"
           },
           "title": {
             "anyOf": [
@@ -6198,6 +6223,15 @@
             "default": null,
             "title": "Id"
           }
+        },
+        {
+          "name": "person",
+          "required": false,
+          "schema": {
+            "default": false,
+            "title": "Person",
+            "type": "boolean"
+          }
         }
       ],
       "result": {
@@ -6206,7 +6240,7 @@
           "$ref": "#/components/schemas/Note"
         }
       },
-      "summary": "Create a note at version 1, held by the session the key names and by `session`."
+      "summary": "Create a note at version 1, held by the session the key names and by `session`. The person's note (`person`) is told to the agent of `session`."
     },
     {
       "name": "kernel.notes.delete",
@@ -6442,6 +6476,15 @@
             ],
             "default": null,
             "title": "Key"
+          }
+        },
+        {
+          "name": "person",
+          "required": false,
+          "schema": {
+            "default": false,
+            "title": "Person",
+            "type": "boolean"
           }
         }
       ],

@@ -12,6 +12,7 @@ import { MessageHistory } from './message-history.js';
 import { CHANGE_TOPICS, ChangePanel } from './session-changes.js';
 import { NOTE_TOPICS } from './note-model.js';
 import { NoteList } from './note-list.js';
+import { NewNote } from './note-new.js';
 import { GROUP_TOPICS } from './note-list-model.js';
 import { SessionGroups } from './session-groups.js';
 import { SESSION_GROUP_TOPICS } from './session-groups-model.js';
@@ -70,6 +71,7 @@ const notes = new NotesView({
   storage,
   nameOf: (id) => sidebar.list.get(id)?.name ?? null,
 });
+new NewNote({ kernel, root: document.body, notes });
 const toast = document.getElementById('toast');
 let hideToast = null;
 
