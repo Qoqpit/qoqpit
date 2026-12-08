@@ -24,7 +24,6 @@ ASKED = {
             choice("Yes", "Create an empty probe.txt in the current folder."),
             choice("No", "Do nothing."),
         ),
-        typed=True,
     ),
     "permission": Question(
         "permission",

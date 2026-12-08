@@ -39,7 +39,7 @@ export function questionCard(session) {
 }
 
 // What the card says once a press is refused: the kernel's reason, which says that
-// nothing was sent.
+// nothing was sent, or that the words wait unsent in the terminal.
 export function refusalNote(error) {
   return error?.data?.reason ?? error?.message ?? 'The answer was not sent.';
 }
