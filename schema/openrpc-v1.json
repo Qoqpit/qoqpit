@@ -260,6 +260,118 @@
         "title": "AgentKindList",
         "type": "object"
       },
+      "AgentQuestion": {
+        "additionalProperties": false,
+        "description": "A question the agent waits on, as its harness read it, with the agent's choices.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "asks": {
+            "enum": [
+              "question",
+              "permission"
+            ],
+            "title": "Asks",
+            "type": "string"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/ChoiceInfo"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Text",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "typed": {
+            "title": "Typed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "asks",
+          "title",
+          "text",
+          "action",
+          "choices",
+          "typed"
+        ],
+        "title": "AgentQuestion",
+        "type": "object"
+      },
+      "Answer": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Choice"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          }
+        },
+        "required": [
+          "id",
+          "question"
+        ],
+        "title": "Answer",
+        "type": "object"
+      },
+      "Answered": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "Answered",
+        "type": "object"
+      },
       "BrowseFolders": {
         "additionalProperties": false,
         "properties": {
@@ -983,6 +1095,30 @@
           "id"
         ],
         "title": "ChatRead",
+        "type": "object"
+      },
+      "ChoiceInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "wider": {
+            "title": "Wider",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "detail",
+          "wider"
+        ],
+        "title": "ChoiceInfo",
         "type": "object"
       },
       "ContextSize": {
@@ -3594,6 +3730,17 @@
           "place": {
             "title": "Place",
             "type": "string"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "reason": {
             "anyOf": [
@@ -6537,6 +6684,67 @@
         }
       },
       "summary": "Keep a harness's defaults for a new session, all of them at once. The model and effort are checked when a session starts, as the models depend on the computer and account; there a default the model does not take is left to the harness."
+    },
+    {
+      "name": "kernel.sessions.answer",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "question",
+          "required": true,
+          "schema": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        {
+          "name": "choice",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Choice"
+          }
+        },
+        {
+          "name": "text",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Answered"
+        }
+      },
+      "summary": "Answer the question a session's agent waits on, from the chat."
     },
     {
       "name": "kernel.sessions.change",

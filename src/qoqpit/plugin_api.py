@@ -101,6 +101,16 @@ from qoqpit.kernel.plugin_store import PluginStore
 from qoqpit.kernel.plugins import Plugin
 from qoqpit.kernel.podman_runtime import DEFAULT_IMAGE
 from qoqpit.kernel.prices import Rates
+from qoqpit.kernel.questions import (
+    AnsweringSession,
+    Choice,
+    Found,
+    Question,
+    QuestionChangedError,
+    choice,
+    moves,
+)
+from qoqpit.kernel.screen_questions import ScreenQuestions
 from qoqpit.kernel.screens import SCREENS, Screen
 from qoqpit.kernel.settings import Setting
 from qoqpit.kernel.ssh_bootstrap import SshPreparation
@@ -143,6 +153,7 @@ __all__ = [
     "AgentKind",
     "AgentKindIcon",
     "AgentState",
+    "AnsweringSession",
     "ApiModel",
     "Attachment",
     "BeforeKeep",
@@ -152,6 +163,7 @@ __all__ = [
     "ChangeOutcome",
     "Changes",
     "ChangingSession",
+    "Choice",
     "CommandResult",
     "ContainerPlace",
     "Context",
@@ -168,6 +180,7 @@ __all__ = [
     "EventKind",
     "FileBoundary",
     "FileLine",
+    "Found",
     "Harness",
     "HarnessError",
     "HarnessHistory",
@@ -210,10 +223,13 @@ __all__ = [
     "Plugin",
     "PluginStore",
     "ProviderInfo",
+    "Question",
+    "QuestionChangedError",
     "Rates",
     "RpcError",
     "Running",
     "Screen",
+    "ScreenQuestions",
     "SecretPlace",
     "SessionEndedError",
     "Setting",
@@ -245,10 +261,12 @@ __all__ = [
     "WorkspaceTrust",
     "WorktreePlace",
     "asks",
+    "choice",
     "columns",
     "file_boundary",
     "launch_files",
     "line_bytes",
+    "moves",
     "paste_keys",
     "ssh_identity",
     "ssh_worker",

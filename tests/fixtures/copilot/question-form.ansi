@@ -1,0 +1,25 @@
+ [1m[97m[44m[Current][0m  Sessions  [2m Issues [0m [2m Pull requests [0m  Gists
+
+ [34m●[39m MCP Servers reloaded: 2 servers connected                                   ┃
+                                                                               ┃
+ ❯ Before doing anything, use your ask_user tool to ask me one question: 22:24 ┃
+   Create an empty file probe.txt in this folder? with the two choices         ┃
+   Yes and No. Do not run anything until I answer. If I answer No, just        ┃
+   reply OK.                                                                   [37m┃
+[39m                                                                               [37m┃
+[39m [34m●[39m Copilot Fusion selected MAI Code 2 Flash since the task has low complexity. [37m┃
+[39m                                                                               [37m┃
+[39m ○ [1mAsking user [0mCreate an empty file probe.txt in this folder?            2m 5s [37m┃
+[39m                                                                               [37m┃
+[39m────────────────────────────────────────────────────────────────────────────────
+ [1mCopilot needs information.[0m
+ Create an empty file probe.txt in this folder?
+
+ [1mChoice:[0m
+   Yes
+ [1m[36m❯ No[0m
+   Other (type your answer)
+
+ [1m↑/↓[0m select · [1menter[0m accept · [1mctrl+d[0m decline · [1mesc[0m cancel
+────────────────────────────────────────────────────────────────────────────────
+
