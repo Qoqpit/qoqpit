@@ -11,7 +11,7 @@ import anyio
 import pytest
 
 from qoqpit.kernel.api.events import Connection
-from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED
+from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED, RpcError
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.places import PLACES, PlaceState, TerminalInfo, TerminalSpec
 from qoqpit.kernel.plain_terminals import FILE, SHELL
@@ -136,6 +136,72 @@ async def test_opening_starts_a_shell_again_only_when_it_is_gone_or_ended() -> N
         assert running_still == 1
         assert [s.folder for s in place.started] == ["/w", "/w"]
         assert await alive(kernel, entry)
+
+
+class HeldPlace(KeptPlace):
+    """The fake place, holding the end of a terminal until the test lets it go on."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.ending = anyio.Event()
+        self.go_on = anyio.Event()
+
+    async def end(self, name: str) -> None:
+        self.ending.set()
+        await self.go_on.wait()
+        await super().end(name)
+
+
+async def test_an_end_while_a_tab_opens_the_gone_shell_leaves_no_shell_and_no_lock() -> None:
+    place = HeldPlace()
+    async with running(None, FakeHarness(), place) as kernel:
+        entry = await kernel.call("kernel.plainTerminals.start", {"place": "fake", "folder": "/w"})
+        del place.terminals_by_name[entry["terminal"]]
+        answers: list[object] = []
+
+        async def open_it() -> None:
+            try:
+                answers.append(await kernel.call("kernel.plainTerminals.open", {"id": entry["id"]}))
+            except RpcError as error:
+                answers.append(error.code)
+
+        async with anyio.create_task_group() as group:
+            group.start_soon(kernel.call, "kernel.plainTerminals.end", {"id": entry["id"]})
+            await place.ending.wait()
+            group.start_soon(open_it)
+            await anyio.wait_all_tasks_blocked()
+            place.go_on.set()
+        reopened = await refusal(kernel, "kernel.plainTerminals.open", {"id": entry["id"]})
+
+        assert answers == [INVALID_PARAMS]
+        assert place.terminals_by_name == {}
+        assert [s.folder for s in place.started] == ["/w"]
+        assert await plain(kernel) == []
+        assert reopened.code == INVALID_PARAMS
+        assert kernel.plain_terminals._opening == {}  # noqa: SLF001 - no lock kept for it
+
+
+async def test_two_ends_at_once_end_it_once() -> None:
+    place = HeldPlace()
+    async with running(None, FakeHarness(), place) as kernel:
+        entry = await kernel.call("kernel.plainTerminals.start", {"place": "fake", "folder": "/w"})
+        watcher = Connection()
+        kernel.events.subscribe(watcher, TOPICS, None)
+
+        async def end() -> None:
+            await kernel.call("kernel.plainTerminals.end", {"id": entry["id"]})
+
+        async with anyio.create_task_group() as group:
+            group.start_soon(end)
+            await place.ending.wait()
+            group.start_soon(end)
+            await anyio.wait_all_tasks_blocked()
+            place.go_on.set()
+
+        assert place.terminals_by_name == {}
+        assert await plain(kernel) == []
+        assert [event["topic"] for event in received(watcher)] == [TOPICS[1]]
+        assert kernel.plain_terminals._opening == {}  # noqa: SLF001 - no lock kept for it
 
 
 # The local place: a real shell in a private tmux, its HOME and shell the test's own.

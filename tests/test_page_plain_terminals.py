@@ -6,14 +6,17 @@ import json
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Literal
 
 import pytest
 from playwright.sync_api import Browser, expect
 
-from qoqpit.testing.fake_harness import FakeHarness
+from qoqpit.kernel.harnesses import Usage
+from qoqpit.testing.fake_harness import FakeHarness, Finishes, Says, Takes
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.page_modules import modules, run
+from tests.sessions import IN_A_TERMINAL
 
 MOMENT = "2026-12-01T10:00:00Z"
 SESSION = {
@@ -181,10 +184,59 @@ def test_a_sessions_bar_opens_a_plain_terminal_in_its_place_and_folder(
         "data-icon", "terminal"
     )
 
-    opened.row("Draft the notes").locator(".row-main").click()
-    expect(button).to_be_visible()
-    page.set_viewport_size({"width": 640, "height": 480})
-    expect(button).to_be_hidden()
+
+LONG_NAME = "Find out why the nightly import of the partner catalogue stops halfway through"
+BAR = """() => {
+    const box = (s) => document.querySelector(s).getBoundingClientRect();
+    const [bar, title, model] = [box('.bar'), box('#title'), box('#session-model')];
+    const shown = document.querySelector('#session-model');
+    const tail = ['#notes', '#views', '#open-terminal'].map(box);
+    const apart = (a, b) =>
+        a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+    return {
+        modelWhole: shown.scrollWidth <= shown.clientWidth && model.right <= bar.right,
+        nameBeforeModel: title.right <= model.left,
+        tailInside: tail.every((b) => b.left >= bar.left && b.right <= bar.right),
+        tailApart: tail.every((a, i) => tail.slice(i + 1).every((b) => apart(a, b))),
+        oneRow: tail.every((b) => b.top < title.bottom && b.bottom > title.top),
+    };
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_at_a_narrow_width_the_bar_still_offers_a_terminal_and_keeps_the_model_whole(
+    browser: Browser, tmp_path: Path, scheme: Literal["light", "dark"]
+) -> None:
+    harness = FakeHarness(capabilities=IN_A_TERMINAL)
+    with served(tmp_path / "data", free_port(), harness) as kernel:
+        params = {"harness": "fake", "place": "fake", "folder": "/w", "name": LONG_NAME}
+        created = kernel.call("kernel.sessions.create", params)
+        usage = Usage("r1", "claude-sonnet-5-5", effort="medium")
+
+        async def reply() -> None:
+            harness.session(created["id"]).play(Takes("Go on"), Says("Done.", usage), Finishes())
+
+        kernel.run(reply)
+        context = browser.new_context(viewport={"width": 1280, "height": 600}, color_scheme=scheme)
+        opened = Opened(context, kernel.address)
+        page = opened.page
+        opened.row(LONG_NAME).locator(".row-main").click()
+        expect(page.locator("#session-model")).to_have_text("Sonnet 5.5 · Medium")
+        expect(page.locator("#views")).to_be_visible()
+        wide = page.evaluate(BAR)
+
+        page.set_viewport_size({"width": 640, "height": 480})
+        button = page.get_by_role("button", name="Open a terminal in this session's folder")
+        expect(button).to_be_visible()
+        narrow = page.evaluate(BAR)
+        button.click()
+        expect(page.locator("#title")).to_have_text("Terminal 1")
+        beside = kernel.call("kernel.plainTerminals.list")["terminals"][-1]
+        opened.close()
+
+    assert wide == dict.fromkeys(wide, True)
+    assert narrow == dict.fromkeys(narrow, True) | {"oneRow": False}
+    assert (beside["folder"], beside["beside"]) == ("/w", created["id"])
 
 
 def test_what_a_row_shows_and_when_a_session_offers_one_beside(browser: Browser) -> None:

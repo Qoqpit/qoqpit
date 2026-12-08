@@ -192,6 +192,7 @@ class PlainTerminals:
         record = self.record(id)
         place = self._place(record.place)
         async with self._opening[id]:
+            self.record(id)  # an end that held the lock first has forgotten it
             with place_errors(record.place, id):
                 found = {terminal.name: terminal for terminal in await place.terminals()}
                 if (terminal := found.get(id)) is not None and terminal.alive:
@@ -211,20 +212,24 @@ class PlainTerminals:
 
     async def end(self, id: str) -> None:
         """End the shell and what runs in it, and forget the plain terminal. A place that
-        is gone, or a machine that is not running, holds no shell to end."""
+        is gone, or a machine that is not running, holds no shell to end. It holds the
+        lock an open holds, so no open starts a shell for a plain terminal being ended."""
         record = self.record(id)
-        contribution = self.sessions.contributions.of(PLACES).get(record.place)
-        if contribution is not None and not self.sessions.sources.offline(
-            contribution.implementation
-        ):
-            try:
-                await self.sessions.terminals.end(TerminalRef(place=record.place, name=id))
-            except RpcError as error:
-                if error.code != TERMINAL_NOT_FOUND:
-                    raise
-        async with self._lock:
-            records = dict(self.records)
-            records.pop(id, None)
-            await self._keep(records)
-        self._opening.pop(id, None)
+        async with self._opening[id]:
+            if id not in self.records:
+                return  # an end that held the lock first has ended it
+            contribution = self.sessions.contributions.of(PLACES).get(record.place)
+            if contribution is not None and not self.sessions.sources.offline(
+                contribution.implementation
+            ):
+                try:
+                    await self.sessions.terminals.end(TerminalRef(place=record.place, name=id))
+                except RpcError as error:
+                    if error.code != TERMINAL_NOT_FOUND:
+                        raise
+            async with self._lock:
+                records = dict(self.records)
+                records.pop(id, None)
+                await self._keep(records)
+            self._opening.pop(id, None)
         self.publish(REMOVED, PlainTerminalRemoved(id=id))
