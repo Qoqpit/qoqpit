@@ -24,6 +24,13 @@ LONG = "\n\n".join(
     for number in range(1, 6)
 )
 HARNESSES = ["claude-code", "codex", "copilot"]
+
+
+def filling(width: int) -> str:
+    """A line that fills Copilot's input rows at `width` columns, so its cursor takes a row."""
+    return ("zażółć gęślą jaźń " * 20)[: width - 6] + "!"
+
+
 WIDTHS = [63, 80, 150]
 SENT = [
     pytest.param(harness, width, text, id=f"{harness}-{width}-{name}")
@@ -31,6 +38,9 @@ SENT = [
     for width in WIDTHS
     for name, text in (("one-line", SHORT), ("several-lines", LONG))
     if (harness, text) != ("copilot", LONG)
+] + [
+    pytest.param("copilot", width, f"{SHORT}\n{filling(width)}", id=f"copilot-{width}-full-row")
+    for width in WIDTHS
 ]
 
 

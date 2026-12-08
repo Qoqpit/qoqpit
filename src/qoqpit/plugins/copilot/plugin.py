@@ -22,6 +22,8 @@ WRAPPER = Path(__file__).with_name("launch.py").read_bytes()
 NATIVE = runpy.run_path(str(Path(__file__).with_name("native.py")))
 CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
 COMPACT_PASTE = re.compile(r"\[Paste #\d+ - (\d+) lines\]")
+ROW_MARGIN = 5
+"""Copilot's input rows hold the terminal's width less five columns."""
 STOP, CANCEL = b"\x03", b"\x1b"
 WRAPPER_COMMAND = ("python3", "-I")
 PASTE_WAIT = 0.3
@@ -283,7 +285,14 @@ class Session:
             return screen.draft
         if summary := COMPACT_PASTE.fullmatch(screen.draft):
             return expected if expected.count("\n") + 1 == int(summary[1]) else screen.draft
-        return expected if api.wrapped_rows_match(screen.draft, expected) else screen.draft
+        room = await self._room() if screen.draft.endswith("\n") else None
+        shown = api.wrapped_rows_match(screen.draft, expected, room=room)
+        return expected if shown else screen.draft
+
+    async def _room(self) -> int | None:
+        terminals = await self.place.terminals()
+        width = next((info.width for info in terminals if info.name == self.terminal), 0)
+        return width - ROW_MARGIN if width else None
 
     async def _prepare_keys(self, message: api.WaitingInput) -> bool:
         boundary = None

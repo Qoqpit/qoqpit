@@ -12,6 +12,8 @@ pytestmark = pytest.mark.anyio
 SHORTCUTS = "  ← for agents · ? for shortcuts"
 WARNING = "⚠ 1 warning · f2 to view"
 LONG_ROW = "Confirm the terminal has processed the first part of this message"
+FULL_ROW = "Ostatni wiersz wypełnia pole do końca: zażółć gęślą jaźń, a kursor schodzi!"
+"""A row that fills Codex's box at 78 columns, after which its cursor takes an empty row."""
 STATUS = "  fixture-model low · /fixture/work · Standard"
 MESSAGE_ID = "480f576e-d3c2-4e10-a6f9-758be3452ae8"
 COMMAND = '"$QOQPIT_MESSAGES/qoqpit-message"'
@@ -151,6 +153,13 @@ def anyio_backend() -> str:
             LONG_ROW + " extraordinary",
             "delivered",
             id="word-wrap-at-78-columns",
+        ),
+        pytest.param(
+            BOX.encode(),
+            draft_screen(f"{FULL_ROW}\n").encode(),
+            FULL_ROW,
+            "delivered",
+            id="cursor-row-after-a-full-row",
         ),
         pytest.param(
             unframed("Ask Codex to do anything"),

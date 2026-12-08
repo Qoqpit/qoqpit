@@ -2,6 +2,7 @@
 
 import math
 import re
+import unicodedata
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
@@ -23,12 +24,28 @@ def typed_text(text: str) -> str:
     return CONTROL.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
 
 
-def wrapped_rows_match(draft: str, expected: str, *, padded: bool = False) -> bool:
+def columns(text: str) -> int:
+    """The terminal cells a row of text takes."""
+    return sum(
+        2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
+        for char in text
+        if not unicodedata.combining(char)
+    )
+
+
+def wrapped_rows_match(
+    draft: str, expected: str, *, padded: bool = False, room: int | None = None
+) -> bool:
     """An agent that draws its input box itself shows each line of a draft as rows of its own:
     it breaks a long line at spaces, which it leaves out, or inside a word longer than the row,
     and starts every line of the text on a new row. A `padded` box may also end a row with
-    spaces of its own."""
-    rows = iter(draft.split("\n"))
+    spaces of its own. A box whose rows hold `room` columns puts its cursor on an empty row of
+    its own after a last row that fills them."""
+    drawn = draft.split("\n")
+    full = room is not None and len(drawn) > 1 and columns(drawn[-2]) == room
+    if full and drawn[-1] == "" and not expected.endswith("\n"):
+        drawn.pop()
+    rows = iter(drawn)
     for line in expected.split("\n"):
         rest = line.rstrip(" ") if padded else line
         while (row := next(rows, None)) is not None:

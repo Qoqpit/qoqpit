@@ -133,7 +133,9 @@ def draw(footer: str = IDLE, draft: str = "") -> None:
     if len(lines) > COLLAPSE:
         lines = [f"[Paste #1 - {len(lines)} lines]"]
     size = os.get_terminal_size(0)
-    rows = [row for line in lines for row in wrapped(line, size.columns - 4)]
+    rows = [row for line in lines for row in wrapped(line, size.columns - 5)]
+    # The cursor takes an empty row after a last row that fills the box.
+    rows += [""] * (len(rows[-1]) == size.columns - 5)
     # The box grows to about half the terminal's height and then shows only its last rows.
     composed = "\r\n  ".join(rows[-max(1, size.lines // 2 - 2) :])
     body = (

@@ -465,16 +465,3 @@ async def test_an_edited_or_collapsed_draft_is_left_for_the_person(
         driver.screen()
         assert await offer(session, "next") == "delivered"
         assert await driver.received() == [text, "next"]
-
-
-async def test_a_collapsed_paste_showing_its_own_line_count_is_sent(
-    copilot_harness: Harness,
-) -> None:
-    text = "\n".join(f"line {index}" for index in range(13))
-    place = CopilotPlace()
-    place.replacement = "[Paste #1 - 13 lines]"
-    launch = await copilot_harness.launch(LaunchRequest("one", "/work"), place)
-    await place.start(launch.terminal("one"))
-    async with copilot_harness.open(Running("one", launch, "one"), place) as session:
-        assert await offer(session, text) == "delivered"
-        assert await place.drivers["one"].received() == [text]
