@@ -91,10 +91,11 @@ export class MainArea {
     return this.terminal.has?.(session, harnesses) ?? hasTerminal(session, harnesses);
   }
 
-  // Show the terminal of the session `id`: in the view it is in when that shows it, else
-  // in the terminal view.
+  // Show the terminal of the session `id`: in the view kept for it when that shows it, as
+  // both side by side do when none was kept, else in the terminal view.
   showTerminal(id) {
-    if (this.session?.id === id && this.current?.sections.includes(this.room)) return;
+    const kept = readViews(this.storage)[id];
+    if (kept === undefined || this.views.find((view) => view.id === kept)?.sections.includes(this.room)) return;
     keepView(this.storage, id, 'terminal');
   }
 

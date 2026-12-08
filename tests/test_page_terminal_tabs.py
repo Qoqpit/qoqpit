@@ -149,7 +149,7 @@ def test_a_tab_is_renamed_in_place_and_closed_asking_only_while_something_runs_i
     opened.close()
 
 
-def test_beside_the_chat_the_tabs_work_and_fit_a_narrow_width(
+def test_from_the_chat_a_new_terminal_shows_in_its_tab_and_beside_the_chat_the_tabs_fit_narrow(
     browser: Browser, kernel: Served, tmp_path: Path
 ) -> None:
     session = start(kernel, tmp_path / "work")
@@ -158,9 +158,13 @@ def test_beside_the_chat_the_tabs_work_and_fit_a_narrow_width(
         kernel.call("kernel.plainTerminals.rename", {"id": made["id"], "name": name})
     opened = opened_on(browser, kernel, "light", width=640)
     page = opened.page
+    page.get_by_role("radio", name="Chat").click()
+    page.get_by_role("button", name="Open a terminal in this session's folder").click()
+    expect(page.get_by_role("radio", name="Terminal")).to_have_attribute("aria-checked", "true")
+    expect(tabs(page)).to_have_count(4)
+    expect(tabs(page).nth(3)).to_have_attribute("aria-selected", "true")
     page.get_by_role("radio", name="Both").click()
     expect(page.locator("#chat")).to_be_visible()
-    expect(tabs(page)).to_have_count(3)
     tabs(page).nth(2).click()
     expect(shown(page)).to_contain_text("$", timeout=5 * SECOND)
     fits = page.evaluate(

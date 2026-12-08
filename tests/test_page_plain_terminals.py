@@ -177,9 +177,9 @@ def test_a_sessions_bar_opens_a_plain_terminal_in_its_place_and_folder(
     button.click()
 
     expect(page.locator("#title")).to_have_text("Draft the notes")
-    expect(page.locator("#chat")).to_be_hidden()
     expect(page.locator("#terminal")).to_be_visible()
     expect(page.locator("#terminal .terminal-tabs")).to_be_hidden()
+    expect(page.get_by_role("radio", name="Both")).to_have_attribute("aria-checked", "true")
     beside = kernel.call("kernel.plainTerminals.list")["terminals"][-1]
     assert (beside["place"], beside["folder"], beside["beside"]) == ("fake", "/work/tree", "agent")
     expect(opened.row("Terminal 1").locator(".session-mark")).to_have_attribute(
