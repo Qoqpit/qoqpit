@@ -1,6 +1,6 @@
 """The question card in a browser, against a kernel with the claude-code plugin in a fake
 place: Claude Code's permission and question shown with its own choices, answered from the
-card with the keyboard or the person's words, and said in the chat; the card's keys and the
+card with the keyboard or a press, and said in the chat; the card's keys and the
 page's shortcuts never meet."""
 
 import time
@@ -105,7 +105,7 @@ def test_a_permission_is_answered_from_its_card_with_the_keyboard(
     opened.close()
 
 
-def test_a_question_takes_the_persons_own_words_on_a_narrow_screen(
+def test_a_question_whose_field_the_screen_cannot_show_back_offers_its_choices_on_a_narrow_screen(
     browser: Browser, kernel: Served
 ) -> None:
     driver = asking(kernel, "question")
@@ -116,15 +116,14 @@ def test_a_question_takes_the_persons_own_words_on_a_narrow_screen(
         "Create an empty file probe.txt in this folder?"
     )
     expect(card.locator(".question-choice.primary")).to_have_count(0)
+    expect(card.get_by_role("textbox", name="Answer in your own words")).to_have_count(0)
     width = card.evaluate("(node) => node.scrollWidth <= node.clientWidth")
 
-    card.get_by_role("textbox", name="Answer in your own words").fill("Use the other file")
-    card.get_by_role("textbox", name="Answer in your own words").press("Enter")
+    card.locator(".question-choice", has_text="Yes").click()
 
     expect(card).to_be_hidden()
     assert width is True
-    wanted = b"\x1b[B\x1b[BUse the other file\r\n"
-    assert typed(driver, wanted) == wanted
+    assert typed(driver, b"1") == b"1"
     opened.close()
 
 

@@ -103,7 +103,6 @@ class CopilotQuestions:
             "question",
             MESSAGE.format("probe.txt"),
             choices=(choice("Yes"), choice("No")),
-            typed=True,
         )
 
     async def change(self) -> None:

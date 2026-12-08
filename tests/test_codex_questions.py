@@ -43,7 +43,6 @@ def question(name: str) -> Question:
         "question",
         TITLE.format(name).replace("`", ""),
         choices=(choice("Yes"), choice("No")),
-        typed=True,
     )
 
 

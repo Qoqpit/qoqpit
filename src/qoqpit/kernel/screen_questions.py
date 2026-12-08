@@ -7,7 +7,17 @@ import anyio
 
 from qoqpit.kernel.harness_logs import HarnessHistory
 from qoqpit.kernel.places import Attachment, Place
-from qoqpit.kernel.questions import CHANGED, Found, Question, QuestionChangedError, label_of, same
+from qoqpit.kernel.questions import (
+    CHANGED,
+    UNSENT,
+    Found,
+    Question,
+    QuestionChangedError,
+    WordsUnsentError,
+    label_of,
+    offered,
+    same,
+)
 
 KEY_PAUSE = 0.1
 OPEN_WAIT = 0.3
@@ -41,8 +51,9 @@ async def answer_on_screen(
 
     The caller holds its typing lock, so that no message is typed meanwhile. A question
     kept aside is brought forward first and must then show the same question. Between
-    one key and the next the screen must still show it, up to the person's own words,
-    so that no key confirms a question that took its place.
+    one key and the next the screen must still show it, and before the key that sends
+    the person's words, those words in its own field, so that no key confirms a question
+    that took its place.
     """
     id, choice, text = answer
     read = history.questions
@@ -55,17 +66,17 @@ async def answer_on_screen(
         if found is None:
             raise QuestionChangedError(CHANGED)
         if not found.opening:
-            await send(terminal, found.keys(choice, text), still(attach, read, shown, text))
+            await send(terminal, found.keys(choice, text), still(attach, read, shown, found, text))
             history.answered()
             return words
         await terminal.send(found.opening)
     await anyio.sleep(OPEN_WAIT)
     async with attach() as terminal:
         again = read(await terminal.read())
-        if again is None or again.opening or not same(again.question, shown):
+        if again is None or again.opening or not same(offered(again), shown):
             await terminal.send(found.closing)
             raise QuestionChangedError(CHANGED)
-        await send(terminal, again.keys(choice, text), still(attach, read, shown, text))
+        await send(terminal, again.keys(choice, text), still(attach, read, shown, again, text))
         history.answered()
     return words
 
@@ -77,18 +88,25 @@ def still(
     attach: Callable[[], AbstractAsyncContextManager[Attachment]],
     read: Callable[[bytes], Found | None],
     shown: Question,
+    found: Found,
     text: str | None,
 ) -> Still:
     """Whether the screen, read whole in a view of its own, still shows `shown` before the
-    key at `at` of `count`; the key after the person's words, which they change on the
-    screen, goes unchecked."""
+    key at `at` of `count`. Before the key that sends the person's words, the screen must
+    show exactly those words in the question's field, as `found` reads it; otherwise the
+    words stay typed and unsent."""
 
     async def showing(at: int, count: int) -> bool:
-        if at == 0 or (text is not None and at == count - 1):
+        if at == 0:
             return True
         async with attach() as view:
-            again = read(await view.read())
-        return again is not None and not again.opening and same(again.question, shown)
+            screen = await view.read()
+        if text is not None and at == count - 1:
+            if found.entered is None or found.entered(screen) != " ".join(text.split()):
+                raise WordsUnsentError(UNSENT)
+            return True
+        again = read(screen)
+        return again is not None and not again.opening and same(offered(again), shown)
 
     return showing
 

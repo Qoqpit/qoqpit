@@ -7,7 +7,13 @@ import anyio
 
 from qoqpit.kernel.api.events import EventHub
 from qoqpit.kernel.api.table import ApiModel, Namespace
-from qoqpit.kernel.questions import AgentQuestion, AnsweringSession, QuestionChangedError
+from qoqpit.kernel.questions import (
+    UNSENT,
+    AgentQuestion,
+    AnsweringSession,
+    QuestionChangedError,
+    WordsUnsentError,
+)
 from qoqpit.kernel.session_records import SessionInfo, refused
 from qoqpit.kernel.sessions import CHANGED as SESSIONS_CHANGED
 from qoqpit.kernel.sessions import Sessions
@@ -52,6 +58,8 @@ class Answers:
     shown: dict[str, AgentQuestion] = field(default_factory=dict)
     mine: set[str] = field(default_factory=set)
     """Questions answered from the chat."""
+    unsent: set[str] = field(default_factory=set)
+    """Questions whose person's words are typed in the terminal but not sent; never twice."""
     locks: dict[str, anyio.Lock] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -67,6 +75,8 @@ class Answers:
         async with self.locks.setdefault(params.id, anyio.Lock()):
             if params.question in self.mine:
                 raise refused(ANSWERED, id=params.id)
+            if params.question in self.unsent:
+                raise refused(UNSENT, id=params.id)
             shown = self.sessions.info(params.id).question
             if shown is None or shown.id != params.question:
                 raise refused(CHANGED, id=params.id, question=shown.id if shown else "")
@@ -76,6 +86,9 @@ class Answers:
             except BaseException as error:
                 # Not answered: another press reads the screen again before any key.
                 self.mine.discard(params.question)
+                if isinstance(error, WordsUnsentError):
+                    self.unsent.add(params.question)
+                    raise refused(UNSENT, id=params.id) from error
                 if isinstance(error, QuestionChangedError):
                     raise refused(CHANGED, id=params.id) from error
                 if isinstance(error, ValueError):
@@ -106,6 +119,7 @@ class Answers:
             if info.state == "waiting":
                 return
             del self.shown[info.id]
+        self.unsent.discard(before.id)
         if before.id in self.mine:
             self.mine.discard(before.id)
         elif info.state in MOVED_ON:
@@ -128,6 +142,7 @@ def declare(kernel: Namespace, sessions: Sessions, events: EventHub, settings: S
         Name the shown question's id and one of its choices, or `text` where the question
         takes the person's own words. The harness reads the question again first and sends
         its keys once; a question that changed or went away, or one already answered, is
-        refused and nothing is sent.
+        refused and nothing is sent. Words the screen did not show in the question's own
+        field before the key that sends them stay typed and unsent, for the terminal.
         """
         return await answers.answer(params)

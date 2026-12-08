@@ -10,7 +10,7 @@ import anyio
 from qoqpit.kernel.file_lines import FileLine, LineBuffer, PositionedFiles
 from qoqpit.kernel.harnesses import Activity, AgentState, ConversationEvent, WaitingFor
 from qoqpit.kernel.places import Place
-from qoqpit.kernel.questions import Asked, Found, Question
+from qoqpit.kernel.questions import Asked, Found, Question, offered
 
 ASKING = ("idle", "working", "waiting")
 """Activities a question the agent asks the person turns into waiting for an answer."""
@@ -70,14 +70,14 @@ class HarnessHistory:
     def look(self, screen: bytes) -> None:
         """Take the question the screen shows now, and publish its change."""
         found = None if self.questions is None else self.questions(screen)
-        if self.asked.see(None if found is None else found.question):
+        if self.asked.see(offered(found)):
             self._ask_again()
 
     def check(self, id: str, found: Found | None) -> Question:
         """The shown question `id`, read again unchanged; a change it finds is published."""
         shown = self.asked.shown
         try:
-            return self.asked.check(id, None if found is None else found.question)
+            return self.asked.check(id, offered(found))
         finally:
             if self.asked.shown is not shown:
                 self._ask_again()

@@ -30,6 +30,10 @@ WIDER = (
 )
 """Words of a choice that allows more than the one action asked about."""
 CHANGED = "The question changed; nothing was sent."
+UNSENT = (
+    "Your words are typed in the agent's terminal but were not sent: its screen did not show "
+    "them in the question's field. Finish or clear them in the terminal."
+)
 
 
 @dataclass(frozen=True)
@@ -66,6 +70,10 @@ class Found:
     """Keys that bring a question kept aside forward; the screen is read again after them."""
     closing: bytes = b""
     """Keys that put it aside again when what they brought forward is another question."""
+    entered: Callable[[bytes], str | None] | None = None
+    """The words in the question's own field, read off a whole screen that still shows this
+    question with its field chosen; None for any other screen. A screen question takes the
+    person's words only where its reader knows its field this way."""
 
 
 class ChoiceInfo(ApiModel):
@@ -96,6 +104,11 @@ class AgentQuestion(ApiModel):
 
 class QuestionChangedError(Exception):
     """The question the answer named is no longer the one the agent asks."""
+
+
+class WordsUnsentError(QuestionChangedError):
+    """The person's words are typed into the agent's terminal, but the key that sends them
+    was not pressed: the screen did not show them in the question's own field."""
 
 
 @runtime_checkable
@@ -156,6 +169,14 @@ def same(one: Question | None, other: Question | None) -> bool:
     if one is None or other is None:
         return one is other
     return replace(one, id="") == replace(other, id="")
+
+
+def offered(found: Found | None) -> Question | None:
+    """The question a screen shows, taking the person's words only where its reader reads
+    them back off the question's field before the key that sends them."""
+    if found is None or found.entered is not None or not found.question.typed:
+        return None if found is None else found.question
+    return replace(found.question, typed=False)
 
 
 def label_of(question: Question, choice: int | None, text: str | None) -> str:
