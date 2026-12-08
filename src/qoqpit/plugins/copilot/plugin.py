@@ -55,6 +55,12 @@ def same_end(draft: str, expected: str) -> bool:
     return len(last) - len(last.rstrip(" ")) == len(line) - len(line.rstrip(" "))
 
 
+QUESTIONS = runpy.run_path(str(Path(__file__).with_name("questions.py")))
+question_of: Callable[
+    [bytes, list[ConversationEvent], set[str], dict[str, tuple[str, str]]], api.Found | None
+] = QUESTIONS["question_of"]
+
+
 class EventLog(Protocol):
     seen: set[str]
     replies: dict[str, Usage]
@@ -156,7 +162,7 @@ class Copilot(api.NativeFileHistory):
                 tasks.cancel_scope.cancel()
 
 
-class Session:
+class Session(api.ScreenQuestions):
     def __init__(self, running: api.Running, place: api.Place, harness: Copilot) -> None:
         terminal, launch = running.terminal, running.launch
         prefix = tuple(launch.command[: len(WRAPPER_COMMAND)])
@@ -166,7 +172,7 @@ class Session:
         self.conversation_id = launch.conversation
         self.metadata = str(PurePosixPath(launch.command[2]).with_name("transcript"))
         self.path: str | None = None
-        self.history = api.HarnessHistory()
+        self.history = api.HarnessHistory(self.question)
         self.history.publish("idle", datetime.now(UTC))
         self.reader = api.JsonlReader(place)
         self.log = Log(self.add)
@@ -202,6 +208,10 @@ class Session:
             self.history.publish("waiting", at, "question")
         else:
             self.history.publish("idle", at)
+
+    def question(self, screen: bytes) -> api.Found | None:
+        events, log = self.history.snapshot(), self.log
+        return question_of(screen, events, log.questions, log.permissions)
 
     async def locate(self) -> str | None:
         if self.path is None:
@@ -273,7 +283,7 @@ class Session:
             not self.screen_ready
             or self.screen.waiting is not None
             or self.draft is not None
-            or bool(self.log.permissions or self.log.questions)
+            or bool(self.log.permissions or self.log.questions or self.history.asked.shown)
         )
 
     async def input_history(self) -> list[ConversationEvent] | None:
@@ -288,7 +298,9 @@ class Session:
             if self.screen.draft is not None:
                 self.screen = self.screen._replace(draft=typed_draft(self.screen.draft, plain))
         else:
-            self.screen = Screen(*read_screen(await terminal.read()))
+            raw = await terminal.read()
+            self.screen = Screen(*read_screen(raw))
+            self.history.look(raw)
         if self.log.seen and self.screen.draft is not None and not self.screen.working:
             self.screen_ready = True
         self.composed = self.composed or self.screen.draft is not None
