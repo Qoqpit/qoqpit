@@ -1,5 +1,7 @@
 """The public API of plain terminals: `kernel.plainTerminals.*` and their events."""
 
+from functools import partial
+
 from qoqpit.kernel.api.table import ApiModel, Namespace, NoParams
 from qoqpit.kernel.plain_terminals import (
     NewPlainTerminal,
@@ -7,6 +9,7 @@ from qoqpit.kernel.plain_terminals import (
     PlainTerminalRemoved,
     PlainTerminals,
 )
+from qoqpit.kernel.session_groups import SessionGroupStore
 from qoqpit.kernel.session_records import Name
 
 
@@ -23,7 +26,7 @@ class PlainTerminalList(ApiModel):
     terminals: list[PlainTerminalInfo]
 
 
-def declare(kernel: Namespace, terminals: PlainTerminals) -> None:
+def declare(kernel: Namespace, terminals: PlainTerminals, groups: SessionGroupStore) -> None:
     kernel.topic(
         "plainTerminals.changed",
         PlainTerminalInfo,
@@ -36,9 +39,10 @@ def declare(kernel: Namespace, terminals: PlainTerminals) -> None:
         """Start a plain terminal: the place's login shell in the folder, with no agent.
 
         With `beside`, it takes that session's place and folder unless they are given. A
-        place that runs each session in a container of its own worktree is refused.
+        place that runs each session in a container of its own worktree is refused. With
+        `group`, it goes to the end of that group of the list (`kernel.sessionGroups`).
         """
-        return await terminals.start(params)
+        return await groups.start(params.group, partial(terminals.start, params))
 
     @kernel.method("plainTerminals.list")
     async def list_terminals(_params: NoParams) -> PlainTerminalList:

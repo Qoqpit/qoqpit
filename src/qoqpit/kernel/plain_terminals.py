@@ -79,6 +79,8 @@ class NewPlainTerminal(ApiModel):
     name: Name | None = None
     beside: str | None = None
     """A session that has not ended, whose place and folder it takes by default."""
+    group: str | None = None
+    """A group of the list (`kernel.sessionGroups`) it goes into, at its end."""
 
 
 class PlainTerminalRemoved(ApiModel):

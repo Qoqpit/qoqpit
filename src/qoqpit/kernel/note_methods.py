@@ -1,16 +1,8 @@
 """The public API of notes: `kernel.notes.*` and their events."""
 
 from qoqpit.kernel.api.table import Namespace, NoParams
-from qoqpit.kernel.note_groups import (
-    GroupChange,
-    GroupCreate,
-    GroupMove,
-    GroupRef,
-    NoteGroup,
-    NoteGroups,
-    NoteGroupStore,
-    NotePlace,
-)
+from qoqpit.kernel.item_groups import GroupChange, GroupMove, GroupRef
+from qoqpit.kernel.note_groups import GroupCreate, NoteGroup, NoteGroups, NoteGroupStore, NotePlace
 from qoqpit.kernel.note_records import (
     Note,
     NoteChanged,

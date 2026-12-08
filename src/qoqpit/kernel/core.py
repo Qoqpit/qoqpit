@@ -338,10 +338,10 @@ class Kernel:
         declare_agent_kinds(self.table.namespace("kernel"), self.agent_kinds)
         self._declare_harnesses()
         declare_places(self.table.namespace("kernel"), self.contributions, self.sessions)
-        self.terminals.declare(self.table.namespace("kernel"))
-        declare_sessions(self.table.namespace("kernel"), self.sessions, self.usage)
-        declare_changes(self.table.namespace("kernel"), self.changes)
         kernel = self.table.namespace("kernel")
+        self.terminals.declare(self.table.namespace("kernel"))
+        groups = declare_sessions(kernel, self.sessions, self.usage, self.plain_terminals)
+        declare_changes(self.table.namespace("kernel"), self.changes)
         declare_usage(kernel, self.sessions, self.usage, self.settings, self.sources)
         declare_chats(self.table.namespace("kernel"), self.sessions)
         declare_messages(self.table.namespace("kernel"), self.messages)
@@ -349,7 +349,7 @@ class Kernel:
         declare_sources(self.table.namespace("kernel"), self.sources)
         declare_defaults(self.table.namespace("kernel"), self.sources)
         declare_screens(kernel, self.contributions)
-        declare_plain_terminals(kernel, self.plain_terminals)
+        declare_plain_terminals(kernel, self.plain_terminals, groups)
 
     def _declare_own(self) -> None:
         kernel, rpc = self.table.namespace("kernel"), self.table.namespace("rpc")

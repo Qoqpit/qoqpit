@@ -26,10 +26,12 @@ export function isPlainChoice(form) {
   return form.elements.harness.value === PLAIN_CHOICE;
 }
 
-// What the kernel is asked for from the form: a browsed path is already the place's path.
-export function newPlainTerminal({ place, folder, name, pickedFolder }) {
+// What the kernel is asked for from the form: a browsed path is already the place's path,
+// and `group` the group of the list it is started in (session-groups.js).
+export function newPlainTerminal({ place, folder, name, pickedFolder, group = '' }) {
   const params = { place, folder: pickedFolder ?? folder.trim() };
   if (name.trim() !== '') params.name = name.trim();
+  if (group) params.group = group;
   return params;
 }
 
@@ -126,9 +128,9 @@ export class PlainTerminals {
   }
 
   async create(dialog, form) {
-    const { place, folder, name } = form.elements;
+    const { place, folder, name, group } = form.elements;
     const params = newPlainTerminal({
-      place: place.value, folder: folder.value, name: name.value, pickedFolder: this.sidebar.folders.selection(),
+      place: place.value, folder: folder.value, name: name.value, pickedFolder: this.sidebar.folders.selection(), group: group.value,
     });
     await this.sidebar.submit(dialog, form, () => this.kernel.call(START, params), (info) => this.opened(info));
   }

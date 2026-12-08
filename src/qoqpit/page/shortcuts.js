@@ -119,7 +119,7 @@ export class Shortcuts {
   }
 
   goTo(place) {
-    const session = this.sidebar.list.ordered()[place - 1];
+    const session = (this.sidebar.groups.shown ?? this.sidebar.list.ordered())[place - 1];
     if (session === undefined) return;
     this.leaveFull();
     this.sidebar.choose(session.id);

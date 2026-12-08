@@ -59,11 +59,11 @@ export class SessionList {
     return this.sessions.get(id) ?? null;
   }
 
-  // The oldest first, as the kernel lists them.
+  // In the person's order when `order` gives it (session-groups.js), else the oldest
+  // first, as the kernel lists them.
   ordered() {
-    return [...this.sessions.values()].sort(
-      (a, b) => a.created.localeCompare(b.created) || a.id.localeCompare(b.id),
-    );
+    const oldest = [...this.sessions.values()].sort((a, b) => a.created.localeCompare(b.created) || a.id.localeCompare(b.id));
+    return this.order ? this.order(oldest) : oldest;
   }
 }
 
@@ -129,6 +129,7 @@ export class Sidebar {
     this.loaded = false;
     this.synced = false;
     this.container = root.querySelector('#sessions');
+    this.groups = { fill: (sessions, row, empty) => this.container.replaceChildren(...(sessions.length ? sessions.map(row) : [empty()])) };
     this.naming = new NameField({ kernel, redraw: () => this.draw(), describe: errorText });
     this.resumes = new Resumes({ kernel, redraw: () => this.draw(), describe: errorText });
     this.container.before(this.resumes.places);
@@ -201,11 +202,8 @@ export class Sidebar {
     this.root.querySelector('#session-count').textContent = sessions.length || '';
     if (this.list.get(this.naming.id) === null) this.naming.id = null;
     this.resumes.drawPlaces(sessions, this.names.places);
-    this.naming.keep(() => this.container.replaceChildren(
-      ...(sessions.length
-        ? sessions.map((session, index) => this.row(session, session.id === current, index))
-        : [this.emptyNote()]),
-    ));
+    const row = (session, index) => this.row(session, session.id === current, index);
+    this.naming.keep(() => this.groups.fill(sessions, row, () => this.emptyNote()));
     if (this.loaded) this.onChoose(current === null ? null : this.list.get(current));
   }
 

@@ -7,9 +7,11 @@
 // main area (note-page.js). The logic is in note-list-model.js.
 
 import { icon } from './icons.js';
-import { NoteDrag } from './note-drag.js';
+import { ListDrag } from './list-drag.js';
+import { Fields, element, groupHead, iconButton } from './list-groups.js';
+import { Menu, nameField } from './menu.js';
+import { noteLanding, noteTarget } from './note-drag.js';
 import { arrange, changedLine, groupOf, searched, shownUnits, stepped } from './note-list-model.js';
-import { Menu, nameField } from './note-menu.js';
 import { readSeen, unseen } from './note-model.js';
 import { NotePage, holderMark, liveHolders } from './note-page.js';
 import { NOTES_DRAWN } from './notes.js';
@@ -18,26 +20,6 @@ import { errorText } from './sidebar.js';
 const SHOWN = 'qoqpit.noteList';
 const MOST_MARKS = 3;
 const MINUTE = 60000;
-
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function iconButton(name, label, action) {
-  const control = element('button', 'icon');
-  control.type = 'button';
-  control.title = label;
-  control.setAttribute('aria-label', label);
-  control.append(icon(name));
-  control.addEventListener('click', (event) => {
-    event.stopPropagation();
-    action(control);
-  });
-  return control;
-}
 
 export class NoteList {
   // `sessions` has get(id), all() and names(), as the sidebar knows them.
@@ -49,7 +31,7 @@ export class NoteList {
     this.groups = [];
     this.naming = null;
     this.draft = null;
-    this.editing = null;
+    this.fields = new Fields();
     this.menu = new Menu(document.body);
     this.page = new NotePage({ kernel, main, root, storage, notes, sessions, menu: this.menu, openBeside, closeScreens, closed: () => this.draw() });
     this.build();
@@ -88,7 +70,13 @@ export class NoteList {
     this.rows.setAttribute('role', 'list');
     this.section.append(head, field, this.error, this.rows);
     this.section.addEventListener('contextmenu', (event) => this.contextMenu(event));
-    this.drag = new NoteDrag(this);
+    this.drag = new ListDrag({
+      rows: this.rows,
+      target: (event, dragged) => noteTarget(this, event, dragged),
+      drop: (landing, dragged) => noteLanding(this, landing, dragged),
+      redraw: () => this.draw(),
+      menu: this.menu,
+    });
   }
 
   async load() {
@@ -169,26 +157,10 @@ export class NoteList {
     const units = shownUnits(arrange(all, this.groups), words, (id) => this.nameOf(id));
     if (this.draft !== null) units.unshift({ group: { id: '', name: 'New group', notes: [] }, notes: [], open: true });
     const empty = all.size === 0 ? 'No notes yet. An agent writes one for you when it has something to keep.' : 'No note matches.';
-    this.keepFocus(() => {
+    this.fields.keep(this.rows, () => {
       const drawn = units.map((unit) => (unit.note ? this.row(unit.note) : this.group(unit)));
       this.rows.replaceChildren(...(drawn.length ? drawn : [element('p', 'empty', empty)]));
     });
-  }
-
-  // Draw again with the focus kept on the same control of the same note or group.
-  keepFocus(draw) {
-    const focus = this.rows.contains(document.activeElement) ? document.activeElement : null;
-    const owner = focus?.closest('[data-id], [data-group]');
-    const name = this.editing?.input;
-    const { selectionStart, selectionEnd } = name ?? {};
-    draw();
-    if (name && focus === name && name.isConnected) {
-      name.focus();
-      name.setSelectionRange(selectionStart, selectionEnd);
-    } else if (owner && focus.dataset.focus) {
-      const key = owner.dataset.id ? `[data-id="${CSS.escape(owner.dataset.id)}"]` : `[data-group="${CSS.escape(owner.dataset.group)}"]`;
-      this.rows.querySelector(`${key} [data-focus="${focus.dataset.focus}"]`)?.focus({ preventScroll: true });
-    }
   }
 
   row(note) {
@@ -240,14 +212,8 @@ export class NoteList {
     return marks;
   }
 
-  // The field a name is written in, the same one while the list is drawn again.
-  field(key, made) {
-    if (this.editing?.key !== key) this.editing = { key, input: made() };
-    return this.editing.input;
-  }
-
   nameInput(note) {
-    return this.field(`note:${note.id}`, () => nameField({
+    return this.fields.field(`note:${note.id}`, () => nameField({
       value: note.title,
       label: `New title for ${note.title}`,
       limit: 200,
@@ -258,26 +224,19 @@ export class NoteList {
   group({ group, notes, open }) {
     const part = element('div', 'note-group');
     part.dataset.group = group.id;
-    const head = element('div', 'note-group-head');
     const naming = this.naming?.group === group.id || (this.draft !== null && group.id === '');
-    head.draggable = !naming && group.id !== '';
-    const fold = iconButton('fold', `${open ? 'Fold' : 'Unfold'} ${group.name}`, () => this.change(group, { open: !open }));
-    fold.dataset.focus = 'fold';
-    fold.setAttribute('aria-expanded', String(open));
-    const name = naming ? this.groupName(group) : element('span', 'note-group-name', group.name);
-    if (!naming) {
-      name.title = `${group.name}\nDouble-click to rename`;
-      name.addEventListener('dblclick', () => this.rename({ group: group.id }));
-    }
-    head.append(fold, name, element('span', 'count', String(group.notes.length || '')));
-    if (group.id !== '' && !naming) {
-      const actions = element('span', 'row-actions');
-      actions.append(
+    const head = groupHead({
+      kind: 'note',
+      group: { ...group, open },
+      count: group.notes.length,
+      field: naming ? this.groupName(group) : null,
+      fold: () => this.change(group, { open: !open }),
+      rename: () => this.rename({ group: group.id }),
+      actions: group.id === '' ? [] : [
         iconButton('rename', `Rename ${group.name}`, () => this.rename({ group: group.id })),
         iconButton('close', `Ungroup ${group.name}; its notes stay`, () => this.dissolve(group)),
-      );
-      head.append(actions);
-    }
+      ],
+    });
     head.addEventListener('keydown', (event) => this.groupKey(event, group));
     this.drag.follow(head, { group: group.id });
     part.append(head);
@@ -291,7 +250,7 @@ export class NoteList {
 
   groupName(group) {
     const draft = group.id === '';
-    return this.field(draft ? 'draft' : `group:${group.id}`, () => nameField({
+    return this.fields.field(draft ? 'draft' : `group:${group.id}`, () => nameField({
       value: group.name,
       label: draft ? 'Name of the new group' : `New name for ${group.name}`,
       limit: 80,
@@ -307,7 +266,7 @@ export class NoteList {
 
   rename(naming) {
     this.naming = naming;
-    this.editing = null;
+    this.fields.clear();
     this.draw();
     const input = this.rows.querySelector('input.rename');
     input?.focus();
@@ -326,7 +285,7 @@ export class NoteList {
   async makeGroup(name) {
     const { draft } = this;
     this.draft = null;
-    this.editing = null;
+    this.fields.clear();
     if (name === null) return this.draw();
     const params = { name: name || 'New group', notes: draft.notes, before: this.groups[0]?.id ?? null };
     return this.act('kernel.noteGroups.create', params);
@@ -334,14 +293,14 @@ export class NoteList {
 
   async renameGroup(group, name) {
     this.naming = null;
-    this.editing = null;
+    this.fields.clear();
     if (!name || name === group.name) return this.draw();
     return this.act('kernel.noteGroups.change', { id: group.id, name });
   }
 
   async renameNote(note, title) {
     this.naming = null;
-    this.editing = null;
+    this.fields.clear();
     if (!title || title === note.title) return this.draw();
     return this.act('kernel.notes.rename', { id: note.id, title });
   }

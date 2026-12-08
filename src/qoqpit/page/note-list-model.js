@@ -1,7 +1,10 @@
 // The list of every note in the sidebar, as logic that knows nothing of the page: the
 // kernel's groups of notes (kernel.noteGroups.*) with each group's notes and the notes in
 // none newest change first, the search over titles and holders' names, what a row says of
-// when and by whom a note changed, and where a dragged note or group lands.
+// when and by whom a note changed, and where a dragged note or group lands (a group as
+// list-groups.js says).
+
+export { placed as groupDrop, stepped } from './list-groups.js';
 
 export const GROUP_TOPICS = ['kernel.noteGroups.changed'];
 
@@ -87,22 +90,4 @@ export function noteDrop(id, groups, over) {
   if (over.group !== undefined) return over.group === inGroup ? null : { kind: 'join', group: over.group };
   if (over.note !== undefined) return over.note === id ? null : { kind: 'make', notes: [over.note, id] };
   return inGroup === null ? null : { kind: 'leave' };
-}
-
-// Where a dragged group lands: before the group whose upper half is under the pointer,
-// after the one whose lower half is, after the last elsewhere; as the `before` that
-// kernel.noteGroups.move takes, or null where it would not move.
-export function groupDrop(id, order, over, below) {
-  const rest = order.filter((each) => each !== id);
-  const at = over === null ? rest.length : rest.indexOf(over) + (below ? 1 : 0);
-  if (over === id || (over !== null && !rest.includes(over))) return null;
-  const before = rest[at] ?? null;
-  return (order[order.indexOf(id) + 1] ?? null) === before ? null : { before };
-}
-
-// The `before` that moves a group one place up (-1) or down (1), or null at an end.
-export function stepped(id, order, by) {
-  const at = order.indexOf(id);
-  if (at < 0 || at + by < 0 || at + by >= order.length) return null;
-  return { before: by < 0 ? order[at - 1] : order[at + 2] ?? null };
 }

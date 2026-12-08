@@ -12,6 +12,7 @@ export function newSession({ harness, place, folder, name, model = '', workspace
   for (const field of ['effort', 'permissionMode', 'compact']) if (start[field]) params[field] = start[field];
   if (workspace === 'worktree') params.workspace = workspace;
   if (runInProot === 'on') params.runInProot = true;
+  if (start.group) params.group = start.group;
   return params;
 }
 

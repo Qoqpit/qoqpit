@@ -2055,6 +2055,18 @@
             "default": null,
             "title": "Folder"
           },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Group"
+          },
           "name": {
             "anyOf": [
               {
@@ -2116,6 +2128,18 @@
           "folder": {
             "title": "Folder",
             "type": "string"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Group"
           },
           "harness": {
             "anyOf": [
@@ -3614,6 +3638,90 @@
         "title": "SessionFolder",
         "type": "object"
       },
+      "SessionGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "open": {
+            "default": true,
+            "title": "Open",
+            "type": "boolean"
+          },
+          "sessions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "SessionGroup",
+        "type": "object"
+      },
+      "SessionGroupCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\n]*\\S[^\\n]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "sessions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SessionGroupCreate",
+        "type": "object"
+      },
+      "SessionGroups": {
+        "additionalProperties": false,
+        "properties": {
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/SessionUnit"
+            },
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "units"
+        ],
+        "title": "SessionGroups",
+        "type": "object"
+      },
       "SessionId": {
         "additionalProperties": false,
         "properties": {
@@ -4014,6 +4122,44 @@
         "title": "SessionName",
         "type": "object"
       },
+      "SessionPlace": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Group"
+          },
+          "session": {
+            "title": "Session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session"
+        ],
+        "title": "SessionPlace",
+        "type": "object"
+      },
       "SessionRemoved": {
         "additionalProperties": false,
         "properties": {
@@ -4026,6 +4172,37 @@
           "id"
         ],
         "title": "SessionRemoved",
+        "type": "object"
+      },
+      "SessionUnit": {
+        "additionalProperties": false,
+        "description": "A place in the list: a session or plain terminal in no group, or a group with its\nsessions.",
+        "properties": {
+          "group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionGroup"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session"
+          }
+        },
+        "title": "SessionUnit",
         "type": "object"
       },
       "SessionUsage": {
@@ -6639,6 +6816,22 @@
             "default": null,
             "title": "Beside"
           }
+        },
+        {
+          "name": "group",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Group"
+          }
         }
       ],
       "result": {
@@ -6880,6 +7073,236 @@
         }
       },
       "summary": "Keep a harness's defaults for a new session, all of them at once. The model and effort are checked when a session starts, as the models depend on the computer and account; there a default the model does not take is left to the harness."
+    },
+    {
+      "name": "kernel.sessionGroups.change",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "pattern": "^[^\\n]*\\S[^\\n]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          }
+        },
+        {
+          "name": "open",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Open"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionGroup"
+        }
+      },
+      "summary": "Rename a group, or fold or unfold it."
+    },
+    {
+      "name": "kernel.sessionGroups.create",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\n]*\\S[^\\n]*$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        {
+          "name": "sessions",
+          "required": false,
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        {
+          "name": "before",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionGroup"
+        }
+      },
+      "summary": "Make a group, with the sessions or plain terminals named taken from where they were."
+    },
+    {
+      "name": "kernel.sessionGroups.dissolve",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "Remove a group; its sessions stay, in its place."
+    },
+    {
+      "name": "kernel.sessionGroups.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionGroups"
+        }
+      },
+      "summary": "Every session and plain terminal once, in the person's order: one in no group, or a group with its sessions."
+    },
+    {
+      "name": "kernel.sessionGroups.move",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "before",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "Move a group before another group or a session in no group, or after the last."
+    },
+    {
+      "name": "kernel.sessionGroups.place",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session",
+          "required": true,
+          "schema": {
+            "title": "Session",
+            "type": "string"
+          }
+        },
+        {
+          "name": "group",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Group"
+          }
+        },
+        {
+          "name": "before",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "Move a session or plain terminal to another place in the list: into a group, out of it, or before another session or group."
     },
     {
       "name": "kernel.sessions.change",
@@ -7217,6 +7640,22 @@
           }
         },
         {
+          "name": "group",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Group"
+          }
+        },
+        {
           "name": "operationKey",
           "required": false,
           "schema": {
@@ -7317,7 +7756,7 @@
           "$ref": "#/components/schemas/SessionList"
         }
       },
-      "summary": "Every session, the oldest first, ended ones too until they are removed."
+      "summary": "Every session, the oldest first, ended ones too until they are removed; the person's order and groups are `kernel.sessionGroups.list`."
     },
     {
       "name": "kernel.sessions.remove",
@@ -8371,6 +8810,13 @@
           "$ref": "#/components/schemas/PluginInfo"
         },
         "summary": "A plugin was enabled, disabled or failed."
+      },
+      {
+        "name": "kernel.sessionGroups.changed",
+        "payload": {
+          "$ref": "#/components/schemas/SessionGroups"
+        },
+        "summary": "The person's order of the sessions or their groups changed: every session and plain terminal once, in no group or in its group."
       },
       {
         "name": "kernel.sessions.changed",

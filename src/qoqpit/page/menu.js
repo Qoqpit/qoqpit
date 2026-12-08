@@ -1,4 +1,5 @@
-// A menu of the notes' list and the note's page, opened under a button or at the pointer:
+// A menu of the lists of notes and sessions and the note's page, opened under a button or at
+// the pointer:
 // rows of actions, a heading over a part, a line between parts, and a row that opens a
 // further list in its place with a way back. Escape, a click outside and a resize close it;
 // ↑ and ↓ move between its rows. And the field a name is written in, in place.

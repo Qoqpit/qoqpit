@@ -13,6 +13,8 @@ import { CHANGE_TOPICS, ChangePanel } from './session-changes.js';
 import { NOTE_TOPICS } from './note-model.js';
 import { NoteList } from './note-list.js';
 import { GROUP_TOPICS } from './note-list-model.js';
+import { SessionGroups } from './session-groups.js';
+import { SESSION_GROUP_TOPICS } from './session-groups-model.js';
 import { NotesView } from './notes.js';
 import { PluginList } from './plugin-list.js';
 import { DefaultSessions } from './session-defaults.js';
@@ -33,7 +35,7 @@ const storage = pageStorage();
 const device = deviceId(storage);
 const kernel = new KernelClient({
   url: apiAddress(location),
-  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS, ...GROUP_TOPICS, ...COPY_TOPICS, ...CHANGE_TOPICS],
+  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS, ...GROUP_TOPICS, ...SESSION_GROUP_TOPICS, ...COPY_TOPICS, ...CHANGE_TOPICS],
   device,
 });
 const submissions = new Submissions(kernel, pageStorage(() => window.sessionStorage));
@@ -119,6 +121,7 @@ const sidebar = new Sidebar({
   },
   onPick: () => { screens.open(null); list.leave(); },
 });
+new SessionGroups({ kernel, root: document.body, sidebar });
 sidebar.resumes.attachChat(chat.status);
 new MessageHistory(chat);
 new Shortcuts({ root: document.body, sidebar, main, chat, voice, settings });

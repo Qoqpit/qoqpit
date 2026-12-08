@@ -319,6 +319,8 @@ class NewSession(ApiModel):
     """Use PRoot and a private home for this session's user settings."""
     trust_workspace: bool = False
     """Consent to ordinary workspace trust for this start's exact folder and account."""
+    group: str | None = None
+    """A group of the list (`kernel.sessionGroups`) the session goes into, at its end."""
     operation_key: OperationKey | None = None
     """Reuse this key to recover the same start if the result is lost."""
 

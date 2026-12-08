@@ -6,7 +6,7 @@
 // the room of the plugins' screens, and goes when another tab or a session takes its place.
 
 import { noteDocument } from './note-document.js';
-import { nameField } from './note-menu.js';
+import { nameField } from './menu.js';
 import { keepSeen, markBase, readSeen, unseen } from './note-model.js';
 import { themeOf, tokenNames } from './screen-host.js';
 import { markOf, markWords, sessionMark } from './session-mark.js';

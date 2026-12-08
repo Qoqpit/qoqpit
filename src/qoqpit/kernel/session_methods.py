@@ -1,7 +1,11 @@
 """The public API of sessions: `kernel.sessions.*` and their events."""
 
+from functools import partial
+
 from qoqpit.kernel import worktrees
 from qoqpit.kernel.api.table import ApiModel, Namespace, NoParams
+from qoqpit.kernel.plain_terminals import PlainTerminals
+from qoqpit.kernel.session_groups import SessionGroupStore, declare_groups
 from qoqpit.kernel.session_placement import worktree_host
 from qoqpit.kernel.session_records import (
     Name,
@@ -48,8 +52,12 @@ def declare_workspace(kernel: Namespace, sessions: Sessions) -> None:
         )
 
 
-def declare(kernel: Namespace, sessions: Sessions, usage: UsageBook) -> None:
+def declare(
+    kernel: Namespace, sessions: Sessions, usage: UsageBook, terminals: PlainTerminals
+) -> SessionGroupStore:
+    """Declare `kernel.sessions.*`, and `kernel.sessionGroups.*`, whose store it returns."""
     declare_workspace(kernel, sessions)
+    groups = declare_groups(kernel, sessions, terminals)
     kernel.topic(
         "sessions.changed",
         SessionInfo,
@@ -65,12 +73,14 @@ def declare(kernel: Namespace, sessions: Sessions, usage: UsageBook) -> None:
         are handed to the place; without `harness`, the kind's own harness is used. With
         `message`, the agent is given it once it runs. The workspace defaults to the named
         folder. Choose `worktree` for a new Git checkout and branch of the folder's repository.
+        With `group`, the session goes to the end of that group of the list.
         """
-        return await sessions.create(params)
+        return await groups.start(params.group, partial(sessions.create, params))
 
     @kernel.method("sessions.list")
     async def list_sessions(_params: NoParams) -> SessionList:
-        """Every session, the oldest first, ended ones too until they are removed."""
+        """Every session, the oldest first, ended ones too until they are removed; the
+        person's order and groups are `kernel.sessionGroups.list`."""
         records = sorted(sessions.records.values(), key=lambda record: record.created)
         return SessionList(sessions=[sessions.info(record.id) for record in records])
 
@@ -113,3 +123,5 @@ def declare(kernel: Namespace, sessions: Sessions, usage: UsageBook) -> None:
         """Remove an ended session's record and its token use."""
         await sessions.remove(params.id)
         await usage.forget(params.id)
+
+    return groups
