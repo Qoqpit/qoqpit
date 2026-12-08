@@ -103,11 +103,27 @@ SPACED = "first line   \n\n  second line  \n"
 """The code of SPACES: spaces at its lines' ends, a blank line and a last newline."""
 
 
+LONG_TURNS = 8
+"""The later turns of `conversation`, which make the chat scroll."""
+
+
 def conversation(kernel: Served) -> str:
     """A session with prose, code, a run of tool calls and later turns that make it scroll."""
     spaces = [Takes("Show the spaces"), Says(SPACES, chat_script.usage("s1")), Finishes()]
-    steps = [*chat_script.steps(), *spaces, *chat_script.long_steps(8)]
+    steps = [*chat_script.steps(), *spaces, *chat_script.long_steps(LONG_TURNS)]
     return create(kernel, "Fix the login flow", *steps)
+
+
+LAST = f"Answer {LONG_TURNS - 1}: the part is"
+"""Words of the last answer of `conversation`."""
+
+
+def arrived(page: Page, last: str = LAST) -> None:
+    """Wait for the whole conversation, whose last answer has the words `last`: until its last
+    turn is drawn and done, a later turn redraws the chat, which takes a selection away and
+    goes back to the chat's end."""
+    expect(page.locator("#chat .msg.agent .msg-body", has_text=last)).to_be_visible()
+    expect(page.locator("#chat .chat-state")).to_contain_text("Idle")
 
 
 def spaced(page: Page) -> Locator:
@@ -124,6 +140,7 @@ def page_for(
     opened = Opened(context, kernel.address)
     choose(opened.page, "Fix the login flow")
     expect(answer(opened.page)).to_contain_text("def login(form):")
+    arrived(opened.page)
     return opened
 
 

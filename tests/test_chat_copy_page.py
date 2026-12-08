@@ -24,6 +24,7 @@ from tests.test_chat_selection_page import (
     SPACES,
     WIDE,
     answer,
+    arrived,
     bar,
     choose,
     copied,
@@ -65,6 +66,7 @@ def open_page(
     opened = Opened(context, kernel.address)
     choose(opened.page, "Fix the login flow")
     expect(spaced(opened.page)).to_contain_text("Keep the spaces")
+    arrived(opened.page, "Keep the spaces")
     return opened
 
 
@@ -180,8 +182,9 @@ def test_on_a_touch_screen_the_buttons_are_always_shown(browser: Browser, kernel
     opened = Opened(context, kernel.address)
     page = opened.page
     assert page.evaluate("matchMedia('(hover: none)').matches")
-    page.locator(".row", has_text="Fix the login flow").locator(".row-main").tap()
+    choose(page, "Fix the login flow")
     expect(spaced(page)).to_contain_text("Keep the spaces")
+    arrived(page, "Keep the spaces")
     expect(message_button(page, QUESTION)).to_have_css("opacity", "1")
     expect(message_button(page, "sends the password")).to_have_css("opacity", "1")
     expect(code_button(page, "def login")).to_have_css("opacity", "1")

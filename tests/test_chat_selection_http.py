@@ -14,10 +14,12 @@ from qoqpit.testing.fake_harness import FakeHarness
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.test_chat_selection_page import (
+    LAST,
     SELECTED,
     SPACED,
     WIDE,
     answer,
+    arrived,
     bar,
     beside,
     choose,
@@ -53,7 +55,9 @@ def kernel() -> Iterator[Served]:
         yield serving
 
 
-def page_over_http(named: Browser, kernel: Served, scheme: Scheme, init: str) -> Opened:
+def page_over_http(
+    named: Browser, kernel: Served, scheme: Scheme, init: str, last: str = LAST
+) -> Opened:
     context = named.new_context(viewport=WIDE, color_scheme=scheme)
     context.add_init_script(init)
     opened = Opened(context, f"http://{NAME}:{kernel.port}/")
@@ -61,6 +65,7 @@ def page_over_http(named: Browser, kernel: Served, scheme: Scheme, init: str) ->
     assert page.evaluate("[isSecureContext, navigator.clipboard === undefined]") == [False, True]
     choose(page, "Fix the login flow")
     expect(answer(page)).to_contain_text("def login(form):")
+    arrived(page, last)
     return opened
 
 

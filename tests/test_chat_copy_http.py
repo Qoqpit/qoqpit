@@ -41,7 +41,7 @@ def kernel() -> Iterator[Served]:
 def test_over_plain_http_the_buttons_carry_the_text_on_a_click_and_on_enter(
     named: Browser, kernel: Served
 ) -> None:
-    opened = page_over_http(named, kernel, "light", RECORD)
+    opened = page_over_http(named, kernel, "light", RECORD, last="Keep the spaces")
     page = opened.page
 
     message(page, "sends the password").hover()
@@ -72,7 +72,7 @@ def test_over_plain_http_the_buttons_carry_the_text_on_a_click_and_on_enter(
 
 
 def test_over_plain_http_a_copy_not_made_is_said_as_refused(named: Browser, kernel: Served) -> None:
-    opened = page_over_http(named, kernel, "light", f"{RECORD}\n{NOT_MADE}")
+    opened = page_over_http(named, kernel, "light", f"{RECORD}\n{NOT_MADE}", last="Keep the spaces")
     page = opened.page
 
     message(page, QUESTION).hover()
