@@ -55,7 +55,7 @@ class Answers:
     locks: dict[str, anyio.Lock] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        self.sessions.chats.asking = self.asks
+        self.sessions.chats.holds.append(lambda id, _at, _kept: self.asks(id))
 
     async def answer(self, params: Answer) -> Answered:
         self.sessions.record(params.id)
