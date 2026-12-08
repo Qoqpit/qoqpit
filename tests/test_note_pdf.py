@@ -1,11 +1,14 @@
-"""A note as a PDF through the public API, made by the Chromium of the tests' Playwright as
-the browser on the kernel's computer: A4, named after the title, a long note over several
-pages, a picture kept, an earlier version, and the reason when it cannot be made; and the
-document it prints: the title and the date of the version, the light theme, no change
-marks, a wide table within the page and pictures and tables kept whole."""
+"""A note as a PDF through the public API, with the Chromium of the tests' Playwright named
+as the browser for PDFs, which prints it where its sandbox starts and leaves it to the
+printer built into Qoqpit where it does not (test_note_print.py): A4, named after the
+title, a long note over several pages, a picture kept, an earlier version, and the reason
+when it cannot be made; and the document it prints: the title and the date of the version,
+the light theme, no change marks, a wide table within the page and pictures and tables
+kept whole."""
 
 import base64
 import re
+import zlib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -36,7 +39,7 @@ WIDE = (
 MOMENT = datetime(2026, 12, 8, 9, 30, tzinfo=UTC)
 
 
-def printer(full: Path) -> str:
+def playwright_browser(full: Path) -> str:
     """The Chromium of the tests' Playwright at `full`, or the headless shell Playwright
     keeps beside it when only that is installed, as the browser for PDFs."""
     revision = full.parents[1].name.removeprefix("chromium-")
@@ -51,14 +54,34 @@ def printer(full: Path) -> str:
 def chromium() -> str:
     """The browser for PDFs, found before the event loop of any test runs."""
     with sync_playwright() as playwright:
-        return printer(Path(playwright.chromium.executable_path))
+        return playwright_browser(Path(playwright.chromium.executable_path))
 
 
-def pages(pdf: bytes) -> list[list[float]]:
-    """The media box of each page of the PDF."""
-    boxes = re.findall(rb"/Type\s*/Page\b(?!s).*?/MediaBox\s*\[([^\]]*)\]", pdf, re.DOTALL)
-    found = boxes or re.findall(rb"/MediaBox\s*\[([^\]]*)\]", pdf)
-    return [[float(value) for value in box.split()] for box in found]
+def plain(pdf: bytes) -> bytes:
+    """The PDF with its compressed streams, its object streams among them, unpacked."""
+    unpacked = [pdf]
+    for stream in re.findall(rb"stream\r?\n(.*?)endstream", pdf, re.DOTALL):
+        try:
+            unpacked.append(zlib.decompress(stream))
+        except zlib.error:
+            continue
+    return b"\n".join(unpacked)
+
+
+def pages(pdf: bytes) -> tuple[int, set[tuple[int, int]]]:
+    """How many pages the PDF has, and the sizes of its media boxes in points."""
+    text = plain(pdf)
+    count = len(re.findall(rb"/Type\s*/Page\b(?!s)", text))
+    boxes = re.findall(rb"/MediaBox\s*\[([^\]]*)\]", text)
+    sizes = {tuple(round(float(value)) for value in box.split()[2:4]) for box in boxes}
+    return count, {(width, height) for width, height in sizes}
+
+
+def pictures(pdf: bytes) -> int:
+    """How many pictures the PDF holds, without the masks of their transparency."""
+    text = plain(pdf)
+    images = len(re.findall(rb"/Subtype\s*/Image", text))
+    return images - len(re.findall(rb"/SMask\s+\d+\s+\d+\s+R", text))
 
 
 async def printed(kernel: Kernel, **params: object) -> tuple[str, bytes]:
@@ -86,10 +109,10 @@ async def test_a_note_prints_on_a4_named_after_its_title_over_as_many_pages_as_i
     assert (name, wide_name, long_name) == ("Login plan - draft.pdf",) * 2 + ("Long.pdf",)
     for each in (pdf, wide, long):
         assert each.startswith(b"%PDF-")
-        assert {(round(box[2]), round(box[3])) for box in pages(each)} == {(595, 842)}
-    assert len(pages(pdf)) == len(pages(wide)) == 1
-    assert len(pages(long)) > 3
-    assert re.search(rb"/Subtype\s*/Image", pdf)
+        assert pages(each)[1] == {(595, 842)}
+    assert pages(pdf)[0] == pages(wide)[0] == 1
+    assert pages(long)[0] > 3
+    assert pictures(pdf) == 1
     assert list((tmp_path / "pdf").iterdir()) == []
 
 

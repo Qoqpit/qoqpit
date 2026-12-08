@@ -18,7 +18,7 @@ from tests.messages import answering, key, place
 from tests.page import Opened, Served, served
 from tests.page_modules import modules, run
 from tests.sessions import create
-from tests.test_note_pdf import PICTURE, printer
+from tests.test_note_pdf import PICTURE, pages, playwright_browser
 from tests.test_page_notes import session
 
 WIDE = (
@@ -50,7 +50,7 @@ def kernel(tmp_path: Path, browser: Browser) -> Iterator[Served]:
         serving.call("kernel.notes.create", params)
         rewrite = {"id": "login-screens", "content": CONTENT + "<p>Checked.</p>", "base": 1}
         serving.call("kernel.notes.write", rewrite | {"key": key(local, planner)})
-        chosen = printer(Path(browser.browser_type.executable_path))
+        chosen = playwright_browser(Path(browser.browser_type.executable_path))
         serving.call("kernel.settings.set", {"key": "kernel.pdfBrowser", "value": chosen})
         yield serving
 
@@ -102,7 +102,7 @@ def test_pdf_saves_the_note_under_its_title_beside_the_chat_and_on_its_own_page(
 
     assert (name, earlier_name, own_name) == ("Login screens.pdf",) * 3
     assert all(each.startswith(b"%PDF-") for each in (pdf, earlier, own))
-    assert b"/MediaBox [0 0 595" in pdf.replace(b"\n", b" ") or b"595.2" in pdf
+    assert pages(pdf)[1] == {(595, 842)}
 
 
 def test_without_a_browser_for_pdfs_the_bar_says_why(browser: Browser, kernel: Served) -> None:

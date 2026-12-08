@@ -10,6 +10,7 @@ dependencies = [
     "pydantic>=2.14.4",
     "starlette>=1.10.0",
     "uvicorn>=0.55.0",
+    "weasyprint>=70.0",
     "websockets>=17.4",
 ]
 
@@ -98,6 +99,11 @@ files = ["src", "tests", "scripts"]
 exclude = ["^src/qoqpit/plugins/[^/]+/"]
 plugins = ["pydantic.mypy"]
 enable_error_code = ["ignore-without-code"]
+
+[[tool.mypy.overrides]]
+# WeasyPrint, the built-in PDF printer (note_print.py), ships no types.
+module = ["weasyprint", "weasyprint.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

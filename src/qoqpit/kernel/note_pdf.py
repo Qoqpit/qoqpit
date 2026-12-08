@@ -1,14 +1,16 @@
-"""A note as a PDF, made on the computer the kernel runs on by a Chromium-family browser
-found there, with nothing sent elsewhere.
+"""A note as a PDF, made on the computer the kernel runs on, with nothing sent elsewhere.
 
-The browser prints a document the kernel writes into a folder of its own: the note's
-content in the note style of the page (`NOTE_STYLE` of note-document.js) with the light
-theme's tokens (the first `:root` of tokens.css), on A4, without change marks, under its
-title and the date of its version. The document's policy allows no script and loads
-nothing but its own pictures (the note's content holds no script to begin with), the
-browser runs with a proxy that leads nowhere and no background traffic, in its sandbox
-unless the computer has none to give it (as in a container), and the folder goes once the
-PDF is read.
+The kernel writes the note's content in the note style of the page (`NOTE_STYLE` of
+note-document.js) with the light theme's tokens (the first `:root` of tokens.css), on A4,
+without change marks, under its title and the date of its version; the document's policy
+allows no script and loads nothing but its own `data:` pictures, and the note's content
+holds no script to begin with. A Chromium-family browser found there or named in the
+settings prints it, always in its sandbox, with a proxy that leads nowhere and no
+background traffic. Where there is no such browser, or its sandbox cannot start (as in a
+container without user namespaces), the printer built into Qoqpit (note_print.py,
+WeasyPrint) prints it instead. Each runs as a process of its own with an environment of
+its own, in a folder that goes once the PDF is read, and a PDF neither can make is refused
+with the reason and the way out.
 """
 
 import os
@@ -24,14 +26,14 @@ from subprocess import CompletedProcess
 
 import anyio
 
-from qoqpit.kernel.api.table import ApiModel
+from qoqpit.kernel.api.table import ApiModel, RpcError
 from qoqpit.kernel.note_records import Note
 from qoqpit.kernel.session_records import refused
 from qoqpit.kernel.settings import Setting
 
 PAGE = Path(str(files("qoqpit") / "page"))
 WAIT = 120.0
-"""Seconds the browser has to print a note."""
+"""Seconds a printing process has to print a note."""
 BROWSERS = (
     "chromium",
     "chromium-browser",
@@ -64,8 +66,17 @@ PRINT_STYLE = (
 and tables, pictures and code kept whole on a page where they fit, a table no wider than
 the page."""
 HIDDEN = re.compile(r"[\x00-\x1f\\/:*?\"<>|]+")
-UNSANDBOXED: set[str] = set()
-"""The browsers whose sandbox this computer could not start, run without it from then on."""
+SANDBOX = re.compile(rb"sandbox", re.IGNORECASE)
+"""What a browser that made no PDF says when its sandbox could not start."""
+PRINTER = "qoqpit.kernel.note_print"
+"""The module of the printer built into Qoqpit, run as a process of its own."""
+NO_SANDBOX = (
+    "the browser's sandbox cannot start on this computer, and Qoqpit runs no browser without it"
+)
+WAY_OUT = (
+    "let the kernel's computer give Chromium its sandbox (unprivileged user namespaces), "
+    "or install Pango, which the built-in printer draws text with"
+)
 
 PDF_BROWSER = Setting(
     name="pdfBrowser",
@@ -74,7 +85,8 @@ PDF_BROWSER = Setting(
     label="Browser for PDFs",
     description=(
         "The Chromium-family browser on the kernel's computer that makes a note's PDF, as "
-        "a path. Empty finds Chromium, Chrome or Edge by itself."
+        "a path. Empty finds Chromium, Chrome or Edge by itself. It runs only in its "
+        "sandbox; where there is none, the printer built into Qoqpit makes the PDF."
     ),
     order=26,
 )
@@ -151,16 +163,31 @@ def find_browser(chosen: str) -> str:
     )
 
 
-def arguments(browser: str, folder: Path, *, sandbox: bool = True) -> list[str]:
-    """The browser's command line: headless, with no network and a profile of
-    its own in `folder`, printing note.html there to note.pdf; without its sandbox when
-    `sandbox` is False or the kernel runs as root, where the sandbox cannot start."""
-    root = hasattr(os, "geteuid") and os.geteuid() == 0
+def environment(folder: Path) -> dict[str, str]:
+    """The whole environment a printing process gets: a plain PATH, its home and caches in
+    `folder`, and UTF-8; nothing of the kernel's own, so no credential of it."""
+    own = {
+        "PATH": os.defpath,
+        "HOME": str(folder),
+        "TMPDIR": str(folder),
+        "XDG_CONFIG_HOME": str(folder / "config"),
+        "XDG_CACHE_HOME": str(folder / "cache"),
+        "LANG": "C.UTF-8",
+    }
+    if os.name == "nt":
+        own["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", r"C:\Windows")
+    return own
+
+
+def arguments(browser: str, folder: Path) -> list[str]:
+    """The browser's command line: headless and in its sandbox, which it is never run
+    without, with no network and a profile of its own in `folder`, printing note.html there
+    to note.pdf."""
     return [
         browser,
         "--headless",
         "--disable-gpu",
-        *([] if sandbox and not root else ["--no-sandbox"]),
+        "--disable-breakpad",
         "--proxy-server=127.0.0.1:9",
         "--proxy-bypass-list=<-loopback>",
         "--disable-background-networking",
@@ -177,38 +204,70 @@ def arguments(browser: str, folder: Path, *, sandbox: bool = True) -> list[str]:
     ]
 
 
-async def printing(command: list[str], folder: Path) -> CompletedProcess[bytes]:
-    """The browser run once on `command` in `folder`, where anything it leaves goes with
-    the folder; refused when it does not start or finish."""
+def printer(folder: Path) -> list[str]:
+    """The command line of the printer built into Qoqpit, which reads the document as text
+    on its standard input and writes note.pdf in `folder`."""
+    return [sys.executable, "-I", "-m", PRINTER, str(folder / "note.pdf")]
+
+
+async def printing(
+    command: list[str], folder: Path, page: str | None = None
+) -> CompletedProcess[bytes]:
+    """`command` run once in `folder`, where anything it leaves goes with the folder, with
+    only its own environment and `page` on its standard input; refused when it does not
+    start or finish in time."""
+    given = None if page is None else page.encode()
     try:
         with anyio.fail_after(WAIT):
-            return await anyio.run_process(command, check=False, cwd=folder)
+            return await anyio.run_process(
+                command, input=given, check=False, cwd=folder, env=environment(folder)
+            )
     except TimeoutError:
-        raise refused(f"the browser did not make the PDF within {WAIT:g} s") from None
+        raise refused(f"the PDF was not made within {WAIT:g} s") from None
     except OSError as error:
-        raise refused(f"the browser for PDFs did not start: {error}") from None
+        raise refused(f"the program that makes the PDF did not start: {error}") from None
+
+
+def said(done: CompletedProcess[bytes]) -> str:
+    """The last lines a printing process wrote on its standard error."""
+    return " ".join(done.stderr.decode(errors="replace").strip().splitlines()[-3:])
 
 
 async def make_pdf(note: Note, chosen: str, scratch: Path | None) -> NotePdf:
-    """The note as a PDF, made by the browser in a folder under `scratch` (the data
-    directory's, or the system's when None), which goes once it is read; refused with the
-    reason when it cannot be made."""
-    browser = find_browser(chosen)
+    """The note as a PDF, made in a folder under `scratch` (the data directory's, or the
+    system's when None), which goes once it is read: by a Chromium-family browser in its
+    sandbox, else, where there is none or its sandbox cannot start, by the printer built
+    into Qoqpit; refused with the reason and the way out when neither can make it."""
+    browser = None
+    try:
+        browser = find_browser(chosen)
+    except RpcError:
+        if chosen.strip():
+            raise
     if scratch is not None:
         await anyio.to_thread.run_sync(lambda: scratch.mkdir(parents=True, exist_ok=True))
     with tempfile.TemporaryDirectory(prefix="pdf-", dir=scratch) as name:
         folder = Path(name)
-        page = document(note)
-        await anyio.to_thread.run_sync((folder / "note.html").write_text, page, "utf-8")
-        sandbox = browser not in UNSANDBOXED
-        done = await printing(arguments(browser, folder, sandbox=sandbox), folder)
-        if sandbox and b"No usable sandbox" in done.stderr:
-            UNSANDBOXED.add(browser)
-            done = await printing(arguments(browser, folder, sandbox=False), folder)
         printed = folder / "note.pdf"
-        if not printed.is_file() or printed.stat().st_size == 0:
-            said = done.stderr.decode(errors="replace").strip().splitlines()[-3:]
-            reason = "the browser made no PDF" + (": " + " ".join(said) if said else "")
-            raise refused(reason, id=note.id)
+        page = document(note)
+        why = "this computer has no Chromium, Chrome or Edge"
+        if browser is not None:
+            await anyio.to_thread.run_sync((folder / "note.html").write_text, page, "utf-8")
+            done = await printing(arguments(browser, folder), folder)
+            if not made(printed) and not SANDBOX.search(done.stderr):
+                raise refused(f"the browser made no PDF: {said(done)}", id=note.id)
+            why = NO_SANDBOX
+        if not made(printed):
+            done = await printing(printer(folder), folder, page)
+            if not made(printed):
+                raise refused(
+                    f"{why}, and the printer built into Qoqpit could not make it either "
+                    f"({said(done) or f'exit {done.returncode}'}); {WAY_OUT}",
+                    id=note.id,
+                )
         data = await anyio.to_thread.run_sync(printed.read_bytes)
     return NotePdf(name=file_name(note), data=b64encode(data).decode())
+
+
+def made(printed: Path) -> bool:
+    return printed.is_file() and printed.stat().st_size > 0
