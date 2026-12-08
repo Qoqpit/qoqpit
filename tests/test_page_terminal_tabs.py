@@ -166,13 +166,14 @@ def test_beside_the_chat_the_tabs_work_and_fit_a_narrow_width(
     fits = page.evaluate(
         """() => {
             const box = (node) => node.getBoundingClientRect();
+            const middle = (part) => (part.top + part.bottom) / 2;
             const room = box(document.querySelector('#terminal'));
             const row = document.querySelector('#terminal .terminal-tabs');
             const parts = [...row.querySelectorAll('.terminal-tab, .terminal-tab-new')].map(box);
             const chosen = box(row.querySelector('.terminal-tab.chosen'));
             return {
                 inside: box(row).right <= room.right + 0.5 && box(row).left >= room.left - 0.5,
-                oneLine: parts.every((part) => Math.abs(part.top - parts[0].top) < 1),
+                oneLine: parts.every((part) => Math.abs(middle(part) - middle(parts[0])) < 1),
                 adder: box(row.querySelector('.terminal-tab-new')).right <= room.right + 0.5,
                 chosen: chosen.left >= room.left - 0.5
                     && chosen.right <= room.right + 0.5,
@@ -202,7 +203,9 @@ def test_the_tabs_order_choice_and_close_question(page: Page) -> None:
                 plain('a', '2026-12-08T10:00:00Z'), plain('c', '2026-12-08T09:00:00Z', 'x')];
             const ids = (list) => list.map((tab) => [tab.id, tab.agent]);
             const stored = new Map();
-            const storage = { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v) };
+            const storage = {
+                getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v),
+            };
             tabs.keepChosen(storage, 's', 'a');
             const list = tabs.tabsOf(session, entries, harnesses);
             return {
