@@ -24,3 +24,10 @@ and inside a part longer than the row.
 the output of Copilot CLI 1.0.122 starting in an untrusted folder: its focus,
 the modes 12 and 1007, and the colours it asks about (`OSC 10`, `OSC 11`, and
 `OSC 4` for 0 to 15). Its device attribute queries are left to tmux.
+
+# Questions, recorded
+
+`question-form.ansi` is Copilot 1.0.121's own screen, read from its terminal in a
+test session of its own while `ask_user` asked whether to create an empty file:
+the form between the last two rules, with `Yes`, `No` (the cursor) and
+`Other (type your answer)`.
