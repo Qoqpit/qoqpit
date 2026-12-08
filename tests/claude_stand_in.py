@@ -5,7 +5,8 @@ settings' hooks with the events Claude Code gives them, keeps its transcript and
 Claude Code keeps them, under `$HOME/.claude`, and answers each message with `Echo: <message>`,
 ending on `/exit`; `/model` opens the picker of `claude_stand_in_picker.py`, its input box is drawn
 by `claude_stand_in_composer.py`, its status line run by `claude_stand_in_status.py`, and
-`work on it` works until Esc. In a folder `$HOME/.claude.json` does not trust it shows the trust
+`work on it` works until Esc. With `$HOME/.fixture-hold-picker` the picker stays drawn, its keys
+unread, until the file is gone. In a folder `$HOME/.claude.json` does not trust it shows the trust
 question and waits, as Claude Code does, before any hook: for a folder inside a Git repository it
 asks about the repository and keeps the trust for its root, the main repository's for a linked
 worktree, and for a folder with `.claude/settings.json` it says that trusting loads them.
@@ -31,6 +32,7 @@ LOGIN_SIGNAL = "invented-claude-setup-login"
 LOGIN_FILE = ".claude/.credentials.json"
 SAVED_LOGIN = b'{"test":"remote-claude-login"}\n'
 HOLD_FIRST_REDRAW = ".fixture-hold-first-redraw"
+HOLD_PICKER = ".fixture-hold-picker"
 RULE = "─" * 24
 PICKER = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_picker.py")))
 COMPACT = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_compact.py")))
@@ -420,6 +422,8 @@ class StandIn:
         while screen is not None:
             sys.stdout.write("\r\n".join(screen))
             sys.stdout.flush()
+            while (Path.home() / HOLD_PICKER).exists():
+                time.sleep(0.01)
             for key in PICKER["keys"](os.read(0, 64)):
                 screen, choice = picker.press(key)
                 if screen is None:

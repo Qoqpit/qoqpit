@@ -4,11 +4,13 @@ saves it as the default of every new session, so the model and the effort are ch
 `/model` picker and kept with its `s` ("use this session only"); the window is set with
 `/autocompact`, which Claude Code also keeps for the model in `settings.json` (`modelSettings`).
 `/compact` compacts the conversation now, confirmed by the boundary it writes. Claude Code says
-what it did in the transcript, the only confirmation taken."""
+what it did in the transcript, the only confirmation taken. While the picker is driven, the
+session's look at the screen takes it for no question (`Driving`)."""
 
 import json
 import re
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from typing import Any, Protocol
 
 import anyio
@@ -54,12 +56,37 @@ COMPACTING, LOOK = 600.0, 1.0
 """Seconds a compaction may take, and between two readings of the transcript meanwhile."""
 
 
+class Driving:
+    """The spans in which the plugin itself drives the `/model` picker. A look at the screen
+    keeps what it saw only when no span was open as it began and none opened while it read,
+    so that it takes the picker for no question; once the span ends, a question is one."""
+
+    def __init__(self) -> None:
+        self.turns = 0
+        """Each opening and closing of a span counted: odd while one is open."""
+
+    def mark(self) -> int:
+        return self.turns
+
+    def free(self, mark: int) -> bool:
+        return mark == self.turns and not mark % 2
+
+    @contextmanager
+    def span(self) -> Iterator[None]:
+        self.turns += 1
+        try:
+            yield
+        finally:
+            self.turns += 1
+
+
 class Session(Protocol):
     place: Place
     terminal: str
     transcript: str | None
     ended: bool
     history: HarnessHistory
+    driving: Driving
     sending: anyio.Lock
     typing: anyio.Lock
     measure: Any
@@ -86,23 +113,32 @@ async def change(session: Session, change: Change) -> ChangeOutcome:
             outcome = await confirmed(keys, transcript, size, change)
             session.measure.forget()
             return outcome
-        await keys.press(paste_keys("/model", bracketed=False))
-        await anyio.sleep(TYPE_PAUSE)
-        await keys.press(ENTER)
-        done = False
-        try:
-            failure = await choose(keys, change)
-            if failure is not None:
-                return ChangeOutcome("failed", failure)
-            outcome = await confirmed(keys, transcript, size, change)
-            done = outcome.result == "applied"
-            return outcome
-        finally:
-            for _ in range(0 if done else 3):
-                if not picker_open(await keys.screen()):
-                    break
-                await keys.press(ESCAPE)
-                await anyio.sleep(ESCAPE_PAUSE)
+        with session.driving.span():
+            return await drive(keys, transcript, size, change)
+
+
+async def drive(keys: TerminalKeys, transcript: str, size: int, change: Change) -> ChangeOutcome:
+    """Open the picker, make the change in it, and leave it closed: by Escape when the change
+    was not made, and once it closes by itself when it was."""
+    await keys.press(paste_keys("/model", bracketed=False))
+    await anyio.sleep(TYPE_PAUSE)
+    await keys.press(ENTER)
+    done = False
+    try:
+        failure = await choose(keys, change)
+        if failure is not None:
+            return ChangeOutcome("failed", failure)
+        outcome = await confirmed(keys, transcript, size, change)
+        done = outcome.result == "applied"
+        return outcome
+    finally:
+        if done:
+            await keys.until(lambda screen: not picker_open(screen), TIMEOUT)
+        for _ in range(0 if done else 3):
+            if not picker_open(await keys.screen()):
+                break
+            await keys.press(ESCAPE)
+            await anyio.sleep(ESCAPE_PAUSE)
 
 
 async def compact(session: Session) -> ChangeOutcome:

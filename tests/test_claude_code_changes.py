@@ -1,25 +1,40 @@
 """A running Claude Code session's model, effort and auto-compact window, changed through the
 public API in the stand-in: the model and the effort for that session only in its `/model`
 picker with `s`, the window with `/autocompact`, which Claude Code keeps for the model, once
-the agent is idle, withdrawn, and failed where the picker offers no choice for this session."""
+the agent is idle, withdrawn, and failed where the picker offers no choice for this session;
+and the plugin's look at the screen, which takes no picker of its own change for a question."""
 
 import json
 import re
+from collections.abc import AsyncIterator
 from typing import Any
 
 import anyio
 import pytest
 
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.harnesses import Change, ChangeOutcome, ChangingSession, LaunchRequest
+from qoqpit.kernel.places import Place
+from qoqpit.kernel.terminal_keys import ENTER, ESCAPE, TerminalKeys
+from qoqpit.testing.harnesses import take, until
 from qoqpit.testing.start_choices import holds
+from tests.claude_code import PLUGIN, claude_code
+from tests.claude_stand_in import HOLD_PICKER
+from tests.places import kernel_place
 from tests.sessions import newest_reply, stored_command
-from tests.test_claude_code_local import Machine, machine
+from tests.test_claude_code_local import Machine, machine, started
 from tests.test_claude_code_local import pytestmark as claude_marks
 from tests.test_codex_local import call, chat, state
 
 pytestmark = claude_marks
 claude_machine = machine
 SAID = re.compile(r"<local-command-stdout>(.*?)</local-command-stdout>")
+
+
+@pytest.fixture
+async def claude_place(claude_machine: Machine) -> AsyncIterator[Place]:
+    async with kernel_place(claude_machine.data) as local:
+        yield local
 
 
 async def created(kernel: Kernel, machine: Machine) -> str:
@@ -196,3 +211,54 @@ async def test_claude_code_starts_with_an_effort_mode_and_window_for_this_sessio
         ["--autocompact", "400000"],
     ):
         assert holds(command, words), command
+
+
+async def test_a_look_takes_its_own_changes_picker_for_no_question_but_a_later_one_for_one(
+    claude_machine: Machine, claude_place: Place, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The plugin looks at the screen every 0.05 s for a minute after it began, as it does for
+    five seconds. The stand-in keeps the picker of an effort change drawn, its keys unread,
+    until the plugin has looked at it twice; then the person opens the picker in the terminal."""
+    looks: list[float] = []
+    look = PLUGIN.ClaudeSession._look  # noqa: SLF001 - the plugin's look at the screen, counted
+
+    async def counted(session: object, pid: int | None = None) -> None:
+        await look(session, pid)
+        looks.append(anyio.current_time())
+
+    monkeypatch.setattr(PLUGIN.ClaudeSession, "_look", counted)
+    harness = claude_code(start=10, quiet=60)
+    running = await started(harness, claude_place, LaunchRequest("s1", str(claude_machine.work)))
+    assert running.terminal is not None
+    keys = TerminalKeys(claude_place, running.terminal, 10)
+    outcomes: list[ChangeOutcome] = []
+    async with harness.open(running, claude_place) as session:
+        assert isinstance(session, ChangingSession)
+        assert await keys.until(lambda screen: PLUGIN.box_text(screen) == "", 10)
+        assert await session.send("Hello") == "delivered"
+        await take(session.events(), 2)
+        await until(session, "idle")
+        (claude_machine.home / HOLD_PICKER).touch()
+        async with anyio.create_task_group() as tasks:
+
+            async def changed() -> None:
+                outcomes.append(await session.change(Change("effort", "low")))
+
+            tasks.start_soon(changed)
+            assert await keys.until(lambda screen: b"Select model" in screen, 10)
+            seen = len(looks)
+            with anyio.fail_after(10):
+                while len(looks) < seen + 2:  # noqa: ASYNC110 - the looks are counted
+                    await anyio.sleep(0.01)
+            during = await session.state()
+            (claude_machine.home / HOLD_PICKER).unlink()
+        after = await session.state()
+        await keys.press(b"/model", ENTER)
+        await until(session, "waiting", "question")
+        await keys.press(ESCAPE)
+        await until(session, "idle")
+    await claude_place.end("s1")
+
+    assert [(outcome.result, outcome.effort) for outcome in outcomes] == [("applied", "low")]
+    assert (during.activity, during.waiting_for) == ("idle", None)
+    assert (after.activity, after.waiting_for) == ("idle", None)

@@ -165,7 +165,7 @@ class ClaudeSession:
         self.rejection_since = 0.0
         self.check_menu_until = 0.0
         self.sending, self.typing = anyio.Lock(), anyio.Lock()
-        self.following = anyio.CancelScope()
+        self.following, self.driving = anyio.CancelScope(), CHOICES["Driving"]()
         self.change = lambda change: CHOICES["change"](self, change)
         self.measure = CONTEXT["Measure"](place, running.terminal, str(launched))
         self.context = lambda: self.measure.context(self.replies)
@@ -364,14 +364,14 @@ class ClaudeSession:
             await anyio.sleep(self.timing.check)
 
     async def _look(self, pid: int | None = None) -> None:
-        screen = b""
+        screen, mark = b"", self.driving.mark()
         reason = None
         with anyio.move_on_after(self.timing.read_timeout):
             async with self.place.attach(self.terminal) as attachment:
                 screen = await attachment.read()
         if self.trust is not None and self.started is None and pid is not None:
             reason = await self.trust.look(self.terminal, pid, lambda: self.started is None)
-        if not screen and reason is None:
+        if (not screen and reason is None) or not self.driving.free(mark):
             return
         question: WaitingFor | None = "permission" if reason is not None else question_on(screen)
         ready = self.starting and self.started is not None and box_text(screen) is not None
