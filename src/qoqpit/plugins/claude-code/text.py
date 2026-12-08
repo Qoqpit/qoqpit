@@ -7,6 +7,7 @@ from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Protocol
+from uuid import UUID, uuid5
 
 import anyio
 
@@ -361,3 +362,20 @@ def pictures(content: object) -> tuple[EventImage, ...]:
         if part.get("type") == "image" and isinstance(source := part.get("source"), dict)
     )
     return tuple(image for image in found if image is not None)
+
+
+def enqueued(
+    entry: dict[str, Any], position: InputPosition | None, namespace: UUID
+) -> ConversationEvent | None:
+    """A prompt Claude Code took while it worked, as its queue records it."""
+    if (entry.get("type"), entry.get("operation")) != ("queue-operation", "enqueue"):
+        return None
+    content = entry.get("content")
+    if not isinstance(content, str) or position is None or entry.get("isSidechain"):
+        return None
+    text = prompt_text([content])
+    if not text:
+        return None
+    id = str(uuid5(namespace, f"enqueue:{position.path}:{position.offset}"))
+    at = moment(entry.get("timestamp"))
+    return ConversationEvent(id, "input-accepted", at, text, position=position)

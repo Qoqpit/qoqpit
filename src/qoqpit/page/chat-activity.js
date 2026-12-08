@@ -17,6 +17,7 @@ const TICK = 1000;
 const KEYS = ['command', 'cmd', 'file_path', 'path', 'pattern', 'url', 'query', 'description', 'prompt', 'input'];
 const SHELLS = new Set(['-c', '-lc']);
 const INNER = /\b(?:command|cmd|file_path|path|pattern|url|query)"?\s*:\s*"((?:[^"\\]|\\.)*)"/;
+const ASKED = 'Choose an answer below, or answer in the terminal.';
 const ANNOUNCED = { working: 'The agent is working.', compacting: 'The agent is compacting the conversation.' };
 const ENDED = { ended: 'This session ended.', interrupted: 'This session was interrupted.', unknown: 'This session may have stopped.' };
 const RESUME = 'Resume it to go on with the same conversation.';
@@ -186,10 +187,13 @@ export function lookOf(state, now) {
 // as a separator under its answer.
 export class ActivityLine {
   // `stop` stops the turn; `create` opens the New session form; `grown` is told when the
-  // state changed apart from the chat's own drawing, to keep the chat's place.
-  constructor({ kernel, items, stop, create = () => {}, grown = () => {} }) {
+  // state changed apart from the chat's own drawing, to keep the chat's place; `answering`
+  // says whether an answer to the agent's question is on its way from the chat, which the
+  // question's card then shows in place of the note.
+  constructor({ kernel, items, stop, create = () => {}, grown = () => {}, answering = () => false }) {
     this.kernel = kernel;
     this.grown = grown;
+    this.answering = answering;
     this.items = items;
     this.session = null;
     this.changes = null;
@@ -285,7 +289,8 @@ export class ActivityLine {
     this.when.hidden = !failed?.at;
     this.when.textContent = failed?.at ? clock(failed.at) : '';
     this.label.textContent = now?.kind === 'compacting' ? 'Compacting the conversation' : failed?.lead ?? (look === 'ended' ? ENDED[line.state] : line.label);
-    const note = failed?.rest ?? (look === 'ended' ? line.note ?? RESUME : line.note);
+    const asked = this.answering() ? null : this.session.question ? this.session.reason ?? ASKED : line.note;
+    const note = failed?.rest ?? (look === 'ended' ? line.note ?? RESUME : asked);
     this.note.textContent = note ?? '';
     this.note.hidden = note === null || look === 'working' || look === 'quiet';
     this.stop.hidden = !line.canStop;

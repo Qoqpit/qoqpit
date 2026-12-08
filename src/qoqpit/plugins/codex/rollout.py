@@ -97,6 +97,13 @@ def tool_input(kind: str, payload: dict[str, Any]) -> str:
     return json.dumps(value if isinstance(value, dict) else {}, ensure_ascii=False)
 
 
+def tool_call(id: str, kind: str, payload: dict[str, Any], at: datetime) -> ConversationEvent:
+    tool = payload.get("name") if isinstance(payload.get("name"), str) else "shell"
+    call = payload.get("call_id") if isinstance(payload.get("call_id"), str) else None
+    text = tool_input(kind, payload)
+    return ConversationEvent(id, "tool-call", at, text, None, tool, call)
+
+
 def output_of(output: object) -> str:
     output = output.get("content") if isinstance(output, dict) else output
     return output if isinstance(output, str) else words(output)

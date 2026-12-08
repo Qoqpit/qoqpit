@@ -57,6 +57,9 @@ user_content: Callable[[object], Parts] = TEXT["user_content"]
 user_notice: Callable[[dict[str, Any]], str | None] = TEXT["user_notice"]
 queued_prompt: Callable[[object], tuple[list[str], str | None]] = TEXT["queued_prompt"]
 prompt_text: Callable[[list[str]], str] = TEXT["prompt_text"]
+enqueued: Callable[..., ConversationEvent | None] = TEXT["enqueued"]
+QUESTIONS = runpy.run_path(str(Path(__file__).with_name("questions.py")))
+question_reader: Callable[[Any], Callable[[bytes], api.Found | None]] = QUESTIONS["reader"]
 user_events: Callable[..., Iterator[ConversationEvent]] = TEXT["user_events"]
 command_rejection: Callable[..., ConversationEvent | None] = TEXT["command_rejection"]
 with_arguments: Callable[..., ConversationEvent | None] = TEXT["with_arguments"]
@@ -132,7 +135,7 @@ class ClaudeCode(api.NativeFileHistory):
                 tasks.cancel_scope.cancel()
 
 
-class ClaudeSession:
+class ClaudeSession(api.ScreenQuestions):
     background_usage_interval = 2.0
 
     def __init__(self, place: Place, running: api.Running, timing: Timing) -> None:
@@ -146,7 +149,8 @@ class ClaudeSession:
         self.transcript: str | None = None
         self.replies: dict[str, Usage] = {}
         self.transcripts, self.collect_usage = set[str](), collect(place, self.replies)
-        self.history, self.reader = api.HarnessHistory(), api.JsonlReader(place)
+        self.history = api.HarnessHistory(question_reader(self))
+        self.reader = api.JsonlReader(place)
         self.base: State = ("idle", None)
         self.screen: WaitingFor | None = None
         self.screen_reason: str | None = None
@@ -192,6 +196,8 @@ class ClaudeSession:
 
     def _set(self, state: State, at: datetime, *, asking: bool) -> None:
         self.base, self.asking = state, asking
+        if not asking:
+            self.history.asked.see(None)
         self._publish(at)
 
     def _later(self, activity: Activity, at: datetime) -> None:
@@ -263,8 +269,8 @@ class ClaudeSession:
             self.signed_out = out
             self._publish(moment(entry.get("timestamp")))
         message, uuid = entry.get("message"), entry.get("uuid")
-        if entry.get("type") == "queue-operation" and entry.get("operation") == "enqueue":
-            self._enqueue(entry)
+        if (event := enqueued(entry, self.input.record, NAMESPACE)) is not None:
+            self._add(event)
         if entry.get("isSidechain") or not isinstance(uuid, str):
             return
         at, attachment = moment(entry.get("timestamp")), entry.get("attachment")
@@ -283,16 +289,6 @@ class ClaudeSession:
                     self._add(ConversationEvent(uuid, "notice", at, notice))
                 else:
                     self._person(uuid, words, at)
-
-    def _enqueue(self, entry: dict[str, Any]) -> None:
-        content, position = entry.get("content"), self.input.record
-        if not isinstance(content, str) or position is None or entry.get("isSidechain"):
-            return
-        text = prompt_text([content])
-        if text:
-            id = str(uuid5(NAMESPACE, f"enqueue:{position.path}:{position.offset}"))
-            at = moment(entry.get("timestamp"))
-            self._add(ConversationEvent(id, "input-accepted", at, text, position=position))
 
     def _add(self, event: ConversationEvent) -> None:
         if self.history.add(event) and event.kind in ("person", "input-accepted", "command-result"):
@@ -360,7 +356,8 @@ class ClaudeSession:
                     return
                 if self._rejection_ready():
                     await self.input_history()
-                if not self.prompted or self.screen or anyio.current_time() < self.check_menu_until:
+                menu = anyio.current_time() < self.check_menu_until
+                if not self.prompted or self.screen or self.asking or menu:
                     await self._look(info.pid)
                 await self._quiet(info.pid)
             await anyio.sleep(self.timing.check)
@@ -376,6 +373,7 @@ class ClaudeSession:
             reason = await self.trust.look(self.terminal, pid, lambda: self.started is None)
         if (not screen and reason is None) or not self.driving.free(mark):
             return
+        self.history.look(screen)
         question: WaitingFor | None = "permission" if reason is not None else question_on(screen)
         ready = self.starting and self.started is not None and box_text(screen) is not None
         if ready or (question, reason) != (self.screen, self.screen_reason):

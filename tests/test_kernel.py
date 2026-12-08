@@ -221,6 +221,7 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         ("kernel.voiceSpeaker", "browser"),
         ("kernel.voiceListener", "browser"),
         ("kernel.sessions.answerLength", "veryShort"),
+        ("kernel.quickAnswers", True),
         ("kernel.sidebarSpending", True),
         ("kernel.spendingPeriod", "day"),
         ("basic-agents.enabled", True),

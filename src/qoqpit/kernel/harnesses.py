@@ -17,10 +17,11 @@ from uuid import uuid4
 
 from qoqpit.kernel.event_images import EventImage
 from qoqpit.kernel.harness_endpoint import Endpoint
-from qoqpit.kernel.input_confirmation import InputPosition, WaitingInput
+from qoqpit.kernel.input_confirmation import INPUT_RECOVERY, InputPosition, WaitingInput
 from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.one_shot import OneShot
 from qoqpit.kernel.places import Place, TerminalSpec
+from qoqpit.kernel.questions import Question
 from qoqpit.kernel.start_choices import StartChoices
 from qoqpit.kernel.terminal_order import TerminalInputOrder
 
@@ -32,12 +33,6 @@ EventKind = Literal[
 Delivery = Literal["delivered", "queued"]
 ChangeKind = Literal["model", "effort", "compact", "compaction"]
 ChangeResult = Literal["applied", "busy", "refused", "failed"]
-INPUT_RECOVERY = (
-    "The message may have reached the terminal. Later messages wait for it. "
-    "Check the conversation. If the message is missing, submit the full draft in the terminal. "
-    "If you cleared it, copy the exact waiting text from the conversation into the terminal "
-    "and press Enter. Ending the terminal clears the waiting messages."
-)
 
 
 class HarnessError(Exception):
@@ -345,10 +340,14 @@ class AgentState:
     """What the agent waits for from the person; `login`: its harness says it is signed out."""
     reason: str | None = field(default=None, kw_only=True)
     """A reason the harness can give for its current activity."""
+    question: Question | None = field(default=None, kw_only=True)
+    """The question the agent waits on, when the harness recognised it completely."""
 
     def __post_init__(self) -> None:
         if (self.activity == "waiting") != (self.waiting_for is not None):
             raise ValueError("an agent waits for something exactly while it is waiting")
+        if self.question is not None and self.activity != "waiting":
+            raise ValueError("an agent asks a question only while it is waiting")
 
 
 @dataclass(frozen=True)

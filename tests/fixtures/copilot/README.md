@@ -33,3 +33,10 @@ the modes 12 and 1007, and the colours it asks about (`OSC 10`, `OSC 11`, and
 source `plugin` and a path under `installed-plugins/<marketplace>/<plugin>/`. It
 holds a project's skill, a plugin's, one switched off and an entry without a
 name. No real Copilot printed it.
+
+# Questions, recorded
+
+`question-form.ansi` is Copilot 1.0.121's own screen, read from its terminal in a
+test session of its own while `ask_user` asked whether to create an empty file:
+the form between the last two rules, with `Yes`, `No` (the cursor) and
+`Other (type your answer)`.

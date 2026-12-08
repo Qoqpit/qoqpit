@@ -30,6 +30,9 @@ read_composer: Callable[[bytes, bytes], tuple[list[str], bool]] = TERMINAL["read
 composer_text: Callable[[bytes, list[str], str | None], str | None] = TERMINAL["composer_text"]
 matches_wrapped: Callable[[str, str, int], bool] = TERMINAL["matches_wrapped"]
 toml_string: Callable[[str], str] = TERMINAL["toml_string"]
+QUESTIONS = runpy.run_path(str(Path(__file__).with_name("questions.py")))
+question_of: Callable[[bytes, list[ConversationEvent]], api.Found | None] = QUESTIONS["question_of"]
+asked_in: Callable[[list[ConversationEvent]], object] = QUESTIONS["asked_in"]
 WORKSPACE = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))
 asked, unanswered, DIALOGS = WORKSPACE["asked"], WORKSPACE["unanswered"], WORKSPACE["DIALOGS"]
 PICKER = runpy.run_path(str(Path(__file__).with_name("picker.py")))
@@ -47,7 +50,7 @@ TOOLS: dict[str, str] = ROLLOUT["TOOLS"]
 parse: Callable[[bytes], dict[str, Any]] = ROLLOUT["parse"]
 moment: Callable[[object], datetime] = ROLLOUT["moment"]
 words: Callable[[object], str] = ROLLOUT["words"]
-tool_input: Callable[[str, dict[str, Any]], str] = ROLLOUT["tool_input"]
+tool_call: Callable[[str, str, dict[str, Any], datetime], ConversationEvent] = ROLLOUT["tool_call"]
 tool_result: Callable[[str, dict[str, Any], datetime, set[object]], ConversationEvent] = ROLLOUT[
     "tool_result"
 ]
@@ -121,7 +124,7 @@ class Codex(api.NativeFileHistory):
                 tasks.cancel_scope.cancel()
 
 
-class CodexSession:
+class CodexSession(api.ScreenQuestions):
     def __init__(self, place: Place, running: api.Running, timing: Timing) -> None:
         command = list(running.launch.command)
         if running.terminal is None or command[:1] != [PROGRAM] or ALONE not in command:
@@ -134,7 +137,7 @@ class CodexSession:
         self.pending: list[ConversationEvent] = []
         self.failed: set[object] = set()
         self.sent = Sent()
-        self.history = api.HarnessHistory()
+        self.history = api.HarnessHistory(lambda s: question_of(s, self.history.snapshot()))
         self.reader = api.JsonlReader(place)
         self.base: State = ("idle", None)
         self.screen: WaitingFor | None = None
@@ -221,6 +224,7 @@ class CodexSession:
             not self.started
             or self.screen is not None
             or self.model_choice.attempt is not None
+            or (self.history.asked.shown or asked_in(self.history.snapshot())) is not None
             or (self.base[0] == "working" and quiet)
         )
 
@@ -234,6 +238,7 @@ class CodexSession:
                     scope.deadline, scope.shield = math.inf, True
                     await attachment.send(keys)
                 ready = has_composer
+                self.history.look(screen)
                 if not keys and self.model_choice.attempt is not None:
                     await self.model_choice.observe(
                         screen, composer=composer_text(screen, lines, None) is not None
@@ -293,7 +298,7 @@ class CodexSession:
             case "event_msg", "item_completed" if isinstance(payload.get("item"), dict):
                 self._item(id, payload["item"], at, activity)
             case "response_item", str() if kind in TOOLS:
-                self._call(id, kind, payload, at)
+                self.pending.append(tool_call(id, kind, payload, at))
             case "response_item", str() if kind in RESULTS:
                 self._result(id, payload, at)
             case _ if (reply := self.replies.take(entry["type"], payload, at)) is not None:
@@ -318,12 +323,6 @@ class CodexSession:
             self._publish(at, (activity, None))
         elif item.get("type") == "AgentMessage" and (text := words(item.get("content"))):
             self.pending.append(ConversationEvent(id, "assistant", at, text))
-
-    def _call(self, id: str, kind: str, payload: dict[str, Any], at: datetime) -> None:
-        tool = payload.get("name") if isinstance(payload.get("name"), str) else "shell"
-        call = payload.get("call_id") if isinstance(payload.get("call_id"), str) else None
-        text = tool_input(kind, payload)
-        self.pending.append(ConversationEvent(id, "tool-call", at, text, None, tool, call))
 
     def _result(self, id: str, payload: dict[str, Any], at: datetime) -> None:
         self._flush(None)

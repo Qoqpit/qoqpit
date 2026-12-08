@@ -1,0 +1,24 @@
+[38;5;255m[48;5;238m
+[1;2m› [0m[38;5;255m[48;5;238mAsk me whether to create an empty file named probe.txt in this folder,
+  offering the two options Yes and No, and wait for my answer. Do not run
+  anything before I answer. If I answer No, just reply OK.
+
+[39m[49m
+[38;5;75m? Create an empty file named [38;2;166;227;161mprobe.txt[38;5;75m in this folder?[39m
+
+  [38;5;116m• [39mYes
+  [38;5;116m• [39mNo
+
+• [2mWorking[0m [2m(18s • [0;1mesc[0;2m to interrupt)[0m
+
+[2m• [0mQueued follow-up inputs
+
+
+  [38;5;75mCreate an empty file named [38;2;166;227;161mprobe.txt[38;5;75m in this folder?[39m
+
+    1. Yes
+    2. No
+  [1m[38;5;75m› 3. [0;2mOther[0m
+
+  [1menter[0m submit   [1m^][0m skip   [1mshift+→[0m main prompt
+

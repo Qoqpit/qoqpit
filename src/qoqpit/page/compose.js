@@ -33,11 +33,13 @@ export function workplace(session, placeName) {
 
 export class Composer {
   // `placeOf(id)` gives a computer's name by its id; `chat` is the chat (chat.js), which
-  // keeps the drafts and the quotes, takes the keys and sends; `settings` gives the default
-  // answer length; `storage` keeps the files attached. `offers(session)` gives the plus's
-  // rows after Attach a file, none until it is set.
+  // keeps the drafts and the quotes, takes the keys, sends and shows the question the agent
+  // waits on; `settings` gives the default answer length; `storage` keeps the files
+  // attached. `offers(session)` gives the plus's rows after Attach a file, none until it is
+  // set.
   constructor({ kernel, settings = null, placeOf = () => null, chat, storage = null }) {
     this.placeOf = placeOf;
+    this.question = () => chat.questions?.placeholder ?? null;
     this.session = null;
     this.canSend = false;
     this.compose = element('form', 'chat-compose');
@@ -112,7 +114,9 @@ export class Composer {
     if (session === null) return;
     const quoted = this.draft.has(session.id);
     const files = this.attachments?.hasWaiting(session.id);
+    const asked = this.question();
     if (!this.canSend) this.box.placeholder = 'This session has ended';
+    else if (asked) this.box.placeholder = asked;
     else if (files) this.box.placeholder = 'Add a message, or send the files';
     else this.box.placeholder = quoted ? 'Add a message, or send the comments' : `Message ${session.name}`;
   }

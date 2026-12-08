@@ -27,6 +27,7 @@ import {
 import { element, iconButton, sendAlert } from './chat-elements.js';
 import { ChatPlaces, goTo, placeBlock, placeOf } from './chat-place.js';
 import { Composer } from './compose.js';
+import { QuestionView } from './question-view.js';
 import { draftOf, quoteDraft } from './quote-draft.js';
 import { errorText } from './sidebar.js';
 
@@ -38,7 +39,8 @@ export class ChatView {
   // `nameOf` gives a session's name by its id, for messages from other sessions' agents;
   // `voice`, when given, is the voice's view (voice-view.js), told what the chat shows;
   // `placeOf` gives a computer's name by its id, for the line under the message field;
-  // `settings`, the settings as the kernel told them, give the default answer length;
+  // `settings`, the settings as the kernel told them, give the default answer length and
+  // say whether quick answers are offered;
   // `quotes` keeps the drafts' quotes, the page's own in `storage` unless a test gives others;
   // `openFile(path)` opens a picture's file in Files.
   constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), nameOf = () => null, voice = null, placeOf, settings = null, quotes = quoteDraft, openFile = null }) {
@@ -72,6 +74,7 @@ export class ChatView {
       session: () => this.session,
       pictures: new ChatPictures({ kernel, session: () => this.session, openFile }),
     });
+    this.questions = new QuestionView({ kernel, settings, say: (id, text) => this.say(id, text) });
     this.build();
     kernel.on('kernel.sessions.chat.changed', (change) => this.changed(change));
     kernel.onReady(({ reload }) => this.ready(reload));
@@ -93,7 +96,7 @@ export class ChatView {
     // New session in an ended session's card opens the sidebar's form.
     const create = () => this.root.ownerDocument.getElementById('new-session')?.click();
     const grown = () => this.restore();
-    this.activity = new ActivityLine({ kernel: this.kernel, items: this.items, stop: () => this.stopTurn(), create, grown });
+    this.activity = new ActivityLine({ kernel: this.kernel, items: this.items, stop: () => this.stopTurn(), create, grown, answering: () => this.questions.answering });
     this.status = this.activity.status;
     this.list.append(this.earlier, this.items, this.activity.background, this.status, this.queue);
     this.list.addEventListener('scroll', () => this.scrolled());
@@ -107,7 +110,7 @@ export class ChatView {
       sendAlert(() => this.retryMessage(), () => this.dismissMessage()));
     ({ compose: this.compose, box: this.box, send: this.send } = this.composer);
     const foot = element('div', 'chat-foot');
-    foot.append(this.latest, this.unsent, this.compose, this.composer.context);
+    foot.append(this.latest, this.questions.card, this.unsent, this.questions.quick, this.compose, this.composer.context);
     this.voice?.attach({ tools: this.composer.voiceTools, box: this.box, foot, before: this.compose });
     this.composer.attachments.dropOn(this.view);
     this.view.append(this.list, foot);
@@ -281,6 +284,7 @@ export class ChatView {
       else this.items.insertBefore(node, next);
     }
     this.queue.replaceChildren(...this.shown(conversation.waiting).map((event) => this.drawn.message(event, true)));
+    this.questions.show(this.session, conversation.events);
     this.drawError();
     this.activity.draw(this.session, conversation, this.capabilities, this.agent);
   }
@@ -313,6 +317,7 @@ export class ChatView {
 
   drawState() {
     const line = stateLine(this.session, this.capabilities);
+    this.questions.show(this.session, this.conversation.events);
     this.composer.show(this.session, line, this.capabilities);
     this.voice?.stateChanged(this.session);
     this.drawError();

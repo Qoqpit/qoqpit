@@ -220,7 +220,7 @@ class Kernel:
         self.sessions.counting = following(self.sessions, self.changes, self.usage.counting)
         self.wakes = Wakes(self.sessions, self.messages, self.events.listen)
         self.sleeps = Sleeps(self.sessions, self.messages, self.changes, self.events.listen)
-        self.sessions.chats.waiting_before = self._waiting_before
+        self.sessions.chats.holds.append(self._waiting_before)
         self.events.listen(SESSIONS_CHANGED, self.messages.session_changed)
         self.events.listen(SESSION_REMOVED, self.messages.session_removed)
         self.events.listen(CHAT_CHANGED, self.messages.chat_changed)
@@ -336,7 +336,7 @@ class Kernel:
         groups = declare_sessions(kernel, self.sessions, self.usage, self.plain_terminals)
         declare_changes(self.table.namespace("kernel"), self.changes)
         declare_usage(kernel, self.sessions, self.usage, self.settings, self.sources)
-        declare_chats(kernel, self.sessions, self.sleeps)
+        declare_chats(kernel, self.sessions, self.sleeps, self.events, self.settings)
         declare_sleep(kernel, self.sleeps)
         declare_messages(kernel, self.messages, self.wakes, self.sleeps)
         declare_pages(kernel, self.pages)

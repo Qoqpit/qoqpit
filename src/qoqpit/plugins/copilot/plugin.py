@@ -3,7 +3,7 @@
 import os
 import re
 import runpy
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -24,12 +24,14 @@ TRUST = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))["DIA
 APPROVALS = runpy.run_path(str(Path(__file__).with_name("approvals.py")))
 SKILLS = runpy.run_path(str(Path(__file__).with_name("commands.py")))["Skills"]
 SIDE = runpy.run_path(str(Path(__file__).with_name("side_work.py")))
+STOPPING = runpy.run_path(str(Path(__file__).with_name("stopping.py")))
+stop_in: Callable[["Session", api.Attachment], Awaitable[None]] = STOPPING["stop_in"]
+stop_refused: Callable[[], api.RpcError] = STOPPING["stop_refused"]
 COMPACT_PASTE = re.compile(r"\[Paste #\d+ - (\d+) lines\]")
 COMMAND = re.compile(r"\s*(?:!|/[^/\s]*(?:\s|$))")
 """A shell line or a slash command; a message starting with an attached file's path is neither."""
 ROW_MARGIN = 5
 """Copilot's input rows hold the terminal's width less five columns."""
-STOP, CANCEL = b"\x03", b"\x1b"
 WRAPPER_COMMAND = ("python3", "-I")
 PASTE_WAIT = 0.3
 
@@ -49,6 +51,12 @@ box_rows = cast("Callable[[int], int]", SCREEN["box_rows"])
 shows_end = cast("Callable[[str, str, int, int], bool]", SCREEN["shows_end"])
 same_end = cast("Callable[[str, str], bool]", SCREEN["same_end"])
 reason_of = cast("Callable[..., str | None]", SCREEN["reason_of"])
+
+
+QUESTIONS = runpy.run_path(str(Path(__file__).with_name("questions.py")))
+question_of: Callable[
+    [bytes, list[ConversationEvent], set[str], dict[str, tuple[str, str]]], api.Found | None
+] = QUESTIONS["question_of"]
 
 
 class EventLog(Protocol):
@@ -155,7 +163,7 @@ class Copilot(api.NativeFileHistory):
                 tasks.cancel_scope.cancel()
 
 
-class Session:
+class Session(api.ScreenQuestions):
     def __init__(self, running: api.Running, place: api.Place, harness: Copilot) -> None:
         terminal, launch = running.terminal, running.launch
         prefix = tuple(launch.command[: len(WRAPPER_COMMAND)])
@@ -165,7 +173,7 @@ class Session:
         self.conversation_id = launch.conversation
         self.metadata = str(PurePosixPath(launch.command[2]).with_name("transcript"))
         self.path: str | None = None
-        self.history, self.reader = api.HarnessHistory(), api.JsonlReader(place)
+        self.history, self.reader = api.HarnessHistory(self.question), api.JsonlReader(place)
         self.history.publish("idle", datetime.now(UTC))
         self.log = Log(self.add)
         self.context, self.screen = self.log.context, Screen()
@@ -206,6 +214,10 @@ class Session:
             self.history.publish("waiting", at, "question")
         else:
             self.history.publish("idle", at)
+
+    def question(self, screen: bytes) -> api.Found | None:
+        events, log = self.history.snapshot(), self.log
+        return question_of(screen, events, log.questions, log.permissions)
 
     async def locate(self) -> str | None:
         if self.path is None:
@@ -279,7 +291,7 @@ class Session:
             or self.screen.waiting is not None
             or self.draft is not None
             or self.sent is not None
-            or bool(self.log.permissions or self.log.questions)
+            or bool(self.log.permissions or self.log.questions or self.history.asked.shown)
         )
 
     async def input_history(self) -> list[ConversationEvent] | None:
@@ -294,7 +306,9 @@ class Session:
             if self.screen.draft is not None:
                 self.screen = self.screen._replace(draft=typed_draft(self.screen.draft, plain))
         else:
-            self.screen = Screen(*read_screen(await terminal.read()))
+            raw = await terminal.read()
+            self.screen = Screen(*read_screen(raw))
+            self.history.look(raw)
         if self.log.seen and self.screen.draft is not None and not self.screen.working:
             self.screen_ready = True
         self.composed = self.composed or self.screen.draft is not None
@@ -431,45 +445,9 @@ class Session:
             async with self.typing:
                 if not self.ended:
                     async with self.place.attach(self.terminal) as terminal:
-                        await self.stop_in(terminal)
+                        await stop_in(self, terminal)
         except api.PlaceError as failure:
             raise stop_refused() from failure
-
-    async def stop_in(self, terminal: api.Attachment) -> None:
-        screen = await self.look(terminal)
-        if self.log.permissions and not screen.tool_permission:
-            if self.attempted.isdisjoint(self.log.permissions):
-                raise stop_refused(
-                    "No key was sent. Press Stop again when Copilot shows the permission prompt "
-                    "for this request."
-                )
-            raise stop_refused()
-        if screen.tool_permission:
-            if len(self.log.permissions) != 1:
-                raise stop_refused()
-            (request,) = self.log.permissions
-            await self.interrupt(terminal, CANCEL, request)
-        elif screen.working and screen.draft == "" and self.log.working:
-            await self.interrupt(terminal, STOP, self.log.turn)
-        elif (self.log.working or screen.working) and not screen.waiting:
-            raise stop_refused()
-
-    async def interrupt(self, terminal: api.Attachment, key: bytes, id: str) -> None:
-        if not id or id in self.attempted:
-            raise stop_refused()
-        turn = self.log.turn
-        if not turn or self.log.abort == turn:
-            raise stop_refused()
-        self.attempted.add(id)
-        await terminal.send(key)
-        with anyio.move_on_after(self.harness.confirm):
-            while not self.ended and not self.confirmed(key, id, turn):
-                await self.history.wait()
-        if not self.confirmed(key, id, turn):
-            raise stop_refused()
-
-    def confirmed(self, key: bytes, id: str, turn: str) -> bool:
-        return self.log.abort == turn and (key != CANCEL or id in self.log.cancelled)
 
     async def end(self) -> None:
         if not self.ended:
@@ -480,13 +458,6 @@ class Session:
                     await self.history.wait()
             if not self.ended:
                 raise api.HarnessError("GitHub Copilot's terminal end could not be confirmed")
-
-
-STOP_REFUSED = "GitHub Copilot did not confirm the interruption. Check its terminal."
-
-
-def stop_refused(reason: str = STOP_REFUSED) -> api.RpcError:
-    return api.RpcError(-32004, "Refused", {"reason": reason})
 
 
 def setup(plugin: api.Plugin) -> None:

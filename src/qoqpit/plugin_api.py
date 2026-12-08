@@ -137,6 +137,16 @@ from qoqpit.kernel.podman_runtime import DEFAULT_IMAGE, installed_images
 from qoqpit.kernel.prices import Rates
 from qoqpit.kernel.problems import PROBLEMS, Problem, ProblemSource
 from qoqpit.kernel.processes import run_process
+from qoqpit.kernel.questions import (
+    AnsweringSession,
+    Choice,
+    Found,
+    Question,
+    QuestionChangedError,
+    choice,
+    moves,
+)
+from qoqpit.kernel.screen_questions import ScreenQuestions
 from qoqpit.kernel.screens import SCREENS, Screen
 from qoqpit.kernel.setting_lists import ItemField, SettingList
 from qoqpit.kernel.settings import CheckResult, OfferedValue, OfferedValues, Setting
@@ -192,6 +202,7 @@ __all__ = [
     "AgentKind",
     "AgentKindIcon",
     "AgentState",
+    "AnsweringSession",
     "ApiModel",
     "Attachment",
     "Background",
@@ -205,6 +216,7 @@ __all__ = [
     "ChangingSession",
     "CheckResult",
     "CheckedHarness",
+    "Choice",
     "Command",
     "CommandResult",
     "CommandSession",
@@ -237,6 +249,7 @@ __all__ = [
     "FolderBound",
     "FormChoice",
     "FormField",
+    "Found",
     "Harness",
     "HarnessError",
     "HarnessHistory",
@@ -291,11 +304,14 @@ __all__ = [
     "ProblemSource",
     "Program",
     "ProviderInfo",
+    "Question",
+    "QuestionChangedError",
     "Rates",
     "RemovablePlace",
     "RpcError",
     "Running",
     "Screen",
+    "ScreenQuestions",
     "SecretPlace",
     "SessionEndedError",
     "Setting",
@@ -338,6 +354,7 @@ __all__ = [
     "WorktreePlace",
     "addressed_image",
     "asks",
+    "choice",
     "columns",
     "event_image",
     "file_boundary",
@@ -345,6 +362,7 @@ __all__ = [
     "installed_images",
     "launch_files",
     "line_bytes",
+    "moves",
     "paste_keys",
     "run_process",
     "ssh_identity",

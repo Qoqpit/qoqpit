@@ -22,6 +22,7 @@ from qoqpit.kernel.harnesses import HarnessSession, Running, SourceLaunch
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.place_lifecycle import OFFLINE, machine_state
 from qoqpit.kernel.places import PlaceError
+from qoqpit.kernel.questions import AgentQuestion
 from qoqpit.kernel.record_files import Remainder
 from qoqpit.kernel.session_end import discard, end_agent, end_workspace, remove_terminal
 from qoqpit.kernel.session_isolation import in_proot, isolation_home, require_proot
@@ -132,7 +133,7 @@ class Sessions:
     def info(self, id: str) -> SessionInfo:
         record = self.record(id)
         state: SessionState = "interrupted" if id in self.stopped else "unknown"
-        since, reason, waiting_for = record.active, None, None
+        since, reason, waiting_for, question = record.active, None, None, None
         live = self.live.get(id)
         work = None if live is None else live.work
         place = self.sources.place_states.get(record.place)
@@ -149,10 +150,13 @@ class Sessions:
         elif place is not None and not place[0].reachable and id not in self.stopped:
             reason, since = place[0].reason, place[1]
         elif live is not None:
-            state, since, waiting_for, reason = astuple(live.state)
+            state, since, waiting_for, reason = astuple(live.state)[:4]
+            question = live.state.question
         elif id in self.reasons:
             reason, since = self.reasons[id]
         info = session_records.session_info(record, state, since, waiting_for, reason, work=work)
+        if question is not None:
+            info = info.model_copy(update={"question": AgentQuestion.of(question)})
         return self.resumes.shown(record, info)
 
     def record(self, id: str) -> SessionRecord:
