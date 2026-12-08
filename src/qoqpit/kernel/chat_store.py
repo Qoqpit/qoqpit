@@ -17,6 +17,7 @@ from qoqpit.kernel.chat_records import (
     ChatEvent,
     Kept,
     Outgoing,
+    Sender,
     SendOperation,
     Sent,
     line_endings,
@@ -27,7 +28,7 @@ from qoqpit.kernel.harnesses import HarnessError
 from qoqpit.kernel.input_confirmation import LocalResult, WaitingInput
 from qoqpit.kernel.message_records import CHAT_EVENT, attempt_of
 from qoqpit.kernel.operation_keys import fingerprint
-from qoqpit.kernel.session_records import refused
+from qoqpit.kernel.session_records import now, refused
 
 CHAT_CHANGED = "kernel.sessions.chat.changed"
 
@@ -89,6 +90,24 @@ class ChatStore:
             await self.keep(id, chat, kept.model_copy(update=update))
             self.publish(CHAT_CHANGED, ChatChanged(session=id, event=waiting))
         return None
+
+    async def retain(self, id: str, chat: Chat, text: str, sender: Sender, event: str) -> None:
+        """Keep `text` waiting as `event`, held for the agent's next run."""
+        waiting = ChatEvent(
+            id=event, kind="message", at=now(), sender=sender, text=text, waiting=True
+        )
+        await self.enqueue(id, chat, waiting, Outgoing(text), managed=True)
+
+    async def release_held(self, id: str, chat: Chat) -> list[ChatEvent]:
+        """The rows held for the agent's next run, no longer held, so that the turn each
+        is given in takes it."""
+        async with chat.lock:
+            kept = chat.kept
+            held = [row for row in kept.waiting if kept.input_phase.get(row.id) == "held"]
+            if held:
+                phase = {k: v for k, v in kept.input_phase.items() if v != "held"}
+                await self.keep(id, chat, kept.model_copy(update={"input_phase": phase}))
+        return held
 
     async def restore(self, id: str, chat: Chat, *, stopped: bool = False) -> None:
         if chat.readonly:

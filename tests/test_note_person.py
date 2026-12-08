@@ -1,9 +1,10 @@
 """The person's notes through the public API: a version the person writes, named as the
 person's, refused when the note moved on and refusing an agent's write based on an older
 one; the sessions that hold the note told once that the person changed it, an interrupted
-one once it is resumed; and a note the person starts for a session, whose agent is told it
-exists."""
+one once it is resumed, whether or not the kernel types to its agent; and a note the
+person starts for a session, whose agent is told it exists."""
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -11,8 +12,10 @@ import anyio
 import pytest
 
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.harnesses import TerminalInputSession
 from qoqpit.kernel.notes import edited
-from qoqpit.testing.fake_harness import Ends, FakeHarness, Takes
+from qoqpit.testing import fake_harness
+from qoqpit.testing.fake_harness import Ends, FakeHarness, FakeSession, Takes
 from qoqpit.testing.places import FakePlace
 from tests.messages import answering, key, place
 from tests.sessions import create, refusal, running
@@ -53,6 +56,19 @@ async def given(harness: FakeHarness, session: str, count: int) -> list[str]:
             await anyio.sleep(0.01)
 
 
+async def chat_when(
+    kernel: Kernel, session: str, done: Callable[[dict[str, Any]], bool]
+) -> dict[str, Any]:
+    """The session's conversation once `done` holds for it; the kernel keeps a turn in a
+    thread, after the agent was given its message."""
+    with anyio.fail_after(5):
+        while True:
+            chat: dict[str, Any] = await kernel.call("kernel.sessions.chat", {"id": session})
+            if done(chat):
+                return chat
+            await anyio.sleep(0.01)
+
+
 async def test_the_persons_write_is_a_version_of_the_person_and_holders_are_told_once(
     tmp_path: Path, harness: FakeHarness, local: FakePlace
 ) -> None:
@@ -83,7 +99,9 @@ async def test_the_persons_write_is_a_version_of_the_person_and_holders_are_told
         )
         assert await given(harness, planner, 1) == await given(harness, worker, 1) == [notice]
         assert told(harness, other) == []
-        chat = await kernel.call("kernel.sessions.chat", {"id": worker})
+        chat = await chat_when(
+            kernel, worker, lambda c: any(e["text"] == notice for e in c["events"])
+        )
         (shown,) = [e for e in chat["events"] if e["text"] == notice]
         assert shown["sender"]["kind"] == "kernel"
 
@@ -146,6 +164,40 @@ async def test_an_interrupted_holder_keeps_one_notice_its_resumed_agent_takes_on
         await anyio.sleep(0.2)
         assert told(harness, planner) == [notice]
         assert told(harness, ended) == []
+
+
+class Untyped(FakeSession):
+    """A stand-in for an agent the kernel does not type to: it is given each message."""
+
+    try_input = None  # type: ignore[assignment]  # no terminal input, so no TerminalInputSession
+    input_history = None  # type: ignore[assignment]  # no terminal input, so no TerminalInputSession
+
+
+async def test_an_agent_the_kernel_does_not_type_to_is_given_the_kept_notice_once_resumed(
+    tmp_path: Path, harness: FakeHarness, local: FakePlace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fake_harness, "FakeSession", Untyped)
+    async with running(tmp_path, harness, local) as kernel:
+        planner = (await create(kernel, place="local", name="Planner"))["id"]
+        assert not isinstance(harness.session(planner), TerminalInputSession)
+        await notes(kernel, "create", key=key(local, planner), title="Plan", content=PLAN)
+        harness.session(planner).play(Ends())
+        await anyio.wait_all_tasks_blocked()
+        await notes(kernel, "write", id="plan", content="<p>1</p>", base=1, person=True)
+        await notes(kernel, "write", id="plan", content="<p>2</p>", base=2, person=True)
+        await anyio.wait_all_tasks_blocked()
+        chat = await kernel.call("kernel.sessions.chat", {"id": planner})
+        assert [e["id"] for e in chat["waiting"]] == ["note-plan.2"]
+
+        await kernel.call("kernel.sessions.resume", {"id": planner})
+        first = edited(await kernel.notes.read("plan", 2))
+        assert await given(harness, planner, 1) == [first]
+        chat = await chat_when(kernel, planner, lambda c: not c["waiting"])
+        assert [e["text"] for e in chat["events"]].count(first) == 1
+
+        await notes(kernel, "write", id="plan", content="<p>3</p>", base=3, person=True)
+        later = edited(await kernel.notes.read("plan", 4))
+        assert await given(harness, planner, 2) == [first, later]
 
 
 async def test_the_person_and_an_agent_are_each_refused_a_write_based_on_an_older_version(

@@ -136,10 +136,18 @@ class Chats:
             await self._gone(id, chat)
 
     async def replay_input(self, id: str, session: HarnessSession, place: Place) -> None:
-        """Settle transcript evidence before restarting the queue or re-offering messages."""
+        """Settle transcript evidence before restarting the queue or re-offering messages;
+        an agent the kernel does not type to is given what was kept for it meanwhile."""
         chat = await self.open(id)
-        if chat.kept.waiting and isinstance(session, TerminalInputSession):
-            await self.read_input(id, session, place)
+        if isinstance(session, TerminalInputSession):
+            if chat.kept.waiting:
+                await self.read_input(id, session, place)
+            return
+        for waiting in await self.store.release_held(id, chat):
+            try:
+                await session.send(chat.kept.given(waiting))
+            except HarnessError:
+                await self._gone(id, chat, {waiting.id})
 
     async def read_input(self, id: str, session: TerminalInputSession, place: Place) -> bool:
         chat = await self.open(id)
@@ -341,14 +349,10 @@ class Chats:
         return Sent(delivery=delivery, event=visible)
 
     async def retain(self, id: str, text: str, sender: Sender, event: str) -> None:
-        """Keep `text` waiting for a session whose agent does not run now, as its queue is
-        kept: an agent in a terminal takes it once it runs again, and an end drops it."""
+        """Keep `text` waiting for a session whose agent does not run, for its next run."""
         chat = await self.open(id)
-        waiting = ChatEvent(
-            id=event, kind="message", at=now(), sender=sender, text=text, waiting=True
-        )
         async with chat.dispatch:
-            await self.store.enqueue(id, chat, waiting, Outgoing(text), managed=True)
+            await self.store.retain(id, chat, text, sender, event)
         chat.wake_input()
 
     def _pending(self, id: str, chat: Chat, waiting: ChatEvent) -> WaitingInput:
