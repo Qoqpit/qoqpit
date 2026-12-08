@@ -1,6 +1,6 @@
 // What the sidebar shows above and by Settings: the indicators of `kernel.indicators.list`
 // (those the plugins add, such as the disk and the memory of the kernel's computer, then the
-// kernel's spending), each a quiet line with its figures in the tooltip and its warning in words; a warning sign by
+// kernel's spending), each a meter with its figures in the tooltip and its warning in words; a warning sign by
 // Settings while `kernel.problems.list` names a problem, with the list in its tooltip, that
 // opens Settings where the first one is; and an Update button once the page's files on the
 // server (`kernel.page.version`) are newer than the ones this page runs. Update reloads only

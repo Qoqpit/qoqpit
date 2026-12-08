@@ -5,33 +5,23 @@
 import { Submissions, pageStorage } from './api.js';
 import { icon } from './icons.js';
 import { FolderPicker } from './folder-picker.js';
-import { modelName } from './model-name.js';
 import { ModelField, modelChoices } from './model-field.js';
 import { NameField } from './session-name.js';
 import { StartFields } from './start-fields.js';
 import { Resumes } from './session-resume.js';
 import { Wakes } from './session-wake.js';
-import { markFacts, markOf, sessionMark } from './session-mark.js';
+import { describe, element, refreshTimes, rowLine, rowTitle, sessionFacts } from './session-row.js';
 import { markPlace } from './shortcut-keys.js';
 import { isPlainChoice, PLAIN_TOPICS, PlainTerminals } from './plain-terminals.js';
 import { applyPlaceWorkspace, fill, fillHarnesses, newSession, placeChoices, SessionPreparation, showWorkspaceTrust, workspaceTrustFor } from './session-preparation.js';
 
 export { modelChoices, newSession, placeChoices };
+export { describe, FROM_CONVERSATION, rowTitle, stateLabel } from './session-row.js';
 
 export const TOPICS = ['kernel.sessions.changed', 'kernel.sessions.removed', 'kernel.agentKinds.changed', ...PLAIN_TOPICS];
 const CHOSEN = 'qoqpit.session';
 const START = 'kernel.sessions.create';
-
-const STATES = {
-  starting: 'Starting',
-  working: 'Working',
-  idle: 'Idle',
-  waiting: 'Waiting for you',
-  interrupted: 'Interrupted',
-  unknown: 'Unknown',
-  ended: 'Ended',
-};
-const WAITING_FOR = { question: 'Waiting for an answer', permission: 'Waiting for permission' };
+const MINUTE = 60000;
 
 // The sessions as the kernel last told them, and the plain terminals (plain-terminals.js)
 // among them. A reading of the whole list replaces the sessions, or with `plain` the plain
@@ -66,43 +56,6 @@ export class SessionList {
     const oldest = [...this.sessions.values()].sort((a, b) => a.created.localeCompare(b.created) || a.id.localeCompare(b.id));
     return this.order ? this.order(oldest) : oldest;
   }
-}
-
-export function stateLabel(session) {
-  if (session.state === 'waiting' && session.waitingFor in WAITING_FOR) {
-    return WAITING_FOR[session.waitingFor];
-  }
-  return STATES[session.state] ?? session.state;
-}
-
-// What a row shows: its mark (session-mark.js), the session's name, whether Qoqpit took it
-// from the conversation, its harness and place by their names when the kernel gave them,
-// its state, and the model of its newest reply, or the one asked for before the first, as a
-// person says it.
-export function describe(session, names) {
-  return {
-    mark: markOf(session, names),
-    name: session.name,
-    fromConversation: session.namedBy === 'conversation',
-    harness: names.harnesses.get(session.harness) ?? session.harness,
-    place: names.places.get(session.place) ?? session.place,
-    state: session.state,
-    stateLabel: stateLabel(session),
-    reason: session.reason ?? null,
-    model: modelName(session.answered ?? session.model),
-    warning: session.warning ?? null,
-    ended: session.state === 'ended',
-  };
-}
-
-export const FROM_CONVERSATION = 'Named from the conversation';
-
-// The row's tooltip: its state with the reason, the warning of a model that answered in
-// place of the one asked for, and a name taken from the conversation.
-export function rowTitle(shown) {
-  const state = shown.reason ? `${shown.stateLabel}: ${shown.reason}` : shown.stateLabel;
-  const lines = [state, shown.warning, shown.fromConversation ? FROM_CONVERSATION : null];
-  return lines.filter((line) => line).join('\n');
 }
 
 // The session to show: the one chosen before, while it is listed.
@@ -142,6 +95,7 @@ export class Sidebar {
     kernel.onReady(({ reload }) => (reload || !this.synced) && this.load());
     this.setUpCreating();
     this.setUpEnding();
+    setInterval(() => document.visibilityState === 'visible' && refreshTimes(this.container), MINUTE);
   }
 
   // Read the sessions, the names of the harnesses and places and the kinds of agents, each
@@ -209,10 +163,16 @@ export class Sidebar {
     if (this.loaded) this.onChoose(current === null ? null : this.list.get(current));
   }
 
+  // While the list is read, a quiet line; an empty list says what a session is and offers
+  // one.
   emptyNote() {
-    const note = document.createElement('p');
-    note.className = 'empty';
-    note.textContent = this.loaded ? 'No sessions yet' : 'Loading…';
+    if (!this.loaded) return element('p', 'empty', 'Loading…');
+    const note = element('div', 'empty-state sessions-empty');
+    const start = element('button', 'small primary', 'New session');
+    start.type = 'button';
+    start.addEventListener('click', () => this.root.querySelector('#new-session').click());
+    const words = element('p', '', 'No sessions yet. A session is an agent working in one folder.');
+    note.append(icon('prompt'), words, start);
     return note;
   }
 
@@ -230,33 +190,30 @@ export class Sidebar {
       main.type = 'button';
       main.addEventListener('click', () => this.choose(session.id));
     }
-    const dot = element('span', 'dot');
-    dot.dataset.state = shown.state;
-    const state = element('span', 'state');
-    state.dataset.state = shown.state;
-    state.append(dot, shown.stateLabel);
-    const facts = element('span', 'row-facts');
-    facts.append(state, ...this.wakes.marks(session), ...markFacts(shown.mark), element('span', 'place', shown.place));
-    if (shown.model !== null) {
-      const model = element('span', 'model', shown.model);
-      model.classList.toggle('warning', shown.warning !== null);
-      facts.append(model);
-    }
-    main.append(sessionMark(shown.mark), renaming ? this.naming.input : element('span', 'row-name', shown.name), facts);
+    const name = renaming ? this.naming.input : element('span', 'row-name', shown.name);
+    rowLine(main, shown, name, { ...sessionFacts(shown), marks: this.wakes.marks(session) });
     if (!renaming) markPlace(main, index);
     row.append(main, this.actions(session, shown));
     return row;
   }
 
   actions(session, shown) {
-    const actions = element('span', 'row-actions');
     const action = shown.ended
       ? iconButton('remove', `Remove ${shown.name}`, () => this.remove(session))
-      : iconButton('stop', `End ${shown.name}`, () => this.askToEnd(session));
+      : iconButton('close', `End ${shown.name}`, () => this.askToEnd(session));
     action.classList.add('danger');
     const resume = this.resumes.button(session, shown.name);
-    if (resume !== null) actions.append(resume);
-    actions.append(...this.wakes.buttons(session, shown.name), iconButton('rename', `Rename ${shown.name}`, () => this.naming.open(session)), action);
+    const rename = iconButton('rename', `Rename ${shown.name}`, () => this.naming.open(session));
+    const wake = this.wakes.buttons(session, shown.name);
+    return this.rowActions(session, [...(resume === null ? [] : [resume]), ...wake, rename, action]);
+  }
+
+  // A row's actions, and the button that opens its menu in their place on a telephone.
+  rowActions(session, buttons) {
+    const actions = element('span', 'row-actions');
+    const more = iconButton('more', `Actions for ${session.name}`, () => this.groups.openMenu?.(more.closest('.row'), null));
+    more.classList.add('row-more');
+    actions.append(...buttons, more);
     return actions;
   }
 
@@ -275,7 +232,7 @@ export class Sidebar {
     this.folders = new FolderPicker(this.kernel, dialog, form);
     const button = this.root.querySelector('#new-session');
     this.preparation = new SessionPreparation(this.kernel, form.querySelector('.creation-progress'));
-    button.append(icon('plus'));
+    button.prepend(icon('plus'));
     button.addEventListener('click', () => this.openCreating(dialog, form));
     form.querySelector('.cancel').addEventListener('click', () => dialog.close());
     form.querySelector('.dismiss-retry').addEventListener('click', () => {
@@ -473,13 +430,6 @@ export class Sidebar {
       button.disabled = false;
     }
   }
-}
-
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
 }
 
 function iconButton(name, label, onClick) {

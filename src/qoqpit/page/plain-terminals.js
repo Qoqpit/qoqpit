@@ -6,7 +6,8 @@
 // know nothing of the page.
 
 import { icon } from './icons.js';
-import { markFacts, markOf, sessionMark } from './session-mark.js';
+import { markOf } from './session-mark.js';
+import { rowLine } from './session-row.js';
 import { markPlace } from './shortcut-keys.js';
 
 export const PLAIN_TOPICS = ['kernel.plainTerminals.changed', 'kernel.plainTerminals.removed'];
@@ -88,15 +89,12 @@ export class PlainTerminals {
       main.type = 'button';
       main.addEventListener('click', () => this.sidebar.choose(entry.id));
     }
-    const facts = element('span', 'row-facts');
-    facts.append(...markFacts(shown.mark), element('span', 'place', shown.place));
-    main.append(sessionMark(shown.mark), renaming ? naming.input : element('span', 'row-name', shown.name), facts);
+    const name = renaming ? naming.input : element('span', 'row-name', shown.name);
+    rowLine(main, shown, name, { rest: [element('span', 'place', shown.place)] });
     if (!renaming) markPlace(main, index);
-    const actions = element('span', 'row-actions');
-    const end = iconButton('stop', `End ${shown.name}`, () => this.askToEnd(entry));
+    const end = iconButton('close', `End ${shown.name}`, () => this.askToEnd(entry));
     end.classList.add('danger');
-    actions.append(iconButton('rename', `Rename ${shown.name}`, () => naming.open(entry)), end);
-    row.append(main, actions);
+    row.append(main, this.sidebar.rowActions(entry, [iconButton('rename', `Rename ${shown.name}`, () => naming.open(entry)), end]));
     return row;
   }
 

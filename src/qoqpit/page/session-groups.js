@@ -2,11 +2,12 @@
 // in, both the kernel's (kernel.sessionGroups.*), so the same on every open page. A session
 // or a group is moved by dragging it, where its landing is marked before the drop, and with
 // Alt+↑ and Alt+↓ on its focused row or head; a session dropped on another makes a group of
-// the two, named first. A group folds, showing the most urgent state of its sessions while
-// folded, is renamed in place, moved and dissolved, and starts a new session in itself. A
-// right click, or the menu key, opens the actions of a row, of a group or of the list. The
-// rows are the sidebar's (sidebar.js), a plain terminal's among them (plain-terminals.js);
-// the logic is in session-groups-model.js.
+// the two, named first. A group is a tinted card that folds, showing while folded the most
+// urgent state of its sessions and how many wait for the person; it is renamed in place,
+// moved and dissolved, and starts a new session in itself. A right click, the menu key, or
+// on a telephone the row's button, opens the actions of a row, of a group or of the list.
+// The rows are the sidebar's (sidebar.js), a plain terminal's among them
+// (plain-terminals.js); the logic is in session-groups-model.js.
 
 import { icon } from './icons.js';
 import { ListDrag } from './list-drag.js';
@@ -103,6 +104,7 @@ export class SessionGroups {
     const part = element('div', 'session-group');
     part.dataset.group = group.id;
     const urgent = group.open ? null : urgentState(sessions);
+    const waiting = sessions.filter((session) => session.state === 'waiting').length;
     const head = groupHead({
       kind: 'session',
       group,
@@ -110,7 +112,10 @@ export class SessionGroups {
       field: draft || this.naming === group.id ? this.groupName(group) : null,
       fold: () => draft || this.act('kernel.sessionGroups.change', { id: group.id, open: !group.open }),
       rename: () => this.rename(group.id),
-      state: urgent && { state: urgent, label: stateLabel(sessions.find((session) => session.state === urgent)) },
+      state: urgent && (urgent === 'waiting'
+        ? { state: urgent, count: waiting, label: waiting === 1 ? '1 session waits for you' : `${waiting} sessions wait for you` }
+        : { state: urgent, label: stateLabel(sessions.find((session) => session.state === urgent)) }),
+      folder: true,
       actions: draft ? [] : [
         iconButton('plus', `New session in ${group.name}`, () => this.join(group, true)),
         iconButton('rename', `Rename ${group.name}`, () => this.rename(group.id)),

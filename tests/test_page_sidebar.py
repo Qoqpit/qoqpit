@@ -176,6 +176,8 @@ def test_the_indicators_show_above_settings_with_a_warning_in_words_and_can_be_h
     assert lines.nth(3).locator(".indicator-bar").count() == 0
     queue = page.locator('.indicator[data-id="queue.waiting"]')
     expect(queue).to_have_attribute("data-level", "warning")
+    expect(queue.locator(".indicator-value")).to_have_css("color", "rgb(181, 71, 8)")
+    expect(queue.locator(".indicator-fill")).to_have_css("background-color", "rgb(181, 71, 8)")
     expect(queue.locator(".indicator-meaning")).to_have_text("Nearly full, new jobs wait")
     expect(queue).to_have_attribute(
         "title", "Nearly full, new jobs wait. 38 jobs wait, of at most 40."

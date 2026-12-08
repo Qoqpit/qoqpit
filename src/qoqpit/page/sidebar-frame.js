@@ -12,7 +12,7 @@ export const WIDTH_KEY = 'qoqpit.sidebarWidth';
 export const COLLAPSED_KEY = 'qoqpit.sidebarCollapsed';
 const STEP = 16;
 // What closes the sidebar opened over the content: a choice that shows something else.
-const CHOICES = '.row-main, .note-row-main, .list-tab, #new-session, #open-settings, .screens button';
+const CHOICES = '.row-main, .note-row-main, .list-tab, .screen-tab, #new-session, #open-settings';
 
 // The width the sidebar takes, within its bounds and half of the window's.
 export function sidebarWidth(width, room) {

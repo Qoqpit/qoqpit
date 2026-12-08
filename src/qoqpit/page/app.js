@@ -165,7 +165,8 @@ new SidebarStatus({ kernel, root: document.body, settings, store, chat, submissi
 const connection = document.getElementById('connection');
 kernel.onStatus((status) => {
   connection.hidden = status !== 'unreachable';
-  connection.textContent = 'The kernel cannot be reached. Connecting again…';
+  connection.textContent = 'Reconnecting to this computer…';
+  connection.title = 'The kernel cannot be reached; the page connects again by itself';
   document.body.dataset.connection = status;
 });
 

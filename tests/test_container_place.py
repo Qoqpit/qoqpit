@@ -28,7 +28,7 @@ def test_container_form_and_visible_conflict(
         try:
             page = opened.page
             dialog = page.locator("#create-dialog")
-            page.get_by_role("button", name="New session").click()
+            page.locator("#new-session").click()
             dialog.get_by_label("Harness").select_option("fake")
             dialog.get_by_label("Place").select_option("container")
             dialog.get_by_role("button", name="Browse folders").click()
@@ -119,7 +119,7 @@ SELECT_REF = r"""
 def check_local_form(opened: Opened, server: Served, repo: Path) -> None:
     page = opened.page
     dialog = page.locator("#create-dialog")
-    page.get_by_role("button", name="New session").click()
+    page.locator("#new-session").click()
     dialog.get_by_label("Harness").select_option("fake")
     dialog.get_by_label("Place").select_option("local")
     dialog.get_by_label("Folder", exact=True).fill(str(repo))

@@ -25,10 +25,11 @@ export function iconButton(name, label, action) {
   return control;
 }
 
-// A group's head, for a list whose groups are `${kind}-group`: the fold, the name (or the
-// field it is written in), the count, a dot of the state given while folded, and the
-// actions, shown on hover and focus. A double click on the name renames the group.
-export function groupHead({ kind, group, count, field = null, fold, rename, actions = [], state = null }) {
+// A group's head, for a list whose groups are `${kind}-group`: the fold, a folder with
+// `folder`, the name (or the field it is written in), the count, a dot of the state given
+// while folded with the number of its sessions in that state when given, and the actions,
+// shown on hover and focus. A double click on the name renames the group.
+export function groupHead({ kind, group, count, field = null, fold, rename, actions = [], state = null, folder = false }) {
   const head = element('div', `group-head ${kind}-group-head`);
   head.draggable = field === null && group.id !== '';
   const folding = iconButton('fold', `${group.open ? 'Fold' : 'Unfold'} ${group.name}`, fold);
@@ -39,12 +40,24 @@ export function groupHead({ kind, group, count, field = null, fold, rename, acti
     name.title = `${group.name}\nDouble-click to rename`;
     name.addEventListener('dblclick', rename);
   }
-  head.append(folding, name, element('span', 'count', String(count || '')));
+  head.append(folding);
+  if (folder) {
+    const picture = icon('folder');
+    picture.classList.add('folder');
+    head.append(picture);
+  }
+  head.append(name, element('span', 'count', String(count || '')));
   if (state !== null) {
     const dot = element('span', 'dot group-state');
     dot.dataset.state = state.state;
     dot.title = state.label;
     head.append(dot, element('span', 'visually-hidden', state.label));
+    if (state.count) {
+      const many = element('span', 'group-state-count', String(state.count));
+      many.setAttribute('aria-hidden', 'true');
+      many.title = state.label;
+      head.append(many);
+    }
   }
   if (field === null && actions.length) {
     const box = element('span', 'row-actions');

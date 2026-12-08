@@ -1,4 +1,5 @@
-// The list of every note, shown in the sidebar in place of the sessions by its Notes entry:
+// The list of every note, shown in the sidebar in place of the sessions by the Notes tab of
+// the sidebar's tabs, the Sessions tab showing them again; either leaves a plugin's screen:
 // a search over titles and holders' names, the kernel's groups of notes, which fold, are
 // renamed, moved and dissolved, and a row for each note with its title, the marks of the
 // sessions that hold it, when it changed and who wrote it, and a mark while it has a
@@ -24,9 +25,10 @@ const MINUTE = 60000;
 export class NoteList {
   // `sessions` has get(id), all() and names(), as the sidebar knows them.
   constructor({ kernel, root, storage, notes, sessions, main, openBeside, closeScreens }) {
-    Object.assign(this, { kernel, root, storage, notes, sessions });
+    Object.assign(this, { kernel, root, storage, notes, sessions, closeScreens });
     this.aside = root.querySelector('.sidebar');
     this.entry = root.querySelector('#open-notes');
+    this.sessionsTab = root.querySelector('#show-sessions');
     this.section = root.querySelector('#note-list');
     this.groups = [];
     this.naming = null;
@@ -44,7 +46,14 @@ export class NoteList {
 
   build() {
     this.entry.append(icon('notes'), element('span', 'screen-title', 'Notes'), element('span', 'count'));
-    this.entry.addEventListener('click', () => this.show(!this.shown));
+    this.entry.addEventListener('click', () => {
+      this.closeScreens();
+      this.show(true);
+    });
+    this.sessionsTab.addEventListener('click', () => {
+      this.closeScreens();
+      this.show(false);
+    });
     this.search = element('input', 'note-search-field');
     Object.assign(this.search, { type: 'search', placeholder: 'Search notes', autocomplete: 'off', spellcheck: false });
     this.search.setAttribute('aria-label', 'Search notes');
@@ -145,8 +154,10 @@ export class NoteList {
   draw() {
     const all = this.notes.notes;
     this.entry.querySelector('.count').textContent = all.size || '';
-    if (this.shown) this.entry.setAttribute('aria-current', 'page');
-    else this.entry.removeAttribute('aria-current');
+    for (const [tab, current] of [[this.entry, this.shown], [this.sessionsTab, !this.shown]]) {
+      if (current) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
+    }
     this.keep();
     if (!this.shown) {
       this.rows.replaceChildren();

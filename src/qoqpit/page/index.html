@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="chat-selection.css">
 <link rel="stylesheet" href="chat-copy.css">
 <link rel="stylesheet" href="list-groups.css">
+<link rel="stylesheet" href="sidebar.css">
 <link rel="stylesheet" href="note-list.css">
 <link rel="stylesheet" href="note-editor.css">
 <link rel="stylesheet" href="terminal-tabs.css">
@@ -28,14 +29,15 @@
 <body>
 <aside class="sidebar" data-slot="sidebar">
   <div class="side-top" data-slot="sidebar-top">
-    <span class="brand">Qoqpit</span>
-    <button type="button" class="icon" id="new-session" title="New session" aria-label="New session"></button>
+    <button type="button" class="nav" id="new-session">New session</button>
   </div>
-  <nav class="screens" aria-label="Lists"><button type="button" class="list-tab" id="open-notes"></button></nav>
-  <nav class="screens" id="screens" data-slot="screens" aria-label="Screens" hidden></nav>
+  <nav class="list-tabs" aria-label="Lists">
+    <button type="button" class="list-tab" id="show-sessions"><span class="screen-title">Sessions</span><span class="count" id="session-count"></span></button>
+    <button type="button" class="list-tab" id="open-notes"></button>
+    <span class="screen-tabs" id="screens" data-slot="screens" hidden></span>
+  </nav>
   <div class="side-head">
     <h2>Sessions</h2>
-    <span class="count" id="session-count"></span>
     <button type="button" class="icon" id="new-group" title="New group" aria-label="New group"></button>
   </div>
   <nav class="sessions" id="sessions" data-slot="sessions" aria-label="Sessions"></nav>

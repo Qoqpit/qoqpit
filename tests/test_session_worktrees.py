@@ -434,7 +434,7 @@ def test_the_page_offers_a_worktree_and_explains_why_it_was_kept(
         try:
             page = opened.page
             dialog = page.locator("#create-dialog")
-            page.get_by_role("button", name="New session").click()
+            page.locator("#new-session").click()
             dialog.get_by_label("Harness").select_option("fake")
             dialog.get_by_label("Place").select_option("local")
             dialog.get_by_label("Folder", exact=True).fill(str(repo))
@@ -455,7 +455,7 @@ def test_the_page_offers_a_worktree_and_explains_why_it_was_kept(
             expect(details).to_contain_text(f"Worktree kept at {tree['path']}")
             expect(details).to_contain_text("because it contains changed or new files")
 
-            page.get_by_role("button", name="New session").click()
+            page.locator("#new-session").click()
             dialog.get_by_label("Harness").select_option("fake")
             dialog.get_by_label("Place").select_option("local")
             dialog.get_by_label("Folder", exact=True).fill(str(repo))

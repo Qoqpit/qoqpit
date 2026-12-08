@@ -41,9 +41,10 @@ def test_a_session_is_created_and_ended_from_the_sidebar_over_the_api_only(
     opened: Opened, kernel: Served, tmp_path: Path
 ) -> None:
     page = opened.page
-    expect(page.locator(".sessions .empty")).to_have_text("No sessions yet")
+    empty = page.locator(".sessions .sessions-empty")
+    expect(empty).to_contain_text("No sessions yet. A session is an agent working in one folder.")
 
-    page.click("#new-session")
+    empty.get_by_role("button", name="New session").click()
     page.select_option("#create-dialog select[name=harness]", "fake")
     page.select_option("#create-dialog select[name=place]", "fake")
     model = page.locator("#create-dialog select[name=model]")
@@ -76,7 +77,7 @@ def test_a_session_is_created_and_ended_from_the_sidebar_over_the_api_only(
     assert kernel.call("kernel.sessions.list")["sessions"][0]["state"] == "ended"
 
     row.get_by_role("button", name="Remove Fix the login flow").click()
-    expect(page.locator(".sessions .empty")).to_have_text("No sessions yet")
+    expect(page.locator(".sessions .sessions-empty")).to_contain_text("No sessions yet")
     expect(page.locator("#title")).to_have_text("Choose a session")
 
     origin = kernel.address.rstrip("/")
@@ -145,6 +146,7 @@ PAGE_FILES = (
     "copy-settings.js",
     "icons.js",
     "session-mark.js",
+    "session-row.js",
     "plain-terminals.js",
     "icon.svg",
     "terminal.js",
@@ -179,6 +181,7 @@ PAGE_FILES = (
     "list-drag.js",
     "list-groups.js",
     "list-groups.css",
+    "sidebar.css",
     "session-groups.js",
     "session-groups-model.js",
     "note-editor.js",
@@ -318,7 +321,7 @@ def test_after_a_restart_the_page_reconnects_and_shows_the_current_list(
         expect(opened.row("Before")).to_be_visible()
 
     expect(page.locator("#connection")).to_be_visible()
-    expect(page.locator("#connection")).to_contain_text("cannot be reached")
+    expect(page.locator("#connection")).to_have_text("Reconnecting to this computer…")
 
     async def changed_while_away(kernel: Kernel) -> None:
         await kernel.call("kernel.sessions.rename", {"id": id, "name": "Renamed while away"})

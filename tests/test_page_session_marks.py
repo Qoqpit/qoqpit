@@ -150,19 +150,21 @@ def test_the_harness_kind_and_proot_are_words_for_a_screen_reader(opened: Opened
     expect(harness).to_have_css("width", "1px")
 
 
-def test_the_name_keeps_its_room_and_the_mark_sits_before_it(opened: Opened) -> None:
+def test_a_row_is_one_line_with_the_dot_and_the_mark_before_the_name(opened: Opened) -> None:
     for _, name, _, _ in SESSIONS:
         expect(opened.row(name).locator(".row-name")).to_be_visible()
     boxes = opened.page.evaluate(
-        """() => [...document.querySelectorAll('.row-main')].map((main) => [main, '.session-mark',
-            '.row-name'].map((part) => (typeof part === 'string' ? main.querySelector(part) : part)
-            .getBoundingClientRect().toJSON()))"""
+        """() => [...document.querySelectorAll('.row-main')].map((main) => [main, '.dot',
+            '.session-mark', '.row-name'].map((part) => (typeof part === 'string'
+            ? main.querySelector(part) : part).getBoundingClientRect().toJSON()))"""
     )
 
     assert len(boxes) == len(SESSIONS)
-    for main, mark, title in boxes:
-        assert title["x"] - main["x"] == pytest.approx(28)
+    for main, dot, mark, title in boxes:
+        assert title["x"] - main["x"] == pytest.approx(45)
+        assert dot["x"] + dot["width"] <= mark["x"]
         assert mark["x"] + mark["width"] <= title["x"]
+        assert main["height"] == pytest.approx(32)
         assert title["y"] <= mark["y"] + mark["height"] / 2 <= title["y"] + title["height"]
 
 

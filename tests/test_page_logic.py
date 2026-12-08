@@ -327,6 +327,43 @@ def test_a_row_names_the_harness_place_and_state(page: Page) -> None:
     assert [r["ended"] for r in result] == [False, False, False, False, True, False]
 
 
+def test_a_row_ends_in_a_pill_for_what_it_waits_for_or_works_else_in_its_time(
+    page: Page,
+) -> None:
+    result = run(
+        page,
+        """
+        const row = await import('/session-row.js');
+        const now = Date.parse('2026-12-08T12:00:00Z');
+        const before = (ms) => new Date(now - ms).toISOString();
+        return {
+            pills: [
+                { state: 'waiting', waitingFor: 'permission' },
+                { state: 'waiting', waitingFor: 'question' },
+                { state: 'waiting' },
+                { state: 'working' },
+                { state: 'idle' },
+                { state: 'ended' },
+            ].map((session) => row.pillOf(session)),
+            times: [0, 59e3, 60e3, 59 * 60e3, 3 * 3600e3, 2 * 86400e3, 30 * 86400e3, -5e3]
+                .map((ms) => row.ago(before(ms), now)),
+            broken: row.ago('not a time', now),
+        };
+        """,
+    )
+
+    assert result["pills"] == [
+        {"tone": "waiting", "label": "Approve"},
+        {"tone": "waiting", "label": "Answer"},
+        {"tone": "waiting", "label": "Waiting"},
+        {"tone": "working", "label": "Working"},
+        None,
+        None,
+    ]
+    assert result["times"] == ["now", "now", "1m", "59m", "3h", "Sun", "Nov 8", "now"]
+    assert result["broken"] == ""
+
+
 def test_the_chosen_session_is_kept_while_it_is_listed(page: Page) -> None:
     result = run(
         page,
