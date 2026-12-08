@@ -5,6 +5,7 @@ import { KernelClient, Submissions, apiAddress, deviceId, pageStorage } from './
 import { followAppearance } from './appearance.js';
 import { ChatView } from './chat.js';
 import { CHAT_TOPICS } from './chat-model.js';
+import { ChatSelection } from './chat-selection.js';
 import { ContextRing } from './context-ring.js';
 import { COPY_TOPICS, CopySettings } from './copy-settings.js';
 import { FilesPanel } from './files.js';
@@ -65,6 +66,7 @@ const chat = new ChatView({
   nameOf: (id) => sidebar.list.get(id)?.name ?? null,
   voice,
 });
+const selection = new ChatSelection({ chat });
 const terminal = new TerminalTabs({
   kernel,
   root: document.getElementById('terminal'),
@@ -126,6 +128,7 @@ const sidebar = new Sidebar({
   onChoose: (chosen) => {
     // A plain terminal is shown alone, with none of a session's agent, notes or screens.
     const session = chosen?.plain ? null : chosen;
+    if ((session?.id ?? null) !== (chat.session?.id ?? null)) selection.hide();
     main.show(chosen, sidebar.harnesses ?? [], sidebar.names);
     sidebar.plain.show(chosen, sidebar.places);
     sidebar.resumes.showChat(session);

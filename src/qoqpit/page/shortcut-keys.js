@@ -51,6 +51,14 @@ export const SHORTCUTS = [
     ],
   },
   {
+    title: 'Selected text in the chat',
+    note: 'While the actions show beside text selected in a message.',
+    entries: [
+      { id: null, label: 'Go to the actions for the selected text', keys: [{ mods: '', code: 'Tab' }] },
+      { id: null, label: 'Hide the actions', keys: [{ mods: '', code: 'Escape' }] },
+    ],
+  },
+  {
     title: 'Terminal',
     note: 'Text selected by dragging is copied when the drag ends, unless that is turned off in General.',
     entries: [

@@ -282,10 +282,10 @@ def test_the_shortcuts_page_lists_every_key_and_every_control_names_its_own(
 
     expect(page.locator("#settings-page-title")).to_have_text("Keyboard shortcuts")
     expect(page.locator(".shortcut-title")).to_have_text(
-        ["Anywhere", "Voice", "Message field", "Terminal"]
+        ["Anywhere", "Voice", "Message field", "Selected text in the chat", "Terminal"]
     )
     rows = page.locator(".shortcut-row")
-    expect(rows).to_have_count(23)
+    expect(rows).to_have_count(25)
     link = rows.filter(has_text="Open the link under the pointer")
     expect(link.locator("kbd")).to_have_text("Ctrl+click")
     select = rows.filter(has_text="Select where the program")

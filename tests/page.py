@@ -77,22 +77,25 @@ class Served:
 
 
 @contextmanager
-def served(
+def served(  # noqa: PLR0913 - the kernel's data, address and stand-ins, each optional
     data: Path | None,
     port: int,
     harness: FakeHarness,
     prepare: Prepare | None = None,
     place: FakePlace | None = None,
+    *,
+    browser_origin: str | None = None,
 ) -> Iterator[Served]:
     """Serve a kernel on `port` in a thread of its own until the context ends, with the
-    fake place or `place`; without `data`, it keeps everything in memory."""
+    fake place or `place`; without `data`, it keeps everything in memory. A page opened
+    from `browser_origin` is let in too, as one served through a forwarded address."""
     serving = Served(port, harness)
 
     async def serve() -> None:
         serving.loop = asyncio.get_running_loop()
         kernel = PreparedKernel(data, harness, prepare, place or FakePlace())
         serving.kernel = kernel
-        app = create_app(kernel, port)
+        app = create_app(kernel, port, browser_origin=browser_origin)
         config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
         serving.server = uvicorn.Server(config)
         await serving.server.serve()
