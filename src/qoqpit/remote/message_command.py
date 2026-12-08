@@ -5,7 +5,8 @@ The kernel installs this command for each session it starts, beside the session'
 identity, in the folder `$QOQPIT_MESSAGES` names. The command acts as that session only:
 the kernel takes the sender from the session's key, and the command has no way to name
 another. A send is retried with the same id when the kernel's answer is lost, and the
-kernel keeps one message per id.
+kernel keeps one message per id. `wake` sets this session's own wake: the kernel gives the
+agent the text at those minutes of each hour while its conversation is idle.
 """
 
 import argparse
@@ -25,6 +26,8 @@ RETRIES = (0.2, 0.5, 1.0)
 """Seconds to wait before each new attempt when the kernel does not answer."""
 TIMEOUT = 10
 REFUSED, USAGE, UNREACHABLE = 1, 2, 3
+MINUTES = range(60)
+"""The minutes of an hour a wake can name."""
 
 
 class CommandError(Exception):
@@ -110,9 +113,32 @@ def sent(api: str, method: str, params: dict[str, Any]) -> Any:
         ) from None
 
 
+def wake(api: str, key: str, arguments: argparse.Namespace) -> Any:
+    """Show this session's wake, turn it off, or set it to the minutes and text given."""
+    if arguments.minutes is None:
+        return call(api, "kernel.wakes.get", {"key": key})
+    if arguments.minutes == "off":
+        return call(api, "kernel.wakes.off", {"key": key})
+    try:
+        minutes = [int(minute) for minute in arguments.minutes.split(",")]
+    except ValueError:
+        minutes = []
+    if not minutes or not all(minute in MINUTES for minute in minutes):
+        raise CommandError("give minutes of the hour from 0 to 59, such as 0,30, or off", USAGE)
+    params = {"key": key, "minutes": minutes, "text": text_of(arguments)}
+    return call(api, "kernel.wakes.set", params)
+
+
 def run(arguments: argparse.Namespace) -> Any:
     me = identity()
     api, session, key = me["api"], me["session"], me["key"]
+    if arguments.command == "wake":
+        return wake(api, key, arguments)
+    return exchange(api, session, key, arguments)
+
+
+def exchange(api: str, session: str, key: str, arguments: argparse.Namespace) -> Any:
+    """Do what the command says with messages."""
     match arguments.command:
         case "peers":
             return call(api, "kernel.messages.peers", {"session": session})["peers"]
@@ -158,6 +184,13 @@ def parser() -> argparse.ArgumentParser:
     chosen.add_parser("inbox", help="the messages you were given and have not marked read")
     history = chosen.add_parser("history", help="your messages, sent and received")
     history.add_argument("search", nargs="?", help="only those whose text holds this")
+    wakes = chosen.add_parser(
+        "wake",
+        help="be given a text at minutes of each hour while idle; off ends it, alone it shows it",
+    )
+    wakes.add_argument("minutes", nargs="?", help="minutes of the hour, such as 0,30; or off")
+    wakes.add_argument("text", nargs="*", help="the text, or - for standard input")
+    wakes.add_argument("--file", help="read the text from this file")
     return commands
 
 

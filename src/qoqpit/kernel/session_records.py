@@ -21,6 +21,7 @@ from qoqpit.kernel.operation_keys import OperationKey, fingerprint
 from qoqpit.kernel.places import Place, PlaceError
 from qoqpit.kernel.prices import REGION, VERSION
 from qoqpit.kernel.record_files import Record, Remainder, load_records, save_records
+from qoqpit.kernel.wake_records import Wake, WakeInfo, shown
 from qoqpit.kernel.worktrees import Worktree
 
 SESSIONS_FILE = "sessions.json"
@@ -146,6 +147,8 @@ class SessionRecord(Record):
     """Whether a name was asked for from the first exchange; it is asked for once."""
     context: ContextSize | None = None
     """How full the conversation is, as its harness last said; None where it cannot say."""
+    wake: Wake | None = None
+    """The wake its agent set (`wakes.py`), for the conversation it names."""
 
 
 def repeated_start(
@@ -247,6 +250,8 @@ class SessionInfo(ApiModel):
     context: ContextSize | None = Field(default=None, exclude_if=lambda value: value is None)
     """How full the conversation is, by its harness's own figures; absent where the harness
     cannot establish both the tokens it holds and the window it runs with."""
+    wake: WakeInfo | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The wake its agent set for its current conversation (`kernel.wakes`); absent without."""
 
 
 DATED = r"(?:-\d{8}|-\d{4}-\d{2}-\d{2})?"
@@ -277,6 +282,7 @@ def session_info(
 ) -> SessionInfo:
     fields = record.model_dump(include=set(SessionInfo.model_fields))
     fields["warning"] = warning(record)
+    fields["wake"] = shown(record.wake, record.conversation, ended=record.ended is not None)
     if state == "starting" and record.start_operation is not None:
         fields["start_pending"] = not record.start_operation.finished
     return SessionInfo(**fields, state=state, since=since, waiting_for=waiting_for, reason=reason)

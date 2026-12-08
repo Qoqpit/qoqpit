@@ -249,6 +249,35 @@ def test_the_command_tells_why_it_sends_nothing(
     assert messages(serving, ids["Worker"]) == []
 
 
+def test_the_command_sets_shows_and_turns_off_its_own_sessions_wake(
+    kernel: tuple[Served, FakePlace, dict[str, str]], tmp_path: Path
+) -> None:
+    serving, local, ids = kernel
+    planner = installed(local, ids["Planner"], tmp_path / "planner")
+
+    woken = answer(planner, "wake", "30,0", "Look", "at", "the", "build.")
+    info = serving.call("kernel.sessions.get", {"id": ids["Planner"]})
+    others = serving.call("kernel.sessions.get", {"id": ids["Worker"]})
+    shown = answer(planner, "wake")
+    from_file = answer(planner, "wake", "15", "--file", str(_written(tmp_path, "From a file.")))
+    off = answer(planner, "wake", "off")
+    after = answer(planner, "wake")
+    wrong = [run(planner, "wake", minutes, "Hi.") for minutes in ("half", "60", "5,")]
+    textless = run(planner, "wake", "5")
+
+    assert woken["session"] == ids["Planner"]
+    assert (woken["wake"]["minutes"], woken["wake"]["text"]) == ([0, 30], "Look at the build.")
+    assert (info["wake"]["minutes"], info["wake"]["text"]) == ([0, 30], "Look at the build.")
+    assert "wake" not in others
+    assert shown == woken
+    assert (from_file["wake"]["minutes"], from_file["wake"]["text"]) == ([15], "From a file.")
+    assert off == after == {"session": ids["Planner"], "wake": None}
+    assert [done.returncode for done in wrong] == [2, 2, 2]
+    assert all("give minutes of the hour from 0 to 59" in done.stderr for done in wrong)
+    assert textless.returncode == 2
+    assert "give the text" in textless.stderr
+
+
 @contextmanager
 def losing_answers(port: int, *lost: int) -> Iterator[int]:
     """A proxy to the kernel that passes every request on and loses the answers to the

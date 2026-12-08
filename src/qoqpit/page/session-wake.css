@@ -1,0 +1,17 @@
+/* A session's wake (session-wake.js): the quiet mark in its row, the button in the header and
+   the quiet line in the chat, drawn only with the tokens of tokens.css. */
+.wake-mark { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); }
+.wake-mark svg { width: 11px; height: 11px; }
+
+.session-wake { flex: none; align-self: center; display: inline-flex; align-items: center; gap: var(--space-2); min-height: 0; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
+.session-wake[hidden] { display: none; }
+.session-wake:hover, .session-wake[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.session-wake svg { width: var(--small-icon); height: var(--small-icon); }
+@media (max-width: 600px) { .session-wake .wake-minutes { display: none; } }
+
+.chat-notice.chat-wake { display: flex; align-items: baseline; justify-content: center; gap: var(--space-3); white-space: normal; }
+.chat-wake svg { flex: none; align-self: flex-start; width: 12px; height: 12px; margin-top: .2em; }
+.chat-wake-label { flex: none; font-weight: 600; }
+.chat-wake-text { min-width: 0; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-align: start; }
+.chat-wake-time { flex: none; font-size: var(--text-xs); }
+.chat-wake.waiting { opacity: .7; }

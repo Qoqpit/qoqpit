@@ -1,6 +1,7 @@
 // The elements shared by the chat's tools, notices and controls.
 
 import { icon } from './icons.js';
+import { wakeText } from './session-wake.js';
 
 export function toolDetail(event) {
   const parts = [element('pre', 'tool-input', event.text)];
@@ -83,4 +84,18 @@ export function stopButton(onClick) {
   button.prepend(icon('stop'));
   button.addEventListener('click', onClick);
   return button;
+}
+
+// A wake the session's agent set for itself (session-wake.js), as a quiet line with its
+// text and time, never as the person's words.
+export function wakeLine(event, waiting) {
+  const line = element('p', 'chat-notice chat-wake');
+  line.dataset.id = event.id;
+  const text = wakeText(event.text);
+  line.title = `The wake this session's agent set for itself${waiting ? ', waiting for the agent' : ''}:\n${text}`;
+  const time = element('time', 'chat-wake-time', clock(event.at));
+  time.dateTime = event.at;
+  line.append(icon('alarm'), element('span', 'chat-wake-label', 'Wake'), element('span', 'chat-wake-text', text), time);
+  line.classList.toggle('waiting', waiting);
+  return line;
 }

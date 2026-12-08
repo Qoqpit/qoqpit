@@ -4021,6 +4021,11 @@
             ],
             "default": null,
             "title": "Session"
+          },
+          "wake": {
+            "default": false,
+            "title": "Wake",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4444,6 +4449,17 @@
             ],
             "default": null,
             "title": "Waitingfor"
+          },
+          "wake": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WakeInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "warning": {
             "anyOf": [
@@ -6054,6 +6070,138 @@
           "outcome"
         ],
         "title": "WaitingRemoved",
+        "type": "object"
+      },
+      "WakeInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "last": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Last"
+          },
+          "minutes": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Minutes",
+            "type": "array"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "minutes",
+          "text",
+          "since"
+        ],
+        "title": "WakeInfo",
+        "type": "object"
+      },
+      "WakeOwner": {
+        "additionalProperties": false,
+        "description": "Whose wake: the session the message key names, for its agent, or the session, for\nthe person; exactly one of them.",
+        "properties": {
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Key"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session"
+          }
+        },
+        "title": "WakeOwner",
+        "type": "object"
+      },
+      "WakeSet": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "minutes": {
+            "items": {
+              "maximum": 59,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Minutes",
+            "type": "array"
+          },
+          "text": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*[^\\x00\\s][^\\x00]*$",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "minutes",
+          "text"
+        ],
+        "title": "WakeSet",
+        "type": "object"
+      },
+      "WakeShown": {
+        "additionalProperties": false,
+        "properties": {
+          "session": {
+            "title": "Session",
+            "type": "string"
+          },
+          "wake": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WakeInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "session",
+          "wake"
+        ],
+        "title": "WakeShown",
         "type": "object"
       },
       "WorkspaceOptions": {
@@ -9417,6 +9565,143 @@
         }
       },
       "summary": "The same as kernel.usage.get for every session, the oldest first, in one call."
+    },
+    {
+      "name": "kernel.wakes.get",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Key"
+          }
+        },
+        {
+          "name": "session",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/WakeShown"
+        }
+      },
+      "summary": "The wake of the session the key names, or of the session named by its id."
+    },
+    {
+      "name": "kernel.wakes.off",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Key"
+          }
+        },
+        {
+          "name": "session",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/WakeShown"
+        }
+      },
+      "summary": "Turn off the wake of the session the key names, as its agent, or of the session named by its id, as the person."
+    },
+    {
+      "name": "kernel.wakes.set",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        {
+          "name": "minutes",
+          "required": true,
+          "schema": {
+            "items": {
+              "maximum": 59,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Minutes",
+            "type": "array"
+          }
+        },
+        {
+          "name": "text",
+          "required": true,
+          "schema": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*[^\\x00\\s][^\\x00]*$",
+            "title": "Text",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/WakeShown"
+        }
+      },
+      "summary": "Wake the agent of the session the key names at these minutes of each hour."
     },
     {
       "name": "rpc.discover",

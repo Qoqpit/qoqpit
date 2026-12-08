@@ -1,5 +1,5 @@
-// The main area: the bar naming the chosen session with its mark and its model, where a click on the name
-// renames it (session-name.js), with the choice of its views, and the room for them. A view names the sections of the workspace it shows: the chat (chat.js),
+// The main area: the bar naming the chosen session with its mark, its model and its wake (session-wake.js), where a click on the
+// name renames it (session-name.js), with the choice of its views, and the room for them. A view names the sections of the workspace it shows: the chat (chat.js),
 // the terminal (terminal.js) when the session's harness declares one or a terminal was opened beside it, as tabs (terminal-tabs.js), or both; more come
 // with `addView`. A plain terminal (plain-terminals.js) has its terminal alone: no chat. A sidebar tab's screen (screens.js) is shown in place of the session
 // while its tab is chosen.
@@ -7,6 +7,7 @@
 import { modelLine } from './model-name.js';
 import { markOf, markWords, sessionMark } from './session-mark.js';
 import { NameField } from './session-name.js';
+import { Wakes } from './session-wake.js';
 import { hint } from './shortcut-keys.js';
 import { errorText, FROM_CONVERSATION } from './sidebar.js';
 import { hasTerminal } from './terminal.js';
@@ -64,6 +65,8 @@ export class MainArea {
       if (event.code === 'Enter' || event.code === 'F2') this.rename();
     });
     this.model = root.querySelector('#session-model');
+    this.wake = root.querySelector('#session-wake');
+    this.wakes = new Wakes({ kernel, redraw: () => this.draw(), describe: errorText });
     this.worktree = root.querySelector('#worktree-details');
     this.chatRoom = root.querySelector('#chat');
     this.workspace = root.querySelector('#workspace');
@@ -145,6 +148,7 @@ export class MainArea {
     this.naming.keep(() => this.drawTitle(tab));
     this.drawMark(tab || this.session === null || this.names === null ? null : markOf(this.session, this.names));
     this.drawModel(tab ? null : modelLine(this.session));
+    this.wakes.drawButton(this.wake, tab || this.session?.plain ? null : this.session);
     this.worktree.textContent = tab ? '' : worktreeDetails(this.session);
     this.worktree.hidden = !this.worktree.textContent;
     this.screen.hidden = !tab;

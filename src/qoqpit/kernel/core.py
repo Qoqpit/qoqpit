@@ -73,6 +73,7 @@ from qoqpit.kernel.usage import UsageBook
 from qoqpit.kernel.usage_methods import declare as declare_usage
 from qoqpit.kernel.usage_methods import prices
 from qoqpit.kernel.voice import BRIEF_INSTRUCTION, LISTENING, RATE, READ_NEW, VOICE, VOICES
+from qoqpit.kernel.wakes import Wakes
 
 NAME = "qoqpit"
 SETTINGS_CHANGED = "kernel.settings.changed"
@@ -230,6 +231,7 @@ class Kernel:
         self.plain_terminals = PlainTerminals(data, self.sessions, self.events.publish, writer)
         self.messages = Messages(data, self.sessions, self.events.publish, self.settings, writer)
         self.changes = SessionChanges(self.sessions, self.events.publish, made=self.usage.again)
+        self.wakes = Wakes(self.sessions, self.messages, self.events.listen)
         self.sessions.chats.waiting_before = self._waiting_before
         self.events.listen(SESSIONS_CHANGED, self.messages.session_changed)
         self.events.listen(SESSION_REMOVED, self.messages.session_removed)
@@ -292,6 +294,7 @@ class Kernel:
             self.sessions.running(),
             self.messages.running(),
             self.changes.running(),
+            self.wakes.running(),
             self.usage.running(self.sessions),
             self.plugins.jobs.running(),
             anyio.create_task_group() as tasks,
@@ -345,7 +348,7 @@ class Kernel:
         declare_changes(self.table.namespace("kernel"), self.changes)
         declare_usage(kernel, self.sessions, self.usage, self.settings, self.sources)
         declare_chats(self.table.namespace("kernel"), self.sessions)
-        declare_messages(self.table.namespace("kernel"), self.messages)
+        declare_messages(self.table.namespace("kernel"), self.messages, self.wakes)
         declare_notes(self.table.namespace("kernel"), self.notes)
         declare_sources(self.table.namespace("kernel"), self.sources)
         declare_defaults(self.table.namespace("kernel"), self.sources)

@@ -54,11 +54,14 @@ class Sender(ApiModel):
     kind: SenderKind
     session: str | None = None
     """For `session`: the session whose agent sent it."""
+    wake: bool = Field(default=False, exclude_if=lambda value: not value)
+    """For `kernel`: the session's own wake (`kernel.wakes`), which its agent set."""
 
 
 PERSON = Sender(kind="person")
 AGENT = Sender(kind="agent")
 KERNEL = Sender(kind="kernel")
+WAKE = Sender(kind="kernel", wake=True)
 
 
 class ChatEvent(ApiModel):

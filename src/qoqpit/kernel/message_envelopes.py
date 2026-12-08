@@ -9,7 +9,11 @@ INSTRUCTIONS = (
     "You can write first to the agent in another session. "
     f'Run `"${FOLDER_VARIABLE}/{COMMAND}" peers` to see whom you can write to, '
     f"`\"${FOLDER_VARIABLE}/{COMMAND}\" send <session> '<text>'` to write, "
-    f'and `"${FOLDER_VARIABLE}/{COMMAND}" --help` for details.'
+    f'and `"${FOLDER_VARIABLE}/{COMMAND}" --help` for details. '
+    "To look at something every so often, do not keep a loop of your own running: "
+    f"`\"${FOLDER_VARIABLE}/{COMMAND}\" wake <minutes> '<text>'`, such as `wake 0,30`, has "
+    "the text given to you at those minutes of each hour while you are idle, and `wake off` "
+    "ends it."
 )
 IDENTITY = "identity.json"
 

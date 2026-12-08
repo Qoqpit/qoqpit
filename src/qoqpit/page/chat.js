@@ -23,7 +23,7 @@ import {
   stopSession,
   toolLine,
 } from './chat-model.js';
-import { chatCompose, clock, toolDetail, element, iconButton, messageResult, sendAlert } from './chat-elements.js';
+import { chatCompose, clock, toolDetail, element, iconButton, messageResult, sendAlert, wakeLine } from './chat-elements.js';
 import { markdown } from './markdown.js';
 import { errorText } from './sidebar.js';
 
@@ -235,6 +235,7 @@ export class ChatView {
   }
 
   message(event, waiting) {
+    if (event.sender.wake) return wakeLine(event, waiting);
     const { kind } = event.sender;
     const node = element('article', `msg ${kind === 'kernel' ? 'agent' : kind}`);
     node.dataset.id = event.id;

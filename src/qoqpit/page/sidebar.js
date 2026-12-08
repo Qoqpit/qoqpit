@@ -10,6 +10,7 @@ import { ModelField, modelChoices } from './model-field.js';
 import { NameField } from './session-name.js';
 import { StartFields } from './start-fields.js';
 import { Resumes } from './session-resume.js';
+import { Wakes } from './session-wake.js';
 import { markFacts, markOf, sessionMark } from './session-mark.js';
 import { markPlace } from './shortcut-keys.js';
 import { isPlainChoice, PLAIN_TOPICS, PlainTerminals } from './plain-terminals.js';
@@ -132,6 +133,7 @@ export class Sidebar {
     this.groups = { fill: (sessions, row, empty) => this.container.replaceChildren(...(sessions.length ? sessions.map(row) : [empty()])) };
     this.naming = new NameField({ kernel, redraw: () => this.draw(), describe: errorText });
     this.resumes = new Resumes({ kernel, redraw: () => this.draw(), describe: errorText });
+    this.wakes = new Wakes({ kernel, redraw: () => this.draw(), describe: errorText });
     this.container.before(this.resumes.places);
     this.plain = new PlainTerminals({ kernel, sidebar: this, root });
     kernel.on('kernel.sessions.changed', (session) => this.changed(() => this.list.change(session)));
@@ -234,7 +236,7 @@ export class Sidebar {
     state.dataset.state = shown.state;
     state.append(dot, shown.stateLabel);
     const facts = element('span', 'row-facts');
-    facts.append(state, ...markFacts(shown.mark), element('span', 'place', shown.place));
+    facts.append(state, ...this.wakes.marks(session), ...markFacts(shown.mark), element('span', 'place', shown.place));
     if (shown.model !== null) {
       const model = element('span', 'model', shown.model);
       model.classList.toggle('warning', shown.warning !== null);
@@ -254,7 +256,7 @@ export class Sidebar {
     action.classList.add('danger');
     const resume = this.resumes.button(session, shown.name);
     if (resume !== null) actions.append(resume);
-    actions.append(iconButton('rename', `Rename ${shown.name}`, () => this.naming.open(session)), action);
+    actions.append(...this.wakes.buttons(session, shown.name), iconButton('rename', `Rename ${shown.name}`, () => this.naming.open(session)), action);
     return actions;
   }
 
