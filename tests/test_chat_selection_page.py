@@ -120,8 +120,9 @@ LAST = f"Answer {LONG_TURNS - 1}: the part is"
 
 def arrived(page: Page, last: str = LAST) -> None:
     """Wait for the whole conversation, whose last answer has the words `last`: until its last
-    turn is drawn and done, a later turn redraws the chat, which takes a selection away and
-    goes back to the chat's end."""
+    turn is drawn and done, a later turn takes the chat back to its end, which carries a
+    selection out of sight with its bar and moves the words under the mouse. The selection
+    itself stays (test_chat_selection_turn.py)."""
     expect(page.locator("#chat .msg.agent .msg-body", has_text=last)).to_be_visible()
     expect(page.locator("#chat .chat-state")).to_contain_text("Idle")
 
