@@ -178,7 +178,7 @@ def test_the_view_shows_the_turn_under_way_then_its_length_on_the_answer(page: P
         const part = (name) => status.querySelector(name);
         const line = () => ({
           label: part('.chat-state').textContent,
-          moving: part('.dot').hasAttribute('data-moving'),
+          moving: part('.chat-spin').hasAttribute('data-moving'),
           elapsed: part('.chat-elapsed').hidden ? null : part('.chat-elapsed').textContent,
           doing: part('.chat-doing').hidden ? null : part('.chat-doing').title,
           said: part('[role="status"]').textContent,

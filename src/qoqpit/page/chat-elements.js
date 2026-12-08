@@ -1,4 +1,4 @@
-// The elements shared by the chat's tools, notices and controls.
+// The elements shared by the chat's steps, separators, notices and controls.
 
 import { icon } from './icons.js';
 import { REFUSED_PREFIX, refusedParts } from './session-sleep.js';
@@ -25,6 +25,13 @@ export function element(tag, className, text) {
   node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+// A centred quiet line between two hairlines: a kernel notice, a day, how long a turn took.
+export function separator(className, text, tag = 'div') {
+  const line = element(tag, `chat-sep ${className}`);
+  line.append(element('span', 'chat-sep-text', text));
+  return line;
 }
 
 export function iconButton(name, label, onClick) {
@@ -79,14 +86,6 @@ export function sendAlert(onRetry, onDismiss) {
   return { root, show };
 }
 
-export function stopButton(onClick) {
-  const button = element('button', 'chat-stop', 'Stop');
-  button.type = 'button';
-  button.prepend(icon('stop'));
-  button.addEventListener('click', onClick);
-  return button;
-}
-
 // A wake the session's agent set for itself (session-wake.js), as a quiet line with its
 // text and time, never as the person's words.
 export function wakeLine(event, waiting) {
@@ -101,10 +100,10 @@ export function wakeLine(event, waiting) {
   return line;
 }
 
-// A notice of the kernel's in the chat: a quiet line, and why the session cannot sleep
-// (session-sleep.js) with its moon, its lead and its time.
+// A notice of the kernel's in the chat: a centred separator, and why the session cannot
+// sleep (session-sleep.js) as a quiet line with its moon, its lead and its time.
 export function noticeLine(event) {
-  if (!event.id.startsWith(REFUSED_PREFIX)) return element('p', 'chat-notice', event.text);
+  if (!event.id.startsWith(REFUSED_PREFIX)) return separator('chat-notice', event.text, 'p');
   const line = element('p', 'chat-notice chat-sleep-refused');
   const [lead, rest] = refusedParts(event.text);
   const text = element('span', 'chat-sleep-refused-text');

@@ -1,11 +1,12 @@
-// The line above the message box while the agent works: a quiet moving mark, how long the
-// turn has taken and what the agent does now, and how long each finished turn took, on its
-// answer. Everything comes from the conversation as the kernel keeps it, with the harness's
+// The session's state at the end of the chat: while the agent works, a pulsing mark, how
+// long the turn has taken and what the agent does now; and how long each finished turn took,
+// under its answer. Everything comes from the conversation as the kernel keeps it, with the harness's
 // times, and from the session's state, so that a reload, a second page or a restarted
 // kernel shows the same.
 
-import { element, stopButton } from './chat-elements.js';
-import { stateLabel } from './sidebar.js';
+import { element, separator } from './chat-elements.js';
+import { stateLine } from './chat-model.js';
+import { icon } from './icons.js';
 
 const NEAR = 10_000;
 const TICK = 1000;
@@ -13,6 +14,8 @@ const KEYS = ['command', 'cmd', 'file_path', 'path', 'pattern', 'url', 'query', 
 const SHELLS = new Set(['-c', '-lc']);
 const INNER = /\b(?:command|cmd|file_path|path|pattern|url|query)"?\s*:\s*"((?:[^"\\]|\\.)*)"/;
 const ANNOUNCED = { working: 'The agent is working.', compacting: 'The agent is compacting the conversation.' };
+const ENDED = { ended: 'This session ended.', interrupted: 'This session was interrupted.', unknown: 'This session may have stopped.' };
+const RESUME = 'Resume it to go on with the same conversation.';
 
 function isInput(event) {
   return event.kind === 'message' && event.sender.kind !== 'agent';
@@ -139,18 +142,39 @@ export function activity(session, events, changes = null) {
   return { kind: 'working', began, doing: doing(events, start) };
 }
 
-// The chat's state line, which this part draws while the agent works, and the lengths of the
-// finished turns on their answers.
+// How the session's state is drawn: `working` while the agent works or compacts, `quiet`
+// while it starts, `waiting` for the person, `ended` once it ended, or nothing when idle.
+export function lookOf(state, now) {
+  if (now !== null) return 'working';
+  if (state === 'starting' || state === 'working') return 'quiet';
+  if (state === 'waiting') return 'waiting';
+  return state in ENDED ? 'ended' : null;
+}
+
+// The session's state at the end of the conversation, which this part draws: while the agent
+// works, a pulsing mark, the turn's time, Esc to stop and what the agent does now; what a
+// waiting session waits for; a card for a session that ended, with New session and the way
+// on; nothing for an idle one. Each look keeps its height while it is shown, so that the
+// chat's following of the newest message holds. And the lengths of the finished turns, each
+// as a separator under its answer.
 export class ActivityLine {
-  constructor({ kernel, items, stop }) {
+  // `stop` stops the turn; `create` opens the New session form; `grown` is told when the
+  // state changed apart from the chat's own drawing, to keep the chat's place.
+  constructor({ kernel, items, stop, create = () => {}, grown = () => {} }) {
     this.kernel = kernel;
+    this.grown = grown;
     this.items = items;
     this.session = null;
     this.changes = null;
     this.shown = null;
     this.timer = null;
     this.status = element('div', 'chat-status');
+    this.status.hidden = true;
+    const mark = element('span', 'chat-mark');
+    this.spin = element('span', 'chat-spin');
+    this.spin.append(icon('spark'));
     this.dot = element('span', 'dot');
+    mark.append(this.spin, this.dot);
     this.label = element('span', 'chat-state');
     this.elapsed = element('span', 'chat-elapsed');
     this.doing = element('span', 'chat-doing');
@@ -158,10 +182,16 @@ export class ActivityLine {
     this.words = element('span', 'chat-doing-words');
     this.doing.append(this.tool, this.words);
     this.note = element('span', 'chat-state-note');
-    this.stop = stopButton(stop);
+    this.stop = element('button', 'chat-stop', 'Esc to stop');
+    this.stop.type = 'button';
+    this.stop.title = 'Stop the turn';
+    this.stop.addEventListener('click', stop);
+    this.create = element('button', 'small chat-new', 'New session');
+    this.create.type = 'button';
+    this.create.addEventListener('click', create);
     this.announce = element('span', 'chat-announce');
     this.announce.setAttribute('role', 'status');
-    this.status.append(this.dot, this.label, this.elapsed, this.doing, this.note, this.stop, this.announce);
+    this.status.append(mark, this.label, this.elapsed, this.stop, this.note, this.doing, this.create, this.announce);
     new ResizeObserver(() => this.fit()).observe(this.status);
     kernel.on('kernel.sessions.changes.changed', (state) => this.changed(state));
     kernel.onReady(() => this.load());
@@ -172,6 +202,7 @@ export class ActivityLine {
     const other = session.id !== this.session?.id;
     this.session = session;
     this.events = conversation.events;
+    this.line = stateLine(session, capabilities);
     if (other) {
       this.changes = null;
       this.offered = capabilities?.changes?.includes('compaction') ?? false;
@@ -198,14 +229,24 @@ export class ActivityLine {
     this.changes = state;
     this.now = activity(this.session, this.events ?? [], state);
     this.drawLine();
+    this.grown();
   }
 
   drawLine() {
-    const { now } = this;
-    this.dot.toggleAttribute('data-moving', now !== null);
+    const { now, line } = this;
+    const look = lookOf(this.session.state, now);
+    this.status.hidden = look === null;
+    this.status.dataset.look = look ?? '';
+    this.status.dataset.state = line.state;
+    this.dot.dataset.state = line.state;
+    this.spin.toggleAttribute('data-moving', now !== null);
     this.elapsed.hidden = now === null || now.began === null || Number.isNaN(now.began);
     this.doing.hidden = now?.doing == null;
-    this.label.textContent = now?.kind === 'compacting' ? 'Compacting' : stateLabel(this.session);
+    this.label.textContent = now?.kind === 'compacting' ? 'Compacting' : look === 'ended' ? ENDED[line.state] : line.label;
+    const note = look === 'ended' ? line.note ?? RESUME : line.note;
+    this.note.textContent = note ?? '';
+    this.note.hidden = note === null || look === 'working' || look === 'quiet';
+    this.stop.hidden = !line.canStop;
     if (now?.doing) this.drawDoing(now.doing);
     const said = ANNOUNCED[now?.kind] ?? '';
     if (said !== this.shown) {
@@ -222,7 +263,7 @@ export class ActivityLine {
 
   drawDoing(now) {
     const words = now.kind === 'tool' ? now.words : '';
-    const tool = now.kind === 'tool' ? (words ? `${now.tool}:` : now.tool) : now.kind === 'writing' ? 'Writing' : 'Thinking';
+    const tool = now.kind === 'tool' ? now.tool : now.kind === 'writing' ? 'Writing' : 'Thinking';
     this.doing.title = words ? `${now.tool}: ${words}` : tool;
     this.doing.dataset.kind = now.kind;
     if (this.tool.textContent === tool && this.full === words) return;
@@ -259,6 +300,7 @@ export class ActivityLine {
     this.elapsed.textContent = duration(Date.now() - this.now.began);
   }
 
+  // Each finished turn's length, as a separator at the end of its answer.
   drawLengths() {
     const under = this.session.state === 'working' || this.session.waitingFor === 'permission';
     const lengths = turnLengths(this.events, under);
@@ -266,14 +308,12 @@ export class ActivityLine {
       if (!lengths.has(mark.closest('[data-id]')?.dataset.id)) mark.remove();
     }
     for (const [id, length] of lengths) {
-      const time = this.items.querySelector(`article[data-id="${CSS.escape(id)}"] .msg-time`);
-      if (time === null) continue;
-      let mark = time.parentNode.querySelector('.msg-took');
-      if (mark === null) {
-        mark = element('span', 'msg-took');
-        time.after(mark);
-      }
-      mark.textContent = `Worked for ${duration(length)}`;
+      const answer = this.items.querySelector(`article[data-id="${CSS.escape(id)}"]`);
+      if (answer === null) continue;
+      const took = `Worked for ${duration(length)}`;
+      const mark = answer.querySelector(':scope > .msg-took');
+      if (mark === null) answer.append(separator('msg-took', took));
+      else if (mark.textContent !== took) mark.firstChild.textContent = took;
     }
   }
 }

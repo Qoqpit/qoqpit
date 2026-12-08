@@ -80,7 +80,7 @@ def test_chat_explains_the_early_stop_and_allows_an_explicit_escape_after_the_pr
 
             kernel.run(request)
             expect(page.locator(".chat-state")).to_have_text("Waiting for permission")
-            page.get_by_role("button", name="Stop", exact=True).click(timeout=1500)
+            page.get_by_role("button", name="Esc to stop", exact=True).click(timeout=1500)
             alert = page.locator(".chat-unsent-text")
             expect(alert).to_contain_text(BEFORE_PROMPT)
             expect(page.locator(".chat-state")).to_have_text("Waiting for permission")

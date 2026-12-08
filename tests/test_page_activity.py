@@ -62,8 +62,8 @@ def opened_on(
 
 
 def motion(page: Page) -> str:
-    dot = page.locator(".chat-status .dot")
-    return str(dot.evaluate("dot => getComputedStyle(dot).animationName"))
+    mark = page.locator(".chat-status .chat-spin")
+    return str(mark.evaluate("mark => getComputedStyle(mark).animationName"))
 
 
 def seconds(page: Page) -> int:
@@ -79,8 +79,11 @@ def test_the_line_follows_the_turn_and_keeps_its_time(
     id = started(kernel, harness, "Tests")
     opened = opened_on(browser, kernel, "Tests", scheme)
     page = opened.page
-    status = page.locator(".chat-status")
+    status = page.locator(".chat-list .chat-status")
     expect(status.locator(".chat-state")).to_have_text("Working")
+    expect(status.get_by_role("button", name="Esc to stop")).to_be_visible()
+    expect(page.locator(".chat-foot .chat-status")).to_have_count(0)
+    first = status.evaluate("status => status.offsetHeight")
     doing = status.locator(".chat-doing")
     expect(doing).to_have_attribute("title", f"Bash: {COMMAND}")
     words = doing.locator(".chat-doing-words")
@@ -89,7 +92,7 @@ def test_the_line_follows_the_turn_and_keeps_its_time(
     assert shown.endswith("the_turn")
     assert "…" in shown
     assert words.evaluate("words => words.scrollWidth <= words.clientWidth")
-    assert motion(page) == "chat-working"
+    assert motion(page) == "chat-pulse"
     expect(status.get_by_role("status")).to_have_text("The agent is working.")
     time.sleep(1.2)
     before = seconds(page)
@@ -100,7 +103,8 @@ def test_the_line_follows_the_turn_and_keeps_its_time(
     assert abs(seconds(second.page) - seconds(page)) <= 1
     assert motion(second.page) == "none"
     second.close()
-    height = status.bounding_box()
+    # The mark keeps one height while it is shown: two lines, its time ticking.
+    assert status.evaluate("status => status.offsetHeight") == first
     room = page.locator(".chat-list").evaluate("list => list.clientHeight")
 
     async def finish() -> None:
@@ -109,9 +113,7 @@ def test_the_line_follows_the_turn_and_keeps_its_time(
 
     kernel.run(finish)
     expect(status.locator(".chat-state")).to_have_text("Idle")
-    expect(doing).to_be_hidden()
-    expect(status.locator(".chat-elapsed")).to_be_hidden()
+    expect(status).to_be_hidden()
     expect(page.locator(".msg.agent .msg-took")).to_have_text(re.compile(r"^Worked for \ds$"))
-    assert status.bounding_box() == height
     assert page.locator(".chat-list").evaluate("list => list.clientHeight") == room
     opened.close()

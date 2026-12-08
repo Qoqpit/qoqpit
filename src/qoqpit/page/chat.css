@@ -1,5 +1,5 @@
-/* The chat: the conversation, the line naming the session's state and the message box,
-   drawn only with the tokens of tokens.css. */
+/* The chat: the conversation, the session's state at its end and the message box, drawn
+   only with the tokens of tokens.css. */
 .chat-view { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .chat-list { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; padding: var(--space-6) var(--space-7); }
 .chat-list:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -8,7 +8,7 @@
 .chat-earlier, .chat-loading, .chat-error, .chat-notice { margin: 0; color: var(--text-muted); font-size: var(--text-md); }
 .chat-earlier { padding-bottom: var(--space-6); text-align: center; font-size: var(--text-sm); }
 .chat-error { color: var(--danger); }
-.chat-retry { min-height: 22px; margin-left: var(--space-4); padding: 0 var(--space-4); font-size: var(--text-sm); }
+.chat-retry { min-height: var(--inline-button); margin-left: var(--space-4); padding: 0 var(--space-4); font-size: var(--text-sm); }
 .chat-notice {
   align-self: center;
   max-width: 100%;
@@ -18,22 +18,35 @@
   font-size: var(--text-sm);
   text-align: center;
 }
+/* A separator (cockpit .msg-compact): a kernel notice, a day, how long a turn took, as a
+   centred quiet line between two hairlines. */
+.chat-sep { display: flex; align-self: stretch; align-items: center; gap: var(--space-5); color: var(--text-muted); font-size: var(--text-sm); }
+.chat-sep::before, .chat-sep::after { content: ""; flex: 1 0 var(--space-8); border-top: 1px solid var(--line); }
+.chat-sep-text { max-width: 80%; }
+.msg-took { margin-top: var(--space-6); user-select: none; }
 
-.msg { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.msg { display: flex; flex-direction: column; gap: var(--message-gap); min-width: 0; }
 .msg-body { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-md); line-height: var(--leading-chat); }
 .msg.person { align-items: flex-end; }
 .msg.person .msg-body { max-width: 88%; padding: var(--space-4) var(--space-6); border-radius: var(--radius-bubble); background: var(--selected); white-space: pre-wrap; }
 .msg.session { align-items: flex-start; }
 .msg.session .msg-body { max-width: 88%; padding: var(--space-4) var(--space-6); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius-group); white-space: pre-wrap; }
 .msg-from { color: var(--accent); font-size: var(--text-sm); font-weight: 600; }
-.msg.waiting { opacity: .7; }
-.msg.waiting .msg-body { border: 1px dashed var(--line); background: transparent; }
+/* A message waiting for the agent: the cockpit's dashed bubble at full contrast, its tag and
+   Remove under it. */
+.msg.waiting .msg-body { border: 1px dashed var(--line-strong); background: transparent; }
+.queued-tag svg { flex: none; width: var(--tag-icon); height: var(--tag-icon); }
+.msg-foot.queued-tag { justify-content: flex-end; }
+.msg-foot.queued-tag > .msg-time { display: none; }
+.msg-foot.queued-tag > .msg-mark { margin-left: 0; }
 .msg-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-height: var(--foot-button); color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .msg.person .msg-foot { padding-right: var(--space-2); }
 .msg-foot > .msg-mark, .msg-foot > .msg-remove { margin-left: var(--space-2); }
 .msg-mark { color: var(--text-muted); }
-.msg.waiting .msg-mark { color: var(--state-waiting); }
-.msg-remove { min-height: 22px; padding: 0 var(--space-4); font-size: var(--text-xs); }
+.msg-remove { min-height: var(--inline-button); padding: 0 var(--space-4); font-size: var(--text-xs); }
+.queued-tag .msg-remove { position: relative; min-height: 0; padding: 0 var(--space-2); border: 0; background: none; color: var(--text-muted); text-decoration: underline; }
+.queued-tag .msg-remove::after { content: ""; position: absolute; inset: calc(-1 * var(--hit-slop)); }
+.queued-tag .msg-remove:hover:not(:disabled) { color: var(--text); }
 .msg-result { margin: 0; color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
 .msg-result.failed { color: var(--danger); }
 .msg-check-draft { margin: var(--space-4) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
@@ -63,51 +76,90 @@
    quiet head and Copy on the right (chat-copy.js), its code in the colours of files.css. */
 .code-block { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--surface-raised); }
 .markdown .code-block > pre { border: 0; border-radius: 0; }
-.code-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 32px; padding: 0 var(--space-2) 0 var(--space-6); border-bottom: 1px solid var(--line); color: var(--text-muted); font-size: var(--text-sm); user-select: none; }
+.code-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--code-head); padding: 0 var(--space-2) 0 var(--space-6); border-bottom: 1px solid var(--line); color: var(--text-muted); font-size: var(--text-sm); user-select: none; }
 .code-language { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .code-block .hljs-section, .code-block .hljs-strong { font-weight: inherit; }
 @media (max-width: 600px) { .markdown table { font-size: var(--text-sm); } }
 
-.tool, .tools { min-width: 0; color: var(--text-muted); font-size: var(--text-sm); }
-.fold-line { display: flex; align-items: baseline; gap: var(--space-4); min-width: 0; padding: var(--space-1) var(--space-3); border-radius: var(--radius); cursor: pointer; list-style: none; }
+/* The steps of the agent's work: quiet one-line rows, one under another, an icon, a verb and
+   what it touched, the counts of an edit or that it failed at the end, a chevron on hover
+   and when open; open, its input and output in grey blocks. */
+.tools { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.tool { min-width: 0; color: var(--text-muted); font-size: var(--text-md); }
+.fold-line { position: relative; display: flex; align-items: center; gap: var(--space-4); min-width: 0; height: var(--step-height); margin: 0 calc(-1 * var(--space-3)); padding: 0 var(--space-3); border-radius: var(--radius); cursor: pointer; list-style: none; white-space: nowrap; }
 .fold-line::-webkit-details-marker { display: none; }
-.fold-line::before { content: "›"; flex: none; width: 8px; transition: transform .12s; }
-details[open] > .fold-line::before { transform: rotate(90deg); }
 .fold-line:hover { background: var(--hover); color: var(--text); }
-.fold-line:focus-visible { outline: 2px solid var(--accent); }
-.tool-name { flex: none; color: var(--text); font-weight: 600; }
-.tool-hint { flex: 1; min-width: 0; overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
-.tool-outcome { flex: none; }
-[data-outcome="running"] > .fold-line .tool-outcome { color: var(--state-working); }
-[data-outcome="failed"] > .fold-line .tool-outcome { color: var(--danger); }
-.fold-content { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) 0 var(--space-2) var(--space-8); }
-.tool-input, .tool-result { max-height: 20em; margin: 0; overflow: auto; padding: var(--space-4) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--surface-side); color: var(--text); font: var(--text-sm) / var(--leading-chat) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.tool-result.failed { border-color: var(--danger); }
+.fold-line:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fold-line > svg { flex: none; width: var(--small-icon); height: var(--small-icon); }
+.fold-line .chev { display: inline-flex; flex: none; color: var(--text-muted); opacity: 0; transition: rotate .12s; }
+.fold-line .chev svg { width: var(--step-chevron); height: var(--step-chevron); }
+.fold-line:hover .chev, .fold-line:focus-visible .chev, details[open] > .fold-line .chev { opacity: 1; }
+details[open] > .fold-line .chev { rotate: 90deg; }
+.tool-name { flex: none; color: inherit; }
+.tool-hint { flex: 0 1 auto; min-width: 0; overflow: hidden; font-family: var(--font-mono); font-size: var(--text-sm); text-overflow: ellipsis; }
+.tool-outcome { flex: none; margin-left: auto; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.tool-outcome:empty { display: none; }
+.tool-outcome:empty + .chev { margin-left: auto; }
+[data-outcome="failed"] > .fold-line { color: var(--danger); }
+[data-outcome="failed"] > .fold-line .tool-hint { color: var(--text-muted); }
+[data-outcome="running"] > .fold-line :is(.tool-name, .tool-hint) {
+  background: linear-gradient(90deg, var(--text-muted) 0%, var(--text-muted) 35%, var(--text) 50%, var(--text-muted) 65%, var(--text-muted) 100%);
+  background-size: 200% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: chat-shimmer 1.8s linear infinite;
+}
+@keyframes chat-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.fold-content { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) 0 var(--space-3) calc(var(--small-icon) + var(--space-4)); }
+.tool-input, .tool-result { max-height: 20em; margin: 0; overflow: auto; padding: var(--space-4) var(--space-5); border-radius: var(--radius-group); background: var(--surface-code); color: var(--text); font: var(--text-sm) / var(--leading-chat) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-result.failed { box-shadow: inset 3px 0 var(--danger); }
+
+/* The session's state at the end of the conversation (chat-activity.js). Working: the
+   cockpit's pulsing mark, the verb, the time and Esc to stop, what the agent does under it.
+   Waiting: what it waits for. Ended: a card with New session and Resume. */
+.chat-status { display: grid; align-items: center; gap: var(--space-1) var(--space-3); max-width: var(--chat-width); margin: var(--space-7) auto 0; color: var(--text-muted); font-size: var(--text-md); white-space: nowrap; }
+.chat-mark { display: grid; grid-area: mark; place-items: center; }
+.chat-mark .dot { position: static; }
+.chat-spin { display: none; color: var(--state-working); }
+.chat-spin svg { display: block; width: var(--working-mark); height: var(--working-mark); }
+.chat-spin[data-moving] { animation: chat-pulse 1.6s ease-in-out infinite; }
+@keyframes chat-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+.chat-state { grid-area: state; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chat-elapsed { grid-area: elapsed; font-variant-numeric: tabular-nums; }
+.chat-state-note { grid-area: note; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chat-stop { position: relative; grid-area: stop; justify-self: start; min-height: 0; padding: 0; border: 0; background: none; color: var(--text-muted); font: inherit; }
+.chat-stop::before { content: "· " / ""; }
+.chat-stop::after { content: ""; position: absolute; inset: calc(-1 * var(--hit-slop)); }
+.chat-stop:hover { color: var(--text); }
+.chat-doing { display: flex; grid-area: doing; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
+.chat-doing-tool { flex: none; }
+.chat-doing-words { flex: 1; min-width: 0; overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; }
+.chat-new, .chat-resume { display: none; }
+.chat-announce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.chat-status[data-look="working"], .chat-status[data-look="quiet"] { grid-template: "mark state elapsed stop" auto ". doing doing doing" auto / calc(var(--working-mark) + var(--space-2)) auto auto 1fr; }
+:is([data-look="working"], [data-look="quiet"]) > .chat-mark .chat-spin { display: block; }
+:is([data-look="working"], [data-look="quiet"]) > .chat-mark .dot { display: none; }
+:is([data-look="working"], [data-look="quiet"]) > .chat-state::after { content: "…"; }
+.chat-status[data-look="working"] > .chat-elapsed { margin-left: var(--space-2); }
+.chat-status[data-look="waiting"] { grid-template: "mark state note stop" auto / calc(var(--working-mark) + var(--space-2)) auto minmax(0, 1fr) auto; }
+.chat-status[data-look="waiting"] > .chat-state { color: var(--state-waiting-text); }
+.chat-status[data-look="ended"] { grid-template: "mark state new resume" auto "mark note new resume" auto / auto minmax(0, 1fr) auto auto; column-gap: var(--space-5); padding: var(--space-5) var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--surface-raised); white-space: normal; }
+.chat-status[data-look="ended"] > .chat-state { color: var(--text); font-weight: 600; }
+.chat-status[data-look="ended"] > .chat-state-note { overflow: visible; }
+.chat-status[data-look="ended"] > .chat-new { display: inline-flex; grid-area: new; }
+.chat-status[data-look="ended"] > .chat-resume { display: contents; }
+.chat-resume-text { grid-area: note; min-width: 0; }
+.chat-resume > button { grid-area: resume; }
+.chat-resume > button[aria-disabled="true"] { opacity: .5; cursor: default; }
+.chat-status:has(.chat-resume-text:not([hidden])) > .chat-state-note { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .chat-spin[data-moving], [data-outcome="running"] > .fold-line :is(.tool-name, .tool-hint) { animation: none; }
+}
 
 .chat-foot { position: relative; flex: none; border-top: 1px solid var(--line); background: var(--surface-raised); }
-button.icon.chat-latest { position: absolute; bottom: calc(100% + var(--space-5)); left: 50%; transform: translateX(-50%); z-index: 1; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface-raised); box-shadow: var(--shadow-chosen); }
-.chat-status { display: flex; align-items: center; gap: var(--space-4); min-height: var(--row-height); max-width: calc(var(--chat-width) + 2 * var(--space-7)); margin: 0 auto; padding: var(--space-2) var(--space-7) 0; color: var(--text-muted); font-size: var(--text-sm); }
-.chat-status .dot { position: static; flex: none; }
-.chat-state { flex: none; color: var(--text); }
-.chat-status[data-state="waiting"] .chat-state { color: var(--state-waiting); }
-.chat-state-note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-status .dot[data-moving] { animation: chat-working 1.6s ease-in-out infinite; }
-@keyframes chat-working { 0%, 100% { opacity: .4; transform: scale(.75); } 50% { opacity: 1; transform: scale(1.15); } }
-.chat-elapsed { flex: none; font-variant-numeric: tabular-nums; }
-.chat-doing { display: flex; flex: 1; gap: var(--space-2); min-width: 0; white-space: nowrap; }
-.chat-doing-tool { flex: none; color: var(--text); }
-.chat-doing[data-kind="tool"] .chat-doing-tool { font-weight: 500; }
-.chat-doing-words { flex: 1; min-width: 0; overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; }
-.chat-announce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.msg-took { color: var(--text-muted); }
-@media (prefers-reduced-motion: reduce) { .chat-status .dot[data-moving] { animation: none; } }
-.chat-stop { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 24px; margin-left: auto; padding: 0 var(--space-4); color: var(--danger); font-size: var(--text-sm); }
-.chat-stop svg { width: 12px; height: 12px; }
-.chat-resume { display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--space-4); min-width: 0; margin-left: auto; }
-.chat-resume-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-resume .chat-retry { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); margin-left: 0; }
-.chat-resume .chat-retry[aria-disabled="true"] { opacity: .5; cursor: default; }
-.chat-resume svg { width: 12px; height: 12px; }
+/* Go to the latest: the cockpit's round button over the message box. */
+button.icon.chat-latest { position: absolute; bottom: calc(100% + var(--space-5)); left: 50%; z-index: 1; display: grid; place-items: center; width: var(--latest-button); height: var(--latest-button); min-height: 0; padding: 0; border: 1px solid color-mix(in srgb, var(--text-muted) 55%, transparent); border-radius: 50%; background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-latest); translate: -50% 0; }
+button.icon.chat-latest svg { width: var(--latest-icon); height: var(--latest-icon); }
 .chat-unsent { max-width: calc(var(--chat-width) + 2 * var(--space-7)); margin: 0 auto; padding: var(--space-2) var(--space-7); color: var(--danger); font-size: var(--text-md); }
 .chat-compose { display: flex; align-items: flex-end; gap: var(--space-3); max-width: calc(var(--chat-width) + 2 * var(--space-7)); margin: 0 auto; padding: var(--space-3) var(--space-7) var(--space-6); }
 .chat-text {
@@ -138,7 +190,7 @@ button.icon.voice-mic.on { color: var(--danger); }
 .voice-leave { flex: none; }
 .voice-note { max-width: calc(var(--chat-width) + 2 * var(--space-7)); margin: 0 auto; padding: var(--space-2) var(--space-7); color: var(--danger); font-size: var(--text-md); }
 button.icon.voice-read { position: relative; width: var(--foot-button); height: var(--foot-button); min-height: 0; padding: 0; border-radius: var(--radius-sm); color: var(--text-muted); opacity: 0; }
-button.icon.voice-read::after { content: ""; position: absolute; inset: -4px; }
+button.icon.voice-read::after { content: ""; position: absolute; inset: calc(-1 * var(--hit-slop)); }
 button.icon.voice-read svg { width: var(--foot-icon); height: var(--foot-icon); }
 button.icon.voice-read:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 button.icon.voice-read.on { color: var(--accent); }

@@ -172,7 +172,7 @@ def test_a_message_sent_shows_once_waiting_and_an_ended_session_takes_none(page:
 
     assert result == {
         "before": ["msg person waiting:hello"],
-        "marked": "Waiting for the agent",
+        "marked": "Queued · sends when the agent is done",
         "after": ["msg person:hello"],
         "stop": {"id": "a"},
         "disabled": True,

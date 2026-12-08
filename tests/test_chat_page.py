@@ -98,16 +98,10 @@ def test_a_scripted_conversation_shows_words_markdown_and_folded_tool_calls(
 
     chat = page.locator("#chat")
     expect(chat.locator(".msg.person .msg-body").first).to_have_text("Why does the login fail?")
-    run = chat.locator("details.tools")
-    expect(run.locator(".fold-line")).to_have_text("3 tool calls" + "Read, Grep, Bash" + "1 failed")
-    expect(run.locator(".fold-content")).to_be_empty()
-    run.locator(".fold-line").click()
-    expect(run.locator("details.tool")).to_have_count(3)
-    bash = run.locator("details.tool", has_text="Bash")
-    expect(bash).to_have_attribute("data-outcome", "failed")
-    bash.locator(".fold-line").click()
-    expect(bash.locator(".tool-result")).to_have_text("1 failed")
-    expect(chat.locator("details.tool:not(.tools details)", has_text="Edit")).to_have_count(1)
+    steps = chat.locator(".tools").first.locator("details.tool > .fold-line")
+    expect(steps).to_have_text(
+        ["Readsrc/login.py", 'Searched for"retry"', "Ranpytest tests/test_login.pyFailed"]
+    )
     answer = chat.locator(".msg.agent .markdown", has_text="sends the password")
     expect(answer.locator("strong")).to_have_text("twice")
     expect(answer.locator("pre code.language-python")).to_contain_text("def login(form):")
@@ -274,7 +268,8 @@ def test_a_message_to_a_working_agent_shows_once_waiting_until_the_agent_takes_i
     message = page.locator(".msg", has_text="Also the tests")
     expect(message).to_have_count(1)
     expect(message).to_have_class("msg person waiting")
-    expect(message.locator(".msg-mark")).to_have_text("Waiting for the agent")
+    expect(message.locator(".msg-mark")).to_have_text("Queued · sends when the agent is done")
+    expect(message).to_have_css("opacity", "1")
 
     play(kernel, id, Takes("Also the tests"))
     expect(message).to_have_class("msg person")
@@ -452,10 +447,15 @@ def test_the_state_line_stops_a_turn_and_says_when_the_terminal_waits_for_the_pe
     id = create(kernel, "Asking")
     choose(page, "Asking")
     expect(page.locator(".chat-state")).to_have_text("Idle")
+    expect(page.locator(".chat-status")).to_be_hidden()
     expect(page.locator(".chat-stop")).to_be_hidden()
 
     play(kernel, id, Takes("Go"))
-    page.locator(".chat-stop").click()
+    working = page.locator(".chat-list .chat-status")
+    expect(working).to_have_attribute("data-look", "working")
+    expect(working.locator(".chat-spin")).to_be_visible()
+    expect(page.locator(".chat-foot .chat-status")).to_have_count(0)
+    working.get_by_role("button", name="Esc to stop").click()
     expect(page.locator(".chat-notice")).to_have_text("The turn was stopped.")
     assert kernel.harness.session(id).stops == 1
 

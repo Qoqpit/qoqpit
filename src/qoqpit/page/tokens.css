@@ -161,6 +161,17 @@
   --files-list-width: 240px;
   --files-indent: 14px;
   --files-row: 32px;
+  --message-gap: 3px;
+  --hit-slop: 4px;
+  --inline-button: 22px;
+  --code-head: 32px;
+  --code-copy: 26px;
+  --step-height: 28px;
+  --step-chevron: 12px;
+  --working-mark: 16px;
+  --tag-icon: 11px;
+  --latest-button: 34px;
+  --latest-icon: 16px;
 }
 
 :root[data-theme="dark"] {
@@ -245,5 +256,8 @@
     --foot-button: 36px;
     --pane-gutter: 0px;
     --chat-width: 100%;
+    --inline-button: 44px;
+    --code-head: 44px;
+    --code-copy: 36px;
   }
 }

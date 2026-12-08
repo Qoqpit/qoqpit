@@ -9,7 +9,6 @@ import { INPUT_UNCERTAIN } from './api.js';
 export const CHAT_TOPICS = ['kernel.sessions.chat.changed'];
 export const PAGE_SIZE = 100;
 const DRAFTS = 'qoqpit.drafts';
-const HINT_LENGTH = 80;
 const STOP_FAILURE = 'Not stopped: ';
 const REMOVABLE_INPUT = 'The message may have reached the terminal. Later messages wait for it. ' +
   'Check the conversation and the terminal draft. To continue without waiting for confirmation, ' +
@@ -145,57 +144,40 @@ export class InputWarnings {
   }
 }
 
-// The blocks the conversation is drawn in: each message and notice on its own, and each
-// run of tool calls next to each other as one, keyed by its first event.
+// The blocks the conversation is drawn in: each message and notice on its own, each run of
+// tool calls next to each other as one, keyed by its first event, and a day's separator
+// before the first event of a day after another's.
 export function blocks(events) {
   const drawn = [];
+  let day = null;
   for (const event of events) {
     const last = drawn.at(-1);
-    if (event.kind === 'tool' && last?.kind === 'tools') last.events.push(event);
+    const today = dayOf(event.at);
+    if (day !== null && today !== null && today !== day) drawn.push({ key: `day:${event.id}`, kind: 'day', events: [event] });
+    if (today !== null) day = today;
+    if (event.kind === 'tool' && last?.kind === 'tools' && drawn.at(-1) === last) last.events.push(event);
     else drawn.push({ key: event.id, kind: event.kind === 'tool' ? 'tools' : event.kind, events: [event] });
   }
   return drawn;
 }
 
-// How a tool call is named on its one line: the tool, the first words of its input,
-// and how it went.
-export function toolLine(event) {
-  return { name: event.tool ?? 'Tool', hint: hint(event.text), outcome: outcome(event) };
+function dayOf(at) {
+  const time = new Date(at);
+  return Number.isNaN(time.getTime()) ? null : time.toDateString();
 }
 
-export function outcome(event) {
-  if (event.result === null || event.result === undefined) return 'running';
-  return event.error ? 'failed' : 'done';
+// A day's separator: Today, Yesterday, else its weekday and date, with its year when it is
+// not this year's.
+export function dayLabel(at, now = new Date()) {
+  const day = new Date(at);
+  const midnight = (time) => new Date(time.getFullYear(), time.getMonth(), time.getDate()).getTime();
+  const ago = Math.round((midnight(now) - midnight(day)) / 86_400_000);
+  if (ago === 0) return 'Today';
+  if (ago === 1) return 'Yesterday';
+  const options = { weekday: 'long', month: 'long', day: 'numeric' };
+  if (day.getFullYear() !== now.getFullYear()) options.year = 'numeric';
+  return day.toLocaleDateString('en-US', options);
 }
-
-function hint(text) {
-  let input = text;
-  try {
-    input = JSON.parse(text);
-  } catch {
-    // Not JSON: the text itself.
-  }
-  const words = typeof input === 'object' && input !== null
-    ? Object.values(input).find((value) => typeof value === 'string') ?? ''
-    : String(input);
-  const line = words.replace(/\s+/g, ' ').trim();
-  return line.length > HINT_LENGTH ? `${line.slice(0, HINT_LENGTH - 1)}…` : line;
-}
-
-// The one line of a run of tool calls: how many, which tools, and how they went.
-export function runLine(events) {
-  const counts = new Map();
-  for (const event of events) counts.set(event.tool ?? 'Tool', (counts.get(event.tool ?? 'Tool') ?? 0) + 1);
-  const tools = [...counts].map(([name, count]) => (count > 1 ? `${name} ×${count}` : name)).join(', ');
-  const outcomes = events.map(outcome);
-  const failed = outcomes.filter((o) => o === 'failed').length;
-  let state = 'done';
-  if (outcomes.includes('running')) state = 'running';
-  else if (failed > 0) state = 'failed';
-  return { count: `${events.length} tool calls`, tools, outcome: state, failed };
-}
-
-export const OUTCOMES = { running: 'Running', done: 'Done', failed: 'Failed' };
 
 // Who a message is from, as its heading says: nothing for the session's own agent, and
 // another session's agent by that session's name.

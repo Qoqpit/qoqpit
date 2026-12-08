@@ -1,4 +1,4 @@
-// Resuming an interrupted session: Resume in its row and in its chat, which starts its agent
+// Resuming an interrupted session: Resume in its row and in its chat's card, which starts its agent
 // again in its own conversation (`kernel.sessions.resume`), off with the kernel's reason when
 // it cannot be resumed (`resumeRefused`), and one action above the list for the interrupted
 // sessions of a place. The functions above `Resumes` hold its logic and know nothing of the page.
@@ -93,12 +93,11 @@ export class Resumes {
     this.places.hidden = this.places.childElementCount === 0;
   }
 
-  // Put Resume into the chat's state line, `status`, once.
+  // Put Resume into the card of the chat's ended session, `status`, once.
   attachChat(status) {
     this.chat = element('span', 'chat-resume');
-    this.chatButton = element('button', 'chat-retry', 'Resume');
+    this.chatButton = element('button', 'small primary', 'Resume');
     this.chatButton.type = 'button';
-    this.chatButton.prepend(icon('play'));
     this.chatButton.addEventListener('click', () => {
       const offer = resumeOf(this.chatSession);
       if (offer && offer.refused === null && !this.pending.has(this.chatSession.id)) this.resume([this.chatSession.id]);

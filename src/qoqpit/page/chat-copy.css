@@ -11,13 +11,14 @@
 
 /* A message's button: as tall as its foot, kept from the first drawing, a larger hit area. */
 .foot-btn { min-width: var(--foot-button); height: var(--foot-button); font-size: var(--text-xs); opacity: 0; }
-.foot-btn::after { content: ""; position: absolute; inset: -4px; }
+.foot-btn::after { content: ""; position: absolute; inset: calc(-1 * var(--hit-slop)); }
 .foot-btn[data-said] { padding: 0 var(--space-2); }
 .msg:hover .foot-btn, .foot-btn:focus-visible, .foot-btn[data-said] { opacity: 1; }
 
-/* Copy in the head of a block of code, lower than the head so that it adds no height. */
-.copy-code { height: 26px; padding: 0 var(--space-4); border-radius: var(--radius); font-size: var(--text-sm); }
-.copy-code::after { content: ""; position: absolute; inset: -3px 0; }
+/* Copy in the head of a block of code, lower than the head so that it adds no height, its
+   hit area as tall as the head. */
+.copy-code { height: var(--code-copy); padding: 0 var(--space-4); border-radius: var(--radius); font-size: var(--text-sm); }
+.copy-code::after { content: ""; position: absolute; inset: calc((var(--code-copy) - var(--code-head)) / 2) 0; }
 
 /* No hover on a touch screen: a message's buttons are always there. */
 @media (hover: none) { .foot-btn { opacity: 1; } }

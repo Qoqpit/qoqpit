@@ -1,0 +1,151 @@
+// What the chat draws for each block of its conversation (chat-model.js `blocks`): the
+// person's and the agents' messages, a run of tool calls as quiet one-line steps
+// (chat-steps.js), each opening to its input and result, and kernel notices and days as
+// centred separators. A block drawn once is kept while its events stay the same, and a step
+// opened stays open while the conversation changes around it.
+
+import { clock, element, messageResult, noticeLine, separator, toolDetail, wakeLine } from './chat-elements.js';
+import { dayLabel, senderLabel } from './chat-model.js';
+import { stepLine } from './chat-steps.js';
+import { icon } from './icons.js';
+import { answer, colourCode } from './markdown.js';
+
+const QUEUED = 'Queued · sends when the agent is done';
+
+export class ChatItems {
+  // `nameOf` names a session by its id; `voice`, when given, decorates an answer's foot;
+  // `removing` holds the waiting messages being removed, and `remove(session, event, button)`
+  // removes one; `session()` is the session shown.
+  constructor({ nameOf, voice, removing, remove, session }) {
+    this.nameOf = nameOf;
+    this.voice = voice;
+    this.removing = removing;
+    this.remove = remove;
+    this.session = session;
+    this.nodes = new Map();
+    this.open = new Set();
+    this.texts = new WeakMap();
+  }
+
+  // Forget what was drawn, for another conversation.
+  reset() {
+    this.nodes = new Map();
+  }
+
+  block(block) {
+    const known = this.nodes.get(block.key);
+    if (known && known.events.length === block.events.length && known.events.every((e, i) => e === block.events[i])) {
+      return known.node;
+    }
+    let node;
+    if (block.kind === 'notice') node = noticeLine(block.events[0]);
+    else if (block.kind === 'day') node = separator('chat-day', dayLabel(block.events[0].at));
+    else if (block.kind === 'message') node = this.message(block.events[0], false);
+    else node = this.steps(block.events);
+    this.nodes.set(block.key, { events: block.events, node });
+    return node;
+  }
+
+  message(event, waiting) {
+    if (event.sender.wake) return wakeLine(event, waiting);
+    const { kind } = event.sender;
+    const node = element('article', `msg ${kind === 'kernel' ? 'agent' : kind}`);
+    node.dataset.id = event.id;
+    const from = senderLabel(event.sender, this.nameOf);
+    if (from !== null && kind === 'session') node.append(element('div', 'msg-from', from));
+    const body = element('div', 'msg-body');
+    if (kind === 'agent') {
+      body.classList.add('markdown');
+      body.append(this.formatted(event));
+    } else {
+      body.textContent = event.text;
+    }
+    node.append(body, ...messageResult(event));
+    const queued = waiting && !event.result;
+    const foot = element('div', queued ? 'msg-foot queued-tag' : 'msg-foot');
+    const time = element('time', 'msg-time', clock(event.at));
+    time.dateTime = event.at;
+    foot.append(time);
+    if (queued) foot.append(icon('history'), element('span', 'msg-mark', event.uncertain ? 'Receipt uncertain' : QUEUED));
+    if (kind === 'agent') this.voice?.decorate(foot, event);
+    if (event.uncertain && !waiting) foot.append(element('span', 'msg-mark', 'May have been typed in the terminal'));
+    if (event.notDeliveredReason) foot.append(element('span', 'msg-mark', 'Not delivered'));
+    if ((queued || event.notDeliveredReason) && kind === 'person') foot.append(this.removeButton(event));
+    node.append(foot);
+    if (waiting && (event.uncertain || event.waitingReason)) {
+      const warning = element('p', 'msg-check-draft', event.waitingReason ?? 'Check the terminal before removing this message. A draft left there can join the next message. This message may still appear in the conversation.');
+      warning.id = `check-draft-${event.id}`;
+      node.append(warning);
+    }
+    if (event.notDeliveredReason) node.append(element('p', 'msg-check-draft', event.notDeliveredReason));
+    node.classList.toggle('waiting', waiting);
+    return node;
+  }
+
+  removeButton(event) {
+    const { id } = this.session();
+    const button = element('button', 'msg-remove', 'Remove');
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Remove waiting message');
+    if (event.uncertain || event.waitingReason) button.setAttribute('aria-describedby', `check-draft-${event.id}`);
+    button.disabled = this.removing.has(event.id);
+    button.addEventListener('click', () => this.remove(id, event.id, button));
+    return button;
+  }
+
+  formatted(event) {
+    let html = this.texts.get(event);
+    if (html === undefined) {
+      html = answer(event.text);
+      this.texts.set(event, html);
+    }
+    return colourCode(html.cloneNode(true));
+  }
+
+  // A run of tool calls: one step under another, with no gap.
+  steps(events) {
+    const run = element('div', 'tools');
+    run.append(...events.map((event) => this.step(event)));
+    return run;
+  }
+
+  step(event) {
+    const line = stepLine(event);
+    const node = this.foldable('tool', event.id, () => toolDetail(event));
+    node.dataset.outcome = line.outcome;
+    node.summary.title = line.title;
+    const chevron = element('span', 'chev');
+    chevron.append(icon('chev-right'));
+    node.summary.append(
+      icon(line.icon),
+      element('span', 'tool-name', line.verb),
+      element('span', 'tool-hint', line.target),
+      element('span', 'tool-outcome', line.end),
+      chevron,
+    );
+    return node.root;
+  }
+
+  // A line opened on demand; what it holds is drawn when it is first opened, and stays
+  // open while the conversation changes around it.
+  foldable(className, key, content) {
+    const root = element('details', className);
+    const summary = element('summary', 'fold-line');
+    const inside = element('div', 'fold-content');
+    root.append(summary, inside);
+    const fill = () => inside.childElementCount === 0 && inside.append(...content());
+    root.addEventListener('toggle', () => {
+      if (root.open) {
+        this.open.add(key);
+        fill();
+      } else {
+        this.open.delete(key);
+      }
+    });
+    if (this.open.has(key)) {
+      root.open = true;
+      fill();
+    }
+    return { root, summary, dataset: root.dataset };
+  }
+}

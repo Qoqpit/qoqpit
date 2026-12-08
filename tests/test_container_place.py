@@ -101,9 +101,10 @@ SELECT_REF = r"""
   const match = [...lines].find((line) => line[1] === location);
   const [whole, , ref, sha] = match;
   const start = match.index + whole.indexOf(ref);
+  const text = (node.querySelector('.chat-sep-text') ?? node).firstChild;
   const range = document.createRange();
-  range.setStart(node.firstChild, start);
-  range.setEnd(node.firstChild, start + ref.length);
+  range.setStart(text, start);
+  range.setEnd(text, start + ref.length);
   const chat = node.closest('.chat-list').getBoundingClientRect();
   const rects = [...range.getClientRects()];
   const fits = rects.length > 0 && rects.every(
