@@ -88,6 +88,7 @@ def test_the_terminals_beside_a_session_are_tabs_that_keep_their_screens_and_mar
     page.get_by_role("button", name="New terminal in this session's folder").click()
     expect(tabs(page)).to_have_text(["Shell", "Terminal 1", "Terminal 2"])
     expect(tabs(page).nth(2)).to_have_attribute("aria-selected", "true")
+    expect(shown(page)).to_contain_text("$", timeout=5 * SECOND)  # its prompt, not a dot later
     page.keyboard.press("Alt+Digit1")
     expect(tabs(page).nth(0)).to_have_attribute("aria-selected", "true")
 
