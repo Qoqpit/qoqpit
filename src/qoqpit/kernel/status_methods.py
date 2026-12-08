@@ -1,6 +1,7 @@
 """The public API of what the page's sidebar shows besides the sessions: the indicators
 above Settings (`kernel.indicators.list`), the problems signed by Settings
-(`kernel.problems.list`) and the version of the page's files (`kernel.page.version`)."""
+(`kernel.problems.list`), with the set-up checklist they draw on (`kernel.setup.list`,
+setup_methods.py), and the version of the page's files (`kernel.page.version`)."""
 
 import logging
 from importlib.resources import files
@@ -21,7 +22,10 @@ from qoqpit.kernel.problems import (
     page_version,
     place_problems,
     plugin_problems,
+    setup_problems,
 )
+from qoqpit.kernel.setup_methods import Checklist
+from qoqpit.kernel.setup_methods import declare as declare_setup
 
 if TYPE_CHECKING:
     from qoqpit.kernel.core import Kernel
@@ -41,6 +45,8 @@ def declare(namespace: Namespace, kernel: "Kernel") -> None:
         Spending(settings, kernel.usage),
     ):
         contributions.add(INDICATORS, "kernel", source)
+    checklist = Checklist(kernel)
+    declare_setup(namespace, checklist)
 
     @namespace.method("indicators.list")
     async def list_indicators(_params: NoParams) -> IndicatorList:
@@ -63,8 +69,9 @@ def declare(namespace: Namespace, kernel: "Kernel") -> None:
     @namespace.method("problems.list")
     async def list_problems(_params: NoParams) -> ProblemList:
         """What needs the person's attention: plugins that failed to load, places that
-        cannot be reached while their machine runs, and a failed backup, each with the
-        Settings page that shows it."""
+        cannot be reached while their machine runs, a failed backup, and the broken lines
+        of the set-up checklist's harnesses and plugins, each with the Settings page that
+        shows it."""
         places = {
             id: (contribution.implementation.name, contribution.plugin)
             for id, contribution in contributions.of(PLACES).items()
@@ -81,6 +88,7 @@ def declare(namespace: Namespace, kernel: "Kernel") -> None:
                 *backup_problems(status.last_failure),
                 *plugin_problems(record.info() for record in kernel.plugins.records.values()),
                 *place_problems(states, places, resting),
+                *setup_problems(await checklist.broken()),
             ]
         )
 

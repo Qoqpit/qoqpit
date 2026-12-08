@@ -6,3 +6,5 @@ description = "A model source: a vendor's API or a gateway, reached at an addres
 module = "plugin.py"
 
 [contributes.model-sources]
+
+[contributes.setup]

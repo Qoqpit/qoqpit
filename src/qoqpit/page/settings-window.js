@@ -36,6 +36,15 @@ export class SettingsWindow {
     if (this.dialog.open) this.draw();
   }
 
+  // The ids of every page the window lists, and whether it lists `id`.
+  pageIds() {
+    return this.groups().flatMap((group) => group.items.map((item) => item.id));
+  }
+
+  has(id) {
+    return this.pageIds().includes(id);
+  }
+
   open(id = this.shown) {
     this.shown = id;
     if (!this.dialog.open) this.dialog.showModal();

@@ -1,6 +1,6 @@
 # Writing a plugin
 
-A plugin adds to Qoqpit without changing the kernel. This guide shows the kinds of contribution delivered so far: **kinds of agents**, given in both ways a plugin can give things, by files and by Python code, **places of work** and **model sources**, given by code, and **screens**, given by files. It is all you need to read, except for a harness, which has a guide of its own: [Writing a harness plugin](harnesses.md).
+A plugin adds to Qoqpit without changing the kernel. This guide shows the kinds of contribution delivered so far: **kinds of agents**, given in both ways a plugin can give things, by files and by Python code, **places of work**, **model sources**, **indicators** and **lines of the set-up checklist**, given by code, and **screens**, given by files. It is all you need to read, except for a harness, which has a guide of its own: [Writing a harness plugin](harnesses.md).
 
 ## Where plugins live
 
@@ -255,6 +255,64 @@ class Queue:
 def setup(plugin: Plugin) -> None:
     plugin.contribute(INDICATORS, Queue(plugin))
 ```
+
+## A line of the set-up checklist, by Python code
+
+Settings → Set-up lists what Qoqpit needs or can use, each line ready, missing, broken or unknown, with why and what to do: each harness, each place, the copy of the data outside this computer, the voice on this device, and what each plugin asks for. A plugin adds its own by contributing a `SetupSource` from `qoqpit.plugin_api` to `SETUP`: an `id`, unique among the sources, and `async lines()`, which gives `SetupLine`s. `kernel.setup.list` reads every source each time the page is shown or checked again, and the warning sign by Settings every thirty seconds, so a source checks only what costs nothing: a setting, a file present, a program on the `PATH` (`find_program`, which runs nothing). It calls no model, opens no connection, starts no sign-in and writes nothing. A source that fails or takes longer than five seconds gets one line that says so.
+
+A `SetupLine` has an `id`, a `title`, a `state`, a `reason` in words (what was found), a `todo` (what to do, or None) and an optional `button`, a `SetupButton` with its `label` and the Settings `page` it opens or a `url`. `missing` is for what is not set up or not there, which is no fault; `broken` for what was set up and fails, which the warning sign by Settings lists; `unknown` for what cannot be told for free. The kernel sets `group` and `owner`.
+
+```toml tickets/plugin.toml
+id = "tickets"
+name = "Tickets"
+version = "0.1.0"
+api = "v1"
+description = "Reads the open tickets with a token."
+module = "plugin.py"
+
+[contributes.setup]
+```
+
+```python tickets/plugin.py
+from qoqpit.plugin_api import SETUP, Plugin, Setting, SetupButton, SetupLine
+
+TOKEN = Setting(
+    name="token",
+    value_type=str,
+    default="",
+    label="Token",
+    description="The token the tickets are read with.",
+    secret=True,
+)
+
+
+class TicketsSetup:
+    id = "tickets"
+
+    def __init__(self, plugin: Plugin) -> None:
+        self.plugin = plugin
+        self.token = plugin.setting(TOKEN)
+
+    async def lines(self) -> list[SetupLine]:
+        line = SetupLine(id="tickets.token", title="Tickets token", state="ready", reason="Set.")
+        if self.plugin.value(self.token):
+            return [line]
+        missing = line.model_copy(
+            update={
+                "state": "missing",
+                "reason": "No token is set, so no ticket is read.",
+                "todo": "Set the token in the settings of Tickets.",
+                "button": SetupButton(label="Open its settings", page="tickets"),
+            }
+        )
+        return [missing]
+
+
+def setup(plugin: Plugin) -> None:
+    plugin.contribute(SETUP, TicketsSetup(plugin))
+```
+
+The kernel's own lines come from the parts' contracts: a harness's from `CheckedHarness` (see [What it finds on this computer](harnesses.md#what-it-finds-on-this-computer)); a place's from what it knows without connecting (`PassiveListing`) or its `state()`, ready when reached, broken when it cannot be reached while a session works in it or it told the kernel its state, missing while nothing uses it, and unknown while its machine is not running, which is not woken; the data copy's from `kernel.copies.status`. The voice's line is the page's, from this browser's speech.
 
 ## A screen, by files
 

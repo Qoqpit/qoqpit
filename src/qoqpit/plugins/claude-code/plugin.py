@@ -69,8 +69,7 @@ IN_A_TERMINAL = api.Capabilities(
 CAPABILITIES = replace(
     IN_A_TERMINAL, model_reader=MODELS, changes=CHOICES["CHANGES"], one_shot=ONE_SHOT, start=START
 )
-# Claude Code can append the argument warning in a separate write.
-ARGUMENT_WAIT = 0.3
+ARGUMENT_WAIT = 0.3  # Claude Code can append the argument warning in a separate write.
 REFERENCE = "Your reference material is in {}; read files there when you need them."
 
 
@@ -95,6 +94,7 @@ class ClaudeCode(api.NativeFileHistory):
     name: str = "Claude Code"
     capabilities: api.Capabilities = CAPABILITIES
     folders: dict[tuple[str, str], str] = field(default_factory=dict)
+    check_setup = runpy.run_path(str(Path(__file__).with_name("setup_check.py")))["check_setup"]
 
     async def launch(self, request: api.LaunchRequest, place: Place) -> api.Launch:
         try:

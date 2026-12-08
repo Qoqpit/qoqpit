@@ -1,5 +1,6 @@
 // The page: the API client, the sidebar, the main area with its chat, terminal and note
-// views and the Files panel, the voice, the plugins' screens and the settings, put together.
+// views and the Files panel, the voice, the plugins' screens and the settings with their
+// Set-up checklist, put together.
 
 import { KernelClient, Submissions, apiAddress, deviceId, pageStorage } from './api.js';
 import { followAppearance } from './appearance.js';
@@ -24,6 +25,7 @@ import { DefaultSessions } from './session-defaults.js';
 import { LIMITS, ScreenHost, refusalError } from './screen-host.js';
 import { SCREEN_TOPICS, Screens } from './screens.js';
 import { SETTINGS_TOPICS, SettingStore } from './settings-store.js';
+import { SetupPage, voiceProblems } from './setup-page.js';
 import { SettingsWindow } from './settings-window.js';
 import { Shortcuts, shortcutPage } from './shortcuts.js';
 import { Sidebar, TOPICS } from './sidebar.js';
@@ -58,6 +60,8 @@ settings.addPage(voiceSettings.page());
 settings.addPage(shortcutPage());
 settings.addPage(new CopySettings({ kernel, settings }).page());
 settings.addPage(new PluginList({ kernel, refresh: () => settings.refresh('plugins') }).page());
+const setup = new SetupPage({ kernel, settings, voice: () => voiceSettings.options().on, listener, speaker });
+settings.addPage(setup.page());
 const chat = new ChatView({
   kernel,
   submissions,
@@ -150,7 +154,8 @@ sidebar.resumes.attachChat(chat.status);
 new MessageHistory(chat);
 const frame = new SidebarFrame({ root: document.body, storage });
 new Shortcuts({ root: document.body, sidebar, frame, main, chat, voice, settings });
-new SidebarStatus({ kernel, root: document.body, settings, store, chat, submissions, voice, frame });
+const local = () => voiceProblems(setup.voiceLine());
+new SidebarStatus({ kernel, root: document.body, settings, store, chat, submissions, voice, frame, local });
 
 const connection = document.getElementById('connection');
 kernel.onStatus((status) => {

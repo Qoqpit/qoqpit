@@ -86,6 +86,13 @@ function tidy(text) {
     .replace(/\s+([,.!?:;])/g, '$1').replace(/([.!?:;])(?:\s*[.])+/g, '$1').trim();
 }
 
+// Whether `speaker` can read aloud now: the browser has speech and at least one voice. A
+// browser may give its voices only after the page started; call this again on
+// `speaker.onVoices`. Nothing is spoken to find out.
+export function canSpeak(speaker) {
+  return Boolean(speaker.available) && speaker.voices().length > 0;
+}
+
 export function base(language) {
   return String(language ?? '').split('-')[0].toLowerCase();
 }

@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 import anyio
 
 from qoqpit.kernel.harness_context import Context
+from qoqpit.kernel.harness_setup import HarnessSetup
 from qoqpit.kernel.harnesses import (
     Activity,
     AgentState,
@@ -118,6 +119,8 @@ Step = Takes | Says | Asks | Calls | AsksPermission | Returns | Finishes | Inter
 Answer = Callable[[str], Sequence[Step]]
 """What an agent does with a message it takes, after taking it."""
 
+READY = HarnessSetup(installed=True, version="1.0.0", login=True)
+"""What the fake harness finds of its program unless a test says otherwise."""
 CAPABILITIES = Capabilities(
     terminal=False,
     resume=True,
@@ -411,7 +414,8 @@ class FakeHarness:
     the conversation so far when it resumes it.
 
     `program`, when set, is what its launches run in place of `fake-agent`, with the
-    same arguments, for a test whose place runs it."""
+    same arguments, for a test whose place runs it. `setup` is what it says it found of
+    its program for the set-up checklist, which a test may change."""
 
     def __init__(
         self,
@@ -423,6 +427,7 @@ class FakeHarness:
         login: Login | None = None,
     ) -> None:
         self._id, self._name = id, name
+        self.setup = READY
         self._capabilities = capabilities if login is None else replace(capabilities, login=login)
         self._answer = answer
         self.sessions: dict[str, FakeSession] = {}
@@ -440,6 +445,9 @@ class FakeHarness:
     @property
     def capabilities(self) -> Capabilities:
         return self._capabilities
+
+    async def check_setup(self) -> HarnessSetup:
+        return self.setup
 
     async def launch(self, request: LaunchRequest, place: Place) -> Launch:  # noqa: ARG002 - the fake prepares no files
         offered = {model.id for model in self._capabilities.models}

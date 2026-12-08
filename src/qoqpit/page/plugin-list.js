@@ -8,6 +8,7 @@ const KINDS = {
   harnesses: 'Harnesses',
   'model-sources': 'Model sources',
   screens: 'Screens',
+  setup: 'Set-up checklist',
 };
 const STATES = { enabled: 'Enabled', disabled: 'Disabled', failed: 'Failed to load' };
 
