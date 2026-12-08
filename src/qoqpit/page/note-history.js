@@ -3,7 +3,8 @@
 // place of the note, marked as an earlier version, with what differs from the current one
 // marked the way the last change is; Back to the current note leaves it, and Restore makes
 // it the newest version, written by the person, through kernel.notes.restore, which names
-// the version shown as current and is refused when the note has moved on since.
+// the version shown as current when the history was opened and is refused when the note
+// has moved on since.
 
 import { Menu } from './menu.js';
 import { noteDocument } from './note-document.js';
@@ -54,6 +55,7 @@ export class NoteHistory {
   constructor({ kernel, container, frame, nameOf, current, back }) {
     Object.assign(this, { kernel, container, frame, nameOf, current, back });
     this.earlier = null;
+    this.seen = null;
     this.ticket = 0;
     this.menu = new Menu(document.body);
     this.button = button('History', 'small ghost', () => this.list());
@@ -92,12 +94,15 @@ export class NoteHistory {
       return;
     }
     if (ticket !== this.ticket || this.current()?.id !== note.id) return;
-    const choose = (version) => (version === this.current()?.version ? this.leave() : this.show(note.id, version));
+    const choose = (version) => (version === note.version ? this.leave() : this.show(note, version));
     this.menu.show({ anchor: this.button, label: `History of “${note.title}”`, items: historyRows(versions, this.nameOf, choose) });
   }
 
-  // Show the version `version` of the note `id` in place of the current one.
-  async show(id, version) {
+  // Show the version `version` of `seen`, the note as it was shown when its history was
+  // opened, in place of it. That version stays the one it is marked against and the one a
+  // restore names as current, whatever is written meanwhile.
+  async show(seen, version) {
+    const { id } = seen;
     const ticket = ++this.ticket;
     let read;
     try {
@@ -108,6 +113,7 @@ export class NoteHistory {
     }
     if (ticket !== this.ticket || this.current()?.id !== id) return;
     this.earlier = read;
+    this.seen = seen;
     this.showError('');
     const says = ` · ${versionLine(read, this.nameOf)}. Marks show how it differs from the current note.`;
     this.about.replaceChildren(element('strong', '', 'Earlier version'), says);
@@ -117,24 +123,23 @@ export class NoteHistory {
     this.restoreButton.focus();
   }
 
-  // Draw the earlier version in the frame, marked against the current one.
+  // Draw the earlier version in the frame, marked against the version seen as current.
   render() {
     const names = tokenNames(document.styleSheets);
     const { name, tokens } = themeOf(document.documentElement, names, getComputedStyle(document.documentElement));
-    const previous = this.current()?.content ?? null;
+    const previous = this.seen.content;
     this.frame.srcdoc = noteDocument(this.earlier.content, { previous, theme: name, tokens }).html;
     this.frame.title = `${this.earlier.title}, version ${this.earlier.version}`;
     this.frame.hidden = false;
   }
 
   async restore() {
-    const { earlier } = this;
-    const note = this.current();
-    if (earlier === null || note === null || this.restoreButton.disabled) return;
+    const { earlier, seen } = this;
+    if (earlier === null || this.restoreButton.disabled) return;
     this.restoreButton.disabled = true;
     this.showError('');
     try {
-      await this.kernel.call('kernel.notes.restore', { id: earlier.id, version: earlier.version, base: note.version });
+      await this.kernel.call('kernel.notes.restore', { id: earlier.id, version: earlier.version, base: seen.version });
       if (this.earlier === earlier) this.leave();
     } catch (error) {
       if (this.earlier === earlier) this.showError(`Not restored: ${error.data?.reason ?? errorText(error)}`);
@@ -150,6 +155,7 @@ export class NoteHistory {
     this.menu.close(false);
     const was = this.earlier !== null;
     this.earlier = null;
+    this.seen = null;
     this.strip.hidden = true;
     this.container.classList.remove(SHOWN);
     this.showError('');

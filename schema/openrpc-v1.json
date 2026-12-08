@@ -6483,7 +6483,7 @@
           "$ref": "#/components/schemas/Note"
         }
       },
-      "summary": "Make a kept earlier version's content the newest version of a note, written by the person; its title stays, and nothing leaves the history."
+      "summary": "Make a kept earlier version's content the newest version of a note, written by the person; its title stays. It removes no version, though like every write it may push the oldest out of the last 20 kept."
     },
     {
       "name": "kernel.notes.versions",

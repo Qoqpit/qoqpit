@@ -158,6 +158,80 @@ def test_a_restore_after_the_note_moved_on_is_refused_and_says_why(
     assert (note["version"], note["content"]) == (3, "<p>Third.</p>")
 
 
+def test_an_earlier_version_stays_marked_against_the_version_seen_after_a_write_elsewhere(
+    browser: Browser, kernel: Served, local: FakePlace
+) -> None:
+    opened = Opened(browser.new_context(), kernel.address)
+    page = opened.page
+    opened.row("Planner").locator(".row-main").click()
+    page.get_by_role("navigation", name="Notes").get_by_role("button", name="Login plan").click()
+    frame = page.frame_locator("#note iframe")
+    strip = earlier(page, frame)
+    third = {"id": "login-plan", "content": "<p>Third.</p>", "base": 2}
+    kernel.call("kernel.notes.write", third | {"key": key(local, session(kernel, "Planner"))})
+
+    expect(page.locator(".note-about")).to_contain_text("Version 3 · written by Planner")
+    expect(strip).to_contain_text("Version 1")
+    expect(frame.locator("svg circle")).to_be_visible()
+    expect(frame.locator("p.q-removed")).to_have_text("Write a test.")
+    expect(frame.locator("text=Third.")).to_have_count(0)
+    strip.get_by_role("button", name="Restore this version").click()
+    error = page.locator(".note-history > .error")
+    expect(error).to_contain_text(
+        "Not restored: the note login-plan was written again after version 2"
+    )
+    strip.get_by_role("button", name="Back to the current note").click()
+    expect(strip).to_be_hidden()
+    expect(frame.locator("ins.q-ins")).to_have_text(["Third."])
+    assert opened.console == []
+    opened.close()
+    note = kernel.call("kernel.notes.get", {"id": "login-plan"})
+    assert (note["version"], note["content"]) == (3, "<p>Third.</p>")
+
+
+def test_an_earlier_version_goes_with_its_note_when_another_session_is_chosen(
+    browser: Browser, kernel: Served
+) -> None:
+    reviewer = kernel.call(
+        "kernel.sessions.create",
+        {"harness": "fake", "place": "local", "folder": "/w", "name": "Reviewer"},
+    )["id"]
+    kernel.call(
+        "kernel.notes.create",
+        {"title": "Review", "content": "<h1>Review</h1><p>Own note.</p>", "session": reviewer},
+    )
+    opened = Opened(browser.new_context(), kernel.address)
+    page = opened.page
+    notes = page.get_by_role("navigation", name="Notes")
+    opened.row("Reviewer").locator(".row-main").click()
+    notes.get_by_role("button", name="Review").click()
+    frame = page.frame_locator("#note iframe")
+    expect(frame.locator("h1")).to_have_text("Review")
+    opened.row("Planner").locator(".row-main").click()
+    notes.get_by_role("button", name="Login plan").click()
+    strip = earlier(page, frame)
+
+    opened.row("Reviewer").locator(".row-main").click()
+    expect(strip).to_be_hidden()
+    expect(page.locator(".note-title")).to_have_text("Review")
+    expect(frame.locator("p")).to_have_text("Own note.")
+    expect(frame.locator("svg")).to_have_count(0)
+    page.get_by_role("button", name="History").click()
+    expect(page.get_by_role("menu", name="History of “Review”").locator(".menu-row")).to_have_count(
+        1
+    )
+    page.keyboard.press("Escape")
+
+    opened.row("Planner").locator(".row-main").click()
+    expect(strip).to_be_hidden()
+    expect(page.locator(".note-title")).to_have_text("Login plan")
+    expect(frame.locator("p", has_text="Write a test.")).to_be_visible()
+    expect(frame.locator("svg circle")).to_have_count(0)
+    assert opened.console == []
+    opened.close()
+    assert kernel.call("kernel.notes.get", {"id": "login-plan"})["version"] == 2
+
+
 def test_history_on_the_notes_own_page_restores_an_earlier_version(
     browser: Browser, kernel: Served
 ) -> None:

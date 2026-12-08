@@ -1,6 +1,6 @@
 """Restoring an earlier version of a note through the public API: its content becomes the
-newest version, written by the person, with the title kept and nothing taken from the
-history; refused when the note moved on since the version the person saw as current, also
+newest version, written by the person, with the title kept and no version removed;
+refused when the note moved on since the version the person saw as current, also
 against a write at the same time; and the sessions that hold the note told once."""
 
 from pathlib import Path

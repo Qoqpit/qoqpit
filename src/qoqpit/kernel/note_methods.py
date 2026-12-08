@@ -98,7 +98,8 @@ def declare_versions(kernel: Namespace, notes: Notes) -> None:
     @kernel.method("notes.restore", finish_on_disconnect=True)
     async def restore(params: NoteRestore) -> Note:
         """Make a kept earlier version's content the newest version of a note, written by
-        the person; its title stays, and nothing leaves the history.
+        the person; its title stays. It removes no version, though like every write it may
+        push the oldest out of the last 20 kept.
 
         Refused, and the note left as it is, when it is no longer at version `base`, the
         one the person saw as current, or when the version is not kept. Every session that

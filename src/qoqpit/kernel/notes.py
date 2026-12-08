@@ -283,7 +283,8 @@ class Notes:
     async def restore(self, id: str, version: int, base: int) -> Note:
         """Make an earlier version's content the note's newest version, written by the
         person, seen from version `base`; refused, and the note left as it is, when the note
-        has moved on since or the version is not kept. Nothing leaves the history, and every
+        has moved on since or the version is not kept. It removes no version, though like
+        every write it may push the oldest out of the last `KEPT_VERSIONS` kept; every
         session that holds the note is told once."""
         async with self._lock:
             note = self.note(id)
