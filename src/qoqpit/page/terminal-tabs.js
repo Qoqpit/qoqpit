@@ -223,7 +223,6 @@ export class TerminalTabs {
     const shown = this.tabs.length > 1;
     this.row.hidden = !shown;
     this.adder.hidden = this.session === null || !offersBeside(this.session, this.places());
-    this.root.classList.toggle('tabbed', shown);
     if (!shown) {
       this.naming.id = null;
       this.list.replaceChildren();
@@ -231,6 +230,8 @@ export class TerminalTabs {
     }
     if (!this.tabs.some((tab) => tab.id === this.naming.id && !tab.agent)) this.naming.id = null;
     this.naming.keep(() => this.list.replaceChildren(...this.tabs.map((tab, index) => this.tabOf(tab, index))));
+    // A row wider than its room scrolls; the chosen tab stays in sight.
+    if (this.visible) this.list.querySelector('.chosen')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   tabOf(tab, index) {

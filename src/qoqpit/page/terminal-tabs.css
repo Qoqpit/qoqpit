@@ -18,3 +18,4 @@
 .terminal-tab-close:hover, .terminal-tab-new:hover { background: var(--terminal-hover); color: var(--terminal-text); }
 .terminal-tab-close svg, .terminal-tab-new svg { width: var(--small-icon); height: var(--small-icon); }
 @media (pointer: coarse) { .terminal-tab-close { opacity: 1; } }
+@media (max-width: 720px) { .terminal-tab-main { padding: 0 var(--space-4); } }
