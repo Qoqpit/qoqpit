@@ -27,6 +27,7 @@ APPROVAL = (
 )
 question_of = load("questions").question_of
 WAITING = "  Update available\r\n\r\n  Press enter to continue\r\n"
+REPLACED = "rm -rf build"
 
 
 def approval(command: str) -> bytes:
@@ -167,3 +168,34 @@ async def test_a_kept_question_that_comes_forward_as_another_is_put_aside_unansw
 def test_a_question_the_session_file_does_not_hold_is_not_read() -> None:
     assert question_of(form("probe.txt"), []) is None
     assert question_of(form("probe.txt", "question-kept.ansi"), []) is None
+
+
+async def answered_while_replaced(kind: str, choice: int | None, text: str | None) -> bytes:
+    """What an answer typed when another question took the shown one's place after the
+    answer's first key; the answer is refused."""
+    place, harness = CodexPlace(), codex()
+    request = LaunchRequest(kind, f"/work/{kind}")
+    launch = await harness.launch(request, place)
+    spec = launch.terminal(request.session)
+    assert isinstance(spec, TerminalSpec)
+    terminal = await place.start(spec)
+    running = Running(request.session, launch, terminal.name)
+    async with harness.open(running, place) as session:
+        assert isinstance(session, AnsweringSession)
+        driver = CodexQuestions(place, running)
+        expected = await driver.ask(kind)
+        shown = (await asked(session, showing(expected))).question
+        assert shown is not None
+        first = driver.screen
+        driver.terminal.capture = lambda _keys: approval(REPLACED) if driver.typed() else first()
+
+        with pytest.raises(QuestionChangedError):
+            await session.answer(shown.id, choice, text)
+        await asked(
+            session, lambda state: state.question is not None and state.question.action == REPLACED
+        )
+        return driver.typed()
+
+
+async def test_no_key_confirms_a_question_that_took_the_shown_ones_place() -> None:
+    assert await answered_while_replaced("permission", 2, None) == moves(0, 2)
