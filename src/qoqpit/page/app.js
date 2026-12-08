@@ -8,6 +8,7 @@ import { CHAT_TOPICS } from './chat-model.js';
 import { ContextRing } from './context-ring.js';
 import { COPY_TOPICS, CopySettings } from './copy-settings.js';
 import { MainArea } from './main-area.js';
+import { MessageHistory } from './message-history.js';
 import { CHANGE_TOPICS, ChangePanel } from './session-changes.js';
 import { NOTE_TOPICS } from './note-model.js';
 import { NotesView } from './notes.js';
@@ -108,6 +109,7 @@ const sidebar = new Sidebar({
   onPick: () => screens.open(null),
 });
 sidebar.resumes.attachChat(chat.status);
+new MessageHistory(chat);
 
 const connection = document.getElementById('connection');
 kernel.onStatus((status) => {

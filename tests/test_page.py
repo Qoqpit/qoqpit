@@ -129,6 +129,7 @@ PAGE_FILES = (
     "chat.js",
     "chat-elements.js",
     "chat-model.js",
+    "message-history.js",
     "markdown.js",
     "vendor/marked.js",
     "appearance.js",
