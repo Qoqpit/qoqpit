@@ -28,7 +28,7 @@
 .msg-from { color: var(--accent); font-size: var(--text-sm); font-weight: 600; }
 .msg.waiting { opacity: .7; }
 .msg.waiting .msg-body { border: 1px dashed var(--line); background: transparent; }
-.msg-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4); color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.msg-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4); min-height: var(--foot-button); color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .msg-mark { color: var(--text-muted); }
 .msg.waiting .msg-mark { color: var(--state-waiting); }
 .msg-remove { min-height: 22px; padding: 0 var(--space-4); font-size: var(--text-xs); }
