@@ -53,7 +53,12 @@ def shown(page: Page) -> Locator:
 
 def typed(kernel: Served, entry: dict[str, Any], text: str) -> None:
     data = base64.b64encode(text.encode()).decode()
-    kernel.call("kernel.terminals.send", {"place": "local", "name": entry["terminal"], "data": data})
+    params = {"place": "local", "name": entry["terminal"], "data": data}
+    kernel.call("kernel.terminals.send", params)
+
+
+def tab(page: Page, name: str) -> Locator:
+    return page.locator(".terminal-tab", has_text=name)
 
 
 def beside(kernel: Served, session: dict[str, Any]) -> list[dict[str, Any]]:
@@ -85,10 +90,9 @@ def test_the_terminals_beside_a_session_are_tabs_that_keep_their_screens_and_mar
     expect(tabs(page).nth(2)).to_have_attribute("aria-selected", "true")
     page.keyboard.press("Alt+Digit1")
     expect(tabs(page).nth(0)).to_have_attribute("aria-selected", "true")
-    expect(page.locator("#terminal .terminal-tab-close")).to_have_count(2)
 
     typed(kernel, first, "echo behind-$((6*7))\r")
-    expect(page.locator(".terminal-tab", has_text="Terminal 1").locator(".terminal-tab-printed")).to_be_visible()
+    expect(tab(page, "Terminal 1").locator(".terminal-tab-printed")).to_be_visible()
     tabs(page).nth(0).press("ArrowRight")
     expect(tabs(page).nth(1)).to_be_focused()
     expect(page.locator(".terminal-tab-printed")).to_have_count(0)
@@ -101,6 +105,22 @@ def test_the_terminals_beside_a_session_are_tabs_that_keep_their_screens_and_mar
     other = opened_on(browser, kernel, scheme)
     expect(tabs(other.page)).to_have_text(["Shell", "Terminal 1", "Terminal 2"])
     expect(tabs(other.page).nth(0)).to_have_attribute("aria-selected", "true")
+    other.close()
+    opened.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_a_tab_is_renamed_in_place_and_closed_asking_only_while_something_runs_in_it(
+    browser: Browser, kernel: Served, tmp_path: Path, scheme: Scheme
+) -> None:
+    session = start(kernel, tmp_path / "work")
+    first = kernel.call("kernel.plainTerminals.start", {"beside": session["id"]})
+    kernel.call("kernel.plainTerminals.start", {"beside": session["id"]})
+    opened = opened_on(browser, kernel, scheme)
+    other = opened_on(browser, kernel, scheme)
+    page = opened.page
+    expect(tabs(page)).to_have_text(["Shell", "Terminal 1", "Terminal 2"])
+    expect(page.locator("#terminal .terminal-tab-close")).to_have_count(2)
 
     tabs(page).nth(2).dblclick()
     field = page.locator(".terminal-tab .rename")
@@ -112,9 +132,10 @@ def test_the_terminals_beside_a_session_are_tabs_that_keep_their_screens_and_mar
     expect(tabs(page)).to_have_text(["Shell", "Terminal 1"])
     expect(page.locator("#end-dialog")).to_be_hidden()
 
+    tabs(page).nth(1).click()
     typed(kernel, first, "sleep 60\r")
     expect(shown(page)).to_contain_text("sleep 60")
-    page.locator(".terminal-tab", has_text="Terminal 1").hover()
+    tab(page, "Terminal 1").hover()
     page.get_by_role("button", name="Close Terminal 1").click()
     dialog = page.locator("#end-dialog")
     expect(dialog).to_be_visible()
@@ -153,7 +174,8 @@ def test_beside_the_chat_the_tabs_work_and_fit_a_narrow_width(
                 inside: box(row).right <= room.right + 0.5 && box(row).left >= room.left - 0.5,
                 oneLine: parts.every((part) => Math.abs(part.top - parts[0].top) < 1),
                 adder: box(row.querySelector('.terminal-tab-new')).right <= room.right + 0.5,
-                chosen: chosen.left >= room.left - 0.5 && chosen.right <= room.right + 0.5,
+                chosen: chosen.left >= room.left - 0.5
+                    && chosen.right <= room.right + 0.5,
             };
         }"""
     )

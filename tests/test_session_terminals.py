@@ -30,9 +30,10 @@ async def busy(kernel: Kernel, entry: dict[str, Any]) -> dict[str, Any]:
 
 async def busy_becomes(kernel: Kernel, entry: dict[str, Any], *, wanted: bool) -> dict[str, Any]:
     with anyio.fail_after(WAIT):
-        while (found := await busy(kernel, entry))["busy"] is not wanted:
+        while True:
+            if (found := await busy(kernel, entry))["busy"] is wanted:
+                return found
             await anyio.sleep(0.1)
-    return found
 
 
 async def test_the_terminals_beside_a_session_keep_their_order_and_names_after_a_restart(
