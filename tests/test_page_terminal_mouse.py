@@ -35,7 +35,7 @@ CELL = """(text) => {
         const nodes = [];
         while (walker.nextNode()) {
             nodes.push([walker.currentNode, seen.length]);
-            seen += walker.currentNode.data;
+            seen += walker.currentNode.data.replaceAll('\u00a0', ' ');
         }
         const at = seen.indexOf(text);
         if (at < 0) continue;
@@ -57,7 +57,7 @@ COUNT_BUBBLES = """() => {
     const bubble = (node) => node.classList?.contains('terminal-copied')
         && window.bubbles.push(node.textContent);
     const added = (changes) => changes.forEach((change) => change.addedNodes.forEach(bubble));
-    new MutationObserver(added).observe(document.documentElement, { childList: true, subtree: true });
+    new MutationObserver(added).observe(document, { childList: true, subtree: true });
 }"""
 
 
@@ -127,7 +127,11 @@ def drag(page: Page, text: str, key: str | None = None) -> None:
 
 def popups(context: BrowserContext) -> list[Page]:
     pages: list[Page] = []
-    context.on("page", lambda page: pages.append(page))
+
+    def keep(page: Page) -> None:
+        pages.append(page)
+
+    context.on("page", keep)
     return pages
 
 
