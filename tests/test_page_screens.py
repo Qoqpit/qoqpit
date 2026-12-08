@@ -240,7 +240,7 @@ def test_disabling_the_plugin_takes_its_tab_view_and_files_at_once(
     switch_plugin(page, "Overview")
     page.locator(".screen-tab", has_text="Overview").click()
     expect(page.frame_locator("#screen iframe:visible").locator("h1")).to_have_text("Every session")
-    page.locator(".row-main").click()
+    page.locator("#sessions .row-main").click()
     view_button(page, "Details").click()
     assert status(kernel, "/plugins/overview/overview.html") == 200
 
@@ -277,7 +277,7 @@ def test_a_screen_cannot_read_the_page_another_plugins_files_or_the_api(
 ) -> None:
     page = opened.page
     create(kernel, "Fix the login flow", "/work/login")
-    page.locator(".row-main").click()
+    page.locator("#sessions .row-main").click()
     view_button(page, "Prying").click()
 
     results = page.frame_locator(".screen-view:visible iframe").locator("#results")
@@ -323,7 +323,7 @@ def test_a_screen_that_throws_and_loops_leaves_the_page_usable(
     expect(faulty).to_have_text("About to break")
     page.wait_for_timeout(500)
 
-    page.locator(".row-main").click()
+    page.locator("#sessions .row-main").click()
     expect(page.locator("#title")).to_have_text("Fix the login flow")
     expect(page.get_by_role("textbox", name="Message")).to_have_attribute(
         "placeholder", "Message Fix the login flow"

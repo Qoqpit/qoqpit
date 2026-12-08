@@ -190,6 +190,7 @@ def test_a_long_list_scrolls_while_a_session_is_dragged_near_its_edge(
         page.mouse.move(x, box["y"] + box["height"] - 8 - step % 2)
     assert rows.evaluate("(rows) => rows.scrollTop") > 0
     middle = box["y"] + box["height"] / 2
+    page.mouse.move(x, middle)
     under = page.evaluate(
         "([x, y]) => document.elementFromPoint(x, y).closest('.row').dataset.id", [x, middle]
     )

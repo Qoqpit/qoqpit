@@ -45,6 +45,7 @@ from .figures import (
     measured,
     memory_indicator,
     place_problems,
+    shown,
 )
 
 log = logging.getLogger(__name__)
@@ -312,5 +313,7 @@ def setup(plugin: Plugin) -> None:
     async def places(_params: NoParams) -> PlaceFiguresList:
         """The figures of every place at the last round: its disk and memory, when they
         were read, when the disk fills as far as that can be told, and why a place was not
-        measured then."""
-        return PlaceFiguresList(places=list(measurer.figures.values()))
+        measured then, with the warnings near the limits of the settings and the details in
+        words."""
+        limits = measurer.limits()
+        return PlaceFiguresList(places=[shown(each, limits) for each in measurer.figures.values()])

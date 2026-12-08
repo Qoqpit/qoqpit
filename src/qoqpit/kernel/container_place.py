@@ -45,7 +45,17 @@ class ContainerPlace(Place):
     name = "Container on this computer"
     credential_scope = "remote"
 
-    def __init__(self, root: Path | None, image: Callable[[], str]) -> None:
+    def __init__(
+        self,
+        root: Path | None,
+        image: Callable[[], str],
+        *,
+        id: str = "container",
+        name: str = "Container on this computer",
+    ) -> None:
+        """`root` holds the place's data; another container place has its own, so that each
+        sweeps only its own sessions' containers."""
+        self.id, self.name = id, name
         self.root = root
         self.image = image
         self.host = LocalWorkerPlace(root, lambda _id, _state: None)

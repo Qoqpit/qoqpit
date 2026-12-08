@@ -45,7 +45,7 @@ from qoqpit.kernel.note_methods import declare as declare_notes
 from qoqpit.kernel.notes import COMMAND as NOTE_COMMAND
 from qoqpit.kernel.notes import Notes
 from qoqpit.kernel.place_lifecycle import ManagedPlace
-from qoqpit.kernel.place_methods import PHASE_CHANGED, phase_changed, phase_of
+from qoqpit.kernel.place_methods import PHASE_CHANGED, phase_changed, phase_of, state_changed
 from qoqpit.kernel.place_methods import declare as declare_places
 from qoqpit.kernel.places import PlaceState
 from qoqpit.kernel.plain_terminal_methods import declare as declare_plain_terminals
@@ -241,6 +241,8 @@ class Kernel:
         folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])
         self.plugins = Plugins(self, folders)
         self._started = False
+        self.places_live = False
+        """Whether the plugins have started, after which a place added or withdrawn is news."""
         self._declare()
 
     def _waiting_before(self, id: str, at: datetime, kept: Kept) -> bool:
@@ -275,6 +277,7 @@ class Kernel:
         if not self._started:
             self._started = True
             await self.plugins.start()
+            self.places_live = True
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
@@ -314,11 +317,7 @@ class Kernel:
                     await close_callbacks(record.id, [record.plugin.close])
 
     def place_changed(self, id: str, state: PlaceState) -> None:
-        self.sessions.sources.place_states[id] = state, now()
-        self.sessions.resumes.forget(id)
-        for record in self.sessions.records.values():
-            if record.place == id and record.ended is None:
-                self.events.publish(SESSIONS_CHANGED, self.sessions.info(record.id))
+        state_changed(self.sessions, id, state, live=self.places_live)
 
     def phase_changed(self, place: ManagedPlace) -> None:
         self.events.publish(PHASE_CHANGED, phase_of(place))
@@ -340,8 +339,8 @@ class Kernel:
         declare_copies(self.table.namespace("kernel"), self.copies)
         declare_agent_kinds(self.table.namespace("kernel"), self.agent_kinds)
         self._declare_harnesses()
-        declare_places(self.table.namespace("kernel"), self.contributions, self.sessions)
         kernel = self.table.namespace("kernel")
+        declare_places(kernel, self.contributions, self.sessions, lambda: self.places_live)
         self.terminals.declare(self.table.namespace("kernel"))
         groups = declare_sessions(kernel, self.sessions, self.usage, self.plain_terminals)
         declare_changes(self.table.namespace("kernel"), self.changes)

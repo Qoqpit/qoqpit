@@ -411,7 +411,8 @@ async def run_smoke(
     failure = None
     async with kernel.running():
         providers = (await kernel.call("kernel.places.providers"))["providers"]
-        if len(providers) != 1 or providers[0]["reason"]:
+        ona = [each for each in providers if each["id"] == "ona-place"]
+        if len(ona) != 1 or ona[0]["reason"]:
             raise RuntimeError("The isolated kernel could not configure the Ona provider.")
         loop = asyncio.get_running_loop()
         with anyio.CancelScope() as stop:

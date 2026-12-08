@@ -35,6 +35,15 @@ class Contributions:
     """Every contribution of the enabled plugins, by kind and id."""
 
     _kinds: dict[str, dict[str, Contribution[Any]]] = field(default_factory=dict)
+    _listeners: dict[str, list[Callable[[str], object]]] = field(default_factory=dict)
+
+    def listen(self, kind: Kind[Any], changed: Callable[[str], object]) -> None:
+        """Call `changed` with the id of each contribution of `kind` added or withdrawn."""
+        self._listeners.setdefault(kind.name, []).append(changed)
+
+    def _changed(self, kind: Kind[Any], id: str) -> None:
+        for changed in self._listeners.get(kind.name, ()):
+            changed(id)
 
     def add[T](self, kind: Kind[T], plugin: str, implementation: T) -> str:
         if not isinstance(implementation, kind.interface):
@@ -44,10 +53,12 @@ class Contributions:
         if id in taken:
             raise ValueError(f"{kind.name} {id!r} is already given by {taken[id].plugin}")
         taken[id] = Contribution(plugin, implementation)
+        self._changed(kind, id)
         return id
 
     def remove(self, kind: Kind[Any], id: str) -> None:
-        self._kinds.get(kind.name, {}).pop(id, None)
+        if self._kinds.get(kind.name, {}).pop(id, None) is not None:
+            self._changed(kind, id)
 
     def of[T](self, kind: Kind[T]) -> dict[str, Contribution[T]]:
         return dict(self._kinds.get(kind.name, {}))

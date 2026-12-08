@@ -1,6 +1,14 @@
 # SSH places
 
-Set **SSH places** in Settings (`ssh-place.hosts` in the API) to a JSON list:
+Add a computer with **New place** in the sidebar's Places section and choose **SSH**.
+Enter a name and an address: an alias from your OpenSSH configuration, or `user@host`
+with `:port` when the port is not 22. **Key file** names a private key on the kernel's
+computer; leave it empty to sign in with your OpenSSH configuration and agent. The place
+is available at once. **Remove place** on its page makes Qoqpit forget the computer and
+leaves everything on it as it was; Qoqpit first names the sessions that would end.
+
+The places are kept in **SSH places** in Settings (`ssh-place.hosts` in the API), a JSON
+list:
 
 ```json
 [{"id": "work", "name": "Work computer", "host": "work-linux", "folder": "~/projects"}]
@@ -12,10 +20,13 @@ hyphens. The example is available as `ssh-work` in the API. Use a new ID when
 replacing a computer, so existing sessions still identify the old place. If
 `folder` is omitted, the starting folder is your home directory on that
 computer. For a new session, enter `.` for that folder or enter another path
-on the SSH computer. Relative paths start at the configured folder.
+on the SSH computer. Relative paths start at the configured folder. The optional
+`user`, `port` and `key` are passed to OpenSSH as `-l`, `-p` and `-i` with
+`IdentitiesOnly`.
 
-Restart Qoqpit after changing the list. The plugin reads the list when it
-is enabled, and a running session keeps its place until the kernel restarts.
+After editing the list by hand, restart Qoqpit or disable and enable SSH places. The
+plugin reads the list when it is enabled, and a running session keeps its place until
+the kernel restarts.
 Qoqpit uses your OpenSSH configuration, keys and agent to authenticate locally.
 Verify and enroll the SSH server's host key with OpenSSH first. Qoqpit uses
 strict host key checking and noninteractive authentication. It keeps no SSH

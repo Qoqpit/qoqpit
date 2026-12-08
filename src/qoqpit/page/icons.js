@@ -58,6 +58,8 @@ const PATHS = {
   split: ['M4 5h16v14H4z', 'M12 5v14'],
   chat: ['M4 5h16v11H10l-6 4z'],
   external: ['M14 4h6v6', 'M20 4l-9 9', 'M18 14v6H4V6h6'],
+  computer: ['M3 5h18v11H3z', 'M8 20h8', 'M12 16v4'],
+  boxes: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
   checklist: ['M10 6h10', 'M10 12h10', 'M10 18h10', 'M3.5 6l1.5 1.5L7.5 5', 'M3.5 12l1.5 1.5L7.5 11', 'M3.5 18l1.5 1.5L7.5 17'],
   length: ['M4 6h16', 'M4 12h10', 'M4 18h6'],
   place: ['M4 5h16v10H4z', 'M8 19h8', 'M12 15v4'],

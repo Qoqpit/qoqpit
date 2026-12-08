@@ -590,3 +590,19 @@ as `LIFECYCLE_PROVIDERS`. The provider's `create` names a new place and register
 it under `PLACES` as soon as the provider gives it an ID. Call
 `plugin.phase_changed(place)` when the place appears or changes phase. Use
 `LifecycleContract` from `qoqpit.testing.place_lifecycle` alongside `PlaceContract`.
+
+The page's **New place** offers every provider whose `info()` carries a `PlaceForm`: its
+kind, a short summary, one of the drawings `computer`, `cloud`, `remote` or `container`,
+and its fields. The field `name` is the place's name; every other field arrives in
+`MachineDescription.options` under its key, and an empty one is left out. Refuse what the
+provider cannot use with `LifecycleError`, whose reason the page shows with the `kind`,
+`count` and `limit` given. A provider that only adds a place it reaches, such as a
+computer over SSH, returns a place that is not a `ManagedPlace`.
+
+A place says what it is with the `DescribedPlace` protocol: its `about` is a `PlaceAbout`
+with its kind, drawing and a line of detail. `own=True` marks the kernel's own computer,
+which is never stopped or deleted. `delete` names the delete action and its effect, and is
+set only for a place Qoqpit made; without it the kernel refuses to delete the place. A place
+that is not a machine is deleted through `RemovablePlace.remove`, which forgets it. The
+page names no kind of place: everything it shows of one comes from `about` and the form.
+Add `FormContract` to the provider's tests with a `description` fixture that it accepts.

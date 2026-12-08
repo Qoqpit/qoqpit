@@ -1249,6 +1249,25 @@
         "title": "DeletePlace",
         "type": "object"
       },
+      "Deletion": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "effect": {
+            "title": "Effect",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "effect"
+        ],
+        "title": "Deletion",
+        "type": "object"
+      },
       "Disk": {
         "additionalProperties": false,
         "properties": {
@@ -1465,6 +1484,86 @@
           "path"
         ],
         "title": "FolderLocation",
+        "type": "object"
+      },
+      "FormChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "FormChoice",
+        "type": "object"
+      },
+      "FormField": {
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/FormChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "help": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Help"
+          },
+          "key": {
+            "pattern": "^[a-z][A-Za-z0-9]{0,39}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "placeholder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Placeholder"
+          },
+          "required": {
+            "default": false,
+            "title": "Required",
+            "type": "boolean"
+          },
+          "value": {
+            "default": "",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "FormField",
         "type": "object"
       },
       "GroupChange": {
@@ -3409,9 +3508,74 @@
         "title": "Pinged",
         "type": "object"
       },
+      "PlaceAbout": {
+        "additionalProperties": false,
+        "description": "What a place says of itself for people.",
+        "properties": {
+          "delete": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Deletion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Detail"
+          },
+          "icon": {
+            "enum": [
+              "computer",
+              "cloud",
+              "remote",
+              "container"
+            ],
+            "title": "Icon",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "own": {
+            "default": false,
+            "title": "Own",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "icon"
+        ],
+        "title": "PlaceAbout",
+        "type": "object"
+      },
       "PlaceEntry": {
         "additionalProperties": false,
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceAbout"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -3430,6 +3594,18 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "plugin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Plugin"
           },
           "reachable": {
             "title": "Reachable",
@@ -3461,114 +3637,12 @@
         "title": "PlaceEntry",
         "type": "object"
       },
-      "PlaceFigures": {
-        "additionalProperties": false,
-        "properties": {
-          "at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "At"
-          },
-          "disk": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Disk"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "folder": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Folder"
-          },
-          "fullIn": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Fullin"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "memory": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Memory"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Reason"
-          },
-          "state": {
-            "enum": [
-              "measured",
-              "asleep",
-              "unreachable",
-              "unused",
-              "failed"
-            ],
-            "title": "State",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "state"
-        ],
-        "title": "PlaceFigures",
-        "type": "object"
-      },
       "PlaceFiguresList": {
         "additionalProperties": false,
         "properties": {
           "places": {
             "items": {
-              "$ref": "#/components/schemas/PlaceFigures"
+              "$ref": "#/components/schemas/ShownFigures"
             },
             "title": "Places",
             "type": "array"
@@ -3627,6 +3701,45 @@
         "title": "PlaceFolders",
         "type": "object"
       },
+      "PlaceForm": {
+        "additionalProperties": false,
+        "description": "The short form a provider makes a new place from.",
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FormField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "icon": {
+            "enum": [
+              "computer",
+              "cloud",
+              "remote",
+              "container"
+            ],
+            "title": "Icon",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "summary",
+          "icon",
+          "fields"
+        ],
+        "title": "PlaceForm",
+        "type": "object"
+      },
       "PlaceID": {
         "additionalProperties": false,
         "properties": {
@@ -3639,6 +3752,53 @@
           "id"
         ],
         "title": "PlaceID",
+        "type": "object"
+      },
+      "PlaceList": {
+        "additionalProperties": false,
+        "properties": {
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceEntry"
+            },
+            "title": "Places",
+            "type": "array"
+          }
+        },
+        "required": [
+          "places"
+        ],
+        "title": "PlaceList",
+        "type": "object"
+      },
+      "PlaceOutcome": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "machine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MachineState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "PlaceOutcome",
         "type": "object"
       },
       "PlacePhase": {
@@ -4030,6 +4190,17 @@
               }
             ],
             "title": "Account"
+          },
+          "form": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceForm"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "id": {
             "title": "Id",
@@ -5409,6 +5580,157 @@
           "lines"
         ],
         "title": "SetupList",
+        "type": "object"
+      },
+      "ShownFigures": {
+        "additionalProperties": false,
+        "description": "A place's figures with what the page says of them.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "At"
+          },
+          "disk": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Disk"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "diskDetail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Diskdetail"
+          },
+          "diskWarning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Diskwarning"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folder"
+          },
+          "fullIn": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Fullin"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Memory"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "memoryDetail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Memorydetail"
+          },
+          "memoryWarning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Memorywarning"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "measured",
+              "asleep",
+              "unreachable",
+              "unused",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "state"
+        ],
+        "title": "ShownFigures",
         "type": "object"
       },
       "Sleep": {
@@ -7738,10 +8060,10 @@
       "result": {
         "name": "result",
         "schema": {
-          "$ref": "#/components/schemas/PlacePhase"
+          "$ref": "#/components/schemas/PlaceOutcome"
         }
       },
-      "summary": "Create a machine using a lifecycle provider."
+      "summary": "Create a place using a lifecycle provider, from the fields of its form: `name`, and the others as `options`. A refusal of the service behind it, such as a limit of machines, has its reason and the provider's figures in the error's data."
     },
     {
       "name": "kernel.places.delete",
@@ -7768,10 +8090,10 @@
       "result": {
         "name": "result",
         "schema": {
-          "$ref": "#/components/schemas/PlacePhase"
+          "$ref": "#/components/schemas/PlaceOutcome"
         }
       },
-      "summary": "Request deletion of a machine, ending active sessions only if requested."
+      "summary": "Request deletion of a machine, or forget a place without one that Qoqpit added, ending active sessions only if requested. The kernel's own computer and a place Qoqpit did not make are refused."
     },
     {
       "name": "kernel.places.folders",
@@ -7811,6 +8133,18 @@
       "summary": "List child directories and starting locations on the place's repository host."
     },
     {
+      "name": "kernel.places.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PlaceList"
+        }
+      },
+      "summary": "Every place, reachable or not and why, with the plugin that gives it and what it says of itself: its kind, a line about it, and whether Qoqpit may delete it. A disconnected remote place is listed from what is known without connecting, and one that does not answer within five seconds as unreachable."
+    },
+    {
       "name": "kernel.places.phase",
       "paramStructure": "by-name",
       "params": [
@@ -7841,7 +8175,7 @@
           "$ref": "#/components/schemas/Providers"
         }
       },
-      "summary": "The configured lifecycle providers and the accounts they act as."
+      "summary": "The configured lifecycle providers, the accounts they act as, and the form each makes a new place from."
     },
     {
       "name": "kernel.places.run",
@@ -10206,7 +10540,7 @@
           "$ref": "#/components/schemas/PlaceFiguresList"
         }
       },
-      "summary": "The figures of every place at the last round: its disk and memory, when they were read, when the disk fills as far as that can be told, and why a place was not measured then."
+      "summary": "The figures of every place at the last round: its disk and memory, when they were read, when the disk fills as far as that can be told, and why a place was not measured then, with the warnings near the limits of the settings and the details in words."
     },
     {
       "name": "rpc.discover",
@@ -10404,6 +10738,13 @@
           "$ref": "#/components/schemas/Ping"
         },
         "summary": "Published by kernel.ping; for testing clients."
+      },
+      {
+        "name": "kernel.places.changed",
+        "payload": {
+          "$ref": "#/components/schemas/PlaceID"
+        },
+        "summary": "A place was added or withdrawn, or found reachable or unreachable; kernel.places.list reads it again."
       },
       {
         "name": "kernel.places.phase.changed",

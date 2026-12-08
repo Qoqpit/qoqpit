@@ -19,6 +19,7 @@ from tests.ona_place import (
     OnaStandIn,
     admit_manually,
     configured,
+    ona_provider,
     remote_computer,
     run_manual_check,
 )
@@ -183,7 +184,7 @@ async def test_account_capacity_kernel_protection_and_invalid_lifecycle_requests
 ) -> None:
     async with configured(tmp_path / "ona", remote, monkeypatch, total=1) as ona:
         kernel = ona.kernel
-        (provider,) = (await kernel.call("kernel.places.providers"))["providers"]
+        provider = await ona_provider(kernel)
         assert provider["account"] == "Qoqpit test (Test, test-user)"
         assert provider["reason"] is None
         assert f"ona-{OWN}" not in {

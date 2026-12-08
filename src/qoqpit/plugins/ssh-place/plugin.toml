@@ -2,7 +2,8 @@ id = "ssh-place"
 name = "SSH places"
 version = "0.1.0"
 api = "v1"
-description = "Computers reached through aliases in the person's SSH configuration."
+description = "Computers reached over SSH: aliases in the person's SSH configuration, or addresses added from the page."
 module = "plugin.py"
 
 [contributes.places]
+[contributes.lifecycle-providers]

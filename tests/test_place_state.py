@@ -220,6 +220,9 @@ async def test_the_plugin_measures_the_places_it_can_reach_and_warns_by_settings
     assert (local.measured, lab.measured, quiet.measured) == (1, 1, 0)
     assert (found["lab"]["state"], found["lab"]["folder"]) == ("measured", "/workspaces")
     assert found["lab"]["disk"] == {"total": 100 * GB, "used": 95 * GB, "free": 5 * GB}
+    assert found["lab"]["diskWarning"] == "Nearly full, 5.0 GB free"
+    assert found["lab"]["diskDetail"].startswith("The disk of Lab where sessions start")
+    assert found["lab"]["memoryWarning"] is None
     assert (found["quiet"]["state"], found["quiet"]["disk"]) == ("unused", None)
     assert found["quiet"]["reason"] == (
         "nothing runs there; it is measured while a session or terminal does"

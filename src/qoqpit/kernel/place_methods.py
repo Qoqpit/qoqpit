@@ -1,7 +1,7 @@
-"""The public place lifecycle, a short command run in a place, and the coordination with
-sessions."""
+"""The public place lifecycle, the list of places, a short command run in a place, and the
+coordination with sessions."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Annotated
 
@@ -15,19 +15,23 @@ from qoqpit.kernel.place_lifecycle import (
     LIFECYCLE_PROVIDERS,
     OFFLINE,
     Action,
+    DescribedPlace,
     LifecycleError,
     MachineDescription,
     MachineState,
     ManagedPlace,
     ProviderInfo,
+    RemovablePlace,
 )
-from qoqpit.kernel.places import PlaceError
-from qoqpit.kernel.session_records import refused
+from qoqpit.kernel.places import PLACES, Place, PlaceError, PlaceState
+from qoqpit.kernel.session_records import now, refused
+from qoqpit.kernel.terminal_wire import PlaceEntry
 
 if TYPE_CHECKING:
     from qoqpit.kernel.sessions import Sessions
 
 PHASE_CHANGED = "kernel.places.phase.changed"
+PLACES_CHANGED = "kernel.places.changed"
 LONGEST_RUN = 30.0
 """The most seconds `kernel.places.run` lets a command run."""
 OUTPUT_LIMIT = 65536
@@ -41,6 +45,16 @@ class PlaceID(ApiModel):
 class PlacePhase(PlaceID):
     name: str
     machine: MachineState
+
+
+class PlaceOutcome(PlaceID):
+    name: str
+    machine: MachineState | None = None
+    """Its machine's phase; None for a place without a machine."""
+
+
+class PlaceList(ApiModel):
+    places: list[PlaceEntry]
 
 
 class CreatePlace(MachineDescription):
@@ -79,6 +93,25 @@ def phase_of(place: ManagedPlace) -> PlacePhase:
     return PlacePhase(id=place.id, name=place.name, machine=place.machine)
 
 
+def outcome_of(place: Place) -> PlaceOutcome:
+    machine = place.machine if isinstance(place, ManagedPlace) else None
+    return PlaceOutcome(id=place.id, name=place.name, machine=machine)
+
+
+def kept_from_change(place: Place, action: Action) -> str | None:
+    """Why the place may not take `action`, or None."""
+    about = place.about if isinstance(place, DescribedPlace) else None
+    if action != "start" and (
+        (isinstance(place, ManagedPlace) and place.machine.protected) or (about and about.own)
+    ):
+        return "this machine may be running the kernel"
+    if action == "delete" and about is not None and about.delete is None:
+        return "Qoqpit did not make this place, so it does not delete it"
+    if action == "delete" and not isinstance(place, (ManagedPlace, RemovablePlace)):
+        return "this place cannot be deleted"
+    return None
+
+
 @contextmanager
 def lifecycle_errors() -> Iterator[None]:
     try:
@@ -89,11 +122,9 @@ def lifecycle_errors() -> Iterator[None]:
         ) from None
 
 
-async def change(
-    sessions: "Sessions", place: ManagedPlace, action: Action, *, end: bool
-) -> PlacePhase:
-    if action != "start" and place.machine.protected:
-        raise refused("this machine may be running the kernel", place=place.id)
+async def change(sessions: "Sessions", place: Place, action: Action, *, end: bool) -> None:
+    if (reason := kept_from_change(place, action)) is not None:
+        raise refused(reason, place=place.id)
     if place.id in sessions.sources.changing:
         raise refused("a lifecycle operation is already in progress", place=place.id)
     records = [
@@ -103,17 +134,21 @@ async def change(
     ]
     if any(record.id in sessions.starting or record.id in sessions.ending for record in records):
         raise refused("a session is starting or ending on this place", place=place.id)
+    managed = place if isinstance(place, ManagedPlace) else None
     sessions.sources.changing.add(place.id)
     try:
-        if action == "delete" and place.machine.phase not in (*OFFLINE, "deleting"):
+        settled = managed is not None and managed.machine.phase in (*OFFLINE, "deleting")
+        if action == "delete" and not settled:
             pending = [record for record in records if record.id not in sessions.stopped]
             if pending and not end:
                 raise refused("sessions may still be running on this place", place=place.id)
             for record in pending:
                 await sessions.end(record.id)
         with lifecycle_errors():
-            await place.change(action)
-        return phase_of(place)
+            if managed is not None:
+                await managed.change(action)
+            elif isinstance(place, RemovablePlace):
+                await place.remove()
     finally:
         sessions.sources.changing.remove(place.id)
 
@@ -142,21 +177,19 @@ def declare_run(kernel: Namespace, sessions: "Sessions") -> None:
         return await run(sessions, params)
 
 
-def declare(kernel: Namespace, contributions: Contributions, sessions: "Sessions") -> None:
-    declare_folders(kernel, sessions.sources)
-    declare_run(kernel, sessions)
-    session_files.declare(kernel, sessions)
-    kernel.topic("places.phase.changed", PlacePhase, "A machine appeared or changed phase.")
-
-    def managed(params: PlaceID) -> ManagedPlace:
-        place = sessions.sources.place(params.id)
-        if not isinstance(place, ManagedPlace):
-            raise refused("this place has no machine lifecycle", place=params.id)
-        return place
+def declare_making(kernel: Namespace, contributions: Contributions, sessions: "Sessions") -> None:
+    @kernel.method("places.list")
+    async def list_places(_params: NoParams) -> PlaceList:
+        """Every place, reachable or not and why, with the plugin that gives it and what it
+        says of itself: its kind, a line about it, and whether Qoqpit may delete it. A
+        disconnected remote place is listed from what is known without connecting, and one
+        that does not answer within five seconds as unreachable."""
+        return PlaceList(places=(await sessions.terminals.listing()).places)
 
     @kernel.method("places.providers")
     async def providers(_params: NoParams) -> Providers:
-        """The configured lifecycle providers and the accounts they act as."""
+        """The configured lifecycle providers, the accounts they act as, and the form each
+        makes a new place from."""
         return Providers(
             providers=[
                 item.implementation.info
@@ -165,8 +198,10 @@ def declare(kernel: Namespace, contributions: Contributions, sessions: "Sessions
         )
 
     @kernel.method("places.create", finish_on_disconnect=True)
-    async def create(params: CreatePlace) -> PlacePhase:
-        """Create a machine using a lifecycle provider."""
+    async def create(params: CreatePlace) -> PlaceOutcome:
+        """Create a place using a lifecycle provider, from the fields of its form: `name`,
+        and the others as `options`. A refusal of the service behind it, such as a limit of
+        machines, has its reason and the provider's figures in the error's data."""
         item = contributions.of(LIFECYCLE_PROVIDERS).get(params.provider)
         if item is None:
             raise RpcError(
@@ -174,7 +209,37 @@ def declare(kernel: Namespace, contributions: Contributions, sessions: "Sessions
             )
         with lifecycle_errors():
             description = MachineDescription(name=params.name, options=params.options)
-            return phase_of(await item.implementation.create(description))
+            return outcome_of(await item.implementation.create(description))
+
+
+def declare(
+    kernel: Namespace, contributions: Contributions, sessions: "Sessions", live: Callable[[], bool]
+) -> None:
+    """Declare the places' methods and events; `live()` tells whether the plugins have
+    started, before which the places they give are not news: the first listing has them."""
+    declare_folders(kernel, sessions.sources)
+    declare_run(kernel, sessions)
+    session_files.declare(kernel, sessions)
+    kernel.topic("places.phase.changed", PlacePhase, "A machine appeared or changed phase.")
+    kernel.topic(
+        "places.changed",
+        PlaceID,
+        "A place was added or withdrawn, or found reachable or unreachable; "
+        "kernel.places.list reads it again.",
+    )
+
+    def added_or_withdrawn(id: str) -> None:
+        if live():
+            sessions.publish(PLACES_CHANGED, PlaceID(id=id))
+
+    contributions.listen(PLACES, added_or_withdrawn)
+    declare_making(kernel, contributions, sessions)
+
+    def managed(params: PlaceID) -> ManagedPlace:
+        place = sessions.sources.place(params.id)
+        if not isinstance(place, ManagedPlace):
+            raise refused("this place has no machine lifecycle", place=params.id)
+        return place
 
     @kernel.method("places.phase")
     async def phase(params: PlaceID) -> PlacePhase:
@@ -184,17 +249,35 @@ def declare(kernel: Namespace, contributions: Contributions, sessions: "Sessions
     @kernel.method("places.start", finish_on_disconnect=True)
     async def start(params: PlaceID) -> PlacePhase:
         """Request that a machine start. The SSH connection may take longer."""
-        return await change(sessions, managed(params), "start", end=False)
+        await change(sessions, place := managed(params), "start", end=False)
+        return phase_of(place)
 
     @kernel.method("places.stop", finish_on_disconnect=True)
     async def stop(params: PlaceID) -> PlacePhase:
         """Request that a machine stop, keeping its sessions for explicit resumption."""
-        return await change(sessions, managed(params), "stop", end=False)
+        await change(sessions, place := managed(params), "stop", end=False)
+        return phase_of(place)
 
     @kernel.method("places.delete", finish_on_disconnect=True)
-    async def delete(params: DeletePlace) -> PlacePhase:
-        """Request deletion of a machine, ending active sessions only if requested."""
-        return await change(sessions, managed(params), "delete", end=params.end_sessions)
+    async def delete(params: DeletePlace) -> PlaceOutcome:
+        """Request deletion of a machine, or forget a place without one that Qoqpit added,
+        ending active sessions only if requested. The kernel's own computer and a place
+        Qoqpit did not make are refused."""
+        place = sessions.sources.place(params.id)
+        await change(sessions, place, "delete", end=params.end_sessions)
+        return outcome_of(place)
+
+
+def state_changed(sessions: "Sessions", id: str, state: PlaceState, *, live: bool) -> None:
+    """A place reported whether it can be reached; told as a change of the places only once
+    the plugins have started."""
+    sessions.sources.place_states[id] = state, now()
+    sessions.resumes.forget(id)
+    for record in sessions.records.values():
+        if record.place == id and record.ended is None:
+            sessions.publish("kernel.sessions.changed", sessions.info(record.id))
+    if live:
+        sessions.publish(PLACES_CHANGED, PlaceID(id=id))
 
 
 def phase_changed(sessions: "Sessions", place: ManagedPlace) -> None:

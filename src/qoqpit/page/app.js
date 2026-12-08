@@ -1,6 +1,6 @@
-// The page: the API client, the sidebar, the main area with its chat, terminal and note
-// views and the Files panel, the voice, the plugins' screens and the settings with their
-// Set-up checklist, put together.
+// The page: the API client, the sidebar with its places, the main area with its chat,
+// terminal and note views and the Files panel, the voice, the plugins' screens and the
+// settings with their Set-up checklist, put together.
 
 import { KernelClient, Submissions, apiAddress, deviceId, pageStorage } from './api.js';
 import { followAppearance } from './appearance.js';
@@ -28,6 +28,8 @@ import { SessionGroups } from './session-groups.js';
 import { SESSION_GROUP_TOPICS } from './session-groups-model.js';
 import { NotesView } from './notes.js';
 import { PluginList } from './plugin-list.js';
+import { PlaceSettings } from './place-settings.js';
+import { PLACE_TOPICS, Places } from './places.js';
 import { DefaultSessions } from './session-defaults.js';
 import { LIMITS, ScreenHost, refusalError } from './screen-host.js';
 import { SCREEN_TOPICS, Screens } from './screens.js';
@@ -50,7 +52,7 @@ const storage = pageStorage();
 const device = deviceId(storage);
 const kernel = new KernelClient({
   url: apiAddress(location),
-  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS, ...GROUP_TOPICS, ...SESSION_GROUP_TOPICS, ...COPY_TOPICS, ...CHANGE_TOPICS, ...STATUS_TOPICS],
+  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS, ...GROUP_TOPICS, ...SESSION_GROUP_TOPICS, ...COPY_TOPICS, ...CHANGE_TOPICS, ...STATUS_TOPICS, ...PLACE_TOPICS],
   device,
 });
 const submissions = new Submissions(kernel, pageStorage(() => window.sessionStorage));
@@ -131,6 +133,7 @@ const screens = new Screens({ kernel, host, main, root: document.body, storage }
 const openBeside = (holder, id) => { sidebar.choose(holder); notes.open(id); };
 const alone = () => newNote.show({ alone: true, opened: (note) => list.open(note.id) });
 const list = new NoteList({ kernel, root: document.body, storage, notes, sessions, main, openBeside, closeScreens: () => screens.open(null), newNote: alone });
+let places = null; // The places, made once the sidebar is.
 const sidebar = new Sidebar({
   kernel,
   submissions,
@@ -150,9 +153,20 @@ const sidebar = new Sidebar({
     files.show(session);
     host.setSession(session);
     list.draw();
+    places?.draw();
   },
-  onPick: () => { screens.open(null); list.leave(); },
+  onPick: () => { screens.open(null); list.leave(); places?.page.close(); },
 });
+const creating = sidebar.createDialog;
+places = new Places({
+  kernel,
+  root: document.body,
+  sidebar,
+  main,
+  closeScreens: () => { screens.open(null); list.page.close(); },
+  newSession: (place) => sidebar.openCreating(creating, creating.querySelector('form'), place),
+});
+settings.addPage(new PlaceSettings({ places, settings }).page());
 sidebar.plain.besideOpened = (info) => {
   terminal.select(info.beside, info.id);
   main.showTerminal(info.beside);
