@@ -230,9 +230,10 @@ async def load_harness() -> Harness:
     await kernel.start()
     harness: Any = kernel.contributions.of(HARNESSES)["copilot"].implementation
     harness.poll, harness.confirm = 0.02, 0.25
-    with anyio.fail_after(5):
-        while not harness.capabilities.models:  # noqa: ASYNC110 - the plugin reads its native model list in a thread
-            await anyio.sleep(0.02)
+    async with kernel.running():
+        with anyio.fail_after(5):
+            while not harness.capabilities.models:  # noqa: ASYNC110 - the plugin's job reads its native model list
+                await anyio.sleep(0.02)
     assert harness.capabilities.models == (
         Model("fixture-native", "Fixture native", efforts=("low", "medium", "high")),
         Model("fixture-other", "Fixture other", efforts=STAND_IN_MODELS["fixture-other"][1]),

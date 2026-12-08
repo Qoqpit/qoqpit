@@ -56,10 +56,12 @@ async def test_the_kernel_loads_it_and_reads_its_models_from_codex() -> None:
     kernel = Kernel()
     await kernel.start()
     harness = kernel.contributions.of(HARNESSES)["codex"].implementation
+    assert harness.capabilities.models == ()
 
-    with anyio.fail_after(10):
-        while not harness.capabilities.models:  # noqa: ASYNC110 - a thread of the plugin reads them
-            await anyio.sleep(0.05)
+    async with kernel.running():
+        with anyio.fail_after(10):
+            while not harness.capabilities.models:  # noqa: ASYNC110 - the plugin's job reads them
+                await anyio.sleep(0.05)
 
     assert harness.capabilities.models == (
         Model("model-sol", "Model Sol", efforts=("low", "medium", "high", "xhigh", "max", "ultra")),

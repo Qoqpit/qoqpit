@@ -3,7 +3,6 @@
 import json
 import math
 import runpy
-import threading
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field, replace
@@ -493,8 +492,8 @@ class CodexSession:
 def setup(plugin: api.Plugin) -> None:
     codex = Codex()
 
-    def read_catalog() -> None:
-        codex.catalog = read_models()
+    async def read_catalog() -> None:
+        codex.catalog = await anyio.to_thread.run_sync(read_models, abandon_on_cancel=True)
 
-    threading.Thread(target=read_catalog, name="codex-models", daemon=True).start()
+    plugin.run(read_catalog)
     plugin.contribute(api.HARNESSES, codex)

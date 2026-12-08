@@ -1,10 +1,8 @@
 """Copilot's terminal, session events and model catalog. See docs/harnesses.md."""
 
-import asyncio
 import os
 import re
 import runpy
-import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, replace
@@ -476,8 +474,8 @@ def setup(plugin: api.Plugin) -> None:
     harness = Copilot()
     environment = {name: value for name, value in os.environ.items() if name != "GH_TOKEN"}
 
-    def read_catalog() -> None:
-        harness.models = asyncio.run(NATIVE["read_models"](environment))
+    async def read_catalog() -> None:
+        harness.models = await NATIVE["read_models"](environment)
 
-    threading.Thread(target=read_catalog, name="copilot-models", daemon=True).start()
+    plugin.run(read_catalog)
     plugin.contribute(api.HARNESSES, harness)

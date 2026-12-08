@@ -1,5 +1,7 @@
 import hashlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +44,34 @@ async def test_the_committed_snapshot_equals_the_schema() -> None:
     assert json.loads(SNAPSHOT.read_text()) == published, (
         "regenerate it with: uv run qoqpit schema > schema/openrpc-v1.json"
     )
+
+
+def test_the_schema_command_prints_the_snapshot_and_runs_no_agent(tmp_path: Path) -> None:
+    """`qoqpit schema` starts no harness's program: neither to read its models nor anything
+    else, however often it runs."""
+    programs, calls = tmp_path / "programs", tmp_path / "calls"
+    programs.mkdir()
+    for name in ("claude", "codex", "copilot"):
+        program = programs / name
+        program.write_text(f'#!/bin/sh\necho "{name} $*" >> {calls}\nexit 1\n')
+        program.chmod(0o700)
+    environment = {
+        "PATH": f"{programs}:/usr/bin:/bin",
+        "HOME": str(tmp_path / "home"),
+        "QOQPIT_HOME": str(tmp_path / "qoqpit"),
+        "LANG": "C.UTF-8",
+    }
+
+    for _ in range(3):
+        printed = subprocess.run(
+            [sys.executable, "-m", "qoqpit", "schema"],
+            env=environment,
+            capture_output=True,
+            check=True,
+            timeout=60,
+        ).stdout
+        assert printed == SNAPSHOT.read_bytes()
+    assert not calls.exists()
 
 
 def test_released_schemas_are_never_changed() -> None:
