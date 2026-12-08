@@ -9,6 +9,7 @@
 import { noteDocument } from './note-document.js';
 import { nameField } from './menu.js';
 import { NoteEditor } from './note-editor.js';
+import { NoteHistory } from './note-history.js';
 import { keepSeen, markBase, readSeen, unseen } from './note-model.js';
 import { themeOf, tokenNames } from './screen-host.js';
 import { markOf, markWords, sessionMark } from './session-mark.js';
@@ -95,6 +96,9 @@ export class NotePage {
     this.failure.setAttribute('role', 'alert');
     this.failure.hidden = true;
     this.node.append(head, this.frame, this.failure);
+    const nameOf = (id) => this.sessions.get(id)?.name ?? null;
+    this.history = new NoteHistory({ kernel: this.kernel, container: this.node, frame: this.frame, nameOf, current: () => this.shown, back: () => this.shown && this.render() });
+    this.about.after(this.history.node);
   }
 
   // Show the note `id` by itself in the main area.
@@ -129,6 +133,7 @@ export class NotePage {
   }
 
   clear() {
+    this.history.leave(false);
     this.ticket += 1;
     this.shown = null;
     this.frame.srcdoc = '';
@@ -175,6 +180,7 @@ export class NotePage {
       live.length > 1 ? this.besideButton(note, live) : null,
       button('Attach to a session', (control) => this.attachMenu(control, note)),
       button('Edit', () => this.shown?.id === note.id && this.editor.start(this.shown)),
+      this.history.button,
       button('Rename', () => this.startRename(note)),
       button('Delete', () => this.notes.askToDelete(note.id, null)),
     ].filter((control) => control !== null);
@@ -274,6 +280,7 @@ export class NotePage {
   }
 
   render() {
+    if (this.history.earlier) return this.history.render();
     const names = tokenNames(document.styleSheets);
     const { name, tokens } = themeOf(document.documentElement, names, getComputedStyle(document.documentElement));
     this.frame.srcdoc = noteDocument(this.shown.content, { previous: this.shown.previous, theme: name, tokens }).html;

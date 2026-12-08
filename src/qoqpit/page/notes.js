@@ -6,6 +6,7 @@
 
 import { noteDocument } from './note-document.js';
 import { NoteEditor } from './note-editor.js';
+import { NoteHistory } from './note-history.js';
 import { writerName } from './note-list-model.js';
 import {
   attachChoices,
@@ -116,6 +117,9 @@ export class NotesView {
     this.failure.setAttribute('role', 'alert');
     this.failure.hidden = true;
     this.room.replaceChildren(this.head, this.frame, this.failure);
+    this.history = new NoteHistory({ kernel: this.kernel, container: this.room, frame: this.frame, nameOf: this.nameOf, current: () => this.shown, back: () => this.redraw() });
+    this.editButton.after(this.history.button);
+    this.about.after(this.history.node);
   }
 
   buildRename() {
@@ -444,12 +448,14 @@ export class NotesView {
 
   resetHeading(id = null) {
     this.headingId = id;
+    this.history.leave(false);
     this.editor.leave();
     this.endRename();
     showError(this.actionError);
   }
 
   render() {
+    if (this.history.earlier) return this.history.render();
     const { shown } = this;
     const names = tokenNames(document.styleSheets);
     const { name, tokens } = themeOf(document.documentElement, names, getComputedStyle(document.documentElement));

@@ -69,6 +69,16 @@ def edited(note: Note) -> str:
     )
 
 
+def restored(note: Note, version: int) -> str:
+    """What the sessions that hold the note are told when the person has restored one of
+    its earlier versions."""
+    return (
+        f'[The person restored version {version} of the note "{note.title}" ({note.id}); it '
+        f'is at version {note.version}. Show it with "${FOLDER_VARIABLE}/{COMMAND}" show '
+        f"{note.id} before you write it again.]"
+    )
+
+
 def started(note: Note) -> str:
     """What the session the person started a note for is told."""
     return (
@@ -153,10 +163,7 @@ class Notes:
         note = self.note(id)
         if version is None or version == note.version:
             return note
-        kept = next((each for each in await self.versions(id) if each.version == version), None)
-        if kept is None:
-            reason = f"version {version} of the note is not kept"
-            raise refused(f"{reason}; it is at version {note.version}", id=id)
+        kept = await self._kept(note, version)
         return note.model_copy(
             update={
                 "version": kept.version,
@@ -168,6 +175,14 @@ class Notes:
                 "content": kept.content,
             }
         )
+
+    async def _kept(self, note: Note, version: int) -> NoteVersion:
+        """A kept version of the note; refused when it is not kept."""
+        found = (each for each in await self.versions(note.id) if each.version == version)
+        if (kept := next(found, None)) is None:
+            reason = f"version {version} of the note is not kept"
+            raise refused(f"{reason}; it is at version {note.version}", id=note.id)
+        return kept
 
     async def versions(self, id: str) -> list[NoteVersion]:
         note = self.note(id)
@@ -263,6 +278,29 @@ class Notes:
         self._changed(written, "written")
         if person:
             await self.notices.tell(written, edited(written), written.holders)
+        return written
+
+    async def restore(self, id: str, version: int, base: int) -> Note:
+        """Make an earlier version's content the note's newest version, written by the
+        person, seen from version `base`; refused, and the note left as it is, when the note
+        has moved on since or the version is not kept. It removes no version, though like
+        every write it may push the oldest out of the last `KEPT_VERSIONS` kept; every
+        session that holds the note is told once."""
+        async with self._lock:
+            note = self.note(id)
+            if base != note.version:
+                raise self._stale(note, base)
+            if version == note.version:
+                raise refused(f"version {version} is the note's current version", id=id)
+            kept = await self._kept(note, version)
+            at = now()
+            update = {"content": kept.content, "writer": None, "person": True}
+            written = note.model_copy(
+                update=update | {"version": note.version + 1, "updated": at, "written": at}
+            )
+            await self._keep(written, version=True)
+        self._changed(written, "written")
+        await self.notices.tell(written, restored(written, version), written.holders)
         return written
 
     def _may_write(self, note: Note, writer: SessionRecord) -> None:

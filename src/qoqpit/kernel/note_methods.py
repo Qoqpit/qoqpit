@@ -14,6 +14,7 @@ from qoqpit.kernel.note_records import (
     NoteRef,
     NoteRemoved,
     NoteRename,
+    NoteRestore,
     NoteVersionInfo,
     NoteVersions,
     NoteWrite,
@@ -23,6 +24,7 @@ from qoqpit.kernel.notes import Notes
 
 def declare(kernel: Namespace, notes: Notes) -> None:
     declare_groups(kernel, notes.groups)
+    declare_versions(kernel, notes)
     kernel.topic(
         "notes.changed",
         NoteChanged,
@@ -41,13 +43,6 @@ def declare(kernel: Namespace, notes: Notes) -> None:
         """A note with its content and the version a write of it must name; or an earlier
         version of it, while that is kept."""
         return await notes.read(params.id, params.version)
-
-    @kernel.method("notes.versions")
-    async def versions(params: NoteRef) -> NoteVersions:
-        """The kept versions of a note, the oldest first, without their content."""
-        kept = await notes.versions(params.id)
-        found = [NoteVersionInfo.model_validate(v.model_dump(exclude={"content"})) for v in kept]
-        return NoteVersions(versions=found)
 
     @kernel.method("notes.create", finish_on_disconnect=True)
     async def create(params: NoteCreate) -> Note:
@@ -90,6 +85,27 @@ def declare(kernel: Namespace, notes: Notes) -> None:
     async def delete(params: NoteRef) -> None:
         """Delete a note with its versions."""
         await notes.delete(params.id)
+
+
+def declare_versions(kernel: Namespace, notes: Notes) -> None:
+    @kernel.method("notes.versions")
+    async def versions(params: NoteRef) -> NoteVersions:
+        """The kept versions of a note, the oldest first, without their content."""
+        kept = await notes.versions(params.id)
+        found = [NoteVersionInfo.model_validate(v.model_dump(exclude={"content"})) for v in kept]
+        return NoteVersions(versions=found)
+
+    @kernel.method("notes.restore", finish_on_disconnect=True)
+    async def restore(params: NoteRestore) -> Note:
+        """Make a kept earlier version's content the newest version of a note, written by
+        the person; its title stays. It removes no version, though like every write it may
+        push the oldest out of the last 20 kept.
+
+        Refused, and the note left as it is, when it is no longer at version `base`, the
+        one the person saw as current, or when the version is not kept. Every session that
+        holds the note and runs is told, once, to read it again.
+        """
+        return await notes.restore(params.id, params.version, params.base)
 
 
 def declare_groups(kernel: Namespace, groups: NoteGroupStore) -> None:

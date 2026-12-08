@@ -1,0 +1,14 @@
+/* History of a note (note-history.js): an earlier version shown in place of the note, marked
+   by a quiet strip under its title with Restore and the way back, while the note's own
+   actions step aside. Drawn only with the tokens of tokens.css. */
+
+.note-earlier-shown .note-actions, .note-earlier-shown .note-page-actions { display: none; }
+.note-earlier { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); margin-top: var(--space-3); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--hover); }
+.note-page-head .note-earlier { margin-top: var(--space-1); }
+.note-earlier[hidden] { display: none; }
+.note-earlier-about { flex: 1 1 16rem; min-width: 0; margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+.note-earlier-about strong { color: var(--text); font-weight: 600; }
+.note-earlier-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.note-history { display: contents; }
+.note-history > .error { margin-top: var(--space-3); font-size: var(--text-sm); }
+.note-page-head .note-history > .error { margin-top: 0; }
