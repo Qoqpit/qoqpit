@@ -1,5 +1,6 @@
 """Exercise Codex's launch, session files, and screen."""
 
+import os
 import re
 import tomllib
 from collections.abc import Sequence
@@ -70,13 +71,43 @@ async def test_the_kernel_loads_it_and_reads_its_models_from_codex() -> None:
     assert not harness.capabilities.reports_state
 
 
-def test_its_models_are_none_without_a_codex_that_lists_them(tmp_path: Path) -> None:
+async def test_a_kernel_that_stops_while_codex_lists_its_models_leaves_no_codex_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = tmp_path / "started"
+    slow = tmp_path / "codex"
+    slow.write_text(
+        f'#!/bin/sh\necho $$ > "{started}.part" && mv "{started}.part" "{started}"\nexec sleep 30\n'
+    )
+    slow.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+
+    async with Kernel().running():
+        with anyio.fail_after(10):
+            while not started.exists():  # noqa: ASYNC110 - the plugin's job starts codex
+                await anyio.sleep(0.02)
+    pid = int(started.read_text())
+
+    with anyio.fail_after(5):
+        while alive(pid):  # noqa: ASYNC110 - the kernel's stop kills it
+            await anyio.sleep(0.02)
+
+
+def alive(pid: int) -> bool:
+    """Whether the process is there and has not ended (a zombie has)."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return False
+
+
+async def test_its_models_are_none_without_a_codex_that_lists_them(tmp_path: Path) -> None:
     (tmp_path / "failing").write_text("#!/bin/sh\nexit 1\n")
     (tmp_path / "failing").chmod(0o755)
 
-    assert PLUGIN.read_models(str(tmp_path / "missing")) == ()
-    assert PLUGIN.read_models(str(tmp_path / "failing")) == ()
-    assert PLUGIN.read_models(str(stand_in(tmp_path))) != ()
+    assert await PLUGIN.read_models(str(tmp_path / "missing")) == ()
+    assert await PLUGIN.read_models(str(tmp_path / "failing")) == ()
+    assert await PLUGIN.read_models(str(stand_in(tmp_path))) != ()
     assert PLUGIN.listed(b"not json") == PLUGIN.listed(b'{"models": [{"slug": 1}]}') == ()
 
 

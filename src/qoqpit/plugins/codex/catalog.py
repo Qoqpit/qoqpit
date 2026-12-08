@@ -1,9 +1,10 @@
 """The models Codex makes available from its CLI."""
 
 import json
-import subprocess
 from contextlib import suppress
 from typing import Any
+
+import anyio
 
 from qoqpit.plugin_api import Model
 
@@ -28,11 +29,12 @@ def efforts(model: dict[str, Any]) -> tuple[str, ...]:
     return tuple(effort for effort in found if isinstance(effort, str) and effort)
 
 
-def read_models(program: str = "codex") -> tuple[Model, ...]:
+async def read_models(program: str = "codex") -> tuple[Model, ...]:
+    """The listed models, or none. Cancelled, it kills `codex debug models`, and once it has
+    returned nothing of it is left running or still to start."""
     try:
-        done = subprocess.run(  # noqa: S603 - the program and its arguments, no shell
-            [program, "debug", "models"], capture_output=True, timeout=30, check=False
-        )
-    except (OSError, subprocess.TimeoutExpired):
+        with anyio.fail_after(30):
+            done = await anyio.run_process([program, "debug", "models"], check=False)
+    except (OSError, TimeoutError):
         return ()
     return listed(done.stdout) if done.returncode == 0 else ()

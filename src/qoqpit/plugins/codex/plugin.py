@@ -493,7 +493,7 @@ def setup(plugin: api.Plugin) -> None:
     codex = Codex()
 
     async def read_catalog() -> None:
-        codex.catalog = await anyio.to_thread.run_sync(read_models, abandon_on_cancel=True)
+        codex.catalog = await read_models()
 
     plugin.run(read_catalog)
     plugin.contribute(api.HARNESSES, codex)
