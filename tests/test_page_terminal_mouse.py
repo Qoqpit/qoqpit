@@ -28,11 +28,15 @@ LINES = (
 )
 COPY = "kernel.terminalCopyOnDrag"
 CELL = """(text) => {
-    for (const row of document.querySelectorAll('.terminal-pane:not([hidden]) .xterm-rows > div')) {
+    const shown = '.terminal-pane:not([hidden]) .xterm-rows > div';
+    for (const row of document.querySelectorAll(shown)) {
         const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
         let seen = '';
         const nodes = [];
-        while (walker.nextNode()) { nodes.push([walker.currentNode, seen.length]); seen += walker.currentNode.data; }
+        while (walker.nextNode()) {
+            nodes.push([walker.currentNode, seen.length]);
+            seen += walker.currentNode.data;
+        }
         const at = seen.indexOf(text);
         if (at < 0) continue;
         const box = (offset) => {
@@ -50,9 +54,10 @@ CELL = """(text) => {
 }"""
 COUNT_BUBBLES = """() => {
     window.bubbles = [];
-    new MutationObserver((changes) => changes.forEach((change) => change.addedNodes.forEach(
-        (node) => node.classList?.contains('terminal-copied') && window.bubbles.push(node.textContent))))
-        .observe(document.documentElement, { childList: true, subtree: true });
+    const bubble = (node) => node.classList?.contains('terminal-copied')
+        && window.bubbles.push(node.textContent);
+    const added = (changes) => changes.forEach((change) => change.addedNodes.forEach(bubble));
+    new MutationObserver(added).observe(document.documentElement, { childList: true, subtree: true });
 }"""
 
 
@@ -122,7 +127,7 @@ def drag(page: Page, text: str, key: str | None = None) -> None:
 
 def popups(context: BrowserContext) -> list[Page]:
     pages: list[Page] = []
-    context.on("page", pages.append)
+    context.on("page", lambda page: pages.append(page))
     return pages
 
 
@@ -179,7 +184,7 @@ def test_a_drag_copies_unless_turned_off_and_shift_selects_where_the_program_tak
     page.wait_for_timeout(300)
     assert page.evaluate(clipboard) == "alpha beta"
     page.keyboard.press("Control+KeyC")
-    expect.poll(lambda: page.evaluate(clipboard)).to_equal("gamma")
+    page.wait_for_function("async () => await navigator.clipboard.readText() === 'gamma'")
     kernel.call("kernel.settings.set", {"key": COPY, "value": True})
     page.wait_for_timeout(300)
 
@@ -235,10 +240,12 @@ def test_only_web_addresses_open_and_only_with_the_link_key(page: Page) -> None:
                       'file:///etc/passwd', 'a.test', 'mailto:me@a.test'].map(mouse.isWebAddress),
                 opens: [mouse.openLink('https://a.test/x', open), mouse.openLink('data:,x', open)],
                 opened,
-                keys: [[key(false, true), false], [key(true, false), true], [key(false, false), false],
-                       [key(true, true), true]].map(([event, mac]) => mouse.opensLink(event, mac)),
+                keys: [[key(false, true), false], [key(true, false), true],
+                       [key(false, false), false], [key(true, true), true]]
+                    .map(([event, mac]) => mouse.opensLink(event, mac)),
                 drags: [mouse.dragged({ x: 0, y: 0 }, { x: 3, y: 0 }),
-                        mouse.dragged({ x: 0, y: 0 }, { x: 3, y: 3 }), mouse.dragged(null, { x: 9, y: 9 })],
+                        mouse.dragged({ x: 0, y: 0 }, { x: 3, y: 3 }),
+                        mouse.dragged(null, { x: 9, y: 9 })],
                 hints: [mouse.linkHint(true), mouse.linkHint(false)],
             };
         }"""
