@@ -1,6 +1,7 @@
 """The problems the page signs by Settings: a plugin that failed to load, a place of work
-that cannot be reached while its machine runs, and the kernel's own, such as a backup that
-failed. Each names the Settings page that shows it."""
+that cannot be reached while its machine runs, the kernel's own, such as a backup that
+failed, and a broken line of the set-up checklist. Each names the Settings page that shows
+it."""
 
 import hashlib
 from collections.abc import Iterable, Mapping
@@ -10,18 +11,20 @@ from typing import Literal
 from qoqpit.kernel.api.table import ApiModel
 from qoqpit.kernel.places import PlaceState
 from qoqpit.kernel.plugins import PluginInfo
+from qoqpit.kernel.setup_lines import SetupLine
 
-Source = Literal["kernel", "plugin", "place"]
+Source = Literal["kernel", "plugin", "place", "setup"]
 
 
 class Problem(ApiModel):
     source: Source
     id: str
-    """The plugin's or the place's id, or the kernel's name for its own problem."""
+    """The plugin's or the place's id, the kernel's name for its own problem, or the id of
+    the set-up line."""
     title: str
     reason: str | None = None
     page: str
-    """The Settings page that shows it: "plugins", "backups", or a plugin's own."""
+    """The Settings page that shows it: "plugins", "backups", "setup", or a plugin's own."""
 
 
 class ProblemList(ApiModel):
@@ -76,6 +79,13 @@ def backup_problems(failure: str | None) -> list[Problem]:
             reason=failure,
             page="backups",
         )
+    ]
+
+
+def setup_problems(broken: Iterable[SetupLine]) -> list[Problem]:
+    return [
+        Problem(source="setup", id=line.id, title=line.title, reason=line.reason, page="setup")
+        for line in broken
     ]
 
 

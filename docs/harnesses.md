@@ -63,6 +63,14 @@ The page marks each session's row, and the chosen session's bar, with its harnes
 
 A program's logo belongs to its owner. Give it as the mark only where the owner's rules allow it to be drawn this way, in the text's colour and at that size; otherwise give none. The built-in harnesses give none, since their owners' rules forbid changing the colour of their logos, and are marked with their letters.
 
+## What it finds on this computer
+
+Settings → Set-up has a line for each harness. A harness gives it with `check_setup()` (`CheckedHarness` in `qoqpit.plugin_api`), which returns a `HarnessSetup`: whether its program is `installed`, its `version`, whether it is `signed_in`, the reason in `unknown` where either cannot be told for free, a `problem` when what was found cannot run, and in words how to `install` it and `sign_in`, with a `help` address. It learns only what costs nothing on the kernel's computer: `find_program(name)` finds the program on the kernel's `PATH` and its version in its path or the `package.json` of its package, running nothing, and a login is a variable or a file present, never read. It calls no model, runs no program, which could ask or sign in, and opens no connection. The kernel words the line alike for every harness: ready when installed and signed in, missing when not installed or not signed in, broken with a problem, unknown otherwise, and for a harness without `check_setup`. The warning sign by Settings lists a broken one.
+
+- **Claude Code**: `claude`, its version from the folder its installer keeps it in (`versions/2.1.337`) or from its package; signed in by `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`, or by `.credentials.json` in its configuration folder. On a Mac it keeps its login in the Keychain, and with a cloud's own account (`CLAUDE_CODE_USE_BEDROCK` and the like) only a session can tell, so both are unknown.
+- **Codex**: `codex`, its version from its package; signed in by `auth.json` in its home. Kept in the system's keyring (`cli_auth_credentials_store`), it is unknown.
+- **GitHub Copilot**: `copilot`, its version from its package; signed in by `COPILOT_GITHUB_TOKEN`, and not without its `config.json`. A login it signed in itself is kept in the system's keychain or that file, which is not read, so it is unknown.
+
 ## An example: an agent that keeps a log
 
 The agent in this example is a program, `log-agent`, that runs in a terminal and writes each event as one JSON line to the log named by `--log`: `person`, `assistant`, `tool-call` and `tool-result` lines for the conversation, `permission`, `idle` and `ended` lines for its state, and a `queued` line when it notes a message typed while it works. The harness follows the log and types into the terminal.

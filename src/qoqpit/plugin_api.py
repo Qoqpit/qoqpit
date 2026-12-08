@@ -18,6 +18,7 @@ from qoqpit.kernel.file_lines import FileLine, LineBuffer, line_bytes
 from qoqpit.kernel.harness_context import Context, ContextSession, ShareOf
 from qoqpit.kernel.harness_logs import HarnessHistory, JsonlReader
 from qoqpit.kernel.harness_marks import MarkedHarness
+from qoqpit.kernel.harness_setup import CheckedHarness, HarnessSetup, Program, find_program
 from qoqpit.kernel.harnesses import (
     HARNESSES,
     Activity,
@@ -104,6 +105,7 @@ from qoqpit.kernel.podman_runtime import DEFAULT_IMAGE
 from qoqpit.kernel.prices import Rates
 from qoqpit.kernel.screens import SCREENS, Screen
 from qoqpit.kernel.settings import Setting
+from qoqpit.kernel.setup_lines import SETUP, SetupButton, SetupLine, SetupSource
 from qoqpit.kernel.ssh_bootstrap import SshPreparation
 from qoqpit.kernel.ssh_place import SSH_OPTIONS, SshEndpoint, SshPlace, ssh_identity, ssh_worker
 from qoqpit.kernel.start_choices import PermissionMode, Start, StartChoices
@@ -138,6 +140,7 @@ __all__ = [
     "PLACES",
     "RIGHT",
     "SCREENS",
+    "SETUP",
     "SSH_OPTIONS",
     "UP",
     "Action",
@@ -154,6 +157,7 @@ __all__ = [
     "ChangeOutcome",
     "Changes",
     "ChangingSession",
+    "CheckedHarness",
     "CommandResult",
     "ContainerPlace",
     "Context",
@@ -174,6 +178,7 @@ __all__ = [
     "HarnessError",
     "HarnessHistory",
     "HarnessSession",
+    "HarnessSetup",
     "Indicator",
     "IndicatorSource",
     "InputConfirmation",
@@ -213,6 +218,7 @@ __all__ = [
     "PlaceUnreachableError",
     "Plugin",
     "PluginStore",
+    "Program",
     "ProviderInfo",
     "Rates",
     "RpcError",
@@ -221,6 +227,9 @@ __all__ = [
     "SecretPlace",
     "SessionEndedError",
     "Setting",
+    "SetupButton",
+    "SetupLine",
+    "SetupSource",
     "ShareOf",
     "SharedTmux",
     "SourceCheck",
@@ -251,6 +260,7 @@ __all__ = [
     "asks",
     "columns",
     "file_boundary",
+    "find_program",
     "launch_files",
     "line_bytes",
     "paste_keys",

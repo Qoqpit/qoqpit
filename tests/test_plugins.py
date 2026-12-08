@@ -10,6 +10,7 @@ from starlette.testclient import TestClient
 from qoqpit.kernel.api.table import INVALID_PARAMS, METHOD_NOT_FOUND, RpcError
 from qoqpit.kernel.api.web import create_app
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.setup_lines import SETUP, SetupButton
 from tests.plugin_folders import manifest, write_guide_examples, write_plugin
 
 pytestmark = pytest.mark.anyio
@@ -33,7 +34,7 @@ async def agent_kind_ids(kernel: Kernel) -> list[str]:
 
 
 async def test_the_guide_examples_load_and_give_what_they_say(tmp_path: Path) -> None:
-    examples = ["greeting", "home-model", "overview", "queue", "reviewers", "standup"]
+    examples = ["greeting", "home-model", "overview", "queue", "reviewers", "standup", "tickets"]
     assert write_guide_examples(tmp_path / "plugins") == examples
     kernel = await started(tmp_path)
 
@@ -57,6 +58,14 @@ async def test_the_guide_examples_load_and_give_what_they_say(tmp_path: Path) ->
         "level": "normal",
         "meaning": None,
     }
+    assert plugins["tickets"]["contributes"] == {"setup": ["tickets"]}
+    tickets = kernel.contributions.of(SETUP)["tickets"].implementation
+    (missing,) = await tickets.lines()
+    await kernel.call("kernel.settings.set", {"key": "tickets.token", "value": "secret"})
+    (ready,) = await tickets.lines()
+    assert (missing.state, missing.todo) == ("missing", "Set the token in the settings of Tickets.")
+    assert missing.button == SetupButton(label="Open its settings", page="tickets")
+    assert (ready.id, ready.state) == ("tickets.token", "ready")
 
 
 def test_a_plugin_method_is_called_through_the_api_and_published_under_its_id(

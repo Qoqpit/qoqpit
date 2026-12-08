@@ -93,6 +93,7 @@ class Copilot(api.NativeFileHistory):
     confirm: float = 5
     id: str = "copilot"
     name: str = "GitHub Copilot"
+    check_setup = runpy.run_path(str(Path(__file__).with_name("setup_check.py")))["check_setup"]
 
     @property
     def capabilities(self) -> api.Capabilities:

@@ -5,7 +5,8 @@
 // opens Settings where the first one is; and an Update button once the page's files on the
 // server (`kernel.page.version`) are newer than the ones this page runs. Update reloads only
 // on a press, and is off, with the reason shown, while a message is being written or sent
-// or a voice conversation is open.
+// or a voice conversation is open. The page's own problems, such as a broken voice on this
+// device, come from `local()` and are listed with the kernel's.
 
 import { icon } from './icons.js';
 
@@ -14,6 +15,7 @@ export const INDICATOR_POLL = 10000;
 export const PROBLEM_POLL = 30000;
 export const VERSION_POLL = 60000;
 const SHOWN_SETTINGS = ['kernel.sidebarDisk', 'kernel.sidebarMemory', 'kernel.sidebarSpending', 'kernel.spendingPeriod'];
+const PROBLEM_SETTINGS = ['kernel.voice'];
 
 // Why the page cannot be updated now, or null when it can.
 export function updateRefusal({ writing, sending, talking }) {
@@ -35,8 +37,8 @@ export function problemPage(problems, pages) {
 }
 
 export class SidebarStatus {
-  constructor({ kernel, root, settings, store, chat, submissions, voice, frame }) {
-    Object.assign(this, { kernel, settings, store, chat, submissions, voice, frame });
+  constructor({ kernel, root, settings, store, chat, submissions, voice, frame, local = () => [] }) {
+    Object.assign(this, { kernel, settings, store, chat, submissions, voice, frame, local });
     this.list = root.querySelector('#indicators');
     this.sign = root.querySelector('#problems');
     this.update = root.querySelector('#update-page');
@@ -52,6 +54,7 @@ export class SidebarStatus {
     kernel.onReady(() => this.refresh());
     for (const topic of STATUS_TOPICS) kernel.on(topic, () => this.readProblems());
     store.onChange((key) => (key === null || SHOWN_SETTINGS.includes(key)) && this.readIndicators());
+    store.onChange((key) => (key === null || PROBLEM_SETTINGS.includes(key)) && this.readProblems());
     frame.onChange(() => !frame.collapsed && this.readIndicators());
     document.addEventListener('visibilitychange', () => !document.hidden && this.refresh());
     setInterval(() => this.readIndicators(), INDICATOR_POLL);
@@ -90,7 +93,7 @@ export class SidebarStatus {
   async readProblems() {
     try {
       const { problems } = await this.kernel.call('kernel.problems.list');
-      this.problems = problems;
+      this.problems = [...problems, ...this.local()];
     } catch {
       return;
     }
@@ -102,8 +105,7 @@ export class SidebarStatus {
   }
 
   openProblem() {
-    const pages = [...this.store.pages().map((page) => page.id), 'plugins', 'backups'];
-    this.settings.open(problemPage(this.problems, pages));
+    this.settings.open(problemPage(this.problems, this.settings.pageIds()));
   }
 
   async readVersion() {

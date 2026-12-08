@@ -162,6 +162,8 @@ PAGE_FILES = (
     "sidebar-frame.css",
     "sidebar-frame.js",
     "sidebar-status.js",
+    "setup-page.css",
+    "setup-page.js",
     "note-list.js",
     "note-list-model.js",
     "menu.js",

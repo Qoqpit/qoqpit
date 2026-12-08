@@ -1,9 +1,10 @@
 """The Tasks sidebar, settings and public methods."""
 
-from qoqpit.plugin_api import NoParams, Plugin, Setting
+from qoqpit.plugin_api import SETUP, NoParams, Plugin, Setting
 
 from .queue import Settings, TaskQueue
 from .records import ListTasks, StartTask, Task, TaskList, TaskRef, configuration_error
+from .setup_line import TasksSetup
 
 
 async def setup(plugin: Plugin) -> None:
@@ -82,3 +83,4 @@ async def setup(plugin: Plugin) -> None:
     plugin.watch(place, queue.defaults_changed)
     plugin.watch(limit, queue.limit_changed)
     plugin.run(queue.run)
+    plugin.contribute(SETUP, TasksSetup(queue))

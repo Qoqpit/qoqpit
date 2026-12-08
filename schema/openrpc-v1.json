@@ -3765,7 +3765,8 @@
             "enum": [
               "kernel",
               "plugin",
-              "place"
+              "place",
+              "setup"
             ],
             "title": "Source",
             "type": "string"
@@ -4968,6 +4969,136 @@
           }
         },
         "title": "SettingsQuery",
+        "type": "object"
+      },
+      "SetupButton": {
+        "additionalProperties": false,
+        "description": "Where Qoqpit leads to what the line asks: a Settings page, or an address opened\nin a new tab.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Page"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Url"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "SetupButton",
+        "type": "object"
+      },
+      "SetupLine": {
+        "additionalProperties": false,
+        "properties": {
+          "button": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetupButton"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "group": {
+            "default": "plugin",
+            "enum": [
+              "harness",
+              "place",
+              "copy",
+              "plugin"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "owner": {
+            "default": "",
+            "title": "Owner",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "missing",
+              "broken",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "todo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Todo"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "state",
+          "reason"
+        ],
+        "title": "SetupLine",
+        "type": "object"
+      },
+      "SetupList": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/SetupLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "SetupList",
         "type": "object"
       },
       "SourceInfo": {
@@ -7573,7 +7704,7 @@
           "$ref": "#/components/schemas/ProblemList"
         }
       },
-      "summary": "What needs the person's attention: plugins that failed to load, places that cannot be reached while their machine runs, and a failed backup, each with the Settings page that shows it."
+      "summary": "What needs the person's attention: plugins that failed to load, places that cannot be reached while their machine runs, a failed backup, and the broken lines of the set-up checklist's harnesses and plugins, each with the Settings page that shows it."
     },
     {
       "name": "kernel.screens.list",
@@ -8853,6 +8984,18 @@
         }
       },
       "summary": "Store a setting's value; a value that does not fit its type is refused."
+    },
+    {
+      "name": "kernel.setup.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SetupList"
+        }
+      },
+      "summary": "One line per thing Qoqpit needs or can use: each harness, each place, the copy of the data outside this computer and what each plugin asks for, each ready, missing, broken or unknown, with why and what to do. Checking calls no model, wakes no machine, starts no sign-in and writes nothing."
     },
     {
       "name": "kernel.subscribe",

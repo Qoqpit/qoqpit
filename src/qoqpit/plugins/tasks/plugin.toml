@@ -6,6 +6,8 @@ description = "Start assigned GitHub issues in agent sessions and queue them whe
 module = "plugin.py"
 static = "static"
 
+[contributes.setup]
+
 [[contributes.screens.entries]]
 id = "tasks"
 title = "Tasks"

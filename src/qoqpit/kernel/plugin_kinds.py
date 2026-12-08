@@ -11,6 +11,7 @@ from qoqpit.kernel.model_sources import MODEL_SOURCES
 from qoqpit.kernel.place_lifecycle import LIFECYCLE_PROVIDERS
 from qoqpit.kernel.places import PLACES
 from qoqpit.kernel.screens import SCREENS
+from qoqpit.kernel.setup_lines import SETUP
 
 KINDS: dict[str, Kind[Any]] = {
     kind.name: kind
@@ -23,5 +24,6 @@ KINDS: dict[str, Kind[Any]] = {
         SCREENS,
         COPY_DESTINATIONS,
         INDICATORS,
+        SETUP,
     )
 }

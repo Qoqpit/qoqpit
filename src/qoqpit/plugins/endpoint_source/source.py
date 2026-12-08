@@ -12,6 +12,7 @@ import re
 import urllib.error
 import urllib.request
 from collections.abc import Mapping, Sequence
+from typing import Any
 from urllib.parse import urlsplit
 
 import anyio.to_thread
@@ -22,6 +23,8 @@ from qoqpit.plugin_api import (
     Plugin,
     Rates,
     Setting,
+    SetupButton,
+    SetupLine,
     SourceCheck,
     SourceLaunch,
 )
@@ -125,19 +128,45 @@ class EndpointSource:
             given.append(Model(id.strip(), name.strip() or id.strip()))
         return given or harness.capabilities.models
 
-    async def check(self, harness: str, place: str) -> SourceCheck:  # noqa: ARG002 - every harness it serves needs the same
+    def unset(self) -> str | None:
+        """What its settings lack, or None when they are complete."""
         address = urlsplit(self._value(ADDRESS))
         variables = (self._value(ADDRESS_VARIABLE), self._value(KEY_VARIABLE))
-        reason = None
         if address.scheme not in ("http", "https") or not address.netloc:
-            reason = "no http or https address is set"
-        elif not self._value(KEY):
-            reason = "no key is set"
-        elif not all(VARIABLE.fullmatch(variable) for variable in variables):
-            reason = "the variables for the address and the key are not named"
-        elif place == LOCAL:
-            reason = await anyio.to_thread.run_sync(unreachable, address.geturl())
+            return "no http or https address is set"
+        if not self._value(KEY):
+            return "no key is set"
+        if not all(VARIABLE.fullmatch(variable) for variable in variables):
+            return "the variables for the address and the key are not named"
+        return None
+
+    async def check(self, harness: str, place: str) -> SourceCheck:  # noqa: ARG002 - every harness it serves needs the same
+        reason = self.unset()
+        if reason is None and place == LOCAL:
+            address = urlsplit(self._value(ADDRESS)).geturl()
+            reason = await anyio.to_thread.run_sync(unreachable, address)
         return SourceCheck(usable=reason is None, reason=reason, private_environment=True)
+
+    async def lines(self) -> Sequence[SetupLine]:
+        """Its line of the set-up checklist, from its settings alone: the address is not
+        asked, which a session's check does."""
+        harnesses, reason = ", ".join(listed(self._value(HARNESSES))), self.unset()
+        line = SetupLine(
+            id="endpoint-source.endpoint",
+            title=self.name,
+            state="ready",
+            reason=f"Set for {harnesses}; whether the address answers is checked at a start.",
+        )
+        update: dict[str, Any] = {}
+        if not harnesses:
+            update = {"state": "missing", "reason": "Not used: no harness is named to use it."}
+            update["todo"] = "Name the harnesses, the address and the key, if you use one."
+        elif reason is not None:
+            update = {"state": "broken", "reason": f"Named for {harnesses}, but {reason}."}
+            update["todo"] = "Complete its settings."
+        if update:
+            update["button"] = SetupButton(label="Open its settings", page="endpoint-source")
+        return [line.model_copy(update=update)]
 
     async def launch(self, harness: str, model: str | None) -> SourceLaunch | None:  # noqa: ARG002 - the model goes to the harness itself
         address = {self._value(ADDRESS_VARIABLE): self._value(ADDRESS)}

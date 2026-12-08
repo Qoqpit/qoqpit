@@ -17,6 +17,7 @@ import qoqpit.plugin_api as api
 from qoqpit.plugin_api import Activity, AgentState, ConversationEvent, Place, Usage, WaitingFor
 
 PROGRAM, ALONE = "codex", "--no-daemon"
+ROLLOUTS = "sessions/*/*/*/rollout-*-{id}.jsonl"
 CATALOG = runpy.run_path(str(Path(__file__).with_name("catalog.py")))
 listed, read_models = CATALOG["listed"], CATALOG["read_models"]
 STARTING = runpy.run_path(str(Path(__file__).with_name("start.py")))
@@ -71,13 +72,12 @@ class Timing:
 
 @dataclass
 class Codex(api.NativeFileHistory):
-    native_layout = api.NativeFileLayout(
-        "CODEX_HOME", ".codex", "sessions/*/*/*/rollout-*-{id}.jsonl"
-    )
+    native_layout = api.NativeFileLayout("CODEX_HOME", ".codex", ROLLOUTS)
     timing: Timing = field(default_factory=Timing)
     catalog: Sequence[api.Model] = ()
     id: str = "codex"
     name: str = "Codex"
+    check_setup = runpy.run_path(str(Path(__file__).with_name("setup_check.py")))["check_setup"]
 
     @property
     def capabilities(self) -> api.Capabilities:

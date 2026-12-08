@@ -1,0 +1,21 @@
+/* The Set-up page of the settings (setup-page.js): a summary with Check again, then the
+   lines in groups, each with its mark, its title and state in words, why, what to do and
+   a button. Ready is quiet, missing is muted, broken is in the danger colour. */
+.setup-intro { margin: 0 0 var(--space-7); color: var(--text-muted); font-size: var(--text-sm); }
+.setup-summary[data-state="broken"] .set-label { color: var(--danger); }
+.setup-again { display: inline-flex; flex: none; align-items: center; gap: var(--space-3); }
+.setup-again svg { width: var(--small-icon); height: var(--small-icon); }
+.setup-group { margin-top: var(--space-9); }
+.setup-group-title { margin: 0 0 var(--space-4); padding: 0 var(--space-2); color: var(--text-muted); font-size: var(--text-sm); font-weight: 500; }
+.setup-line { flex-wrap: nowrap; align-items: flex-start; gap: var(--space-6); }
+.setup-mark { display: flex; flex: none; align-items: center; justify-content: center; width: var(--setup-mark); height: calc(var(--text-md) * var(--leading)); color: var(--text-muted); }
+.setup-mark svg { width: var(--setup-mark); height: var(--setup-mark); }
+.setup-line[data-state="ready"] .setup-mark { color: var(--state-idle); }
+.setup-line[data-state="broken"] .setup-mark, .setup-line[data-state="broken"] .setup-state { color: var(--danger); }
+.setup-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); }
+.setup-state { color: var(--text-muted); font-size: var(--text-sm); }
+.setup-body { display: flex; flex: 1; flex-wrap: wrap; align-items: flex-start; gap: var(--space-4) var(--space-8); min-width: 0; }
+.setup-line .set-text { overflow-wrap: anywhere; }
+.setup-line .set-text p.setup-todo { color: var(--text); }
+.setup-ctl { width: auto; justify-content: flex-start; }
+.setup-ctl button { white-space: nowrap; }
