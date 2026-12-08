@@ -6,13 +6,17 @@
   --surface: #ffffff;
   --surface-side: #f7f7f7;
   --surface-raised: #ffffff;
+  --surface-group: rgb(95 95 95 / 7%);
+  --surface-code: rgb(0 0 0 / 5%);
   --text: #1f1f1f;
-  --text-muted: #6e6e6e;
+  --text-muted: #5f5f5f;
   --line: #e5e5e5;
+  --line-strong: #8f8f8f;
   --hover: rgb(0 0 0 / 4.5%);
   --selected: rgb(0 0 0 / 7.5%);
   --reading: rgb(11 65 205 / 16%);
   --accent: #0b41cd;
+  --on-accent: #ffffff;
   --danger: #b42318;
   --warning: #b54708;
   --backdrop: rgb(0 0 0 / 45%);
@@ -20,16 +24,24 @@
   --viewer-text: #f2f2f2;
   --viewer-control: rgb(255 255 255 / 12%);
   --viewer-control-hover: rgb(255 255 255 / 22%);
-  --shadow-raised: 0 10px 28px rgb(0 0 0 / 28%);
+  --shadow-raised: 0 6px 20px rgb(0 0 0 / 18%);
+  --shadow-dialog: 0 12px 40px rgb(0 0 0 / 35%);
+  --shadow-latest: 0 2px 10px rgb(0 0 0 / 25%);
   --shadow-chosen: 0 1px 2px rgb(0 0 0 / 20%);
 
   --switch-on: #1a7f37;
-  --switch-off: rgb(110 110 110 / 40%);
+  --switch-off: #8f8f8f;
 
   --state-working: #0b41cd;
   --state-idle: #1a7f37;
-  --state-waiting: #ec7a08;
-  --state-quiet: #8c959f;
+  --state-waiting: #b85f00;
+  --state-quiet: #7a828c;
+  --state-working-surface: #e7edfb;
+  --state-waiting-text: #9a5b00;
+  --state-waiting-surface: #fff1d6;
+
+  --pane-frame: color-mix(in srgb, var(--accent) 55%, var(--line));
+  --pane-head-focused: color-mix(in srgb, var(--accent) 10%, var(--surface-raised));
 
   --terminal-surface: #111418;
   --terminal-text: #e6e6e6;
@@ -52,8 +64,15 @@
   --code-title: #8250df;
   --code-type: #953800;
   --code-tag: #116329;
-  --code-added: rgb(46 160 67 / 15%);
-  --code-removed: rgb(220 38 38 / 12%);
+  --code-added: rgb(26 127 55 / 14%);
+  --code-removed: rgb(180 35 24 / 14%);
+  --code-added-sign: #1a7f37;
+  --code-removed-sign: #b42318;
+
+  --voice-ready: #0b41cd;
+  --voice-listening: #d4382c;
+  --voice-thinking: #8250df;
+  --voice-speaking: #1a7f37;
 
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -61,10 +80,12 @@
   --note-text-scale: 1; /* notes' own text size, apart from the page's (theme.js) */
   --text-xs: calc(11px * var(--text-scale));
   --text-sm: calc(12px * var(--text-scale));
+  --text-code: calc(12.5px * var(--text-scale));
   --text-md: calc(13px * var(--text-scale));
   --text-base: calc(14px * var(--text-scale));
   --text-lg: calc(15px * var(--text-scale));
-  --text-xl: calc(18px * var(--text-scale));
+  --text-xl: calc(16px * var(--text-scale));
+  --text-h2: calc(17px * var(--text-scale));
   --text-title: calc(26px * var(--text-scale));
   --leading: 1.4;
   --leading-chat: 1.5;
@@ -87,53 +108,58 @@
   --radius-window: 14px;
   --radius-pill: 999px;
   --radius-bubble: 12px 12px 2px 12px;
+  --radius-composer: 12px;
 
   --sidebar-width: 260px;
   --sidebar-over-width: 85vw;
   --indicator-bar: 4px;
-  --row-height: 30px;
+  --row-height: 32px;
+  --target: 32px;
   --control-height: 34px;
   --icon-button: 28px;
+  --tb-height: 28px;
+  --bar-height: 44px;
+  --pane-gutter: 8px;
   --dot: 8px;
   --dot-small: 6px;
-  --mark: 14px;
+  --mark: 15px;
   --key-chip: 16px;
   --harness-mark: 10px;
-  --chat-width: 860px;
+  --chat-width: 600px;
   --change-width: 330px;
   --change-label: 88px;
   --chat-box-height: 180px;
-  --switch-width: 32px;
-  --switch-height: 18px;
+  --switch-width: 36px;
+  --switch-height: 20px;
   --settings-width: 1080px;
   --settings-height: 800px;
   --settings-nav-width: 240px;
   --settings-page-width: 720px;
-  --settings-control-width: 260px;
+  --settings-control-width: 220px;
   --screen-icon: 16px;
   --toast-width: 420px;
   --note-tab-width: 200px;
   --rename-width: 420px;
-  --small-icon-button: 24px;
+  --small-icon-button: 28px;
   --small-icon: 14px;
   --setup-mark: 16px;
-  --foot-button: 18px;
+  --foot-button: 24px;
   --foot-icon: 13px;
-  --terminal-tabs-height: 34px;
-  --terminal-tab-height: 28px;
+  --terminal-tabs-height: 40px;
+  --terminal-tab-height: 30px;
   --terminal-tab-min: 52px;
   --terminal-tab-width: 200px;
-  --terminal-tab-close: 20px;
+  --terminal-tab-close: 22px;
   --holder-mark: 12px;
   --menu-width: 200px;
   --menu-wide: 320px;
-  --menu-row: 30px;
+  --menu-row: 32px;
   --files-width: 520px;
   --files-min-width: 260px;
   --files-beside: 320px;
   --files-list-width: 240px;
   --files-indent: 14px;
-  --files-row: 24px;
+  --files-row: 32px;
 }
 
 :root[data-theme="dark"] {
@@ -141,23 +167,35 @@
   --surface: #1e1e1e;
   --surface-side: #171717;
   --surface-raised: #262626;
+  --surface-group: rgb(153 153 153 / 7%);
+  --surface-code: rgb(255 255 255 / 7%);
   --text: #ececec;
-  --text-muted: #8f8f8f;
+  --text-muted: #a3a3a3;
   --line: #2e2e2e;
+  --line-strong: #707070;
   --hover: rgb(255 255 255 / 5%);
   --selected: rgb(255 255 255 / 8.5%);
   --reading: rgb(143 176 255 / 26%);
   --accent: #8fb0ff;
+  --on-accent: #1e1e1e;
   --danger: #ff8a80;
   --warning: #fdb022;
+  --shadow-raised: 0 6px 20px rgb(0 0 0 / 45%);
+  --shadow-dialog: 0 12px 40px rgb(0 0 0 / 55%);
+  --shadow-latest: 0 2px 10px rgb(0 0 0 / 45%);
 
   --switch-on: #4ac26b;
-  --switch-off: rgb(143 143 143 / 40%);
+  --switch-off: #707070;
 
   --state-working: #8fb0ff;
   --state-idle: #4ac26b;
   --state-waiting: #ffa94d;
-  --state-quiet: #6e7781;
+  --state-quiet: #7d858f;
+  --state-working-surface: #1d2a46;
+  --state-waiting-text: #ffc56b;
+  --state-waiting-surface: #3a2a10;
+
+  --pane-head-focused: color-mix(in srgb, var(--accent) 10%, var(--surface-raised));
 
   --terminal-surface: #0b0d10;
 
@@ -174,6 +212,37 @@
   --code-title: #d2a8ff;
   --code-type: #ffa657;
   --code-tag: #7ee787;
-  --code-added: rgb(46 160 67 / 20%);
-  --code-removed: rgb(248 81 73 / 18%);
+  --code-added: rgb(74 194 107 / 14%);
+  --code-removed: rgb(255 138 128 / 14%);
+  --code-added-sign: #4ac26b;
+  --code-removed-sign: #ff8a80;
+
+  --voice-ready: #2f5fe0;
+  --voice-listening: #d4382c;
+  --voice-thinking: #8250df;
+  --voice-speaking: #1a7f37;
+}
+
+/* A telephone: larger text and targets of 44 px. */
+@media (max-width: 600px) {
+  :root {
+    --text-xs: calc(12px * var(--text-scale));
+    --text-sm: calc(13px * var(--text-scale));
+    --text-code: calc(14px * var(--text-scale));
+    --text-md: calc(15px * var(--text-scale));
+    --text-base: calc(16px * var(--text-scale));
+    --text-lg: calc(17px * var(--text-scale));
+    --text-h2: calc(19px * var(--text-scale));
+    --row-height: 44px;
+    --target: 44px;
+    --icon-button: 40px;
+    --small-icon-button: 40px;
+    --tb-height: 40px;
+    --bar-height: 52px;
+    --menu-row: 44px;
+    --files-row: 44px;
+    --foot-button: 36px;
+    --pane-gutter: 0px;
+    --chat-width: 100%;
+  }
 }
