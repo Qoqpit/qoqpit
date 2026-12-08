@@ -445,7 +445,7 @@ def test_a_note_runs_no_script_loads_nothing_and_follows_the_theme(
     frame = shown(page)
     expect(frame.locator("h1")).to_have_text("Sly")
     expect(page.locator("#note iframe")).to_have_attribute(
-        "sandbox", "allow-popups allow-popups-to-escape-sandbox"
+        "sandbox", "allow-same-origin allow-popups allow-popups-to-escape-sandbox"
     )
     expect(frame.locator("a")).to_have_attribute("target", "_blank")
     expect(frame.locator("html")).to_have_attribute("data-theme", "dark")

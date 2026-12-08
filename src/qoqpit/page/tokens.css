@@ -15,6 +15,10 @@
   --danger: #b42318;
   --warning: #b54708;
   --backdrop: rgb(0 0 0 / 45%);
+  --viewer-veil: rgb(0 0 0 / 82%);
+  --viewer-text: #f2f2f2;
+  --viewer-control: rgb(255 255 255 / 12%);
+  --viewer-control-hover: rgb(255 255 255 / 22%);
   --shadow-raised: 0 10px 28px rgb(0 0 0 / 28%);
   --shadow-chosen: 0 1px 2px rgb(0 0 0 / 20%);
 
@@ -43,6 +47,7 @@
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --text-scale: 1;
+  --note-text-scale: 1; /* notes' own text size, apart from the page's (theme.js) */
   --text-xs: calc(11px * var(--text-scale));
   --text-sm: calc(12px * var(--text-scale));
   --text-md: calc(13px * var(--text-scale));

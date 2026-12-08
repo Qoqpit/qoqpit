@@ -29,7 +29,7 @@ import {
   movedTo,
 } from './note-edit-model.js';
 import { writerName } from './note-list-model.js';
-import { themeOf, tokenNames } from './screen-host.js';
+import { noteTheme } from './note-theme.js';
 import { isMac } from './shortcut-keys.js';
 import { errorText } from './sidebar.js';
 
@@ -70,8 +70,7 @@ function settleDraft(id, base, content, version) {
 }
 
 function appearance() {
-  const names = tokenNames(document.styleSheets);
-  const { name, tokens } = themeOf(document.documentElement, names, getComputedStyle(document.documentElement));
+  const { name, tokens } = noteTheme();
   return { theme: name, tokens };
 }
 

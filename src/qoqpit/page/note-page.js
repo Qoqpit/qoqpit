@@ -11,12 +11,14 @@ import { nameField } from './menu.js';
 import { NoteEditor } from './note-editor.js';
 import { NoteHistory } from './note-history.js';
 import { keepSeen, markBase, readSeen, unseen } from './note-model.js';
-import { themeOf, tokenNames } from './screen-host.js';
+import { pdfButton } from './note-pdf.js';
+import { noteTheme } from './note-theme.js';
+import { PictureViewer } from './picture-viewer.js';
 import { markOf, markWords, sessionMark } from './session-mark.js';
 import { aboutLine, NOTES_DRAWN } from './notes.js';
 import { errorText } from './sidebar.js';
 
-const FRAME_SANDBOX = 'allow-popups allow-popups-to-escape-sandbox';
+const FRAME_SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sandbox';
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -92,6 +94,7 @@ export class NotePage {
     this.frame = element('iframe', 'note-page-frame');
     this.frame.setAttribute('sandbox', FRAME_SANDBOX);
     this.frame.referrerPolicy = 'no-referrer';
+    new PictureViewer().watch(this.frame);
     this.failure = element('p', 'placeholder');
     this.failure.setAttribute('role', 'alert');
     this.failure.hidden = true;
@@ -181,6 +184,7 @@ export class NotePage {
       button('Attach to a session', (control) => this.attachMenu(control, note)),
       button('Edit', () => this.shown?.id === note.id && this.editor.start(this.shown)),
       this.history.button,
+      pdfButton({ kernel: this.kernel, note: () => this.shown, say: (text) => this.showError(text) }),
       button('Rename', () => this.startRename(note)),
       button('Delete', () => this.notes.askToDelete(note.id, null)),
     ].filter((control) => control !== null);
@@ -281,8 +285,7 @@ export class NotePage {
 
   render() {
     if (this.history.earlier) return this.history.render();
-    const names = tokenNames(document.styleSheets);
-    const { name, tokens } = themeOf(document.documentElement, names, getComputedStyle(document.documentElement));
+    const { name, tokens } = noteTheme();
     this.frame.srcdoc = noteDocument(this.shown.content, { previous: this.shown.previous, theme: name, tokens }).html;
     this.frame.title = this.shown.title;
     this.frame.hidden = false;

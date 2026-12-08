@@ -27,6 +27,22 @@ TEXT_SIZE = Setting(
     order=2,
 )
 
+NOTE_SIZES = (0, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24)
+
+NOTE_TEXT_SIZE = Setting(
+    name="noteTextSize",
+    value_type=int,
+    default=0,
+    label="Text size of notes",
+    description="The size of the text in notes on this device, apart from the rest.",
+    scope="device",
+    choices=NOTE_SIZES,
+    choice_labels=("As the text size", *(f"{size} px" for size in NOTE_SIZES[1:])),
+    order=3,
+)
+"""Declared by the notes (notes.py), before the kernel's own, so it comes after the text
+size and before the terminal's copy, which share its order; 0 follows the text size."""
+
 COPY_ON_DRAG = Setting(
     name="terminalCopyOnDrag",
     value_type=bool,

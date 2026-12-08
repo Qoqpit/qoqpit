@@ -3,6 +3,7 @@
 from qoqpit.kernel.api.table import Namespace, NoParams
 from qoqpit.kernel.item_groups import GroupChange, GroupMove, GroupRef
 from qoqpit.kernel.note_groups import GroupCreate, NoteGroup, NoteGroups, NoteGroupStore, NotePlace
+from qoqpit.kernel.note_pdf import NotePdf
 from qoqpit.kernel.note_records import (
     Note,
     NoteChanged,
@@ -88,6 +89,14 @@ def declare(kernel: Namespace, notes: Notes) -> None:
 
 
 def declare_versions(kernel: Namespace, notes: Notes) -> None:
+    @kernel.method("notes.pdf")
+    async def pdf(params: NoteRead) -> NotePdf:
+        """A note, or a kept earlier version of it, as a PDF made on the kernel's computer
+        by a Chromium-family browser found there, with nothing sent elsewhere: A4, the light
+        theme, the note style without change marks, under its title and the date of its
+        version, named after its title. Refused with the reason when it cannot be made."""
+        return await notes.pdf(params.id, params.version)
+
     @kernel.method("notes.versions")
     async def versions(params: NoteRef) -> NoteVersions:
         """The kept versions of a note, the oldest first, without their content."""

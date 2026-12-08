@@ -1,10 +1,11 @@
-// The page's own settings, the theme and this device's text size, followed from the
+// The page's own settings, the theme and this device's text sizes, followed from the
 // kernel: each value is kept in this browser and handed to theme.js, which applies it at
 // once and again before the next page is drawn.
 
 export const APPEARANCE = {
   'kernel.theme': ['theme', 'qoqpit.themeSetting'],
   'kernel.textSize': ['textSize', 'qoqpit.textSize'],
+  'kernel.noteTextSize': ['noteTextSize', 'qoqpit.noteTextSize'],
 };
 export const EARLIER_THEME = 'qoqpit.theme';
 const THEME = 'kernel.theme';

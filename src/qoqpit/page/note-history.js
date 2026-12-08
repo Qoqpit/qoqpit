@@ -9,7 +9,8 @@
 import { Menu } from './menu.js';
 import { noteDocument } from './note-document.js';
 import { writerName } from './note-list-model.js';
-import { themeOf, tokenNames } from './screen-host.js';
+import { pdfButton } from './note-pdf.js';
+import { noteTheme } from './note-theme.js';
 import { errorText } from './sidebar.js';
 
 const SHOWN = 'note-earlier-shown';
@@ -68,7 +69,7 @@ export class NoteHistory {
     this.restoreButton = button('Restore this version', 'small primary', () => this.restore());
     const leave = button('Back to the current note', 'small ghost', () => this.leave());
     const actions = element('div', 'note-earlier-actions');
-    actions.append(this.restoreButton, leave);
+    actions.append(this.restoreButton, pdfButton({ kernel, note: () => this.earlier, say: (text) => this.showError(text) }), leave);
     this.error = element('p', 'error');
     this.error.setAttribute('role', 'alert');
     this.error.hidden = true;
@@ -125,8 +126,7 @@ export class NoteHistory {
 
   // Draw the earlier version in the frame, marked against the version seen as current.
   render() {
-    const names = tokenNames(document.styleSheets);
-    const { name, tokens } = themeOf(document.documentElement, names, getComputedStyle(document.documentElement));
+    const { name, tokens } = noteTheme();
     const previous = this.seen.content;
     this.frame.srcdoc = noteDocument(this.earlier.content, { previous, theme: name, tokens }).html;
     this.frame.title = `${this.earlier.title}, version ${this.earlier.version}`;

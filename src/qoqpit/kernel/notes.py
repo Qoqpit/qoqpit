@@ -21,6 +21,7 @@ import anyio.to_thread
 
 from qoqpit.kernel import note_records
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
+from qoqpit.kernel.appearance import NOTE_TEXT_SIZE
 from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.message_envelopes import COMMAND as MESSAGE_COMMAND
 from qoqpit.kernel.message_envelopes import FOLDER_VARIABLE
@@ -29,6 +30,7 @@ from qoqpit.kernel.messages import Messages
 from qoqpit.kernel.note_content import problems
 from qoqpit.kernel.note_groups import NoteGroupStore
 from qoqpit.kernel.note_notices import NoteNotices
+from qoqpit.kernel.note_pdf import PDF_BROWSER, NotePdf, make_pdf
 from qoqpit.kernel.note_records import (
     KEPT_VERSIONS,
     Change,
@@ -124,6 +126,8 @@ class Notes:
     def __post_init__(self) -> None:
         self.groups = NoteGroupStore(self.data, lambda: self.notes, self.publish, self.writer)
         self.notices = NoteNotices(self.sessions)
+        self.messages.settings.declare("kernel", NOTE_TEXT_SIZE)
+        self._pdf_browser = self.messages.settings.declare("kernel", PDF_BROWSER)
 
     async def prepare_commands(
         self, record: SessionRecord, place: Place
@@ -183,6 +187,12 @@ class Notes:
             reason = f"version {version} of the note is not kept"
             raise refused(f"{reason}; it is at version {note.version}", id=note.id)
         return kept
+
+    async def pdf(self, id: str, version: int | None) -> NotePdf:
+        """The note, or a kept earlier version of it, as a PDF made on this computer."""
+        note = await self.read(id, version)
+        chosen = self.messages.settings.value(self._pdf_browser)
+        return await make_pdf(note, chosen, None if self.data is None else self.data / "pdf")
 
     async def versions(self, id: str) -> list[NoteVersion]:
         note = self.note(id)

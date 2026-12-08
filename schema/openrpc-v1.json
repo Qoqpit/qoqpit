@@ -2646,6 +2646,25 @@
         "title": "NoteList",
         "type": "object"
       },
+      "NotePdf": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "title": "Data",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "title": "NotePdf",
+        "type": "object"
+      },
       "NotePlace": {
         "additionalProperties": false,
         "properties": {
@@ -6413,6 +6432,44 @@
         }
       },
       "summary": "Every note, or those a session holds, without their content, the oldest first."
+    },
+    {
+      "name": "kernel.notes.pdf",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "version",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Version"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/NotePdf"
+        }
+      },
+      "summary": "A note, or a kept earlier version of it, as a PDF made on the kernel's computer by a Chromium-family browser found there, with nothing sent elsewhere: A4, the light theme, the note style without change marks, under its title and the date of its version, named after its title. Refused with the reason when it cannot be made."
     },
     {
       "name": "kernel.notes.rename",
