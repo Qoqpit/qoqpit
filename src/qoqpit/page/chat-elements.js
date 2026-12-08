@@ -10,6 +10,29 @@ export function toolDetail(event) {
   return parts;
 }
 
+// A line opened on demand; what it holds is drawn when it is first opened, and stays
+// open while the conversation changes around it, as `open` keeps its key.
+export function foldable(open, className, key, content) {
+  const root = element('details', className);
+  const summary = element('summary', 'fold-line');
+  const inside = element('div', 'fold-content');
+  root.append(summary, inside);
+  const fill = () => inside.childElementCount === 0 && inside.append(...content());
+  root.addEventListener('toggle', () => {
+    if (root.open) {
+      open.add(key);
+      fill();
+    } else {
+      open.delete(key);
+    }
+  });
+  if (open.has(key)) {
+    root.open = true;
+    fill();
+  }
+  return { root, summary, dataset: root.dataset };
+}
+
 export function messageResult(event) {
   return event.result == null ? [] : [element('p', `msg-result${event.error ? ' failed' : ''}`, event.result)];
 }

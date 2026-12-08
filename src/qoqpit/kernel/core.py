@@ -53,6 +53,7 @@ from qoqpit.kernel.plain_terminals import PlainTerminals
 from qoqpit.kernel.plugin_cleanup import close_callbacks
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
 from qoqpit.kernel.prices import PriceSource
+from qoqpit.kernel.question_methods import declare as declare_answers
 from qoqpit.kernel.screens import declare as declare_screens
 from qoqpit.kernel.session_changes import SessionChanges
 from qoqpit.kernel.session_changes import declare as declare_changes
@@ -344,6 +345,7 @@ class Kernel:
         declare_changes(self.table.namespace("kernel"), self.changes)
         declare_usage(kernel, self.sessions, self.usage, self.settings, self.sources)
         declare_chats(self.table.namespace("kernel"), self.sessions)
+        declare_answers(self.table.namespace("kernel"), self.sessions, self.events, self.settings)
         declare_messages(self.table.namespace("kernel"), self.messages)
         declare_notes(self.table.namespace("kernel"), self.notes)
         declare_sources(self.table.namespace("kernel"), self.sources)
