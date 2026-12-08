@@ -1656,6 +1656,86 @@
         "title": "HarnessList",
         "type": "object"
       },
+      "Indicator": {
+        "additionalProperties": false,
+        "description": "One indicator as the page draws it: a label, a short figure, an optional bar, the\nfigures in words for its tooltip, and a warning with its meaning.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "level": {
+            "default": "normal",
+            "enum": [
+              "normal",
+              "warning"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "meaning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Meaning"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Share"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "value",
+          "detail"
+        ],
+        "title": "Indicator",
+        "type": "object"
+      },
+      "IndicatorList": {
+        "additionalProperties": false,
+        "properties": {
+          "indicators": {
+            "items": {
+              "$ref": "#/components/schemas/Indicator"
+            },
+            "title": "Indicators",
+            "type": "array"
+          }
+        },
+        "required": [
+          "indicators"
+        ],
+        "title": "IndicatorList",
+        "type": "object"
+      },
       "Instructions": {
         "additionalProperties": false,
         "properties": {
@@ -3106,6 +3186,20 @@
         "title": "NoteWrite",
         "type": "object"
       },
+      "PageVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "PageVersion",
+        "type": "object"
+      },
       "Peer": {
         "additionalProperties": false,
         "properties": {
@@ -3642,6 +3736,69 @@
           "source"
         ],
         "title": "PriceInfo",
+        "type": "object"
+      },
+      "Problem": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "source": {
+            "enum": [
+              "kernel",
+              "plugin",
+              "place"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "id",
+          "title",
+          "page"
+        ],
+        "title": "Problem",
+        "type": "object"
+      },
+      "ProblemList": {
+        "additionalProperties": false,
+        "properties": {
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "title": "Problems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "problems"
+        ],
+        "title": "ProblemList",
         "type": "object"
       },
       "ProviderInfo": {
@@ -5914,6 +6071,18 @@
       "summary": "The harnesses the enabled plugins give, with what each can do."
     },
     {
+      "name": "kernel.indicators.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/IndicatorList"
+        }
+      },
+      "summary": "The indicators to show above Settings: the kernel's disk, memory and spending, as far as Settings shows them, then those of the plugins. A source that fails or takes longer than five seconds is left out."
+    },
+    {
       "name": "kernel.info",
       "paramStructure": "by-name",
       "params": [],
@@ -6866,6 +7035,18 @@
       "summary": "Write a new version of a note, based on version `base`."
     },
     {
+      "name": "kernel.page.version",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PageVersion"
+        }
+      },
+      "summary": "The version of the page's files on the server; a page that runs older files sees another and can offer to load the newer ones."
+    },
+    {
       "name": "kernel.ping",
       "paramStructure": "by-name",
       "params": [
@@ -7381,6 +7562,18 @@
         }
       },
       "summary": "A model's list price per million tokens of each kind, and where it comes from: the person's prices in settings, else, with `source` and `harness`, that model source's prices, else the table shipped with the kernel."
+    },
+    {
+      "name": "kernel.problems.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ProblemList"
+        }
+      },
+      "summary": "What needs the person's attention: plugins that failed to load, places that cannot be reached while their machine runs, and a failed backup, each with the Settings page that shows it."
     },
     {
       "name": "kernel.screens.list",

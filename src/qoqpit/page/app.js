@@ -26,6 +26,8 @@ import { SETTINGS_TOPICS, SettingStore } from './settings-store.js';
 import { SettingsWindow } from './settings-window.js';
 import { Shortcuts, shortcutPage } from './shortcuts.js';
 import { Sidebar, TOPICS } from './sidebar.js';
+import { SidebarFrame } from './sidebar-frame.js';
+import { STATUS_TOPICS, SidebarStatus } from './sidebar-status.js';
 import { TERMINAL_TOPICS } from './terminal.js';
 import { TerminalTabs } from './terminal-tabs.js';
 import { COPY_SETTING } from './terminal-mouse.js';
@@ -39,7 +41,7 @@ const storage = pageStorage();
 const device = deviceId(storage);
 const kernel = new KernelClient({
   url: apiAddress(location),
-  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS, ...GROUP_TOPICS, ...SESSION_GROUP_TOPICS, ...COPY_TOPICS, ...CHANGE_TOPICS],
+  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS, ...GROUP_TOPICS, ...SESSION_GROUP_TOPICS, ...COPY_TOPICS, ...CHANGE_TOPICS, ...STATUS_TOPICS],
   device,
 });
 const submissions = new Submissions(kernel, pageStorage(() => window.sessionStorage));
@@ -143,7 +145,9 @@ sidebar.plain.besideOpened = (info) => {
 new SessionGroups({ kernel, root: document.body, sidebar });
 sidebar.resumes.attachChat(chat.status);
 new MessageHistory(chat);
-new Shortcuts({ root: document.body, sidebar, main, chat, voice, settings });
+const frame = new SidebarFrame({ root: document.body, storage });
+new Shortcuts({ root: document.body, sidebar, frame, main, chat, voice, settings });
+new SidebarStatus({ kernel, root: document.body, settings, store, chat, submissions, voice, frame });
 
 const connection = document.getElementById('connection');
 kernel.onStatus((status) => {

@@ -5,6 +5,7 @@ from typing import Any
 from qoqpit.kernel.agent_kinds import AGENT_KINDS
 from qoqpit.kernel.copy_destinations import COPY_DESTINATIONS
 from qoqpit.kernel.harnesses import HARNESSES
+from qoqpit.kernel.indicators import INDICATORS
 from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.model_sources import MODEL_SOURCES
 from qoqpit.kernel.place_lifecycle import LIFECYCLE_PROVIDERS
@@ -21,5 +22,6 @@ KINDS: dict[str, Kind[Any]] = {
         MODEL_SOURCES,
         SCREENS,
         COPY_DESTINATIONS,
+        INDICATORS,
     )
 }

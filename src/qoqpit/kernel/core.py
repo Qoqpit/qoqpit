@@ -66,7 +66,8 @@ from qoqpit.kernel.session_sources import declare as declare_sources
 from qoqpit.kernel.sessions import CHANGED as SESSIONS_CHANGED
 from qoqpit.kernel.sessions import REMOVED as SESSION_REMOVED
 from qoqpit.kernel.sessions import Sessions
-from qoqpit.kernel.settings import Device, SettingChanged, SettingInfo, Settings
+from qoqpit.kernel.settings import Device, Setting, SettingChanged, SettingInfo, Settings
+from qoqpit.kernel.status_methods import declare as declare_status
 from qoqpit.kernel.terminals import CHANGED, RESIZED, Terminals
 from qoqpit.kernel.usage import UsageBook
 from qoqpit.kernel.usage_methods import declare as declare_usage
@@ -350,6 +351,7 @@ class Kernel:
         declare_defaults(self.table.namespace("kernel"), self.sources)
         declare_screens(kernel, self.contributions)
         declare_plain_terminals(kernel, self.plain_terminals, groups)
+        declare_status(kernel, self)
 
     def _declare_own(self) -> None:
         kernel, rpc = self.table.namespace("kernel"), self.table.namespace("rpc")
@@ -422,14 +424,9 @@ class Kernel:
 
     def _declare_settings(self) -> None:
         kernel = self.table.namespace("kernel")
-        self.settings.declare("kernel", THEME)
-        self.settings.declare("kernel", TEXT_SIZE)
-        self.settings.declare("kernel", COPY_ON_DRAG)
-        for flag in (VOICE, READ_NEW):
-            self.settings.declare("kernel", flag)
-        self.settings.declare("kernel", RATE)
-        for text in (BRIEF_INSTRUCTION, LISTENING, VOICES):
-            self.settings.declare("kernel", text)
+        known: tuple[Setting[Any], ...] = (THEME, TEXT_SIZE, COPY_ON_DRAG, VOICE, READ_NEW, RATE)
+        for setting in (*known, BRIEF_INSTRUCTION, LISTENING, VOICES):
+            self.settings.declare("kernel", setting)
 
         kernel.topic(
             "settings.changed",

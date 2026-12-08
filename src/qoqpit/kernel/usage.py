@@ -113,6 +113,18 @@ class SessionUsage(ApiModel):
     """When the newest reply was written."""
 
 
+class Spent(ApiModel):
+    """What the sessions' replies of a period cost, an estimate at list prices."""
+
+    cost: float
+    tokens: int
+    """Their input and output tokens together."""
+    sessions: int
+    """The sessions with replies in the period."""
+    unpriced: list[str]
+    """The models with replies but no price, whose tokens the cost leaves out."""
+
+
 def tokens(replies: list[Reply]) -> Tokens:
     counts = {kind: sum(getattr(reply, kind) for reply in replies) for kind in KINDS}
     return Tokens(
@@ -318,6 +330,25 @@ class UsageBook:
             unpriced=sorted(usage.model for usage in models if usage.cost is None),
             last_reply=max((reply.at for reply in replies), default=None),
         )
+
+    def spent(self, since: datetime | None) -> Spent:
+        """What every session's replies written since `since`, or all of them, cost: an
+        estimate at list prices, with their tokens and the models without a price."""
+        cost, tokens_used, sessions, unpriced = 0.0, 0, 0, set()
+        for id, kept in self.replies.items():
+            by_model: dict[str, list[Reply]] = {}
+            for reply in kept.values():
+                if since is None or reply.at >= since:
+                    by_model.setdefault(reply.model, []).append(reply)
+            sessions += bool(by_model)
+            for model, replies in by_model.items():
+                usage = self._model(model, replies, self.source_prices(id))
+                tokens_used += usage.tokens.input + usage.tokens.output
+                if usage.cost is None:
+                    unpriced.add(model)
+                else:
+                    cost += usage.cost
+        return Spent(cost=cost, tokens=tokens_used, sessions=sessions, unpriced=sorted(unpriced))
 
     def _model(self, model: str, replies: list[Reply], source: PriceSource | None) -> ModelUsage:
         counted, price = tokens(replies), self.prices.price(model, source)

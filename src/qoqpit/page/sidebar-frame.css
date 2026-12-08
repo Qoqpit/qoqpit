@@ -1,0 +1,32 @@
+/* The sidebar's frame (sidebar-frame.js): the edge that drags its width, and in a narrow
+   window the sidebar over the content with a veil beside it; and what sidebar-status.js
+   shows above and by Settings: the quiet indicators, the warning sign and Update. */
+body.sidebar-sized:not(.session-alone, .terminal-alone, .sidebar-narrow) { grid-template-columns: min(var(--sidebar-width), 50vw) minmax(0, 1fr); }
+.sidebar { position: relative; }
+.sidebar-edge { position: absolute; z-index: 3; top: 0; right: -3px; bottom: 0; width: 6px; cursor: col-resize; touch-action: none; }
+.sidebar-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: transparent; transition: background .12s; }
+.sidebar-edge:hover::after, .sidebar-edge:focus-visible::after, .sidebar-resizing .sidebar-edge::after { background: var(--accent); }
+.sidebar-edge:focus-visible { outline: none; }
+.sidebar-resizing { cursor: col-resize; user-select: none; }
+
+body.sidebar-narrow { grid-template-columns: minmax(0, 1fr); }
+body.sidebar-narrow > .sidebar { position: fixed; z-index: 25; top: 0; bottom: 0; left: 0; width: min(var(--sidebar-width), var(--sidebar-over-width)); box-shadow: var(--shadow-raised); }
+body.sidebar-narrow .sidebar-edge { display: none; }
+.sidebar-backdrop { position: fixed; z-index: 24; inset: 0; background: var(--backdrop); }
+
+.indicators { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-2) var(--space-4) 0; }
+.indicator { display: flex; flex-direction: column; gap: var(--space-2); color: var(--text-muted); font-size: var(--text-xs); cursor: default; }
+.indicator-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.indicator-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.indicator-value { flex: none; color: var(--text); font-variant-numeric: tabular-nums; }
+.indicator-bar { height: var(--indicator-bar); overflow: hidden; border-radius: var(--radius-pill); background: var(--selected); }
+.indicator-fill { display: block; height: 100%; border-radius: inherit; background: var(--text-muted); }
+.indicator[data-level="warning"] .indicator-value, .indicator-meaning { color: var(--warning); }
+.indicator[data-level="warning"] .indicator-fill { background: var(--warning); }
+
+.settings-row { display: flex; align-items: center; gap: var(--space-1); }
+.settings-row > .nav { flex: 1; min-width: 0; }
+button.icon.problems, button.icon.problems:hover:not(:disabled) { color: var(--warning); }
+.update-page { display: flex; align-items: center; justify-content: center; gap: var(--space-3); min-height: var(--row-height); padding: var(--space-2) var(--space-5); border-color: var(--text); border-radius: var(--radius-pill); background: var(--text); color: var(--surface); font-size: var(--text-sm); }
+.update-page svg { width: var(--small-icon); height: var(--small-icon); }
+.update-reason { margin: calc(-1 * var(--space-2)) 0 0; padding: 0 var(--space-4); color: var(--text-muted); font-size: var(--text-xs); text-align: center; }

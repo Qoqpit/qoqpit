@@ -209,6 +209,53 @@ A source that always needs private environment variables sets `SourceCheck.priva
 
 A session is created with a source and a model (`kernel.sessions.create`, `source` and `model`), and with a reasoning effort, a permission mode and an auto-compact size where its harness takes them (see [Starting a session with choices](harnesses.md#starting-a-session-with-choices)), and is resumed with the same ones. A choice it does not name comes from its harness's defaults in Settings → Default sessions (`kernel.sessionDefaults.list` and `kernel.sessionDefaults.set`); `useDefaults: false` leaves each choice not named to the harness itself. The shared settings `kernel.sessions.source` and `kernel.sessions.model` of earlier versions are the defaults of every harness that has none of its own. `kernel.modelSources.list` offers the sources of a harness for a new session in a place, in PRoot with `runInProot`, each with its models and its check. The New session form offers the default model while a harness reads its models, says why they could not be read, and has them read again (`fresh`) when the person asks. A session shows the model that wrote its newest reply (`answered`) with that reply's reasoning effort (`effort`, null where its harness records none), and while that is another model than the one asked for, a warning naming both.
 
+## An indicator in the sidebar, by Python code
+
+The page shows small indicators above Settings: the disk and the memory of the kernel's computer and what the sessions have cost, each of which Settings can hide. A plugin adds one by contributing an `IndicatorSource` from `qoqpit.plugin_api` to `INDICATORS`: an `id`, unique among the sources, and `async indicator()`, which gives an `Indicator` or None while there is nothing to show (for instance while the plugin's own setting hides it). `kernel.indicators.list` reads every source about every ten seconds while a page shows the sidebar, the kernel's first; a source that fails or takes longer than five seconds is left out of that reading.
+
+An `Indicator` has a `label` and a short `value` beside it, a `detail` with the figures in words for its tooltip, an optional `share` from 0 to 1 that draws a bar, and a `level`: `"warning"` colours it and needs a `meaning`, the warning in words.
+
+```toml queue/plugin.toml
+id = "queue"
+name = "Queue"
+version = "0.1.0"
+api = "v1"
+description = "Shows in the sidebar how many jobs wait."
+module = "plugin.py"
+
+[contributes.indicators]
+```
+
+```python queue/plugin.py
+from qoqpit.plugin_api import INDICATORS, Indicator, Plugin
+
+LIMIT = 40
+
+
+class Queue:
+    id = "queue.waiting"
+
+    def __init__(self, plugin: Plugin) -> None:
+        self.plugin = plugin
+
+    async def indicator(self) -> Indicator:
+        waiting = len(await self.plugin.store.read("waiting.json"))
+        full = waiting >= LIMIT
+        return Indicator(
+            id=self.id,
+            label="Queue",
+            value=str(waiting),
+            detail=f"{waiting} jobs wait, of at most {LIMIT}.",
+            share=waiting / LIMIT,
+            level="warning" if full else "normal",
+            meaning="Full, new jobs wait" if full else None,
+        )
+
+
+def setup(plugin: Plugin) -> None:
+    plugin.contribute(INDICATORS, Queue(plugin))
+```
+
 ## A screen, by files
 
 A screen is a page of the plugin's own, shown in the page of Qoqpit in one of two places: a **tab in the sidebar** (`place = "sidebar"`), which opens the screen in the main area, or a **view of the chosen session** (`place = "session"`), offered beside its chat. A screen is plain HTML, CSS and JavaScript among the plugin's static files, the folder `static` names; the kernel serves them at `/plugins/<plugin id>/` while the plugin is enabled, and only files ending in `.html`, `.css`, `.js`, `.mjs`, `.json`, `.svg`, `.png`, `.jpg`, `.webp` and `.woff2`. Each screen is declared in the manifest: an `id` unique among every plugin's screens, a `title` of one line, an optional `icon` (an SVG drawing among the static files, drawn in the colour of the text around it), its `place` and its `entry`, the HTML file the screen opens.

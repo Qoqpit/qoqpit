@@ -33,7 +33,7 @@ async def agent_kind_ids(kernel: Kernel) -> list[str]:
 
 
 async def test_the_guide_examples_load_and_give_what_they_say(tmp_path: Path) -> None:
-    examples = ["greeting", "home-model", "overview", "reviewers", "standup"]
+    examples = ["greeting", "home-model", "overview", "queue", "reviewers", "standup"]
     assert write_guide_examples(tmp_path / "plugins") == examples
     kernel = await started(tmp_path)
 
@@ -46,6 +46,17 @@ async def test_the_guide_examples_load_and_give_what_they_say(tmp_path: Path) ->
     assert plugins["overview"]["contributes"] == {"screens": ["overview", "overview-details"]}
     assert await agent_kind_ids(kernel) == ["code-reviewer", *BUILT_IN_KINDS, "standup"]
     assert len((await kernel.call("standup.questions"))["questions"]) == 3
+    assert plugins["queue"]["contributes"] == {"indicators": ["queue.waiting"]}
+    indicators = (await kernel.call("kernel.indicators.list"))["indicators"]
+    assert indicators[-1] == {
+        "id": "queue.waiting",
+        "label": "Queue",
+        "value": "0",
+        "detail": "0 jobs wait, of at most 40.",
+        "share": 0.0,
+        "level": "normal",
+        "meaning": None,
+    }
 
 
 def test_a_plugin_method_is_called_through_the_api_and_published_under_its_id(

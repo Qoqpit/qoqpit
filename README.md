@@ -13,7 +13,7 @@ qoqpit serve
 
 The kernel listens on `127.0.0.1:7800` by default. Set the IP address with `--host` or `QOQPIT_HOST` and the port with `--port` or `QOQPIT_PORT`. Command-line options take precedence over environment variables. Ctrl+C or SIGTERM stops it. Its data lives in `~/.qoqpit`, or in the directory named by `QOQPIT_HOME`.
 
-Open `http://127.0.0.1:7800/` for the page: the sessions on the left, where a session is created and ended, and the chosen session on the right. It follows the system's light or dark theme, or the one chosen at the bottom of the sidebar, and connects again by itself when the kernel restarts.
+Open `http://127.0.0.1:7800/` for the page: the sessions on the left, where a session is created and ended, and the chosen session on the right. It follows the system's light or dark theme, or the one chosen at the bottom of the sidebar, and connects again by itself when the kernel restarts. The sidebar's edge drags its width, and it collapses to nothing and back; in a narrow window it opens over the content. Above Settings it shows the disk and the memory of the kernel's computer and what the sessions have cost (`kernel.indicators.list`, to which a plugin can add), a warning sign by Settings while a plugin, a place or a backup has a problem (`kernel.problems.list`), and Update once the page's files on the server are newer (`kernel.page.version`).
 
 To start an agent from a GitHub issue, [set up the Tasks queue](docs/tasks.md).
 

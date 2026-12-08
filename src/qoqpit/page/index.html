@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="picture-viewer.css">
 <link rel="stylesheet" href="files.css">
 <link rel="stylesheet" href="shortcuts.css">
+<link rel="stylesheet" href="sidebar-frame.css">
 <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -36,8 +37,14 @@
   <nav class="sessions" id="sessions" data-slot="sessions" aria-label="Sessions"></nav>
   <section class="note-list" id="note-list" aria-label="Every note"></section>
   <div class="side-bottom" data-slot="sidebar-bottom">
+    <div class="indicators" id="indicators" role="group" aria-label="The kernel's computer and the spending" hidden></div>
+    <button type="button" class="update-page" id="update-page" hidden>Update</button>
+    <p class="update-reason" id="update-reason" role="status" hidden></p>
     <p class="connection" id="connection" role="status" hidden></p>
-    <button type="button" class="nav" id="open-settings">Settings</button>
+    <div class="settings-row">
+      <button type="button" class="nav" id="open-settings">Settings</button>
+      <button type="button" class="icon problems" id="problems" hidden></button>
+    </div>
   </div>
 </aside>
 <main class="main" data-slot="main">

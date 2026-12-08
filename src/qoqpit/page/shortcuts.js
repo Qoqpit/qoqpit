@@ -27,17 +27,18 @@ const MODIFIERS = ['Alt', 'Control', 'Meta', 'Shift'];
 export class Shortcuts {
   // The parts the keys act on: the sidebar, the main area with its chat and terminal, the
   // voice and the settings window.
-  constructor({ root, sidebar, main, chat, voice, settings }) {
+  constructor({ root, sidebar, frame, main, chat, voice, settings }) {
     this.root = root;
+    this.frame = frame;
     this.sidebar = sidebar;
     this.main = main;
     this.chat = chat;
     this.voice = voice;
     this.settings = settings;
-    this.alone = false;
     this.full = null;
     this.readBefore = null;
     this.build();
+    frame.onChange(() => this.label());
     window.addEventListener('keydown', (event) => this.key(event), true);
     window.addEventListener('keyup', (event) => this.showPlaces(placeHeld(event) && !placeModifier(event)), true);
     window.addEventListener('blur', () => this.showPlaces(false));
@@ -59,10 +60,11 @@ export class Shortcuts {
     hint(this.root.querySelector('#new-session'), 'New session', 'create');
     hint(this.root.querySelector('#open-settings'), 'Settings', 'settings');
     hint(this.chat.box, 'Message', 'box');
-    const side = this.alone ? 'Show the sidebar' : 'Hide the sidebar';
+    const { collapsed } = this.frame;
+    const side = collapsed ? 'Show the sidebar' : 'Hide the sidebar';
     hint(this.sideButton, side, 'alone');
     this.sideButton.setAttribute('aria-label', side);
-    this.sideButton.setAttribute('aria-pressed', String(this.alone));
+    this.sideButton.setAttribute('aria-pressed', String(collapsed));
     hint(this.fullButton, 'Show everything again', 'full');
     this.fullButton.setAttribute('aria-label', 'Show everything again');
   }
@@ -159,10 +161,9 @@ export class Shortcuts {
     if (this.withChat()) this.chat.box.focus();
   }
 
+  // The sidebar collapsed or back, kept for this browser (sidebar-frame.js).
   toggleAlone() {
-    this.alone = !this.alone;
-    document.body.classList.toggle('session-alone', this.alone);
-    this.label();
+    this.frame.toggle();
   }
 
   // The terminal alone, full: the terminal view without the sidebar and the bar, until the

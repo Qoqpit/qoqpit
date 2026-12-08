@@ -88,6 +88,8 @@
   --radius-bubble: 12px 12px 2px 12px;
 
   --sidebar-width: 260px;
+  --sidebar-over-width: 85vw;
+  --indicator-bar: 4px;
   --row-height: 30px;
   --control-height: 34px;
   --icon-button: 28px;

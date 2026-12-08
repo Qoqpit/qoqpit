@@ -49,6 +49,7 @@ from qoqpit.kernel.harnesses import (
     WaitingInputSession,
     uncertain_input_notice,
 )
+from qoqpit.kernel.indicators import INDICATORS, Indicator, IndicatorSource
 from qoqpit.kernel.input_confirmation import (
     FileBoundary,
     InputConfirmation,
@@ -129,6 +130,7 @@ __all__ = [
     "ENTER",
     "ESCAPE",
     "HARNESSES",
+    "INDICATORS",
     "LEFT",
     "LIFECYCLE_PROVIDERS",
     "MAX_COPY_FILE_BYTES",
@@ -172,6 +174,8 @@ __all__ = [
     "HarnessError",
     "HarnessHistory",
     "HarnessSession",
+    "Indicator",
+    "IndicatorSource",
     "InputConfirmation",
     "InputEventsSession",
     "InputPosition",
