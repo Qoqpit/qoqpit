@@ -206,7 +206,7 @@ def test_an_ended_terminal_says_so_and_takes_no_input(
     kernel.call("kernel.sessions.end", {"id": session["id"]})
 
     expect(page.locator(".terminal-notice")).to_have_text("This terminal has ended.")
-    expect(page.locator("#terminal")).to_have_class("terminal ended")
+    expect(page.locator("#terminal .terminal-pane")).to_have_class("terminal-pane ended")
     opened.close()
 
 

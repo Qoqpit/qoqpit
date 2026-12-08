@@ -166,14 +166,20 @@ function isMac() {
   return /Mac|iPhone|iPad/.test(navigator.userAgentData?.platform ?? navigator.platform);
 }
 
+// One terminal drawn in `root`. With `events`, it takes the kernel's notifications and
+// events itself; without, its owner hands them on (terminal-tabs.js). `printed` learns of
+// output beyond the screen the kernel first sends.
 export class TerminalView {
-  constructor({ kernel, root, mac = isMac() }) {
+  constructor({ kernel, root, mac = isMac(), events = true, printed = () => {} }) {
     this.kernel = kernel;
     this.root = root;
     this.mac = mac;
+    this.printed = printed;
     this.ref = null;
     this.plain = null;
     this.visible = false;
+    this.displayed = false;
+    this.attached = false;
     this.sessionEnded = false;
     this.phase = 'watching';
     this.detail = null;
@@ -188,21 +194,27 @@ export class TerminalView {
     this.notice = element('div', 'terminal-notice');
     this.notice.setAttribute('role', 'status');
     root.append(this.screen, this.notice);
-    kernel.onNotification(OUTPUT, (output) => this.output(output));
-    kernel.on('kernel.terminals.changed', (change) => this.changed(change));
-    kernel.onReady(() => this.watch());
-    kernel.onStatus((status) => status === 'unreachable' && this.lost());
-    new ResizeObserver(() => this.fit(false)).observe(this.screen);
-    document.addEventListener('visibilitychange', () => this.fit(true));
-    const appearance = () => this.appearance();
-    new MutationObserver(appearance).observe(document.documentElement, { attributes: true });
-    document.addEventListener('qoqpit:appearance', appearance);
+    if (events) {
+      kernel.onNotification(OUTPUT, (output) => this.output(output));
+      kernel.on('kernel.terminals.changed', (change) => this.changed(change));
+      kernel.onReady(() => this.watch());
+      kernel.onStatus((status) => status === 'unreachable' && this.lost());
+    }
+    this.resizes = new ResizeObserver(() => this.fit(false));
+    this.resizes.observe(this.screen);
+    this.again = () => this.fit(true);
+    document.addEventListener('visibilitychange', this.again);
+    this.restyle = () => this.appearance();
+    this.themes = new MutationObserver(this.restyle);
+    this.themes.observe(document.documentElement, { attributes: true });
+    document.addEventListener('qoqpit:appearance', this.restyle);
     this.drawNotice();
   }
 
   // Show the terminal of `session`, or none for null; `visible` says whether the view is
-  // on the page. A hidden view watches nothing and sends no size.
-  show(session, visible) {
+  // on the page. A hidden view watches nothing and sends no size. A view `visible` but not
+  // `displayed`, behind another tab, watches its terminal and keeps its size and screen.
+  show(session, visible, displayed = visible) {
     const ref = session === null ? null : terminalOf(session);
     const moved = !sameTerminal(ref, this.ref);
     const shown = visible && ref !== null;
@@ -219,16 +231,26 @@ export class TerminalView {
     this.sessionEnded = session !== null && ENDED_STATES.has(session.state);
     this.plain = session?.plain ? session.id : null;
     const appeared = shown && (moved || !this.visible);
+    const uncovered = shown && displayed && !this.displayed;
     this.visible = shown;
+    this.displayed = shown && displayed;
     if (appeared) {
       this.open();
       this.watch();
+    } else if (uncovered) {
+      this.attach();
+      this.fit(true);
     }
     this.drawNotice();
   }
 
+  // The terminal is made at once, and drawn into the page the first time it is displayed:
+  // xterm.js keeps what is written to it before.
   open() {
-    if (this.term !== null) return;
+    if (this.term !== null) {
+      this.attach();
+      return;
+    }
     this.term = new Terminal({
       cursorBlink: true,
       scrollback: SCROLLBACK,
@@ -238,7 +260,7 @@ export class TerminalView {
     });
     this.fitter = new FitAddon();
     this.term.loadAddon(this.fitter);
-    this.term.open(this.screen);
+    this.attach();
     const handled = (accept) => (params) => this.tmuxReplies && accept(params[0]);
     this.term.parser.registerCsiHandler({ final: 'n' }, handled((mode) => mode === 5 || mode === 6));
     const attributes = handled((mode) => mode === 0);
@@ -247,6 +269,26 @@ export class TerminalView {
     this.term.onData((text) => this.type(typedText(text)));
     this.term.onBinary((text) => this.type(typedBinary(text)));
     this.term.attachCustomKeyEventHandler((event) => this.key(event));
+  }
+
+  attach() {
+    if (this.attached || !this.displayed || this.term === null) return;
+    this.attached = true;
+    this.term.open(this.screen);
+  }
+
+  // Leave the terminal and let go of everything the view holds.
+  dispose() {
+    if (this.visible) this.leave();
+    this.visible = false;
+    this.displayed = false;
+    this.generation += 1;
+    this.resizes.disconnect();
+    this.themes.disconnect();
+    document.removeEventListener('visibilitychange', this.again);
+    document.removeEventListener('qoqpit:appearance', this.restyle);
+    this.term?.dispose();
+    this.term = null;
   }
 
   // Input for the terminal shown now: what fails on its way changes this view only while
@@ -292,6 +334,7 @@ export class TerminalView {
     else if (reset) this.setPhase('live');
     if (reset) this.paint(text, output.tmux);
     else this.term.write(text);
+    if (!reset && text !== '') this.printed();
     if (ended) this.setPhase('ended');
   }
 
@@ -340,7 +383,7 @@ export class TerminalView {
 
   // Fit the terminal to the view and send its size, while the view and the page are shown.
   fit(again) {
-    if (!this.visible || this.term === null || document.hidden || this.ended()) return;
+    if (!this.displayed || this.term === null || document.hidden || this.ended()) return;
     const size = this.fitter.proposeDimensions();
     if (size === undefined || !(size.cols > 0 && size.rows > 0)) return;
     if (!this.painting && (size.cols !== this.term.cols || size.rows !== this.term.rows)) {

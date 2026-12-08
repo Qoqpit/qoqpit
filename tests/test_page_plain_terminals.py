@@ -1,6 +1,6 @@
 """A plain terminal on the page: offered in the New session form beside the harnesses, listed
 among the sessions with its own mark and place, shown as its terminal alone, and opened
-beside a session from the session's bar."""
+beside a session from the session's bar, into a tab of its terminal view."""
 
 import json
 import re
@@ -176,8 +176,10 @@ def test_a_sessions_bar_opens_a_plain_terminal_in_its_place_and_folder(
     expect(button).to_be_visible()
     button.click()
 
-    expect(page.locator("#title")).to_have_text("Terminal 1")
-    expect(page.locator("#chat")).to_be_hidden()
+    expect(page.locator("#title")).to_have_text("Draft the notes")
+    expect(page.locator("#terminal")).to_be_visible()
+    expect(page.locator("#terminal .terminal-tabs")).to_be_hidden()
+    expect(page.get_by_role("radio", name="Both")).to_have_attribute("aria-checked", "true")
     beside = kernel.call("kernel.plainTerminals.list")["terminals"][-1]
     assert (beside["place"], beside["folder"], beside["beside"]) == ("fake", "/work/tree", "agent")
     expect(opened.row("Terminal 1").locator(".session-mark")).to_have_attribute(
@@ -207,7 +209,8 @@ def test_a_note_by_itself_offers_no_terminal_and_its_session_offers_one_again(
     expect(page.locator("#title")).to_have_text("Draft the notes")
     expect(button).to_be_visible()
     button.click()
-    expect(page.locator("#title")).to_have_text("Terminal 1")
+    expect(page.locator("#terminal")).to_be_visible()
+    expect(page.locator("#title")).to_have_text("Draft the notes")
     beside = kernel.call("kernel.plainTerminals.list")["terminals"][-1]
     assert (beside["folder"], beside["beside"]) == ("/work/tree", "agent")
     assert one_row
@@ -258,7 +261,8 @@ def test_at_a_narrow_width_the_bar_still_offers_a_terminal_and_keeps_the_model_w
         expect(button).to_be_visible()
         narrow = page.evaluate(BAR)
         button.click()
-        expect(page.locator("#title")).to_have_text("Terminal 1")
+        expect(page.locator("#terminal")).to_be_visible()
+        expect(page.locator("#title")).to_have_text(LONG_NAME)
         beside = kernel.call("kernel.plainTerminals.list")["terminals"][-1]
         opened.close()
 

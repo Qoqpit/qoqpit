@@ -25,6 +25,7 @@ body.session-alone, body.terminal-alone { grid-template-columns: minmax(0, 1fr);
 body.session-alone > .sidebar, body.terminal-alone > .sidebar, body.terminal-alone .bar { display: none; }
 .bar > button.icon[aria-pressed="true"] { color: var(--text); }
 .terminal > .terminal-leave { display: none; }
+body.terminal-alone .terminal-tabs { padding-right: calc(var(--icon-button) + 2 * var(--space-5)); }
 body.terminal-alone .terminal > .terminal-leave {
   position: absolute;
   top: var(--space-3);

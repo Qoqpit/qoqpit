@@ -93,6 +93,8 @@ export class Shortcuts {
     this.showPlaces(placeModifier(event) || (this.root.dataset.places === 'shown' && placeHeld(event)));
     const shortcut = shortcutOf(event);
     if (shortcut === null || !actsIn(shortcut, this.where(event.target))) return;
+    // Why: Option or Alt with a digit types a character where no tabs are shown.
+    if (shortcut.id === 'tab' && !this.tabs(shortcut.place)) return;
     event.preventDefault();
     event.stopPropagation();
     if (!event.repeat || shortcut.id === 'place') this.act(shortcut);
@@ -115,7 +117,12 @@ export class Shortcuts {
     else if (id === 'shortcuts') this.toggleSettings('shortcuts');
     else if (id === 'talk') this.talk();
     else if (id === 'read') this.read();
-    else this.dictate();
+    else if (id !== 'tab') this.dictate();
+  }
+
+  // Whether the terminal view shows tabs, with one at `place`, which is then shown.
+  tabs(place) {
+    return this.shown() && Boolean(this.main.terminal.choosePlace?.(place));
   }
 
   goTo(place) {

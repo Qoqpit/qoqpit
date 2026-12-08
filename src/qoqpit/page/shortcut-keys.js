@@ -21,6 +21,7 @@ export const SHORTCUTS = [
       { id: 'terminal', label: 'Terminal view', keys: [{ mods: 'alt', code: 'KeyG' }] },
       { id: 'both', label: 'Chat and terminal view', keys: [{ mods: 'alt', code: 'KeyJ' }] },
       { id: 'note', label: 'Chat and note view', keys: [{ mods: 'alt', code: 'KeyM' }] },
+      { id: 'tab', label: 'Go to the terminal tab at that place', keys: [{ mods: 'alt', code: 'Digit1', last: 'Digit9' }], note: 'While the terminal view shows a session\'s terminals as tabs.' },
       { id: 'box', label: 'Go to the message field', keys: [{ mods: 'alt', code: 'KeyK' }] },
       { id: 'alone', label: 'Show the session alone, without the sidebar, or the sidebar again', keys: [{ mods: 'alt', code: 'Backslash' }] },
       { id: 'full', label: 'Show the terminal alone, full, or everything again', keys: [{ mods: 'alt', code: 'Digit0' }] },

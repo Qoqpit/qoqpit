@@ -21,6 +21,7 @@ MAC_POLISH = [
     ("KeyK", "˚", "alt", "box"),
     ("Backslash", "«", "alt", "alone"),
     ("Digit0", "º", "alt", "full"),
+    ("Digit3", "£", "alt", "tab"),
     ("Equal", "≠", "alt", "create"),
     ("Comma", "≤", "alt", "settings"),
     ("Slash", "÷", "alt", "shortcuts"),
@@ -129,7 +130,7 @@ def test_no_key_belongs_to_the_terminals_a_mac_dead_key_or_the_browser(page: Pag
     assert not letters & (TERMINALS | POLISH)
     assert not {spec["code"] for spec in acting} & (DEAD | RESERVED)
     ids = [entry["id"] for entry in table if entry["id"]]
-    assert len(ids) == len(set(ids)) == 15
+    assert len(ids) == len(set(ids)) == 16
 
 
 def test_a_key_acts_on_the_page_and_in_the_message_field_and_not_while_typing_elsewhere(

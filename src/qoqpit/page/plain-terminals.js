@@ -2,7 +2,7 @@
 // The kernel keeps them like sessions; the sidebar lists them among the sessions, each with
 // its own mark (session-mark.js) and its place, and the main area shows one as its terminal
 // alone. The New session form offers one beside the harnesses, and a session's bar opens one
-// in that session's place and folder. The functions above `PlainTerminals` hold its logic and
+// in that session's place and folder, shown in a tab of the session's terminal view. The functions above `PlainTerminals` hold its logic and
 // know nothing of the page.
 
 import { icon } from './icons.js';
@@ -62,6 +62,7 @@ export class PlainTerminals {
     this.beside = root.querySelector('#open-terminal');
     this.beside.append(icon('terminal'));
     this.beside.addEventListener('click', () => this.openBeside());
+    this.besideOpened = (info) => this.sidebar.choose(info.id);
     this.endButton = root.querySelector('#end-dialog [type="submit"]');
     root.querySelector('#end-dialog').addEventListener('close', () => { this.endButton.textContent = 'End session'; });
     kernel.on('kernel.plainTerminals.changed', (info) => sidebar.changed(() => sidebar.list.change(entryOf(info))));
@@ -99,12 +100,14 @@ export class PlainTerminals {
     return row;
   }
 
-  askToEnd(entry) {
+  // `why`, when given, says first why it asks, as a tab does that is closed while something
+  // runs in its shell (terminal-tabs.js).
+  askToEnd(entry, why = null) {
     const dialog = document.getElementById('end-dialog');
     this.sidebar.ending = { method: END, id: entry.id };
     dialog.querySelector('#end-title').textContent = `End ${entry.name}?`;
-    dialog.querySelector('.note-text').textContent =
-      'Its shell and whatever runs in it stop, and it leaves the list. Files are kept.';
+    const text = 'Its shell and whatever runs in it stop, and it leaves the list. Files are kept.';
+    dialog.querySelector('.note-text').textContent = why === null ? text : `${why} ${text}`;
     this.endButton.textContent = 'End terminal';
     dialog.querySelector('form > .error').hidden = true;
     dialog.showModal();
@@ -146,7 +149,7 @@ export class PlainTerminals {
     if (session === null || this.beside.disabled) return;
     this.beside.disabled = true;
     try {
-      this.opened(await this.kernel.call(START, { beside: session.id }));
+      this.opened(await this.kernel.call(START, { beside: session.id }), true);
     } catch (error) {
       this.say(`The terminal did not open: ${error.reason ?? error.message}`);
     } finally {
@@ -154,9 +157,12 @@ export class PlainTerminals {
     }
   }
 
-  opened(info) {
+  // A plain terminal just started: one opened beside the session shown goes to its tab
+  // (`besideOpened`, terminal-tabs.js) and the session stays shown; another is chosen.
+  opened(info, beside = false) {
+    if (beside) this.besideOpened(info);
     this.sidebar.changed(() => this.sidebar.list.change(entryOf(info)));
-    this.sidebar.choose(info.id);
+    if (!beside) this.sidebar.choose(info.id);
   }
 
   say(text) {

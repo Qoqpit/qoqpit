@@ -3135,6 +3135,35 @@
         "title": "PlacePhase",
         "type": "object"
       },
+      "PlainTerminalBusy": {
+        "additionalProperties": false,
+        "properties": {
+          "busy": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Busy"
+          },
+          "programs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Programs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "busy",
+          "programs"
+        ],
+        "title": "PlainTerminalBusy",
+        "type": "object"
+      },
       "PlainTerminalId": {
         "additionalProperties": false,
         "properties": {
@@ -6702,6 +6731,27 @@
         }
       },
       "summary": "Request that a machine stop, keeping its sessions for explicit resumption."
+    },
+    {
+      "name": "kernel.plainTerminals.busy",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PlainTerminalBusy"
+        }
+      },
+      "summary": "Whether a program its shell started still runs in it, as before ending it: None when the place could not say."
     },
     {
       "name": "kernel.plainTerminals.end",

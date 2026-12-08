@@ -283,7 +283,9 @@ def test_the_shortcuts_page_lists_every_key_and_every_control_names_its_own(
     expect(page.locator("#settings-page-title")).to_have_text("Keyboard shortcuts")
     expect(page.locator(".shortcut-title")).to_have_text(["Anywhere", "Voice", "Message field"])
     rows = page.locator(".shortcut-row")
-    expect(rows).to_have_count(20)
+    expect(rows).to_have_count(21)
+    tabs = rows.filter(has_text="Go to the terminal tab at that place")
+    expect(tabs.locator("kbd")).to_have_text("Alt+1…9")
     first = rows.first
     expect(first.locator(".set-label")).to_have_text("Go to the session at that place in the list")
     expect(first.locator("kbd")).to_have_text("Ctrl+1…9")

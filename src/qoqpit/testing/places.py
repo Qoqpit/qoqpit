@@ -38,6 +38,7 @@ from qoqpit.kernel.places import (
     TerminalSpec,
     launch_files,
 )
+from qoqpit.kernel.shell_children import CHILDREN
 
 CLEAR = b"\x1b[H\x1b[2J"
 POLL = 0.05
@@ -49,6 +50,8 @@ class FakeTerminal:
     screen: bytearray = field(default_factory=bytearray)
     watchers: set[asyncio.Queue[bytes]] = field(default_factory=set)
     capture: Callable[[bytes], bytes] = bytes
+    programs: list[str] | None = field(default_factory=list)
+    """What its command started and still runs; None makes reading that fail."""
 
     def output(self, data: bytes) -> None:
         self.screen += data
@@ -80,7 +83,8 @@ class FakeFile:
 
 class FakePlace:
     """A place in memory. Its terminals echo what is typed; `run` knows `echo`, `sleep`,
-    `true` and `false` and keeps each command in `runs`; its files are kept in `files`,
+    `true`, `false` and the kernel's script for a terminal's `programs`, and keeps each
+    command in `runs`; its files are kept in `files`,
     and a test gives it files with `write_file`, `append_file` and `replace_file`."""
 
     LAUNCHES = "/fake/launches"
@@ -155,10 +159,8 @@ class FakePlace:
         self._require_reachable()
         self.runs.append((tuple(command), folder))
         program, *arguments = command
-        if program == "python3" and arguments[:3] == ["-I", "-c", FILE_BOUNDARY]:
-            file = self.files.get(arguments[3])
-            output = b"missing\n" if file is None else f"0 {id(file)} {len(file.data)}\n".encode()
-            return CommandResult(0, output, b"", timed_out=False)
+        if program == "python3" and arguments[:2] == ["-I", "-c"]:
+            return self._python(arguments[2], arguments[3:])
         if program == "echo":
             return CommandResult(0, (" ".join(arguments) + "\n").encode(), b"", timed_out=False)
         if program == "sleep":
@@ -171,6 +173,18 @@ class FakePlace:
         if program in ("true", "false"):
             return CommandResult(int(program == "false"), b"", b"", timed_out=False)
         return CommandResult(127, b"", f"{program}: not found\n".encode(), timed_out=False)
+
+    def _python(self, script: str, arguments: list[str]) -> CommandResult:
+        if script == FILE_BOUNDARY:
+            file = self.files.get(arguments[0])
+            output = b"missing\n" if file is None else f"0 {id(file)} {len(file.data)}\n".encode()
+            return CommandResult(0, output, b"", timed_out=False)
+        found = [t for t in self.terminals_by_name.values() if [str(t.info.pid)] == arguments]
+        programs = found[0].programs if found else []
+        if script != CHILDREN or programs is None:
+            return CommandResult(127, b"", b"python3: not found\n", timed_out=False)
+        output = "".join(f"{name}\n" for name in sorted(programs)).encode()
+        return CommandResult(0, output, b"", timed_out=False)
 
     def write_file(self, path: str, data: bytes) -> None:
         self.files.setdefault(path, FakeFile(b"")).data = data
