@@ -1,12 +1,7 @@
 /* The Files panel (files.js, file-view.js): beside the chat or the terminal, on the page's own
    surface, its tree on the side's quieter one; the left edge drags its width. Below the
    page's narrow width it takes the whole room, with Back in its head. */
-#open-files { align-self: center; }
-#open-files[aria-pressed="true"] { background: var(--selected); color: var(--text); }
 .main:has(> .screen:not([hidden])) #open-files { display: none; }
-@media (max-width: 900px) {
-  .main:has(> .screen[hidden]) > .bar:has(> #open-terminal:not([hidden])) > #open-files { order: 2; }
-}
 
 .files { position: relative; flex: none; display: flex; flex-direction: column; width: min(var(--files-width), 50%); min-width: var(--files-min-width); max-width: calc(100% - var(--files-beside)); min-height: 0; border-left: 1px solid var(--line); background: var(--surface); container-type: inline-size; }
 /* Beside two views, the chat and the terminal or the chat and a note, it starts narrower

@@ -13,9 +13,10 @@ import { ContextRing } from './context-ring.js';
 import { COPY_TOPICS, CopySettings } from './copy-settings.js';
 import { addCloseButtons } from './dialogs.js';
 import { FilesPanel } from './files.js';
+import { HeadMenu } from './head-menu.js';
 import { MainArea } from './main-area.js';
 import { MessageHistory } from './message-history.js';
-import { CHANGE_TOPICS, ChangePanel } from './session-changes.js';
+import { CHANGE_TOPICS } from './session-changes.js';
 import { NewSessionForm } from './new-session-form.js';
 import { Sleeps } from './session-sleep.js';
 import { NOTE_TOPICS } from './note-model.js';
@@ -93,7 +94,6 @@ sleeps.attachChat(chat);
 sleeps.watchDrafts(chat.drafts, device);
 const main = new MainArea({ kernel, root: document.body, storage, chat, terminal, sleeps });
 const files = new FilesPanel({ kernel, root: document.body, storage });
-const changes = new ChangePanel({ kernel, root: document.body });
 const ring = new ContextRing({ kernel, root: document.body });
 const notes = new NotesView({
   kernel,
@@ -102,7 +102,7 @@ const notes = new NotesView({
   storage,
   nameOf: (id) => sidebar.list.get(id)?.name ?? null,
 });
-new NewNote({ kernel, root: document.body, notes });
+const newNote = new NewNote({ kernel, root: document.body, notes, opener: document.getElementById('session-menu') });
 
 // What a screen may ask of the page. A message names the screen it comes from, so that no
 // screen speaks as the page.
@@ -142,7 +142,6 @@ const sidebar = new Sidebar({
     sidebar.plain.show(chosen, sidebar.places);
     sidebar.resumes.showChat(session);
     sleeps.showChat(session);
-    changes.show(session, sidebar.harnesses ?? []);
     ring.show(session, sidebar.harnesses ?? []);
     notes.show(session);
     files.show(session);
@@ -155,7 +154,8 @@ sidebar.plain.besideOpened = (info) => {
   terminal.select(info.beside, info.id);
   main.showTerminal(info.beside);
 };
-new SessionGroups({ kernel, root: document.body, sidebar });
+const groups = new SessionGroups({ kernel, root: document.body, sidebar, files });
+new HeadMenu({ root: document.body, main, plain: sidebar.plain, newNote, notes, actions: (session, rename) => groups.sessionItems(session, rename) });
 new NewSessionForm({ kernel, root: document.body });
 addCloseButtons(document.body);
 sidebar.resumes.attachChat(chat.status);

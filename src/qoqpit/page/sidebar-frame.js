@@ -1,6 +1,7 @@
 // The sidebar's frame: its width, dragged at its right edge or changed with the arrow keys
 // there, between MIN_WIDTH and MAX_WIDTH, and whether it is collapsed to nothing, by the
-// button at the start of the bar or its key (shortcuts.js). Both are kept in this browser
+// button at the end of the sidebar's top, or at the start of the session's head while the
+// sidebar is hidden, or its key (shortcuts.js). Both are kept in this browser
 // (`qoqpit.sidebarWidth`, `qoqpit.sidebarCollapsed`). In a narrow window the sidebar starts
 // collapsed and opens over the content, and a choice in it, Escape or a click beside it
 // closes it again; that leaves what is kept for a wider window as it was.

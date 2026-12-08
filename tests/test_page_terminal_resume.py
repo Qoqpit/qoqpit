@@ -11,6 +11,7 @@ from playwright.sync_api import Browser, WebSocket, expect
 
 from qoqpit.kernel.plugins import BUILT_IN
 from qoqpit.testing.fake_harness import FakeHarness
+from tests.head import view_button
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.places import own_tmux
@@ -75,7 +76,7 @@ def test_two_open_terminal_views_follow_the_same_session_after_resume(
         )
         for opened, _, _ in open_views:
             opened.row(NAME).locator(".row-main").click()
-            opened.page.get_by_role("radio", name="Both").click()
+            view_button(opened.page, "Chat and terminal").click()
             expect(opened.page.locator("#terminal .xterm-rows")).to_contain_text("Interactive")
 
         first = open_views[0][0].page
@@ -105,7 +106,7 @@ def test_two_open_terminal_views_follow_the_same_session_after_resume(
 
         for number, (opened, _, changes) in enumerate(open_views):
             page = opened.page
-            expect(page.get_by_role("radio", name="Both")).to_have_attribute("aria-checked", "true")
+            expect(view_button(page, "Chat and terminal")).to_have_attribute("aria-pressed", "true")
             expect(page.locator(".terminal-notice")).to_be_hidden()
             expect(page.locator("#terminal .xterm-rows")).to_contain_text("Interactive")
             page.locator("#terminal .xterm").click()

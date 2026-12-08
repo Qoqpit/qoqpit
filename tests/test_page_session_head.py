@@ -1,0 +1,212 @@
+"""The session's card and its head in a browser against a kernel with the fake harness: the
+card on its gutter, lit while the person works in it, a head of 44 pixels with the views as
+the cockpit's icon buttons and no word cut at 900 pixels, a telephone's head of 52 pixels
+with no button under 40 and the views and notes in its menu, and the actions a session's row
+and head share: Open in a new window, Show files, Copy session ID and F2 to rename."""
+
+import re
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, Literal
+
+import pytest
+from playwright.sync_api import Browser, Page, expect
+
+from qoqpit.testing.fake_harness import FakeHarness
+from tests.head import head_menu, view_button
+from tests.kernel import free_port
+from tests.page import Opened, Served, served
+from tests.sessions import IN_A_TERMINAL
+
+Scheme = Literal["light", "dark"]
+NAME = "Fix the login redirect"
+
+HEAD = """() => {
+    const box = (node) => node.getBoundingClientRect();
+    const card = document.querySelector('.main');
+    const bar = document.querySelector('.bar');
+    const shown = [...bar.querySelectorAll('button, h1')].filter((n) => n.offsetParent);
+    const buttons = shown.filter((n) => n.matches('button') && !n.closest('.view-group'));
+    const words = [...bar.querySelectorAll('.tb-label, .note-tab-title')]
+        .filter((n) => n.offsetParent);
+    return {
+        card: [box(card).left - box(document.querySelector('.sidebar')).right,
+               box(card).top, innerHeight - box(card).bottom],
+        head: box(bar).height,
+        cut: words.filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.textContent),
+        inside: shown.every((n) => box(n).left >= box(bar).left && box(n).right <= box(bar).right),
+        smallest: Math.min(...buttons.map((n) => Math.min(box(n).width, box(n).height))),
+        views: [...bar.querySelectorAll('#views button')].filter((n) => n.offsetParent).length,
+        notes: bar.querySelector('#notes').offsetParent !== null,
+    };
+}"""
+
+
+@pytest.fixture
+def kernel(tmp_path: Path) -> Iterator[Served]:
+    harness = FakeHarness(capabilities=IN_A_TERMINAL)
+    with served(tmp_path / "data", free_port(), harness) as serving:
+        yield serving
+
+
+def session(kernel: Served, name: str = NAME) -> dict[str, Any]:
+    params = {"harness": "fake", "place": "fake", "folder": "/w", "name": name}
+    made: dict[str, Any] = kernel.call("kernel.sessions.create", params)
+    return made
+
+
+def opened_on(
+    browser: Browser, kernel: Served, scheme: Scheme = "light", width: int = 1440, height: int = 900
+) -> Opened:
+    context = browser.new_context(viewport={"width": width, "height": height}, color_scheme=scheme)
+    return Opened(context, kernel.address)
+
+
+def chosen(opened: Opened, name: str = NAME) -> Page:
+    opened.row(name).locator(".row-main").click()
+    expect(opened.page.locator("#title")).to_have_text(name)
+    return opened.page
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_card_sits_on_its_gutter_and_its_head_is_lit_while_the_person_works_in_it(
+    browser: Browser, kernel: Served, scheme: Scheme
+) -> None:
+    made = session(kernel)
+    kernel.call("kernel.notes.create", {"title": "Release checklist", "content": "<p>Go</p>"})
+    kernel.call("kernel.notes.attach", {"id": "release-checklist", "session": made["id"]})
+    opened = opened_on(browser, kernel, scheme)
+    page = chosen(opened)
+    bar = page.locator(".bar")
+    card = page.locator(".main")
+    page.locator(".sidebar .side-head").click()
+    expect(card).not_to_have_class(re.compile(r"\bfocused\b"))
+    grey = bar.evaluate("(bar) => getComputedStyle(bar).backgroundColor")
+    page.locator("#chat .chat-text").click()
+    expect(card).to_have_class(re.compile(r"\bfocused\b"))
+    lit = bar.evaluate("(bar) => getComputedStyle(bar).backgroundColor")
+    edge = card.evaluate("(card) => getComputedStyle(card).borderTopColor")
+    state = opened.row(NAME).locator(".dot").get_attribute("data-state")
+    expect(page.locator("#session-dot")).to_have_attribute("data-state", state or "")
+    views = page.locator("#views button")
+    expect(views).to_have_count(4)
+    names = views.evaluate_all("(buttons) => buttons.map((button) => button.ariaLabel)")
+    pressed = page.locator("#views [aria-pressed=true]")
+    expect(pressed).to_have_attribute("title", re.compile("^Chat and terminal"))
+    expect(page.locator("#open-files")).to_have_text("Files")
+    measured = page.evaluate(HEAD)
+    opened.close()
+
+    assert grey != lit
+    assert edge != "rgba(0, 0, 0, 0)"
+    assert measured["card"] == [8, 8, 8]
+    assert measured["head"] == 44
+    assert measured["cut"] == []
+    assert measured["inside"] is True
+    assert names == ["Terminal", "Chat", "Chat and terminal", "Chat and note"]
+    assert (measured["views"], measured["notes"]) == (4, True)
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_at_900_pixels_the_head_keeps_its_icons_and_cuts_no_word(
+    browser: Browser, kernel: Served, scheme: Scheme
+) -> None:
+    made = session(kernel, "Find out why the nightly import of the partner catalogue stops")
+    kernel.call("kernel.notes.create", {"title": "Release checklist", "content": "<p>Go</p>"})
+    kernel.call("kernel.notes.attach", {"id": "release-checklist", "session": made["id"]})
+    opened = opened_on(browser, kernel, scheme, width=900)
+    page = chosen(opened, made["name"])
+    terminal = view_button(page, "Terminal")
+    expect(terminal).to_have_attribute("title", re.compile("^Terminal"))
+    measured = page.evaluate(HEAD)
+    opened.close()
+
+    assert measured["head"] == 44
+    assert measured["cut"] == []
+    assert measured["inside"] is True
+    assert measured["views"] == 4
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_on_a_telephone_the_head_is_52_pixels_and_its_menu_holds_the_views_and_notes(
+    browser: Browser, kernel: Served, scheme: Scheme
+) -> None:
+    made = session(kernel)
+    kernel.call("kernel.notes.create", {"title": "Release checklist", "content": "<p>Go</p>"})
+    kernel.call("kernel.notes.attach", {"id": "release-checklist", "session": made["id"]})
+    opened = opened_on(browser, kernel, scheme, width=390, height=844)
+    page = opened.page
+    page.locator(".bar > button.icon").first.click()
+    chosen(opened)
+    measured = page.evaluate(HEAD)
+    menu = head_menu(page)
+    both = menu.get_by_role("menuitemradio", name="Chat and terminal")
+    expect(both).to_have_attribute("aria-checked", "true")
+    menu.get_by_role("menuitem", name="Terminal", exact=True).click()
+    expect(page.locator("#workspace")).to_have_attribute("data-view", "terminal")
+    head_menu(page).get_by_role("menuitem", name="Release checklist").click()
+    expect(page.locator("#workspace")).to_have_attribute("data-view", "note")
+    opened.close()
+
+    assert measured["card"][1:] == [0, 0]
+    assert measured["head"] == 52
+    assert measured["smallest"] >= 40
+    assert measured["inside"] is True
+    assert (measured["views"], measured["notes"]) == (0, False)
+
+
+def test_a_rows_menu_opens_the_session_in_a_new_window_shows_its_files_and_copies_its_id(
+    browser: Browser, kernel: Served
+) -> None:
+    made = session(kernel)
+    session(kernel, "Other")
+    opened = opened_on(browser, kernel)
+    page = chosen(opened, "Other")
+    page.evaluate("navigator.clipboard.writeText = async (text) => { window.copied = text; }")
+    row = opened.row(NAME)
+    row.click(button="right")
+    menu = page.get_by_role("menu", name=f"Actions for {NAME}")
+    expect(menu.locator(".menu-row")).to_contain_text(
+        ["Rename", "Open in a new window", "Move to a group", "Show files", "Copy session ID"]
+    )
+    expect(menu.get_by_role("menuitem", name=re.compile("^Rename"))).to_contain_text("F2")
+    with opened.context.expect_page() as opening:
+        menu.get_by_role("menuitem", name="Open in a new window").click()
+    other = opening.value
+    expect(other.locator("#title")).to_have_text(NAME)
+    assert "session=" not in other.url
+
+    row.click(button="right")
+    menu.get_by_role("menuitem", name="Copy session ID").click()
+    expect(page.locator("#toast")).to_have_text("Copied the session ID")
+    assert page.evaluate("window.copied") == made["id"]
+
+    row.click(button="right")
+    menu.get_by_role("menuitem", name="Show files").click()
+    expect(page.locator("#title")).to_have_text(NAME)
+    expect(page.locator("#files")).to_be_visible()
+    expect(page.locator("#open-files")).to_have_attribute("aria-pressed", "true")
+
+    row.locator(".row-main").focus()
+    page.keyboard.press("F2")
+    field = page.get_by_role("textbox", name=f"New name for {NAME}")
+    expect(field).to_be_focused()
+    field.fill("Fix the redirect")
+    field.press("Enter")
+    expect(page.locator("#title")).to_have_text("Fix the redirect")
+    opened.close()
+
+
+def test_the_heads_menu_renames_in_the_head_and_ends_the_session(
+    browser: Browser, kernel: Served
+) -> None:
+    session(kernel)
+    opened = opened_on(browser, kernel)
+    page = chosen(opened)
+    head_menu(page).get_by_role("menuitem", name=re.compile("^Rename")).click()
+    field = page.locator(".session-title input.rename")
+    expect(field).to_be_focused()
+    page.keyboard.press("Escape")
+    head_menu(page).get_by_role("menuitem", name="End…").click()
+    expect(page.get_by_role("dialog", name=f"End “{NAME}”?")).to_be_visible()
+    opened.close()

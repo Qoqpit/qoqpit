@@ -1,18 +1,16 @@
-// New note in the bar of a session's notes: the person types a title and the note starts
-// empty under it, theirs, held by the session, whose agent is told it exists and writes it
-// from there. The new note opens beside the chat.
+// New note in the menu of a session's head (head-menu.js): the person types a title and the
+// note starts empty under it, theirs, held by the session, whose agent is told it exists and
+// writes it from there. The new note opens beside the chat.
 
-import { icon } from './icons.js';
 import { startedContent } from './note-edit-model.js';
 import { errorText } from './sidebar.js';
 
 export class NewNote {
-  // `notes` is the NotesView: the session shown and where a note opens.
-  constructor({ kernel, root, notes }) {
+  // `notes` is the NotesView: the session shown and where a note opens; `opener` is the
+  // button the focus goes back to when the dialog closes on nothing else.
+  constructor({ kernel, root, notes, opener }) {
     this.kernel = kernel;
     this.notes = notes;
-    this.button = root.querySelector('#new-note');
-    this.button.prepend(icon('plus'));
     this.dialog = root.querySelector('#new-note-dialog');
     this.form = this.dialog.querySelector('form');
     this.title = this.form.elements.title;
@@ -20,7 +18,9 @@ export class NewNote {
     this.error = this.form.querySelector('.error');
     this.submit = this.form.querySelector('[type="submit"]');
     this.cancel = this.form.querySelector('.cancel');
-    this.button.addEventListener('click', () => this.show());
+    this.dialog.addEventListener('close', () => {
+      if (!document.activeElement || document.activeElement === document.body) opener?.focus();
+    });
     this.cancel.addEventListener('click', () => this.dialog.close());
     this.dialog.addEventListener('cancel', (event) => {
       if (this.busy) event.preventDefault();

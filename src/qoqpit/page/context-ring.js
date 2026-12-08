@@ -1,10 +1,10 @@
-// The ring beside the session's model in the header: how full its conversation is, by the
-// figures its harness reads (`context` in the session's info), with the share and the sizes in
-// its tooltip and the meaning of its colour in words. A click opens a panel that asks the
-// agent to compact the conversation now with its own command (`kernel.sessions.change`, kind
-// `compaction`): the request waits while the agent works and can be withdrawn, a compaction
-// under way is shown on the ring and in the panel, and its end with the sizes before and
-// after, or the refusal with its reason. Change the limit sets the size at which the agent
+// The ring after the session's name in its head: how full its conversation is, by the figures
+// its harness reads (`context` in the session's info), with its share beside it (hidden on a
+// telephone), the share and the sizes in its tooltip and the meaning of its colour in words.
+// A click opens a panel that asks the agent to compact the conversation now with its own
+// command (`kernel.sessions.change`, kind `compaction`): the request waits while the agent
+// works and can be withdrawn, a compaction under way is shown on the ring and in the panel,
+// and its end with the sizes before and after, or the refusal with its reason. Change the limit sets the size at which the agent
 // compacts by itself (kind `compact`), from a menu of the sizes its harness offers, waiting
 // like a compaction while the agent works. Without a window or the agent's own share there is
 // no ring.
@@ -75,7 +75,10 @@ export class ContextRing {
     this.busy = false;
     this.reading = 0;
     this.limits = new Menu();
-    this.ring.replaceChildren(drawing());
+    this.share = document.createElement('span');
+    this.share.className = 'context-pct';
+    this.share.setAttribute('aria-hidden', 'true');
+    this.ring.replaceChildren(drawing(), this.share);
     this.ring.addEventListener('click', () => (this.panel.hidden ? this.open() : this.close()));
     root.addEventListener('keydown', (event) => {
       if (event.code === 'Escape' && !this.panel.hidden) {
@@ -129,7 +132,7 @@ export class ContextRing {
     this.ring.setAttribute('aria-expanded', 'false');
   }
 
-  // Under the ring, moved left where the header is too narrow for it.
+  // Under the ring, moved left where the head is too narrow for it.
   place() {
     const bar = this.panel.offsetParent?.getBoundingClientRect();
     if (!bar) return;
@@ -197,6 +200,7 @@ export class ContextRing {
     this.ring.title = said.join('\n');
     this.ring.setAttribute('aria-label', said.join(' '));
     this.ring.querySelector('.context-arc').setAttribute('stroke-dasharray', `${share * ROUND} ${ROUND}`);
+    this.share.textContent = `${Math.round(share * 100)}%`;
     if (!this.panel.hidden) this.drawPanel(lines, level, making);
   }
 

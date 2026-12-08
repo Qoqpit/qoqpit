@@ -342,7 +342,7 @@ def test_a_view_added_by_another_part_is_offered_and_shows_its_sections(page: Pa
         const extra = document.createElement('section');
         document.querySelector('#workspace').append(extra);
         const read = () => ({
-            views: [...document.querySelectorAll('#views button')].map((b) => b.textContent),
+            views: [...document.querySelectorAll('#views button')].map((b) => b.ariaLabel),
             hidden: ['#chat', '#terminal'].map((s) => document.querySelector(s).hidden)
                 .concat(extra.hidden),
             view: document.querySelector('#workspace').dataset.view,

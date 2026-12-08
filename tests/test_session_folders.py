@@ -14,6 +14,7 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.places import PlaceUnreachableError
 from qoqpit.kernel.ssh_transport import Transport
 from qoqpit.testing.fake_harness import FakeHarness
+from tests.head import view_button
 from tests.kernel import free_port
 from tests.page import Opened, Served, choose_agent, served, unfold_advanced
 from tests.places import own_tmux
@@ -168,7 +169,7 @@ def test_browsing_selects_the_working_directory_of_a_running_session(
             dialog.get_by_label("Name").fill("Chosen project")
             dialog.get_by_role("button", name="Start session", exact=True).click()
             expect(page.locator("#title")).to_have_text("Chosen project")
-            page.get_by_role("radio", name="Both").click()
+            view_button(page, "Chat and terminal").click()
             expect(page.locator("#terminal .xterm-rows")).to_contain_text("Folder is ready")
             (session,) = server.call("kernel.sessions.list")["sessions"]
             assert session["folder"] == str(project)

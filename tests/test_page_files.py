@@ -21,6 +21,7 @@ from playwright.sync_api import Browser, Locator, Page, expect
 from qoqpit.kernel import session_files
 from qoqpit.testing.fake_harness import FakeHarness, Says, Takes
 from tests import chat_script
+from tests.head import view_button
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.places import own_tmux
@@ -396,7 +397,7 @@ def test_the_panel_opens_beside_the_terminal_and_beside_both(
         opened = opened_on(browser, kernel, scheme)
         page = opened.page
         choose(page, "Shell")
-        page.get_by_role("radio", name="Terminal").click()
+        view_button(page, "Terminal").click()
         terminal = page.locator("#terminal")
         expect(terminal.locator(".xterm-rows")).to_contain_text("$", timeout=5 * SECOND)
         open_panel(page)
@@ -406,7 +407,7 @@ def test_the_panel_opens_beside_the_terminal_and_beside_both(
         row(page, "app.py").click()
         expect(page.locator("#files .file-text code")).to_have_attribute("data-language", "python")
 
-        page.get_by_role("radio", name="Both").click()
+        view_button(page, "Chat and terminal").click()
         expect(page.locator("#chat")).to_be_visible()
         beside(page, terminal)
         chat = page.locator("#chat").bounding_box()

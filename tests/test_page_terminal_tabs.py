@@ -1,8 +1,9 @@
 """A session's terminals as tabs in its terminal view, in a browser: the agent's terminal
-first, then the plain terminals opened beside it, each keeping its screen and running while
-another is shown, marked when it printed, renamed in place, closed with a question while
-something runs in it, the tab chosen kept across a reload, and the tabs the same on another
-page. The agent is a shell in the local place, a real tmux on the test's own socket."""
+first with the chat's icon, then the plain terminals opened beside it, each keeping its
+screen and running while another is shown, marked when it printed, renamed in place, closed
+with a question while something runs in it, the tab chosen kept across a reload, and the
+tabs the same on another page. The agent is a shell in the local place, a real tmux on the
+test's own socket."""
 
 import base64
 from collections.abc import Iterator
@@ -12,6 +13,7 @@ from typing import Any, Literal
 import pytest
 from playwright.sync_api import Browser, Locator, Page, expect
 
+from tests.head import head_item, view_button
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.page_modules import modules
@@ -38,7 +40,7 @@ def opened_on(browser: Browser, kernel: Served, scheme: Scheme, width: int = 120
     context = browser.new_context(viewport={"width": width, "height": 700}, color_scheme=scheme)
     opened = Opened(context, kernel.address)
     opened.row("Shell").locator(".row-main").click()
-    opened.page.get_by_role("radio", name="Terminal").click()
+    view_button(opened.page, "Terminal").click()
     expect(shown(opened.page)).to_contain_text("$", timeout=5 * SECOND)
     return opened
 
@@ -73,9 +75,14 @@ def test_the_terminals_beside_a_session_are_tabs_that_keep_their_screens_and_mar
     session = start(kernel, tmp_path / "work")
     opened = opened_on(browser, kernel, scheme)
     page = opened.page
-    expect(page.locator("#terminal .terminal-tabs")).to_be_hidden()
+    expect(tabs(page)).to_have_text(["Shell"])
+    expect(page.locator("#terminal .terminal-tabs")).to_have_js_property("offsetHeight", 40)
+    expect(page.locator("#terminal .terminal-tab")).to_have_js_property("offsetHeight", 30)
+    expect(page.locator("#terminal .terminal-tab-close")).to_have_count(0)
+    icons = page.locator("#terminal .terminal-tab-main path")
+    expect(icons.first).to_have_attribute("d", "M4 5h16v11H10l-6 4z")
 
-    page.get_by_role("button", name="Open a terminal in this session's folder").click()
+    head_item(page, "Open a terminal in this session's folder")
     expect(tabs(page)).to_have_text(["Shell", "Terminal 1"])
     expect(tabs(page).nth(1)).to_have_attribute("aria-selected", "true")
     expect(page.locator("#title")).to_have_text("Shell")
@@ -142,8 +149,8 @@ def test_a_tab_is_renamed_in_place_and_closed_asking_only_while_something_runs_i
     expect(dialog).to_be_visible()
     expect(dialog.locator(".lead")).to_contain_text("sleep still runs in it.")
     dialog.get_by_role("button", name="End terminal").click()
-    expect(page.locator("#terminal .terminal-tabs")).to_be_hidden()
-    expect(other.page.locator("#terminal .terminal-tabs")).to_be_hidden()
+    expect(tabs(page)).to_have_text(["Shell"])
+    expect(tabs(other.page)).to_have_text(["Shell"])
     expect(shown(page)).to_contain_text("$")
     assert beside(kernel, session) == []
     other.close()
@@ -159,12 +166,12 @@ def test_from_the_chat_a_new_terminal_shows_in_its_tab_and_beside_the_chat_the_t
         kernel.call("kernel.plainTerminals.rename", {"id": made["id"], "name": name})
     opened = opened_on(browser, kernel, "light", width=640)
     page = opened.page
-    page.get_by_role("radio", name="Chat").click()
-    page.get_by_role("button", name="Open a terminal in this session's folder").click()
-    expect(page.get_by_role("radio", name="Terminal")).to_have_attribute("aria-checked", "true")
+    view_button(page, "Chat").click()
+    head_item(page, "Open a terminal in this session's folder")
+    expect(view_button(page, "Terminal")).to_have_attribute("aria-pressed", "true")
     expect(tabs(page)).to_have_count(4)
     expect(tabs(page).nth(3)).to_have_attribute("aria-selected", "true")
-    page.get_by_role("radio", name="Both").click()
+    view_button(page, "Chat and terminal").click()
     expect(page.locator("#chat")).to_be_visible()
     tabs(page).nth(2).click()
     expect(shown(page)).to_contain_text("$", timeout=5 * SECOND)

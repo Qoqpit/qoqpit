@@ -1,7 +1,7 @@
 // Plain terminals: a shell in a folder of a place, with no agent (`kernel.plainTerminals.*`).
 // The kernel keeps them like sessions; the sidebar lists them among the sessions, each with
 // its own mark (session-mark.js) and its place, and the main area shows one as its terminal
-// alone. The New session form offers one beside the harnesses, and a session's bar opens one
+// alone. The New session form offers one beside the harnesses, and a session's head menu and terminal tabs open one
 // in that session's place and folder, shown in a tab of the session's terminal view. The functions above `PlainTerminals` hold its logic and
 // know nothing of the page.
 
@@ -59,9 +59,8 @@ export class PlainTerminals {
   constructor({ kernel, sidebar, root }) {
     this.kernel = kernel;
     this.sidebar = sidebar;
-    this.beside = root.querySelector('#open-terminal');
-    this.beside.append(icon('terminal'));
-    this.beside.addEventListener('click', () => this.openBeside());
+    this.session = null;
+    this.opening = false;
     this.besideOpened = (info) => this.sidebar.choose(info.id);
     this.endButton = root.querySelector('#end-dialog [type="submit"]');
     root.querySelector('#end-dialog').addEventListener('close', () => { this.endButton.textContent = 'End session'; });
@@ -135,22 +134,22 @@ export class PlainTerminals {
     await this.sidebar.submit(dialog, form, () => this.kernel.call(START, params), (info) => this.opened(info));
   }
 
-  // The session's bar offers a plain terminal beside the session shown, when it can have one.
+  // The session's head menu (head-menu.js) offers a plain terminal beside the session shown,
+  // when it can have one.
   show(session, places) {
     this.session = offersBeside(session, places) ? session : null;
-    this.beside.hidden = this.session === null;
   }
 
   async openBeside() {
     const session = this.session;
-    if (session === null || this.beside.disabled) return;
-    this.beside.disabled = true;
+    if (session === null || this.opening) return;
+    this.opening = true;
     try {
       this.opened(await this.kernel.call(START, { beside: session.id }), true);
     } catch (error) {
       this.say(`The terminal did not open: ${error.reason ?? error.message}`);
     } finally {
-      this.beside.disabled = false;
+      this.opening = false;
     }
   }
 

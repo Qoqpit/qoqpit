@@ -1,6 +1,6 @@
 """A plain terminal on the page: offered in the New session form beside the harnesses, listed
 among the sessions with its own mark and place, shown as its terminal alone, and opened
-beside a session from the session's bar, into a tab of its terminal view."""
+beside a session from the menu of the session's head, into a tab of its terminal view."""
 
 import json
 import re
@@ -13,6 +13,7 @@ from playwright.sync_api import Browser, expect
 
 from qoqpit.kernel.harnesses import Usage
 from qoqpit.testing.fake_harness import FakeHarness, Finishes, Says, Takes
+from tests.head import head_item, head_menu, view_button
 from tests.kernel import free_port
 from tests.page import Opened, Served, choose_agent, served
 from tests.page_modules import modules, run
@@ -28,6 +29,7 @@ SESSION = {
     "created": MOMENT,
     "active": MOMENT,
 }
+BESIDE = "Open a terminal in this session's folder"
 SHELL = {"id": "terminal-kept", "name": "Logs", "place": "fake", "folder": "/var/log"}
 
 
@@ -116,9 +118,12 @@ def test_it_is_listed_with_its_mark_and_place_and_opens_as_its_terminal_alone(
     expect(page.locator("#terminal")).to_be_visible()
     expect(page.locator("#chat")).to_be_hidden()
     expect(page.locator("#views")).to_be_hidden()
-    expect(page.locator("#session-model")).to_be_hidden()
-    expect(page.locator("#open-terminal")).to_be_hidden()
+    expect(page.locator("#session-dot")).to_be_hidden()
     expect(page.locator("#notes")).to_be_hidden()
+    menu = head_menu(page)
+    expect(menu.get_by_role("menuitem", name=BESIDE)).to_have_count(0)
+    expect(menu.get_by_role("menuitem", name="New note…")).to_have_count(0)
+    page.keyboard.press("Escape")
 
     page.reload()
     expect(page.locator("#title")).to_have_text("Logs")
@@ -167,19 +172,19 @@ def test_it_is_renamed_and_ended_from_its_row(opened: Opened, kernel: Served) ->
     expect(page.get_by_role("button", name="End session")).to_be_visible()
 
 
-def test_a_sessions_bar_opens_a_plain_terminal_in_its_place_and_folder(
+def test_a_sessions_head_opens_a_plain_terminal_in_its_place_and_folder(
     opened: Opened, kernel: Served
 ) -> None:
     page = opened.page
     opened.row("Draft the notes").locator(".row-main").click()
-    button = page.get_by_role("button", name="Open a terminal in this session's folder")
-    expect(button).to_be_visible()
-    button.click()
+    head_item(page, BESIDE)
 
     expect(page.locator("#title")).to_have_text("Draft the notes")
     expect(page.locator("#terminal")).to_be_visible()
-    expect(page.locator("#terminal .terminal-tabs")).to_be_hidden()
-    expect(page.get_by_role("radio", name="Both")).to_have_attribute("aria-checked", "true")
+    tabs = page.locator("#terminal .terminal-tabs [role='tab']")
+    expect(tabs).to_have_text(["Terminal 1"])
+    expect(tabs.locator("svg")).to_have_count(1)
+    expect(view_button(page, "Chat and terminal")).to_have_attribute("aria-pressed", "true")
     beside = kernel.call("kernel.plainTerminals.list")["terminals"][-1]
     assert (beside["place"], beside["folder"], beside["beside"]) == ("fake", "/work/tree", "agent")
     expect(opened.row("Terminal 1").locator(".session-mark")).to_have_attribute(
@@ -195,20 +200,19 @@ def test_a_note_by_itself_offers_no_terminal_and_its_session_offers_one_again(
     kernel.call("kernel.notes.attach", {"id": note["id"], "session": "agent"})
     page.set_viewport_size({"width": 640, "height": 480})
     opened.row("Draft the notes").locator(".row-main").click()
-    button = page.get_by_role("button", name="Open a terminal in this session's folder")
-    expect(button).to_be_visible()
+    expect(head_menu(page).get_by_role("menuitem", name=BESIDE)).to_be_visible()
+    page.keyboard.press("Escape")
 
     page.locator("#open-notes").click()
     page.locator(".note-row", has_text="Loose idea").locator(".note-row-main").click()
     expect(page.locator("#title")).to_have_text("Loose idea")
-    expect(button).to_be_hidden()
+    expect(page.locator("#session-menu")).to_be_hidden()
     one_row = page.evaluate("document.querySelector('.bar').getBoundingClientRect().height < 60")
 
     head = page.locator(".note-page-head")
     head.get_by_role("button", name="Open beside Draft the notes").click()
     expect(page.locator("#title")).to_have_text("Draft the notes")
-    expect(button).to_be_visible()
-    button.click()
+    head_item(page, BESIDE)
     expect(page.locator("#terminal")).to_be_visible()
     expect(page.locator("#title")).to_have_text("Draft the notes")
     beside = kernel.call("kernel.plainTerminals.list")["terminals"][-1]
@@ -217,31 +221,33 @@ def test_a_note_by_itself_offers_no_terminal_and_its_session_offers_one_again(
 
 
 LONG_NAME = "Find out why the nightly import of the partner catalogue stops halfway through"
-BAR = """() => {
+HEAD = """() => {
     const box = (s) => document.querySelector(s).getBoundingClientRect();
-    const [bar, title, model] = [box('.bar'), box('#title'), box('#session-model')];
-    const shown = document.querySelector('#session-model');
-    const tail = ['#notes', '#views', '#open-terminal', '#open-files'].map(box);
+    const parts = ['#title', '#notes', '#views', '#open-files', '#session-menu'].map(box);
+    const [title, ...tail] = parts;
     const apart = (a, b) =>
         a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+    const bar = box('.bar');
     return {
-        modelWhole: shown.scrollWidth <= shown.clientWidth && model.right <= bar.right,
-        nameBeforeModel: title.right <= model.left,
-        tailInside: tail.every((b) => b.left >= bar.left && b.right <= bar.right),
-        tailApart: tail.every((a, i) => tail.slice(i + 1).every((b) => apart(a, b))),
+        height: bar.height,
+        inside: parts.every((b) => b.left >= bar.left && b.right <= bar.right),
+        apart: parts.every((a, i) => parts.slice(i + 1).every((b) => apart(a, b))),
         oneRow: tail.every((b) => b.top < title.bottom && b.bottom > title.top),
+        model: document.querySelector('.bar').textContent.includes('Sonnet'),
     };
 }"""
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_at_a_narrow_width_the_bar_still_offers_a_terminal_and_keeps_the_model_whole(
+def test_at_a_narrow_width_the_head_keeps_one_row_and_its_menu_offers_a_terminal(
     browser: Browser, tmp_path: Path, scheme: Literal["light", "dark"]
 ) -> None:
     harness = FakeHarness(capabilities=IN_A_TERMINAL)
     with served(tmp_path / "data", free_port(), harness) as kernel:
         params = {"harness": "fake", "place": "fake", "folder": "/w", "name": LONG_NAME}
         created = kernel.call("kernel.sessions.create", params)
+        note = {"title": "Plan", "content": "<p>Plan</p>", "session": created["id"]}
+        kernel.call("kernel.notes.create", note)
         usage = Usage("r1", "claude-sonnet-5-5", effort="medium")
 
         async def reply() -> None:
@@ -252,23 +258,22 @@ def test_at_a_narrow_width_the_bar_still_offers_a_terminal_and_keeps_the_model_w
         opened = Opened(context, kernel.address)
         page = opened.page
         opened.row(LONG_NAME).locator(".row-main").click()
-        expect(page.locator("#session-model")).to_have_text("Sonnet 5.5 · Medium")
         expect(page.locator("#views")).to_be_visible()
-        wide = page.evaluate(BAR)
+        expect(page.locator("#notes .note-tab")).to_have_text("Plan")
+        wide = page.evaluate(HEAD)
 
         page.set_viewport_size({"width": 640, "height": 480})
-        button = page.get_by_role("button", name="Open a terminal in this session's folder")
-        expect(button).to_be_visible()
-        narrow = page.evaluate(BAR)
-        button.click()
+        narrow = page.evaluate(HEAD)
+        head_item(page, BESIDE)
         expect(page.locator("#terminal")).to_be_visible()
         expect(page.locator("#terminal .terminal-tab", has_text="Terminal 1")).to_be_visible()
         expect(page.locator("#title")).to_have_text(LONG_NAME)
         beside = kernel.call("kernel.plainTerminals.list")["terminals"][-1]
         opened.close()
 
-    assert wide == dict.fromkeys(wide, True)
-    assert narrow == dict.fromkeys(narrow, True) | {"oneRow": False}
+    expected = {"height": 44, "inside": True, "apart": True, "oneRow": True, "model": False}
+    assert wide == expected
+    assert narrow == expected
     assert (beside["folder"], beside["beside"]) == ("/w", created["id"])
 
 

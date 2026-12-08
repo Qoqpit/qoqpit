@@ -13,6 +13,7 @@ from playwright.sync_api import Browser, Page, expect
 
 from qoqpit.kernel.harnesses import Capabilities
 from qoqpit.testing.fake_harness import FakeHarness
+from tests.head import view_button
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.places import own_tmux
@@ -57,10 +58,10 @@ def start(kernel: Served, folder: Path) -> dict[str, Any]:
     return session
 
 
-def open_terminal(browser: Browser, address: str, view: str = "Both") -> Opened:
+def open_terminal(browser: Browser, address: str, view: str = "Chat and terminal") -> Opened:
     opened = Opened(browser.new_context(viewport={"width": 1200, "height": 700}), address)
     opened.row("Shell").locator(".row-main").click()
-    opened.page.get_by_role("radio", name=view).click()
+    view_button(opened.page, view).click()
     expect(opened.page.locator("#terminal .xterm-rows")).to_contain_text("$")
     return opened
 
@@ -150,19 +151,19 @@ def test_a_hidden_view_leaves_the_size_alone_and_fits_it_when_shown_again(
     page = opened.page
     beside = settled_size(kernel, name, changed_from=(80, 24))
 
-    page.get_by_role("radio", name="Chat").click()
+    view_button(page, "Chat").click()
     expect(page.locator("#terminal")).to_be_hidden()
     page.set_viewport_size({"width": 700, "height": 500})
     page.wait_for_timeout(500)
     hidden = size(kernel, name)
 
-    page.get_by_role("radio", name="Terminal").click()
+    view_button(page, "Terminal").click()
     alone = settled_size(kernel, name, changed_from=beside)
 
     assert hidden == beside
     assert alone[1] < beside[1]
     page.reload()
-    expect(page.get_by_role("radio", name="Terminal")).to_have_attribute("aria-checked", "true")
+    expect(view_button(page, "Terminal")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#chat")).to_be_hidden()
     opened.close()
 
@@ -310,24 +311,24 @@ def test_theme_text_size_views_and_sessions_change_with_the_terminal_open(
     expect(page.locator("#settings")).to_be_hidden()
     dark, larger = page.evaluate(LOOKS), settled_size(kernel, first, changed_from=before)
     page.locator("#chat .chat-text").fill("Draft for the first")
-    page.get_by_role("radio", name="Terminal").click()
+    view_button(page, "Terminal").click()
     expect(page.locator("#chat")).to_be_hidden()
-    page.get_by_role("radio", name="Both").click()
+    view_button(page, "Chat and terminal").click()
 
     second = kernel.call(
         "kernel.sessions.create",
         {"harness": "shell", "place": "local", "folder": str(tmp_path / "first"), "name": "Other"},
     )
     page.click(f'.row[data-id="{second["id"]}"] .row-main')
-    expect(page.get_by_role("radio", name="Both")).to_have_attribute("aria-checked", "true")
+    expect(view_button(page, "Chat and terminal")).to_have_attribute("aria-pressed", "true")
     other = settled_size(kernel, second["terminal"], changed_from=(80, 24))
-    page.get_by_role("radio", name="Chat").click()
+    view_button(page, "Chat").click()
     expect(page.locator("#terminal")).to_be_hidden()
     expect(page.locator("#chat .chat-text")).to_have_value("")
     page.click(f'.row[data-id="{session["id"]}"] .row-main')
 
     screen(page).to_contain_text("first-2")
-    expect(page.get_by_role("radio", name="Both")).to_have_attribute("aria-checked", "true")
+    expect(view_button(page, "Chat and terminal")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#chat .chat-text")).to_have_value("Draft for the first")
     assert (light["surface"], dark["surface"]) == ("rgb(17, 20, 24)", "rgb(11, 13, 16)")
     assert dark["line"] > light["line"]

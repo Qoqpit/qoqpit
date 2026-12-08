@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Browser, expect
 
+from tests.head import view_button
 from tests.page import Opened
 from tests.test_page_terminal import screen, shell, start
 from tests.test_page_terminal_detach import running_machine
@@ -43,7 +44,7 @@ def open_snapshot(browser: Browser, address: str) -> Opened:
     context = browser.new_context(viewport={"width": 1200, "height": 700})
     opened = Opened(context, address)
     opened.row("Shell").locator(".row-main").click()
-    opened.page.get_by_role("radio", name="Both").click()
+    view_button(opened.page, "Chat and terminal").click()
     screen(opened.page).to_contain_text("Alternate buffer")
     return opened
 

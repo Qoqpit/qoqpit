@@ -1,16 +1,17 @@
-// The main area: the bar naming the chosen session with its mark, its model, its wake (session-wake.js) and its sleep (session-sleep.js),
-// where a click on the name renames it (session-name.js), with the choice of its views, and the room for them. A view names the sections of the workspace it shows: the chat (chat.js),
-// the terminal (terminal.js) when the session's harness declares one or a terminal was opened beside it, as tabs (terminal-tabs.js), or both; more come
-// with `addView`. A plain terminal (plain-terminals.js) has its terminal alone: no chat. A sidebar tab's screen (screens.js) is shown in place of the session
-// while its tab is chosen.
+// The main area: the session's card, lit while the person works in it, under a head naming the chosen session with the dot of its
+// state, its mark, its sleep (session-sleep.js) and its wake (session-wake.js), where a click on the name renames it
+// (session-name.js), with its views as the cockpit's icon buttons, and the room for them. A view names the sections of the
+// workspace it shows: the terminal (terminal.js) when the session's harness declares one or a terminal was opened beside it, as
+// tabs (terminal-tabs.js), the chat (chat.js), or both; more come with `addView`. A plain terminal (plain-terminals.js) has its
+// terminal alone: no chat. A sidebar tab's screen (screens.js) is shown in place of the session while its tab is chosen.
 
-import { modelLine } from './model-name.js';
+import { icon } from './icons.js';
 import { markOf, markWords, sessionMark } from './session-mark.js';
 import { NameField } from './session-name.js';
 import { Sleeps } from './session-sleep.js';
 import { Wakes } from './session-wake.js';
 import { hint } from './shortcut-keys.js';
-import { errorText, FROM_CONVERSATION } from './sidebar.js';
+import { errorText, FROM_CONVERSATION, stateLabel } from './sidebar.js';
 import { hasTerminal } from './terminal.js';
 
 const VIEWS_KEY = 'qoqpit.views';
@@ -26,7 +27,9 @@ export function headingTitle(session) {
   return session?.namedBy === 'conversation' ? `${FROM_CONVERSATION}\nRename` : 'Rename';
 }
 
-function worktreeDetails(session) {
+// What the session's head menu says of its worktree: the branch, and once the session ended
+// whether the worktree was kept and why.
+export function worktreeDetails(session) {
   const tree = session?.worktree;
   if (!tree) return '';
   const branch = `Branch ${tree.branch}`;
@@ -65,14 +68,22 @@ export class MainArea {
     this.title.addEventListener('keydown', (event) => {
       if (event.code === 'Enter' || event.code === 'F2') this.rename();
     });
-    this.model = root.querySelector('#session-model');
+    this.dot = root.querySelector('#session-dot');
     this.wake = root.querySelector('#session-wake');
     this.wakes = new Wakes({ kernel, redraw: () => this.draw(), describe: errorText });
     this.sleepMark = root.querySelector('#session-sleep-mark');
     this.sleepControl = root.querySelector('#session-sleep');
     this.sleeps = sleeps;
     sleeps.onChange(() => this.draw());
-    this.worktree = root.querySelector('#worktree-details');
+    this.menuButton = root.querySelector('#session-menu');
+    this.card = root.querySelector('.main');
+    // Why: the card is lit while the person works in it, as the cockpit's pane is, and stays
+    // so while one of its menus or dialogs has the focus.
+    const follow = (event) => {
+      if (!event.target.closest?.('dialog, .menu')) this.card.classList.toggle('focused', this.card.contains(event.target));
+    };
+    root.addEventListener('pointerdown', follow, true);
+    root.addEventListener('focusin', follow);
     this.chatRoom = root.querySelector('#chat');
     this.workspace = root.querySelector('#workspace');
     this.switch = root.querySelector('#views');
@@ -87,9 +98,9 @@ export class MainArea {
     this.current = null;
     this.room = root.querySelector('#terminal');
     this.views = [
-      { id: 'chat', label: 'Chat', available: (session) => !session?.plain, sections: [this.chatRoom] },
-      { id: 'terminal', label: 'Terminal', available: (session, harnesses) => this.hasTerminal(session, harnesses), sections: [this.room] },
-      { id: 'both', label: 'Both', available: (session, harnesses) => !session?.plain && this.hasTerminal(session, harnesses), sections: [this.chatRoom, this.room] },
+      { id: 'terminal', label: 'Terminal', icon: 'terminal', available: (session, harnesses) => this.hasTerminal(session, harnesses), sections: [this.room] },
+      { id: 'chat', label: 'Chat', icon: 'chat', available: (session) => !session?.plain, sections: [this.chatRoom] },
+      { id: 'both', label: 'Chat and terminal', icon: 'split', available: (session, harnesses) => !session?.plain && this.hasTerminal(session, harnesses), sections: [this.chatRoom, this.room] },
     ];
   }
 
@@ -108,8 +119,8 @@ export class MainArea {
   }
 
   // Offer one more view: `available(session, harnesses)` says whether the session has it,
-  // `sections` are the workspace's sections it shows, and `shown()`, when given, is called
-  // each time it becomes the view shown.
+  // `sections` are the workspace's sections it shows, `icon` names its button's icon in
+  // icons.js, and `shown()`, when given, is called each time it becomes the view shown.
   addView(view) {
     this.views.push(view);
     this.draw();
@@ -152,12 +163,11 @@ export class MainArea {
     const tab = this.tab !== null;
     this.naming.keep(() => this.drawTitle(tab));
     this.drawMark(tab || this.session === null || this.names === null ? null : markOf(this.session, this.names));
-    this.drawModel(tab ? null : modelLine(this.session));
+    this.drawDot(tab || this.session?.plain ? null : this.session);
     this.wakes.drawButton(this.wake, tab || this.session?.plain ? null : this.session);
     this.sleeps.drawMark(this.sleepMark, tab ? null : this.session);
     this.sleeps.drawControl(this.sleepControl, tab ? null : this.session);
-    this.worktree.textContent = tab ? '' : worktreeDetails(this.session);
-    this.worktree.hidden = !this.worktree.textContent;
+    this.menuButton.hidden = tab || this.session === null;
     this.screen.hidden = !tab;
     this.workspace.hidden = tab;
     const available = this.views.filter((view) => view.available(this.session, this.harnesses));
@@ -198,23 +208,28 @@ export class MainArea {
     this.mark.setAttribute('aria-label', mark === null ? '' : markWords(mark).join(', '));
   }
 
-  // The session's model and effort, as quiet text beside its name.
-  drawModel(line) {
-    this.model.hidden = line === null;
-    this.model.textContent = line?.text ?? '';
-    this.model.title = line?.title ?? '';
-    this.model.classList.toggle('warning', Boolean(line?.warning));
+  // The dot of the session's state before its mark, its state in words for its tooltip; a
+  // sleeping session shows Zzz in its place (session-sleep.js).
+  drawDot(session) {
+    this.dot.hidden = session === null || session.state === 'sleeping';
+    if (this.dot.hidden) return;
+    this.dot.dataset.state = session.state;
+    this.dot.title = stateLabel(session);
+    this.dot.setAttribute('aria-label', stateLabel(session));
   }
 
+  // The views as the cockpit's group of icon buttons, the one shown pressed, each named in its
+  // tooltip, with its key, and to a screen reader.
   drawSwitch(views, current) {
     this.switch.hidden = views.length === 0;
     this.switch.replaceChildren(...views.map((view) => {
       const button = document.createElement('button');
       button.type = 'button';
-      button.textContent = view.label;
+      button.className = 'icon view-button';
+      button.append(icon(view.icon ?? 'screen'));
+      button.setAttribute('aria-label', view.label);
       hint(button, view.label, view.id);
-      button.setAttribute('role', 'radio');
-      button.setAttribute('aria-checked', String(view.id === current));
+      button.setAttribute('aria-pressed', String(view.id === current));
       button.addEventListener('click', () => this.choose(view.id));
       return button;
     }));

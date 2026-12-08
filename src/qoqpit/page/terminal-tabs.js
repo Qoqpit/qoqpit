@@ -1,11 +1,13 @@
 // A session's terminals as tabs in its terminal view: the agent's terminal first, then each
 // plain terminal opened beside the session (plain-terminals.js), in the kernel's order, and
 // a button that opens another. Each tab has a terminal view of its own (terminal.js), which
-// keeps its screen, size and scroll and goes on watching while another tab is shown; a tab
-// whose terminal printed since it was last shown carries a dot. The tab chosen is kept per
-// session in this browser (`qoqpit.terminalTabs`); the tabs, their names and their order are
-// the kernel's. With one terminal the row is not drawn. The functions above `TerminalTabs`
-// hold its logic and know nothing of the page.
+// keeps its screen, size and scroll and goes on watching while another tab is shown; the
+// agent's tab carries the chat's icon and has no close button, a plain terminal's the
+// terminal's, and a tab whose terminal printed since it was last shown carries a dot. The tab
+// chosen is kept per session in this browser (`qoqpit.terminalTabs`); the tabs, their names
+// and their order are the kernel's. The row is drawn while it has more than one tab or offers
+// another; a plain terminal by itself has none. The functions above `TerminalTabs` hold its
+// logic and know nothing of the page.
 
 import { icon } from './icons.js';
 import { offersBeside } from './plain-terminals.js';
@@ -221,9 +223,9 @@ export class TerminalTabs {
   }
 
   drawRow() {
-    const shown = this.tabs.length > 1;
-    this.row.hidden = !shown;
     this.adder.hidden = this.session === null || !offersBeside(this.session, this.places());
+    const shown = this.tabs.length > 1 || (this.tabs.length > 0 && !this.adder.hidden);
+    this.row.hidden = !shown;
     if (!shown) {
       this.naming.id = null;
       this.list.replaceChildren();
@@ -254,13 +256,13 @@ export class TerminalTabs {
       main.addEventListener('click', () => this.choose(tab.id, true));
       main.addEventListener('keydown', (event) => this.key(event, tab));
       if (!tab.agent) main.addEventListener('dblclick', () => this.naming.open(tab.entry));
-      main.append(element('span', 'terminal-tab-name', tab.name));
+      main.append(icon(tab.agent ? 'chat' : 'terminal'), element('span', 'terminal-tab-name', tab.name));
     }
     if (this.marked.has(tab.id)) {
       const dot = element('span', 'terminal-tab-printed');
       dot.title = 'Printed since you last looked';
       main.setAttribute('aria-description', 'printed since you last looked');
-      main.prepend(dot);
+      main.append(dot);
     }
     node.append(main);
     if (!tab.agent && !renaming) {

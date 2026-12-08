@@ -1,3 +1,4 @@
+import re
 from asyncio import gather
 from collections.abc import Sequence
 from pathlib import Path
@@ -13,6 +14,7 @@ from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.places import CommandResult
 from qoqpit.testing.fake_harness import Ends, FakeHarness
 from qoqpit.testing.places import FakePlace
+from tests.head import head_menu
 from tests.kernel import free_port
 from tests.page import Opened, choose_agent, served, unfold_advanced
 from tests.sessions import create, listed, refusal
@@ -445,15 +447,19 @@ def test_the_page_offers_a_worktree_and_explains_why_it_was_kept(
             expect(page.locator("#title")).to_have_text("Isolated session")
             (created,) = server.call("kernel.sessions.list")["sessions"]
             tree = created["worktree"]
-            details = page.locator("#worktree-details")
+            details = head_menu(page).locator(".menu-text", has_text="Branch ")
             expect(details).to_have_text(f"Branch {tree['branch']}")
+            page.keyboard.press("Escape")
             (Path(tree["path"]) / "ignored.txt").write_text("keep this work\n")
             row = opened.row("Isolated session")
             row.hover()
             row.get_by_role("button", name="End Isolated session").click()
             page.locator("#end-dialog").get_by_role("button", name="End session").click()
+            expect(row).to_have_class(re.compile(r"\bended\b"))
+            details = head_menu(page).locator(".menu-text", has_text="Branch ")
             expect(details).to_contain_text(f"Worktree kept at {tree['path']}")
             expect(details).to_contain_text("because it contains changed or new files")
+            page.keyboard.press("Escape")
 
             page.locator("#new-session").click()
             choose_agent(dialog, "fake")
@@ -465,7 +471,8 @@ def test_the_page_offers_a_worktree_and_explains_why_it_was_kept(
             dialog.get_by_label("Name").fill("Original folder")
             dialog.get_by_role("button", name="Start session", exact=True).click()
             expect(page.locator("#title")).to_have_text("Original folder")
-            expect(details).to_be_hidden()
+            expect(head_menu(page).locator(".menu-text", has_text="Branch ")).to_have_count(0)
+            page.keyboard.press("Escape")
             original = server.call("kernel.sessions.list")["sessions"][-1]
             assert original["folder"] == str(repo)
             assert "worktree" not in original

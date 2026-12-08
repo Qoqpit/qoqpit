@@ -101,7 +101,9 @@ def shown(page: Page) -> FrameLocator:
 
 
 def view(page: Page, name: str) -> None:
-    page.locator("#views button", has_text=name).click()
+    """Press the head's button of the view `name`, "Note" for the chat and the note."""
+    label = "Chat and note" if name == "Note" else name
+    page.locator("#views").get_by_role("button", name=label, exact=True).click()
 
 
 def open_plan(page: Page, kernel: Served) -> str:
@@ -137,7 +139,8 @@ def test_a_note_an_agent_creates_is_shown_beside_its_chat_within_a_second(
     assert note(planner, "list") == [
         {k: v for k, v in created.items() if k != "content"},
     ]
-    expect(page.locator("#views button[aria-checked=true]")).to_have_text("Note")
+    pressed = page.locator("#views [aria-pressed=true]")
+    expect(pressed).to_have_attribute("aria-label", "Chat and note")
     expect(page.locator(".note-new")).to_have_count(0)
 
     choose(page, "Reviewer")

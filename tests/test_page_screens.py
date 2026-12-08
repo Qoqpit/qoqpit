@@ -13,6 +13,7 @@ from playwright.sync_api import Browser, FrameLocator, Page, expect
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.testing.fake_harness import FakeHarness
+from tests.head import view_button
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.plugin_folders import manifest, write_guide_examples, write_plugin
@@ -196,21 +197,21 @@ def test_the_example_plugin_is_enabled_and_its_screens_use_the_public_api(
     expect(page.locator(".row[aria-current=true] .row-name")).to_have_text("Fix the login flow")
     expect(page.locator(".workspace")).to_be_visible()
 
-    page.locator("#views").get_by_role("radio", name="Details").click()
+    view_button(page, "Details").click()
     details = page.frame_locator(".screen-view:visible iframe")
     expect(details.locator("#folder")).to_have_text("/work/login")
     page.locator(".row", has_text="Write the notes").locator(".row-main").click()
     expect(page.locator("#chat")).to_be_visible()
-    page.locator("#views").get_by_role("radio", name="Details").click()
+    view_button(page, "Details").click()
     expect(details.locator("#name")).to_have_text("Write the notes")
     page.locator(".row", has_text="Fix the login flow").locator(".row-main").click()
     expect(details.locator("#name")).to_have_text("Fix the login flow")
     page.locator(".row", has_text="Write the notes").locator(".row-main").click()
     expect(details.locator("#folder")).to_have_text("/work/notes")
     details.locator("body").evaluate("() => { window.kept = true; }")
-    page.locator("#views").get_by_role("radio", name="Chat").click()
+    view_button(page, "Chat").click()
     expect(page.locator(".screen-view iframe")).to_be_hidden()
-    page.locator("#views").get_by_role("radio", name="Details").click()
+    view_button(page, "Details").click()
     assert details.locator("body").evaluate("() => window.kept") is True
     details.get_by_role("button", name="Tell me the folder").click()
     expect(page.locator("#toast")).to_have_text("Details: The folder is /work/notes")
@@ -240,19 +241,19 @@ def test_disabling_the_plugin_takes_its_tab_view_and_files_at_once(
     page.locator(".screen-tab", has_text="Overview").click()
     expect(page.frame_locator("#screen iframe:visible").locator("h1")).to_have_text("Every session")
     page.locator(".row-main").click()
-    page.locator("#views").get_by_role("radio", name="Details").click()
+    view_button(page, "Details").click()
     assert status(kernel, "/plugins/overview/overview.html") == 200
 
     switch_plugin(page, "Overview")
     expect(page.locator(".screen-tab", has_text="Overview")).to_have_count(0)
-    expect(page.locator("#views").get_by_role("radio", name="Details")).to_have_count(0)
+    expect(view_button(page, "Details")).to_have_count(0)
     expect(page.locator("iframe[src*='/plugins/overview/']")).to_have_count(0)
     expect(page.locator("#chat")).to_be_visible()
     assert status(kernel, "/plugins/overview/overview.html") == 404
 
     switch_plugin(page, "Overview")
     expect(page.locator(".screen-tab", has_text="Overview")).to_be_visible()
-    expect(page.locator("#views").get_by_role("radio", name="Details")).to_be_visible()
+    expect(view_button(page, "Details")).to_be_visible()
     assert status(kernel, "/plugins/overview/overview.html") == 200
     assert page.evaluate("window.notReloaded") is True
 
@@ -277,7 +278,7 @@ def test_a_screen_cannot_read_the_page_another_plugins_files_or_the_api(
     page = opened.page
     create(kernel, "Fix the login flow", "/work/login")
     page.locator(".row-main").click()
-    page.locator("#views").get_by_role("radio", name="Prying").click()
+    view_button(page, "Prying").click()
 
     results = page.frame_locator(".screen-view:visible iframe").locator("#results")
     expect(results).not_to_be_empty(timeout=5 * SECOND)

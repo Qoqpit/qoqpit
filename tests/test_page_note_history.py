@@ -20,7 +20,7 @@ from tests.messages import answering, key, place
 from tests.page import Opened, Served, served
 from tests.page_modules import modules, run
 from tests.sessions import create
-from tests.test_page_notes import PLAN, PLAN_2, session
+from tests.test_page_notes import PLAN, PLAN_2, session, view
 
 VERSION = r"Version {} · {} · \w"
 
@@ -88,8 +88,8 @@ def test_history_beside_the_chat_lists_shows_an_earlier_version_and_restores_it(
     expect(frame.locator("p", has_text="Write a test.")).to_be_visible()
     expect(page.get_by_role("button", name="Edit")).to_be_visible()
     strip = earlier(page, frame)
-    page.locator("#views button", has_text="Chat").click()
-    page.locator("#views button", has_text="Note").click()
+    view(page, "Chat")
+    view(page, "Note")
     expect(strip).to_be_visible()
     expect(frame.locator("svg circle")).to_be_visible()
     strip.get_by_role("button", name="Restore this version").click()

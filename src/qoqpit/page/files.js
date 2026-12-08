@@ -1,4 +1,4 @@
-// The Files panel: Files in the session's bar (`#open-files`) shows, beside its chat or its
+// The Files panel: Files in the session's head (`#open-files`) shows, beside its chat or its
 // terminal, the tree of the folder the session works in, read on its place through
 // `kernel.sessions.files.list`, and the file open in it (file-view.js), read through
 // `kernel.sessions.files.read`. The session's folder is unfolded, and a folder unfolds one
@@ -63,7 +63,7 @@ export class FilesPanel {
     this.kernel = kernel;
     this.storage = storage;
     this.button = root.querySelector('#open-files');
-    this.button.append(icon('folder'));
+    this.button.prepend(icon('files'));
     this.button.addEventListener('click', () => this.toggle());
     this.aside = root.querySelector('#files');
     this.workspace = root.querySelector('#workspace');

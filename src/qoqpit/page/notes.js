@@ -1,4 +1,4 @@
-// The notes of the chosen session: listed in the bar above its views, and the view "note",
+// The notes of the chosen session: buttons in the head before its views, and the view "note",
 // which shows the open one beside the chat in a frame that runs no script and loads nothing
 // from another site, with what changed since the person last had it open marked. An open
 // note is drawn again by itself when it is written, and Edit opens the person's editor in
@@ -23,6 +23,7 @@ import {
   unseen,
 } from './note-model.js';
 import { pdfButton } from './note-pdf.js';
+import { icon } from './icons.js';
 import { noteTheme } from './note-theme.js';
 import { PictureViewer } from './picture-viewer.js';
 import { errorText } from './sidebar.js';
@@ -68,6 +69,7 @@ export class NotesView {
     this.bar = root.querySelector('#notes');
     this.tabs = root.querySelector('#note-tabs');
     this.attachButton = root.querySelector('#attach-note');
+    this.attachButton.append(icon('paperclip'));
     this.picker = root.querySelector('#attach-note-dialog');
     this.confirmation = root.querySelector('#delete-note-dialog');
     this.room = root.querySelector('#note');
@@ -88,7 +90,8 @@ export class NotesView {
     document.addEventListener('visibilitychange', () => this.seenNow());
     main.addView({
       id: NOTE_VIEW,
-      label: 'Note',
+      label: 'Chat and note',
+      icon: 'notes',
       available: (session) => heldBy(this.notes, session).length > 0,
       sections: [main.chatRoom, this.room],
       shown: () => this.draw(true),
@@ -378,19 +381,19 @@ export class NotesView {
     this.bar.hidden = this.session === null;
     this.tabs.hidden = held.length === 0;
     const buttons = held.map((note) => {
-      const button = element('button', 'note-tab');
+      const button = element('button', 'tb note-tab');
       button.type = 'button';
       button.dataset.id = note.id;
       button.title = note.title;
       if (note === open) button.setAttribute('aria-current', 'true');
-      button.append(element('span', 'note-tab-title', note.title));
+      button.append(icon('notes'), element('span', 'note-tab-title', note.title));
       if (unseen(note, seen)) {
         const mark = element('span', 'note-new');
         mark.setAttribute('aria-label', 'changed');
         mark.title = 'Changed since you last had it open';
         button.append(mark);
       }
-      button.addEventListener('click', () => this.open(note.id));
+      button.addEventListener('click', () => (this.hasOpen(note.id) ? this.main.choose('chat') : this.open(note.id)));
       return button;
     });
     this.tabs.replaceChildren(...buttons);

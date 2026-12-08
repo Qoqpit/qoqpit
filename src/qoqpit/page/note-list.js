@@ -359,8 +359,8 @@ export class NoteList {
     const groups = () => [
       ...this.groups.map((group) => ({ label: group.name, current: group === inGroup, action: () => group === inGroup || this.place(note.id, group.id) })),
       ...(this.groups.length ? [{ line: true }] : []),
-      { label: 'New group…', action: () => this.newGroup([note.id]) },
-      ...(inGroup ? [{ label: 'No group', action: () => this.place(note.id, null) }] : []),
+      { label: 'New group…', icon: 'group', action: () => this.newGroup([note.id]) },
+      ...(inGroup ? [{ label: 'No group', icon: 'folder', action: () => this.place(note.id, null) }] : []),
     ];
     this.menu.show({
       anchor,
@@ -369,11 +369,11 @@ export class NoteList {
       items: [
         ...beside,
         ...(beside.length ? [{ line: true }] : []),
-        { label: 'Attach to a session', items: () => this.page.attachItems(note) },
-        { label: 'Move to a group', items: groups },
-        { label: 'Rename', action: () => this.rename({ note: note.id }) },
+        { label: 'Attach to a session', icon: 'paperclip', items: () => this.page.attachItems(note) },
+        { label: 'Move to a group', icon: 'group', value: inGroup?.name ?? null, items: groups },
+        { label: 'Rename', icon: 'rename', action: () => this.rename({ note: note.id }) },
         { line: true },
-        { label: 'Delete…', danger: true, action: () => this.notes.askToDelete(note.id, null) },
+        { label: 'Delete…', icon: 'remove', danger: true, action: () => this.notes.askToDelete(note.id, null) },
       ],
     });
   }
@@ -389,12 +389,12 @@ export class NoteList {
       at,
       label: `Actions for ${group.name}`,
       items: [
-        { label: 'Rename', action: () => this.rename({ group: group.id }) },
-        ...(stepped(group.id, order, -1) ? [{ label: 'Move up', action: () => this.step(group, -1) }] : []),
-        ...(stepped(group.id, order, 1) ? [{ label: 'Move down', action: () => this.step(group, 1) }] : []),
-        { label: 'New group', action: () => this.newGroup([]) },
+        { label: 'Rename', icon: 'rename', action: () => this.rename({ group: group.id }) },
+        ...(stepped(group.id, order, -1) ? [{ label: 'Move up', icon: 'send', action: () => this.step(group, -1) }] : []),
+        ...(stepped(group.id, order, 1) ? [{ label: 'Move down', icon: 'down', action: () => this.step(group, 1) }] : []),
+        { label: 'New group', icon: 'group', action: () => this.newGroup([]) },
         { line: true },
-        { label: 'Ungroup; its notes stay', action: () => this.dissolve(group) },
+        { label: 'Ungroup; its notes stay', icon: 'folder', action: () => this.dissolve(group) },
       ],
     });
   }
@@ -410,6 +410,6 @@ export class NoteList {
     const group = head && this.groups.find((each) => each.id === head.parentElement.dataset.group);
     if (row) this.rowMenu(this.notes.notes.get(row.dataset.id), row.querySelector('[data-focus="more"]'), at);
     else if (group) this.groupMenu(group, head.querySelector('[data-focus="fold"]'), at);
-    else this.menu.show({ anchor: this.rows, at, label: 'Notes', items: [{ label: 'New group', action: () => this.newGroup([]) }] });
+    else this.menu.show({ anchor: this.rows, at, label: 'Notes', items: [{ label: 'New group', icon: 'group', action: () => this.newGroup([]) }] });
   }
 }

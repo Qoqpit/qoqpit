@@ -17,6 +17,7 @@ from playwright.sync_api import Browser, Locator, Page, ViewportSize, expect
 from qoqpit.testing.fake_harness import CAPABILITIES, FakeHarness, Finishes, Says, Takes
 from qoqpit.testing.places import FakePlace
 from tests import chat_script
+from tests.head import view_button
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 
@@ -297,7 +298,7 @@ def test_no_bar_for_the_message_field_the_terminal_or_a_selection_across_control
     box.select_text()
     hidden_after()
 
-    page.get_by_role("radio", name="Both").click()
+    view_button(page, "Chat and terminal").click()
     screen = page.locator("#terminal .xterm-screen")
     expect(screen).to_be_visible()
     box_of = screen.bounding_box()
@@ -310,7 +311,7 @@ def test_no_bar_for_the_message_field_the_terminal_or_a_selection_across_control
 
     drag(page, answer(page), "login form", "password")
     expect(bar(page)).to_be_visible()
-    page.get_by_role("radio", name="Terminal").click()
+    view_button(page, "Terminal").click()
     expect(bar(page)).to_be_hidden()
     opened.close()
 

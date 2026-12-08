@@ -45,7 +45,7 @@ def test_the_bar_stays_beside_the_selection_as_the_sidebar_collapses_and_comes_b
     expect(bar(page)).to_be_visible()
     page.evaluate(DRAWN)
     collapsed = beside(page)
-    assert collapsed["chat"][0] == 0
+    assert collapsed["chat"][0] == 9  # the card's gutter of 8 pixels and its edge
     assert collapsed["bar"][0] < before["bar"][0]
     page.keyboard.press("Alt+Backslash")
     expect(page.locator(".sidebar")).to_be_visible()

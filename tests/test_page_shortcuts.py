@@ -6,7 +6,6 @@ field, and the Keyboard shortcuts page with every control naming its key."""
 import re
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 from playwright.sync_api import Browser, Page, expect
@@ -59,8 +58,18 @@ def titles(page: Page, selector: str) -> list[str]:
     return found
 
 
-def view(page: Page) -> Any:
-    return expect(page.locator("#views [aria-checked=true]"))
+class Shown:
+    """The view whose button in the head is pressed, as `expect` waits for it."""
+
+    def __init__(self, page: Page) -> None:
+        self.pressed = page.locator("#views [aria-pressed=true]")
+
+    def to_have_text(self, name: str) -> None:
+        expect(self.pressed).to_have_attribute("aria-label", name)
+
+
+def view(page: Page) -> Shown:
+    return Shown(page)
 
 
 def test_a_held_key_shows_the_places_and_a_number_goes_to_its_session(
@@ -107,24 +116,37 @@ def test_the_views_the_session_alone_and_the_full_terminal_leave_the_terminal_it
         opened = open_page(browser, kernel)
         page = opened.page
         choose(page, "Shell")
-        expect(page.locator("#views").get_by_role("radio")).to_have_count(4)
-        radios = titles(page, "#views [role=radio]")
+        expect(page.locator("#views button")).to_have_count(4)
+        radios = titles(page, "#views button")
         page.locator("#chat .chat-list").focus()
-        steps = [("G", "Terminal"), ("J", "Both"), ("M", "Note"), ("V", "Chat"), ("H", "Chat")]
-        for key, shown in [*steps, ("V", "Terminal")]:
+        page.keyboard.press("Alt+KeyM")
+        expect(page.locator("#workspace")).to_have_attribute("data-view", "note")
+        expect(page.locator("#notes .note-tab[aria-current=true]")).to_have_text("Plan")
+        steps = [
+            ("J", "Chat and terminal"),
+            ("M", "Chat and note"),
+            ("V", "Terminal"),
+            ("H", "Chat"),
+            ("V", "Chat and terminal"),
+            ("G", "Terminal"),
+        ]
+        for key, name in steps:
             page.keyboard.press(f"Alt+Key{key}")
-            view(page).to_have_text(shown)
+            view(page).to_have_text(name)
         page.keyboard.press("Alt+KeyK")
         view(page).to_have_text("Chat")
         expect(page.locator("#chat .chat-text")).to_be_focused()
 
-        side = page.locator(".bar > button.icon").first
+        side = page.locator(".side-top > button.icon")
         expect(side).to_have_attribute("title", "Hide the sidebar (Alt+\\)")
         page.keyboard.press("Alt+Backslash")
         expect(page.locator(".sidebar")).to_be_hidden()
-        expect(side).to_have_attribute("aria-pressed", "true")
-        side.click()
+        shown = page.locator(".bar > button.icon").first
+        expect(shown).to_have_attribute("aria-pressed", "true")
+        expect(shown).to_have_attribute("title", "Show the sidebar (Alt+\\)")
+        shown.click()
         expect(page.locator(".sidebar")).to_be_visible()
+        expect(side).to_have_attribute("aria-pressed", "false")
 
         page.keyboard.press("Alt+Digit0")
         expect(page.locator(".sidebar")).to_be_hidden()
@@ -144,7 +166,12 @@ def test_the_views_the_session_alone_and_the_full_terminal_leave_the_terminal_it
         view(page).to_have_text("Chat")
         expect(page.locator(".sidebar")).to_be_visible()
 
-        assert radios == ["Chat (Alt+H)", "Terminal (Alt+G)", "Both (Alt+J)", "Note (Alt+M)"]
+        assert radios == [
+            "Terminal (Alt+G)",
+            "Chat (Alt+H)",
+            "Chat and terminal (Alt+J)",
+            "Chat and note (Alt+M)",
+        ]
         assert dictated is False
         assert page.evaluate("window.__voice.listening().length") == 0
         opened.close()

@@ -59,6 +59,17 @@ export class SessionList {
   }
 }
 
+// The session a window was opened on (Open in a new window, session-groups.js), taken out of
+// its address once read; else null.
+export function askedSession(location, history) {
+  const address = new URL(location.href);
+  const id = address.searchParams.get('session');
+  if (id === null) return null;
+  address.searchParams.delete('session');
+  history.replaceState(history.state, '', address);
+  return id;
+}
+
 // The session to show: the one chosen before, while it is listed.
 export function chosen(stored, list) {
   return stored !== null && list.get(stored) !== null ? stored : null;
@@ -80,6 +91,8 @@ export class Sidebar {
     this.onPick = onPick;
     this.list = new SessionList();
     this.names = { harnesses: new Map(), places: new Map(), marks: new Map(), kinds: new Map() };
+    const asked = askedSession(location, history);
+    if (asked !== null) storage.setItem(CHOSEN, asked);
     this.choice = storage.getItem(CHOSEN);
     this.loaded = false;
     this.synced = false;

@@ -24,6 +24,7 @@ from qoqpit.kernel.places import PLACES
 from qoqpit.kernel.ssh_place import SshPlace
 from qoqpit.kernel.ssh_transport import Control
 from qoqpit.testing.fake_harness import FakeHarness
+from tests.head import view_button
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.places import socket_of
@@ -136,7 +137,7 @@ def open_detach_view(browser: Browser, address: str) -> tuple[Opened, WebSocket]
     context.on("page", lambda page: page.on("websocket", remember))
     opened = Opened(context, address)
     opened.row("Detach").locator(".row-main").click()
-    opened.page.get_by_role("radio", name="Both").click()
+    view_button(opened.page, "Chat and terminal").click()
     (websocket,) = sockets
     return opened, websocket
 

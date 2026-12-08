@@ -48,7 +48,6 @@ export class Shortcuts {
 
   build() {
     this.sideButton = iconButton('sidebar', () => this.toggleAlone());
-    this.root.querySelector('.bar').prepend(this.sideButton);
     this.fullButton = iconButton('collapse', () => this.toggleFull());
     this.fullButton.classList.add('terminal-leave');
     this.main.room.append(this.fullButton);
@@ -61,6 +60,12 @@ export class Shortcuts {
     hint(this.root.querySelector('#open-settings'), 'Settings', 'settings');
     hint(this.chat.box, 'Message', 'box');
     const { collapsed } = this.frame;
+    // Why: the button stays where the sidebar was, at the end of its top while it is shown and
+    // at the start of the session's head while it is not.
+    const focused = document.activeElement === this.sideButton;
+    if (collapsed) this.root.querySelector('.bar').prepend(this.sideButton);
+    else this.root.querySelector('.side-top').append(this.sideButton);
+    if (focused) this.sideButton.focus();
     const side = collapsed ? 'Show the sidebar' : 'Hide the sidebar';
     hint(this.sideButton, side, 'alone');
     this.sideButton.setAttribute('aria-label', side);

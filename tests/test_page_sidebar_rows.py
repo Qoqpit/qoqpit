@@ -56,8 +56,10 @@ def opened(browser: Browser, kernel: Served, width: int = 1200, height: int = 76
 
 
 def heights(shown: Opened) -> list[float]:
-    found: list[float] = shown.page.locator("#sessions .row").evaluate_all(
-        "(rows) => rows.map((row) => row.getBoundingClientRect().height)"
+    """The rows' heights, read in one go from the list as it is: rows found first and read
+    after would be gone if the list was drawn again in between."""
+    found: list[float] = shown.page.locator("#sessions").evaluate(
+        "(list) => [...list.querySelectorAll('.row')].map((row) => row.offsetHeight)"
     )
     return found
 

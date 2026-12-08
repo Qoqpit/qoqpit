@@ -19,6 +19,7 @@ from playwright.sync_api import (
 )
 
 from qoqpit.testing.places import FakePlace
+from tests.head import head_item
 from tests.messages import key
 from tests.page import Opened, Served
 from tests.test_page_notes import (
@@ -32,6 +33,7 @@ from tests.test_page_notes import (
     session,
     shown,
     slipped_through,
+    view,
 )
 
 __all__ = ["kernel", "local", "opened"]
@@ -109,7 +111,7 @@ def test_edit_opens_an_editor_in_place_and_the_save_key_keeps_the_persons_versio
     page.keyboard.press("End")
     page.keyboard.type(" Today.")
     page.keyboard.press("Alt+KeyH")
-    expect(page.locator("#views button[aria-checked=true]")).to_have_text("Note")
+    expect(page.locator("#workspace")).to_have_attribute("data-view", "note")
     page.keyboard.press("Control+s")
 
     expect(page.locator(".note-editor")).to_have_count(0)
@@ -332,7 +334,7 @@ def test_the_note_is_edited_on_its_own_page_too_and_an_edit_left_open_is_given_b
     page.keyboard.type(" kept")
     choose(page, "Reviewer")
     choose(page, "Planner")
-    page.locator("#views button", has_text="Note").click()
+    view(page, "Note")
     body = edit(page)
     expect(page.locator("#note .note-edit-hint")).to_have_text("Your unsaved changes are back.")
     expect(body.locator("h1")).to_have_text("Plan kept")
@@ -357,7 +359,7 @@ def test_new_note_starts_an_empty_note_the_session_holds_and_its_agent_is_told_o
 ) -> None:
     page = opened.page
     choose(page, "Planner")
-    page.get_by_role("navigation", name="Notes").get_by_role("button", name="New note").click()
+    head_item(page, "New note…")
     dialog = page.get_by_role("dialog", name="New note")
     expect(dialog).to_have_accessible_description(
         "Planner holds the new note, and its agent is told it exists."

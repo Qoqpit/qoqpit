@@ -8,6 +8,7 @@ from playwright.sync_api import Browser, Page, expect
 
 from tests.container_fixture import fake_terminal, guest_commit, new_repo, resources, run_podman
 from tests.container_git import run
+from tests.head import view_button
 from tests.kernel import free_port
 from tests.page import Opened, Served, choose_agent, served, unfold_advanced
 
@@ -74,7 +75,7 @@ def test_container_form_and_visible_conflict(
 
 
 def check_copied_conflict_refs(page: Page, repo: Path, evidence: Path) -> None:
-    page.get_by_role("radio", name="Both", exact=True).click()
+    view_button(page, "Chat and terminal").click()
     expect(page.locator("#workspace")).to_have_attribute("data-view", "both")
     notice = page.locator(".chat-notice", has_text="The session and host commits diverged.")
     expect(notice).to_be_visible()

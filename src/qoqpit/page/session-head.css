@@ -1,0 +1,118 @@
+/* The session's card (`.main`, main-area.js) on an 8 px gutter, its edge in the accent while
+   the person works in it, and its head (`.bar`), the cockpit's pane head of 44 pixels: tinted
+   while the card is lit, grey otherwise. The head holds the dot of the session's state, its
+   mark, its name, its Sleep (session-sleep.js) and its context ring, then its notes
+   (notes.js) with the paperclip, the views as the cockpit's icon buttons, Files (files.js)
+   and the menu (head-menu.js). The name gives way to the rest in the cockpit's order, with
+   room kept for Switch agent before Sleep and Focus mode before the menu (index.html). In a narrow card the notes and
+   Files keep their icons only; on a telephone the card fills the screen, the head is 52
+   pixels, and the notes and the views move into the menu. */
+.main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: calc(100vh - 2 * var(--pane-gutter));
+  height: calc(100dvh - 2 * var(--pane-gutter));
+  margin: var(--pane-gutter);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-group);
+  background: var(--surface);
+  container: card / inline-size;
+}
+.main.focused { border-color: var(--pane-frame); }
+.workspace { position: relative; flex: 1; min-height: 0; display: flex; }
+.chat { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+
+.bar { position: relative; flex: none; display: flex; align-items: center; gap: var(--space-4); height: var(--bar-height); padding: 0 var(--space-4) 0 var(--space-6); border-bottom: 1px solid var(--line); background: var(--surface-raised); }
+.main.focused > .bar { border-bottom-color: color-mix(in srgb, var(--accent) 30%, var(--line)); background: var(--pane-head-focused); }
+.bar > button.icon:first-child { margin-left: calc(-1 * var(--space-3)); }
+.session-heading { flex: 1; min-width: 0; }
+.session-title { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
+.session-title > .dot { margin-right: var(--space-1); }
+.bar h1 { min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-base); font-weight: 600; line-height: 24px; text-overflow: ellipsis; white-space: nowrap; }
+.bar h1[tabindex="0"] { margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); border-radius: var(--radius); cursor: text; }
+.bar h1[tabindex="0"]:hover { background: var(--hover); }
+.bar h1:focus-visible { outline: 2px solid var(--accent); }
+/* Renaming in the head: the name stays where it was, on a quiet ground, as it is written. */
+.bar .rename { flex: 0 1 var(--rename-width); height: 24px; margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); border-color: transparent; background: var(--hover); font-size: var(--text-base); font-weight: 600; }
+.bar .rename:focus { box-shadow: 0 0 0 1px var(--pane-frame); }
+.bar .rename[aria-invalid] { box-shadow: 0 0 0 1px var(--danger); }
+.heading-mark { flex: none; --mark: 16px; --mark-ground: var(--surface-raised); }
+.main.focused .heading-mark { --mark-ground: var(--pane-head-focused); }
+.heading-mark .session-mark { color: var(--text); }
+
+/* The context ring: its share beside an 18 px gauge in the idle colour, amber near the point
+   where the agent compacts by itself, red there; it turns while a compaction is under way. */
+.context-ring { position: relative; flex: none; display: inline-flex; align-items: center; gap: var(--space-2); height: 24px; min-height: 0; padding: 0 var(--space-2); border: 0; border-radius: var(--radius); background: transparent; color: var(--state-idle); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.context-ring::after { content: ""; position: absolute; inset: -4px; }
+.context-ring:hover, .context-ring[aria-expanded="true"] { background: var(--hover); }
+.context-ring .context-pct { color: var(--text-muted); }
+.context-ring[data-level="near"] { color: var(--warning); }
+.context-ring[data-level="full"] { color: var(--danger); }
+.context-ring:is([data-level="near"], [data-level="full"]) .context-pct { color: currentColor; }
+.context-ring svg { width: 18px; height: 18px; rotate: -90deg; }
+.context-track, .context-arc { fill: none; stroke-width: 2.5; }
+.context-track { stroke: var(--line); }
+.context-arc { stroke: currentColor; stroke-linecap: round; }
+.context-ring.compacting svg { animation: context-turn 1.2s linear infinite; }
+@keyframes context-turn { to { rotate: 270deg; } }
+@media (prefers-reduced-motion: reduce) { .context-ring.compacting svg { animation: none; } .context-ring.compacting .context-arc { stroke-dasharray: 2 2; } }
+
+/* The session's notes, each a toolbar button with a dot when it changed since it was read,
+   pressed while the view "note" shows it; then the paperclip that attaches another. */
+.note-bar, .note-tabs { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.note-tabs { overflow-x: auto; scrollbar-width: none; }
+.note-tabs:empty { display: none; }
+.main:has(> .screen:not([hidden])) .note-bar { display: none; }
+.note-tab { flex: 0 1 auto; min-width: 0; max-width: var(--note-tab-width); }
+.note-tab:focus-visible { outline-offset: -2px; }
+.main:has(> .workspace[data-view="note"]) .note-tab[aria-current="true"] { border-color: transparent; background: var(--selected); }
+.note-tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-new { flex: none; width: var(--dot-small); height: var(--dot-small); border-radius: 50%; background: var(--accent); }
+
+/* The divide between the notes and the views, while both are there; the views, the
+   cockpit's group of icon buttons on a tinted track, the one shown pressed and raised; the
+   menu. */
+.bar-sep { flex: none; width: 1px; height: 20px; background: var(--line); }
+.note-bar[hidden] + .bar-sep, .bar-sep:has(+ .view-group[hidden]), .main:has(> .screen:not([hidden])) .bar-sep { display: none; }
+.view-group { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1); border-radius: var(--radius-group); background: var(--hover); }
+.view-group .view-button { width: var(--tb-height); height: var(--tb-height); min-height: 0; border-radius: var(--radius); color: var(--text-muted); }
+.view-group .view-button:hover:not([aria-pressed="true"]) { background: transparent; color: var(--text); }
+.view-group .view-button[aria-pressed="true"], .view-group .view-button[aria-pressed="true"]:hover { background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-chosen); }
+.view-group .view-button svg { width: 16px; height: 16px; }
+#session-menu { color: var(--text-muted); }
+
+/* A narrow card, as at 900 pixels beside the sidebar: the notes and Files keep their icons,
+   their names in the tooltips, so that no word is cut. */
+@container card (max-width: 760px) {
+  .note-tab { position: relative; width: calc(var(--tb-height) + 4px); padding: 0; justify-content: center; }
+  .note-tab svg { width: 16px; height: 16px; }
+  .note-tab-title { display: none; }
+  .note-tab .note-new { position: absolute; top: var(--space-2); right: var(--space-2); }
+  #open-files { width: calc(var(--tb-height) + 4px); padding: 0; justify-content: center; }
+  #open-files svg { width: 16px; height: 16px; }
+  #open-files .tb-label { display: none; }
+  .session-sleep .sleep-pending-text { display: none; }
+}
+
+/* A telephone: the card on the whole screen, a 52 px head of 40 px buttons with the drawer's
+   button, the dot, the mark, the name, the ring, Files and the menu. */
+@media (max-width: 600px) {
+  .main, .main.focused { margin: 0; border: 0; border-radius: 0; }
+  .main.focused > .bar { border-bottom-color: var(--line); background: var(--surface-raised); }
+  .main.focused .heading-mark { --mark-ground: var(--surface-raised); }
+  .bar { gap: var(--space-2); padding: 0 var(--space-2); }
+  .bar > button.icon:first-child { margin-left: 0; }
+  .session-heading { padding-left: var(--space-2); }
+  .bar h1 { font-size: var(--text-lg); }
+  .bar > .note-bar, .bar > .bar-sep, .bar > #views { display: none; }
+  .context-ring { justify-content: center; min-width: var(--icon-button); height: var(--icon-button); }
+  .context-ring .context-pct { display: none; }
+  .bar .session-wake { min-height: var(--icon-button); }
+  .bar .session-sleep button.icon.sleep-now { width: var(--icon-button); height: var(--icon-button); min-height: var(--icon-button); }
+  #open-files { width: var(--icon-button); border-color: transparent; }
+  #open-files[aria-pressed="false"] { background: transparent; }
+}

@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="vendor/xterm/xterm.css">
 <link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="session-head.css">
 <link rel="stylesheet" href="chat.css">
 <link rel="stylesheet" href="compose.css">
 <link rel="stylesheet" href="chat-selection.css">
@@ -60,26 +61,26 @@
   <header class="bar" data-slot="main-bar">
     <div class="session-heading">
       <div class="session-title">
+        <span class="dot" id="session-dot" role="img" hidden></span>
         <span class="sleep-zzz" id="session-sleep-mark" role="img" aria-label="Sleeping" hidden>Zzz</span>
         <span class="heading-mark" id="session-mark" role="img" hidden></span>
         <h1 id="title">Choose a session</h1>
-        <button type="button" class="session-model" id="session-model" aria-haspopup="dialog" aria-expanded="false" aria-controls="change-panel" hidden></button>
+        <!-- Switch agent (task 114) comes here, before Sleep, in the cockpit's order. -->
+        <span class="session-sleep" id="session-sleep" hidden></span>
         <button type="button" class="context-ring" id="context-ring" aria-haspopup="dialog" aria-expanded="false" aria-controls="context-panel" hidden></button>
         <button type="button" class="session-wake" id="session-wake" aria-haspopup="menu" aria-expanded="false" hidden></button>
-        <span class="session-sleep" id="session-sleep" hidden></span>
       </div>
-      <p class="worktree-details" id="worktree-details" hidden></p>
-      <div class="change-panel" id="change-panel" role="dialog" aria-label="Model and effort of this session" hidden></div>
       <div class="change-panel context-panel" id="context-panel" role="dialog" aria-label="Context of this session" hidden></div>
     </div>
     <nav class="note-bar" id="notes" data-slot="notes" aria-label="Notes" hidden>
       <div class="note-tabs" id="note-tabs"></div>
-      <button type="button" class="small ghost" id="attach-note" aria-haspopup="dialog" aria-label="Attach a note" title="Attach a note">Attach<span class="note-bar-more"> a note</span></button>
-      <button type="button" class="small ghost new-note" id="new-note" aria-haspopup="dialog" aria-label="New note" title="New note"><span class="new-note-text">New note</span></button>
+      <button type="button" class="tb icon-tb" id="attach-note" aria-haspopup="dialog" aria-label="Attach a note" title="Attach a note"></button>
     </nav>
-    <div class="segmented" id="views" role="radiogroup" aria-label="View" hidden></div>
-    <button type="button" class="icon" id="open-terminal" title="Open a terminal in this session's folder" aria-label="Open a terminal in this session's folder" hidden></button>
-    <button type="button" class="icon" id="open-files" title="Files" aria-label="Files" aria-pressed="false" aria-controls="files" hidden></button>
+    <span class="bar-sep" aria-hidden="true"></span>
+    <div class="view-group" id="views" role="group" aria-label="View" hidden></div>
+    <button type="button" class="tb" id="open-files" title="Files" aria-pressed="false" aria-controls="files" hidden><span class="tb-label">Files</span></button>
+    <!-- Focus mode (task 184) comes here, before the menu, as in the cockpit. -->
+    <button type="button" class="icon" id="session-menu" title="More" aria-label="More for this session" aria-haspopup="menu" aria-expanded="false" hidden></button>
   </header>
   <div class="workspace" id="workspace">
     <section class="chat" id="chat" data-slot="chat" aria-label="Chat"></section>

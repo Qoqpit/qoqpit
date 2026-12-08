@@ -1,8 +1,9 @@
-"""The context ring beside the session's model, in a browser against a kernel with the fake
-harness: the share and the sizes in its tooltip, its colour near the point where the agent
-compacts by itself with the meaning in words, the agent's own share without a window, no ring
-without either, a compaction asked for from its panel shown while it runs and ended with its
-sizes, one that waits while the agent works and is withdrawn, and a refusal with its reason."""
+"""The context ring after the name in the session's head, in a browser against a kernel with
+the fake harness: the share beside it, the share and the sizes in its tooltip, its colour
+near the point where the agent compacts by itself with the meaning in words, the agent's own
+share without a window, no ring without either, a compaction asked for from its panel shown
+while it runs and ended with its sizes, one that waits while the agent works and is
+withdrawn, and a refusal with its reason."""
 
 import re
 from collections.abc import Iterator
@@ -67,6 +68,7 @@ def test_the_ring_shows_the_share_and_the_sizes_and_changes_colour_near_the_limi
     expect(ring).to_have_attribute(
         "title", "Context 21% full\n41.4k of 200k tokens\nThe agent compacts by itself at 167k."
     )
+    expect(ring.locator(".context-pct")).to_have_text("21%")
     expect(ring).to_have_attribute("data-level", "normal")
     normal = ring.evaluate("ring => getComputedStyle(ring).color")
 
@@ -115,7 +117,7 @@ def test_without_a_window_there_is_no_ring(
 ) -> None:
     started(kernel, harness, "Unknown window", Context(30_000, None))
     opened = opened_on(browser, kernel, "Unknown window")
-    expect(opened.page.locator("#session-model")).to_have_text("fake-small · Low")
+    expect(opened.page.locator("#title")).to_have_text("Unknown window")
     expect(opened.page.locator("#context-ring")).to_be_hidden()
     opened.close()
 
