@@ -3,16 +3,18 @@ Codex 0.174.0 draws for its question tool, open or kept aside, and for an approv
 the question tool's call in its session file."""
 
 import json
+from datetime import UTC, datetime
 
 import pytest
 
-from qoqpit.kernel.harnesses import Harness, LaunchRequest, Running, Usage
+from qoqpit.kernel.harnesses import ConversationEvent, Harness, LaunchRequest, Running, Usage
 from qoqpit.kernel.places import Place, TerminalSpec
 from qoqpit.kernel.questions import AnsweringSession, QuestionChangedError
 from qoqpit.plugin_api import Question, choice, moves
-from qoqpit.testing.agent_questions import AgentQuestionsContract, Ask, asked, showing
+from qoqpit.testing.agent_questions import TYPED, AgentQuestionsContract, Ask, asked, showing
 from qoqpit.testing.fake_harness import Takes
 from tests.codex import BOX, CodexDriver, CodexPlace, codex, load, recorded
+from tests.test_claude_code_questions import LONG
 
 pytestmark = pytest.mark.anyio
 OPEN, CLOSE = b"\x1b[1;2D", b"\x1b[1;2C"
@@ -43,6 +45,7 @@ def question(name: str) -> Question:
         "question",
         TITLE.format(name).replace("`", ""),
         choices=(choice("Yes"), choice("No")),
+        typed=True,
     )
 
 
@@ -59,8 +62,15 @@ class CodexQuestions:
         self.calls = 0
 
     def screen(self) -> bytes:
+        """The shown screen, the form once brought forward, or Codex's field once the answer's
+        keys reach it, as recorded, and the contract's words in it."""
         typed = self.typed()
-        return self.opened if OPEN in typed and not typed.endswith(CLOSE) else self.shown
+        shown = self.opened if OPEN in typed and not typed.endswith(CLOSE) else self.shown
+        if shown != form("probe.txt"):
+            return shown
+        if typed.endswith(moves(0, 2) + TYPED.encode()):
+            return recorded("question-typed.ansi")
+        return recorded("question-field.ansi") if typed.endswith(moves(0, 2)) else shown
 
     def call(self, name: str) -> None:
         self.calls += 1
@@ -198,3 +208,44 @@ async def answered_while_replaced(kind: str, choice: int | None, text: str | Non
 
 async def test_no_key_confirms_a_question_that_took_the_shown_ones_place() -> None:
     assert await answered_while_replaced("permission", 2, None) == moves(0, 2)
+
+
+def rollout(title: str = TITLE.format("probe.txt")) -> list[ConversationEvent]:
+    arguments = {"questions": [{"title": title, "options": ["Yes", "No"]}]}
+    text = json.dumps(arguments)
+    at = datetime.now(UTC)
+    return [ConversationEvent("e1", "tool-call", at, text, "r1", "request_user_input", "c1")]
+
+
+@pytest.mark.parametrize(
+    ("screen", "words"),
+    [
+        pytest.param("question-open.ansi", None, id="cursor-on-a-choice"),
+        pytest.param("question-field.ansi", "", id="other-chosen"),
+        pytest.param("question-typed.ansi", TYPED, id="words"),
+        pytest.param("question-typed-long.ansi", LONG, id="wrapped-words"),
+        pytest.param("question-kept.ansi", None, id="kept-aside"),
+    ],
+)
+def test_the_words_in_the_questions_own_row_are_read_off_the_whole_screen(
+    screen: str, words: str | None
+) -> None:
+    found = question_of(form("probe.txt"), rollout())
+    assert found is not None
+    assert found.entered is not None
+
+    again = question_of(recorded(screen), rollout())
+
+    assert found.entered(recorded(screen)) == words
+    assert again is not None
+    assert again.question == question("probe.txt")
+    other = question_of(recorded(screen), rollout(TITLE.format("other.txt")))
+    assert other is None or other.opening
+
+
+def test_a_question_kept_aside_is_read_while_codex_counts_its_wait() -> None:
+    found = question_of(recorded("question-kept-timed.ansi"), rollout())
+
+    assert found is not None
+    assert found.opening == OPEN
+    assert found.question == question("probe.txt")

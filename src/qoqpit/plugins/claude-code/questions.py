@@ -3,7 +3,9 @@
 The question is the last part of the screen: below the last full-width rule, a title,
 for a permission the command between two dashed rules, a numbered list with the cursor
 mark on one row and the hint `… Esc to cancel` at the foot. A number picks its row at once;
-`Type something` takes the person's words on its row (checked on Claude Code 2.1.339).
+`Type something` takes the person's words on its row: with the cursor there the hint says
+`Enter to submit`, and the words typed take the row's place, wrapped under it (checked on
+Claude Code 2.1.339).
 """
 
 import re
@@ -18,6 +20,8 @@ DASHED = re.compile(r"╌{10,}")
 ROW = re.compile(r"(\s*)(\u276f\s+)?(\d+)\.\s+(\S.*)")
 HINT = re.compile(r".*\bEsc to cancel$")
 TYPED = re.compile(r"Type something\b.*")
+FIELD = re.compile(r".*\bEnter to submit\b.*")
+"""The hint while the cursor is on the row of the person's words."""
 FORM = ("☐", "☒", "✔", "[ ]", "[x]", "[✔]")
 """Marks of the question tool's several questions or several choices, left to the terminal."""
 FEWEST = 2
@@ -50,6 +54,33 @@ def plain_lines(screen: bytes) -> list[str]:
 
 
 def question_of(screen: bytes, asks: WaitingFor) -> Found | None:
+    read = reading(screen, asks)
+    if read is None:
+        return None
+    question, labels, cursor, typed = read
+    numbers = [at for at in range(len(labels)) if at != typed]
+
+    def keys(picked: int | None, text: str | None) -> Sequence[bytes]:
+        if text is not None and typed is not None:
+            return [moves(cursor, typed), " ".join(text.split()).encode(), b"\r"]
+        return [] if picked is None else [str(numbers[picked] + 1).encode()]
+
+    def entered(again: bytes) -> str | None:
+        shown = reading(again, asks)
+        if shown is None or shown[0] != question or shown[3] is None or shown[2] != shown[3]:
+            return None
+        if not FIELD.fullmatch(plain_lines(again)[-1].strip()):
+            return None
+        row = shown[1][shown[3]]
+        return "" if TYPED.fullmatch(row.label) else f"{row.label} {row.detail}".strip()
+
+    return Found(question, keys, entered=entered if typed is not None else None)
+
+
+def reading(
+    screen: bytes, asks: WaitingFor
+) -> tuple[Question, list[Choice], int, int | None] | None:
+    """The question, its rows, the cursor's row and the row of the person's words."""
     lines = plain_lines(screen)
     rules = [at for at, line in enumerate(lines) if RULE.fullmatch(line.strip())]
     if not rules or not lines or not HINT.fullmatch(lines[-1].strip()):
@@ -74,18 +105,13 @@ def question_of(screen: bytes, asks: WaitingFor) -> Found | None:
         case [_, *_]:
             return None
     typed = next((at for at, row in enumerate(labels) if TYPED.fullmatch(row.label)), None)
+    if typed is None and asks == "question" and FIELD.fullmatch(lines[-1].strip()):
+        typed = cursor if cursor == len(labels) - 1 else None
     choices = tuple(row for at, row in enumerate(labels) if at != typed)
     if any(row.label.startswith(FORM) for row in choices):
         return None
     question = Question(asks, head[0], tuple(head[1:]), action, choices, typed is not None)
-    numbers = [at for at in range(len(labels)) if at != typed]
-
-    def keys(picked: int | None, text: str | None) -> Sequence[bytes]:
-        if text is not None and typed is not None:
-            return [moves(cursor, typed), " ".join(text.split()).encode(), b"\r"]
-        return [] if picked is None else [str(numbers[picked] + 1).encode()]
-
-    return Found(question, keys)
+    return question, labels, cursor, typed
 
 
 def rows_of(part: list[str], *, permission: bool) -> tuple[list[Choice], int] | None:

@@ -7,7 +7,7 @@ import pytest
 from qoqpit.kernel.harnesses import Harness, Running
 from qoqpit.kernel.places import Place
 from qoqpit.plugin_api import Question, choice, moves
-from qoqpit.testing.agent_questions import AgentQuestionsContract, Ask
+from qoqpit.testing.agent_questions import TYPED, AgentQuestionsContract, Ask
 from qoqpit.testing.places import FakePlace
 from tests.claude_code import RULE, ClaudeDriver, claude_code, load, recorded
 
@@ -24,6 +24,7 @@ ASKED = {
             choice("Yes", "Create an empty probe.txt in the current folder."),
             choice("No", "Do nothing."),
         ),
+        typed=True,
     ),
     "permission": Question(
         "permission",
@@ -44,6 +45,14 @@ TOOLS = {
 }
 
 
+def field(typed: bytes, reach: bytes) -> bytes | None:
+    """Claude Code's question with its cursor on the row of the person's words, as recorded,
+    once `typed` ends with the keys that reach it, or with them and the contract's words."""
+    if typed.endswith(reach + TYPED.encode()):
+        return recorded("question-typed.ansi")
+    return recorded("question-field.ansi") if typed.endswith(reach) else None
+
+
 class ClaudeQuestions:
     """Plays Claude Code's questions: its hooks' events, and the screen its terminal shows
     whatever is typed."""
@@ -53,7 +62,13 @@ class ClaudeQuestions:
         self.claude = ClaudeDriver(place, running)
         self.terminal = place.terminals_by_name[running.terminal]
         self.shown, self.kind, self.start = IDLE, "question", 0
-        self.terminal.capture = lambda _keys: self.shown
+        self.terminal.capture = lambda _keys: self.screen()
+
+    def screen(self) -> bytes:
+        """The shown screen, or Claude Code's field once the answer's keys reach it."""
+        if self.shown != recorded(SCREENS["question"]):
+            return self.shown
+        return field(self.typed(), moves(0, 2)) or self.shown
 
     async def ask(self, kind: str) -> Question:
         self.kind, self.start = kind, len(self.terminal.screen)
@@ -153,3 +168,36 @@ def test_a_wider_choice_keeps_the_agents_words_and_is_marked() -> None:
         ("No", False),
     ]
     assert found.keys(1, None) == [b"2"]
+
+
+LONG = (
+    "Use the other file instead: the one named notes-draft.txt in the docs folder, "
+    "and keep its first line exactly as it is now."
+)
+"""The longer words in the recorded field, wrapped over two rows at 80 columns."""
+
+
+@pytest.mark.parametrize(
+    ("screen", "words"),
+    [
+        pytest.param("question-ask.ansi", None, id="cursor-on-a-choice"),
+        pytest.param("question-field.ansi", "", id="field-chosen"),
+        pytest.param("question-typed.ansi", TYPED, id="words"),
+        pytest.param("question-typed-long.ansi", LONG, id="wrapped-words"),
+        pytest.param("question-typed-wide.ansi", TYPED, id="words-at-150-columns"),
+        pytest.param("question-permission.ansi", None, id="another-question"),
+    ],
+)
+def test_the_words_in_the_questions_field_are_read_off_the_whole_screen(
+    screen: str, words: str | None
+) -> None:
+    found = question_of(recorded(SCREENS["question"]), "question")
+    assert found is not None
+    assert found.entered is not None
+
+    again = question_of(recorded(screen), "question")
+
+    assert found.entered(recorded(screen)) == words
+    if words is not None:
+        assert again is not None
+        assert again.question == ASKED["question"]

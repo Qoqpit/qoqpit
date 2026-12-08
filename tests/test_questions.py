@@ -14,12 +14,13 @@ from qoqpit.kernel.harnesses import Running
 from qoqpit.kernel.places import PLACES
 from qoqpit.kernel.question_methods import ANSWERED, CHANGED
 from qoqpit.kernel.questions import UNSENT, AnsweringSession, WordsUnsentError
+from qoqpit.plugin_api import moves
 from qoqpit.testing.fake_harness import FakeHarness
 from qoqpit.testing.places import FakePlace
 from tests.chats import chat, send
-from tests.claude_code import claude_screen
+from tests.claude_code import claude_screen, recorded
 from tests.sessions import IN_A_TERMINAL, create, refusal, running
-from tests.test_claude_code_questions import ClaudeQuestions
+from tests.test_claude_code_questions import SCREENS, ClaudeQuestions
 
 pytestmark = pytest.mark.anyio
 Shows = Callable[[dict[str, Any] | None], bool]
@@ -219,19 +220,22 @@ async def test_words_left_unsent_in_the_terminal_are_never_typed_again_from_the_
     assert len(presses) == 1
 
 
-async def test_no_words_go_into_a_question_whose_field_the_screen_cannot_show_back(
+async def test_no_enter_sends_words_once_another_question_shows_after_them(
     asking: tuple[Kernel, str, ClaudeQuestions],
 ) -> None:
     kernel, id, driver = asking
     await driver.ask("question")
     question = (await shown(kernel, id))["question"]
+    reach, words = moves(0, 2), b"Use the other file"
+    other = recorded(SCREENS["permission"])
+    driver.terminal.capture = lambda _keys: (
+        other if driver.typed().endswith(reach + words) else driver.screen()
+    )
 
     answer = {"id": id, "question": question["id"], "text": "Use the other file"}
     failure = await refusal(kernel, "kernel.sessions.answer", answer)
+    again = await refusal(kernel, "kernel.sessions.answer", answer)
 
-    assert question["typed"] is False
-    assert failure.data["reason"] == "This question takes no typed answer."
-    assert driver.typed() == b""
-    choice = {"id": id, "question": question["id"], "choice": 0}
-    assert await kernel.call("kernel.sessions.answer", choice) == {"answer": "Yes"}
-    assert driver.typed() == b"1"
+    assert question["typed"] is True
+    assert failure.data["reason"] == again.data["reason"] == UNSENT
+    assert driver.typed() == reach + words

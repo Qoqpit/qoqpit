@@ -15,8 +15,9 @@ from qoqpit.kernel.harnesses import ConversationEvent, Harness, Running
 from qoqpit.kernel.places import Place
 from qoqpit.kernel.plugins import BUILT_IN
 from qoqpit.plugin_api import Question, choice, moves
-from qoqpit.testing.agent_questions import AgentQuestionsContract, Ask
+from qoqpit.testing.agent_questions import TYPED, AgentQuestionsContract, Ask
 from tests.copilot_stand_in import PERMISSION, WORKING
+from tests.test_claude_code_questions import LONG
 from tests.test_copilot import CopilotPlace, Driver, load_harness
 
 pytestmark = pytest.mark.usefixtures("copilot_cli")
@@ -51,6 +52,21 @@ class CopilotQuestions:
         self.kind, self.start, self.calls = "question", 0, 0
         self.copilot.write("user.message", {"content": "Ask me before you create the file."})
         self.show(WORKING)
+        self.place.terminals_by_name[self.name].capture = self.field
+
+    def field(self, shown: bytes) -> bytes:
+        """The shown screen, or Copilot's field below the form once the answer's keys reach
+        it, as recorded, and the contract's words in it."""
+        if shown != form("probe.txt"):
+            return shown
+        typed = self.typed()
+        if typed.endswith(moves(1, 2) + TYPED.encode()):
+            return (FIXTURES / "question-typed.ansi").read_bytes()
+        return (
+            (FIXTURES / "question-field.ansi").read_bytes()
+            if typed.endswith(moves(1, 2))
+            else shown
+        )
 
     def show(self, screen: bytes | str) -> None:
         if isinstance(screen, str):
@@ -103,6 +119,7 @@ class CopilotQuestions:
             "question",
             MESSAGE.format("probe.txt"),
             choices=(choice("Yes"), choice("No")),
+            typed=True,
         )
 
     async def change(self) -> None:
@@ -188,3 +205,29 @@ def test_a_permission_box_is_read_only_while_the_log_has_one_request() -> None:
     assert question_of(permission("ls"), [], set(), {"p1", "p2"}) is None
     assert question_of(permission("ls"), [], set(), set()) is None
     assert question_of(PERMISSION.encode(), [], set(), {"p1"}) is None
+
+
+@pytest.mark.parametrize(
+    ("screen", "words"),
+    [
+        pytest.param("question-form.ansi", None, id="cursor-on-a-choice"),
+        pytest.param("question-field.ansi", "", id="field-chosen"),
+        pytest.param("question-typed.ansi", TYPED, id="words"),
+        pytest.param("question-typed-long.ansi", LONG, id="wrapped-words"),
+    ],
+)
+def test_the_words_in_the_field_below_the_form_are_read_off_the_whole_screen(
+    screen: str, words: str | None
+) -> None:
+    events = [asked(CHOICE)]
+    found = question_of(form("probe.txt"), events, {"ask-1"}, set())
+    assert found is not None
+    assert found.entered is not None
+    recording = (FIXTURES / screen).read_bytes()
+
+    again = question_of(recording, events, {"ask-1"}, set())
+
+    assert found.entered(recording) == words
+    assert again is not None
+    assert again.question == found.question
+    assert found.entered(permission("ls")) is None

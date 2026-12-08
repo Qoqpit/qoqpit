@@ -3,7 +3,9 @@
 `ask_user` asks the agent's own words, as its log records them, in a form between the
 last two rules: `Copilot needs information.`, the message, the field's title, its
 choices with the cursor mark on one and `Other (type your answer)` for the person's words,
-and `… enter accept … esc cancel` (checked on Copilot 1.0.121). A permission is the box
+and `… enter accept … esc cancel` (checked on Copilot 1.0.121). With the cursor on `Other`
+a field of its own follows between two rules, the cursor mark and the words typed, wrapped,
+or `Type your answer...` while empty (checked on Copilot 1.0.118). A permission is the box
 that ends the screen, its numbered choices with the cursor mark on one and `… esc to cancel` below,
 while the log has exactly one permission request; a number picks its row.
 """
@@ -26,6 +28,7 @@ ENTER = b"\r"
 FEWEST = 2
 """The fewest choices a question offers."""
 CURSOR, DEFAULT = "\u276f", "\u2713"
+EMPTY = "Type your answer..."
 
 
 def plain_lines(screen: bytes) -> list[str]:
@@ -68,6 +71,48 @@ def form(lines: list[str], text: str) -> Found | None:
     if (asked := fields(text)) is None:
         return None
     message, title, options = asked
+    read = form_of(lines, message, title, options)
+    if read is None:
+        return None
+    question, cursor = read
+
+    def keys(picked: int | None, typed: str | None) -> Sequence[bytes]:
+        if typed is not None:
+            return [moves(cursor, len(options)), " ".join(typed.split()).encode(), ENTER]
+        return [] if picked is None else [moves(cursor, picked), ENTER]
+
+    def entered(again: bytes) -> str | None:
+        shown = plain_lines(again)
+        words = field_of(shown)
+        read = form_of(shown, message, title, options)
+        if words is None or read is None or read != (question, len(options)):
+            return None
+        return words
+
+    return Found(question, keys, entered=entered)
+
+
+def field_of(lines: list[str]) -> str | None:
+    """The words in the field that follows the form, empty while it shows its hint."""
+    rules = [at for at, line in enumerate(lines) if line.startswith("────")]
+    if len(rules) < FEWEST or rules[-1] != len(lines) - 1 or rules[-2] < 1:
+        return None
+    if not lines[rules[-2] - 1].startswith("────"):
+        return None
+    inside = [line.strip() for line in lines[rules[-2] + 1 : -1]]
+    if not inside or not inside[0].startswith(CURSOR + " ") or not all(inside):
+        return None
+    words = " ".join([inside[0].removeprefix(CURSOR + " ").strip(), *inside[1:]])
+    return "" if words == EMPTY else words
+
+
+def form_of(
+    lines: list[str], message: str, title: str, options: tuple[str, ...]
+) -> tuple[Question, int] | None:
+    """The question of the form between the last two rules, or above the field that follows
+    it, and the cursor's row."""
+    if field_of(lines) is not None:
+        lines = lines[: [at for at, line in enumerate(lines) if line.startswith("────")][-2]]
     rules = [at for at, line in enumerate(lines) if line.startswith("────")]
     match rules[-2:]:
         case [top, bottom] if bottom == len(lines) - 1:
@@ -87,15 +132,8 @@ def form(lines: list[str], text: str) -> Found | None:
         return None
     if " ".join(head) != " ".join([message, *([f"{title}:"] if title else [])]):
         return None
-    cursor = marked[0]
     question = Question("question", message, choices=tuple(map(choice, options)), typed=True)
-
-    def keys(picked: int | None, typed: str | None) -> Sequence[bytes]:
-        if typed is not None:
-            return [moves(cursor, len(options)), " ".join(typed.split()).encode(), ENTER]
-        return [] if picked is None else [moves(cursor, picked), ENTER]
-
-    return Found(question, keys)
+    return question, marked[0]
 
 
 def permission(lines: list[str]) -> Found | None:
