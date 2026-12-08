@@ -57,12 +57,14 @@ async def message(machine: Machine, sender: dict[str, Any], to: str, text: str) 
     await call(machine.kernel, "kernel.messages.send", key=key, to=to, text=text)
 
 
-async def sessions(machine: Machine, harness: str, width: int) -> tuple[dict[str, Any], ...]:
+async def sessions(
+    machine: Machine, harness: str, width: int, height: int = 40
+) -> tuple[dict[str, Any], ...]:
     sender = await start(machine, "claude-code", "Sender")
     recipient = await start(machine, harness, "Recipient")
     for session in (sender, recipient):
         await state(machine.kernel, session["id"], "idle")
-    terminal = {"place": "local", "name": recipient["terminal"], "width": width, "height": 40}
+    terminal = {"place": "local", "name": recipient["terminal"], "width": width, "height": height}
     await call(machine.kernel, "kernel.terminals.resize", **terminal)
     # A key makes the stand-in draw its screen again at the new size.
     await press(machine, recipient["terminal"], b"\x15")
@@ -115,6 +117,19 @@ async def test_a_message_waits_behind_a_draft_the_box_shows_instead_of_its_paste
         assert [m["state"] for m in found["messages"]] == ["offered", "offered"]
 
 
+@pytest.mark.parametrize("width", [63, 80])
+async def test_a_message_taller_than_claude_codes_box_is_sent_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    async with machine(tmp_path, monkeypatch, ssh=False) as host:
+        sender, recipient = await sessions(host, "claude-code", width, 24)
+        id = recipient["id"]
+        await message(host, sender, id, SHORT)
+        [delivered] = await reached(host.kernel, id)
+        assert delivered["offers"] == 1
+        assert given_once(await chat(host.kernel, id, 2, messages_only=True), SHORT)
+
+
 @pytest.mark.parametrize("width", WIDTHS)
 async def test_a_message_taller_than_copilots_box_is_left_saying_what_the_box_shows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, width: int
@@ -142,13 +157,19 @@ async def uncertain(machine: Machine, id: str) -> dict[str, Any]:
             await anyio.sleep(0.05)
 
 
-@pytest.mark.parametrize("harness", HARNESSES)
+@pytest.mark.parametrize(
+    ("harness", "width", "height"),
+    [
+        *((harness, 150, 40) for harness in HARNESSES),
+        pytest.param("claude-code", 80, 24, id="claude-code-scrolled"),
+    ],
+)
 async def test_after_a_restart_the_earlier_paste_in_the_box_is_sent_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harness: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harness: str, width: int, height: int
 ) -> None:
     with configured_machine(tmp_path, monkeypatch, ssh=False) as prepared:
         async with prepared.running() as before:
-            sender, recipient = await sessions(before, harness, 150)
+            sender, recipient = await sessions(before, harness, width, height)
             id, terminal = recipient["id"], recipient["terminal"]
             with monkeypatch.context() as patch:
                 lose_enter(patch, before.place)

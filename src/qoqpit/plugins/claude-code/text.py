@@ -43,6 +43,10 @@ AUTO_MODE = (
 CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
 END_CURSOR = re.compile(rb"\x1b\[7m(?:\x1b\[[0-9;]*m)* (?:\x1b\[0m)? *(?=\r?\n|\Z)")
 COLLAPSED = re.compile(r"\[Pasted text #\d+ \+(\d+) lines?\]")
+HIDDEN_ABOVE = re.compile(r"─+ ↑ (\d+) more ─+")
+"""The top border of the input box once a tall draft has scrolled rows out of view above."""
+ROW_MARGIN = 4
+"""The input box's rows hold the terminal's width less four columns."""
 
 
 def person_text(text: str) -> str:
@@ -66,18 +70,34 @@ def question_on(screen: bytes) -> WaitingFor | None:
 
 
 def box_text(screen: bytes) -> str | None:
+    view = box_view(screen)
+    return None if view is None else view[0]
+
+
+def box_view(screen: bytes) -> tuple[str, int | None, int] | None:
+    """The draft the input box shows, the number of its rows scrolled out of view above it
+    (None while it shows them all), and the width of the terminal."""
     if question_on(screen):
         return None
     rows = CODES.sub(b"", END_CURSOR.sub(b"", screen)).decode(errors="replace").splitlines()
-    borders = [at for at, row in enumerate(rows) if set(row.strip()) == {"─"}]
+    borders = [
+        at
+        for at, row in enumerate(rows)
+        if set(row.strip()) == {"─"} or HIDDEN_ABOVE.fullmatch(row.strip())
+    ]
     match borders[-2:]:
         case [top, bottom] if bottom > top + 1 and not "".join(rows[bottom + 5 :]).strip():
             first, *continued = rows[top + 1 : bottom]
+            width = len(rows[bottom].rstrip())
+            if hidden := HIDDEN_ABOVE.fullmatch(rows[top].strip()):
+                shown = "\n".join(row.removeprefix("  ") for row in [first, *continued])
+                return shown, int(hidden[1]), width
             if first.lstrip().startswith("\u276f"):
                 first = first.lstrip().removeprefix("\u276f")
                 if first.startswith((" ", "\xa0")):
                     first = first[1:]
-                return "\n".join([first, *(row.removeprefix("  ") for row in continued)])
+                rest = (row.removeprefix("  ") for row in continued)
+                return "\n".join([first, *rest]), None, width
     return None
 
 
@@ -86,9 +106,15 @@ async def composer(client: Attachment, expected: str | None) -> str | None:
         screen = await client.read_joined()
     else:
         screen = await client.read()
-    draft = box_text(screen)
-    if expected and draft and draft_matches(draft, expected):
-        return expected
+    view = box_view(screen)
+    if view is None:
+        return None
+    draft, hidden, width = view
+    if expected and draft:
+        if hidden is None and draft_matches(draft, expected):
+            return expected
+        if hidden is not None and tail_matches(draft, expected, hidden, width - ROW_MARGIN):
+            return expected
     return draft
 
 
@@ -96,6 +122,29 @@ def draft_matches(draft: str, expected: str) -> bool:
     if summary := COLLAPSED.fullmatch(draft):
         return expected.count("\n") == int(summary[1])
     return wrapped_rows_match(draft, expected, padded=True)
+
+
+def tail_matches(shown: str, expected: str, hidden: int, room: int) -> bool:
+    """A box scrolled to its end shows the last rows of the draft and says how many rows are
+    out of view above: both must be those of `expected` drawn at this width."""
+    rows = [row.rstrip(" ") for line in expected.split("\n") for row in wrapped(line, room)]
+    visible = [row.rstrip(" ") for row in shown.split("\n")]
+    return room > 0 and hidden > 0 and rows[hidden:] == visible
+
+
+def wrapped(line: str, room: int) -> list[str]:
+    """The rows Claude Code draws a line in: filled up to a space, which it leaves out, and
+    broken inside a word longer than the row."""
+    rows, row = [], ""
+    for word in re.findall(r" *[^ ]+", line) or [""]:
+        if row and len(row) + len(word) > room:
+            rows.append(row)
+            row = ""
+        row += word.lstrip(" ") if not row and rows else word
+        while len(row) > room:
+            rows.append(row[:room])
+            row = row[room:]
+    return [*rows, row]
 
 
 def followed(record: bytes) -> bytes:

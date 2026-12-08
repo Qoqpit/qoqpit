@@ -35,6 +35,8 @@ SAVED_LOGIN = b'{"test":"remote-claude-login"}\n'
 DRAFT_FIXTURE = ".fixture-claude-composer"
 HOLD_FIRST_REDRAW = ".fixture-hold-first-redraw"
 RULE = "─" * 24
+COLLAPSE = 800
+"""Claude Code shows a paste of more characters, or of more than three lines, as one row."""
 PICKER = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_picker.py")))
 
 
@@ -164,13 +166,17 @@ def wrapped(line: str, width: int) -> list[str]:
 def composer(draft: str) -> None:
     height, width = os.get_terminal_size(0).lines, os.get_terminal_size(0).columns
     lines = draft.split("\n")
-    if len(lines) > 3:
+    if len(lines) > 3 or len(draft) > COLLAPSE:
         lines = [f"[Pasted text #1 +{len(lines) - 1} lines]"]
     shown = [row for line in lines for row in wrapped(line, width - 4)]
     rows = [f"\u276f\xa0{shown[0]}", *(f"  {row}" for row in shown[1:])]
     rows = [row.rstrip(" ") for row in rows[:-1]] + rows[-1:]
+    # A taller draft scrolls to its last rows and says how many are out of view above.
+    hidden = max(0, len(rows) - max(3, (height - 10) // 2))
+    rows = rows[hidden:]
+    above = f"─── ↑ {hidden} more ".ljust(width, "─") if hidden else "─" * width
     top = height - len(rows) - 2
-    contents = "\r\n".join([RULE, *rows, RULE, "  Fixture status"])
+    contents = "\r\n".join([above, *rows, "─" * width, "  Fixture status"])
     caret = f"\x1b[{top + len(rows)};{len(rows[-1]) + 1}H"
     sys.stdout.write(f"\x1b[2J\x1b[{top};1H{contents}{caret}")
     sys.stdout.flush()
