@@ -267,18 +267,23 @@ async def test_resume_waits_until_it_can_check_the_previous_rollout(
         offers = 1 if recorded else 2
         [delivered] = await reached(kernel, id, offers=offers)
         assert delivered["id"] == message_id
-        page = await call(kernel, "kernel.sessions.chat", id=id)
-        [turn] = [row for row in page["events"] if row["sender"]["kind"] == "session"]
-        assert turn["sender"]["session"] == sender["id"]
-        assert turn["text"].endswith(text)
-        assert page["waiting"] == []
+        await assert_only_turn(host, id, sender["id"], text)
         assert loss.keys.count(paste) == offers
         await call(kernel, "kernel.sessions.end", id=id)
 
 
 async def assert_only_turn(host: Machine, id: str, sender: str, text: str) -> None:
-    page = await call(host.kernel, "kernel.sessions.chat", id=id)
-    [turn] = [row for row in page["events"] if row["sender"]["kind"] == "session"]
+    """The conversation's one turn of another session's words, once shown: a message is
+    delivered once the agent takes its Enter, and its turn shows once the agent's
+    transcript records it."""
+    with anyio.fail_after(5):
+        while True:
+            page = await call(host.kernel, "kernel.sessions.chat", id=id)
+            turns = [row for row in page["events"] if row["sender"]["kind"] == "session"]
+            if turns:
+                break
+            await anyio.sleep(0.01)
+    [turn] = turns
     assert turn["sender"]["session"] == sender
     assert turn["text"].endswith(text)
     assert page["waiting"] == []
