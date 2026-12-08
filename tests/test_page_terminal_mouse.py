@@ -251,6 +251,7 @@ def test_only_web_addresses_open_and_only_with_the_link_key(page: Page) -> None:
                         mouse.dragged({ x: 0, y: 0 }, { x: 3, y: 3 }),
                         mouse.dragged(null, { x: 9, y: 9 })],
                 hints: [mouse.linkHint(true), mouse.linkHint(false)],
+                kept: [mouse.within(5, 10, 20), mouse.within(30, 10, 20), mouse.within(15, 10, 9)],
             };
         }"""
     )
@@ -262,4 +263,5 @@ def test_only_web_addresses_open_and_only_with_the_link_key(page: Page) -> None:
         "keys": [True, True, False, False],
         "drags": [False, True, False],
         "hints": ["⌘-click to open the link", "Ctrl+click to open the link"],
+        "kept": [10, 20, 10],
     }

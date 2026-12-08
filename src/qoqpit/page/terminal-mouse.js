@@ -11,6 +11,7 @@ import { WebLinksAddon } from './vendor/xterm/addon-web-links.js';
 export const COPY_SETTING = 'kernel.terminalCopyOnDrag';
 const SHOWN = 1200;
 const DRAG = 4;
+const EDGE = 8;
 let refusalSaid = false;
 
 // Whether `text` is a web address, the only kind a link in the terminal opens.
@@ -43,6 +44,11 @@ export function openLink(uri, open = window.open) {
   if (!isWebAddress(uri)) return false;
   open.call(window, uri, '_blank', 'noopener,noreferrer');
   return true;
+}
+
+// `value` kept between `low` and `high`, or `low` when there is no room.
+export function within(value, low, high) {
+  return Math.max(low, Math.min(value, high));
 }
 
 // A drag: the left button pressed and moved beyond a few pixels before it was let go.
@@ -119,9 +125,9 @@ export class TerminalMouse {
     bubble.className = refusal ? 'terminal-copied refused' : 'terminal-copied';
     bubble.setAttribute('role', 'status');
     bubble.textContent = text;
-    bubble.style.left = `${Math.round(at.x)}px`;
-    bubble.style.top = `${Math.round(at.y)}px`;
     document.body.append(bubble);
+    bubble.style.left = `${Math.round(within(at.x, bubble.offsetWidth / 2 + EDGE, innerWidth - bubble.offsetWidth / 2 - EDGE))}px`;
+    bubble.style.top = `${Math.round(Math.max(at.y, bubble.offsetHeight + 2 * EDGE))}px`;
     this.bubble = bubble;
     setTimeout(() => bubble.remove(), refusal ? 4 * SHOWN : SHOWN);
   }
