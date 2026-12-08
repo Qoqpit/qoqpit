@@ -17,7 +17,7 @@ import pytest
 
 from qoqpit.kernel.api.table import INPUT_UNCERTAIN, RpcError
 from qoqpit.kernel.core import Kernel
-from qoqpit.kernel.harnesses import INPUT_RECOVERY
+from qoqpit.kernel.input_confirmation import INPUT_RECOVERY
 from qoqpit.kernel.places import (
     PLACES,
     Place,
