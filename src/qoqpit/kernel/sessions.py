@@ -54,6 +54,7 @@ log = logging.getLogger(__name__)
 
 CHANGED = "kernel.sessions.changed"
 REMOVED = "kernel.sessions.removed"
+STARTED_AGAIN = "The agent was started again in this conversation."
 
 
 @dataclass
@@ -239,6 +240,8 @@ class Sessions:
                     opening.harness.open(running, opening.place) as session,
                     self.counting(record.id, session),
                 ):
+                    if opening.notice is not None:
+                        await self.chats.notice(record.id, opening.notice)
                     mine = Live(
                         session, await session.state(), scope, opening.replacing, opening.place
                     )
@@ -398,7 +401,8 @@ class Sessions:
             snapshot = await self.kinds.started_with(record)
             choice = await self.sources.resumed(record)
             needs = await self.sources.needs(choice, record.harness, worker, id)
-            await self.launch(Opening(record, harness, worker), snapshot, needs)
+            opening = Opening(record, harness, worker, notice=STARTED_AGAIN)
+            await self.launch(opening, snapshot, needs)
         except Exception as error:
             reason = scrub(f"the agent did not start: {error}", needs)
             self.reasons[id] = (reason, now())
@@ -407,7 +411,6 @@ class Sessions:
         finally:
             self.starting.discard(id)
             self.changed(id)
-        await self.chats.notice(id, "The agent was started again in this conversation.")
         return self.info(id)
 
     def runs(self, id: str) -> bool:

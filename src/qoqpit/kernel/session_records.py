@@ -174,6 +174,9 @@ class Opening:
     """What was launched, secrets too; without it, what the record keeps of it."""
     replacing: bool = False
     trust_workspace: bool = False
+    notice: str | None = None
+    """Written to the chat once the agent is open, before its state is shown and before a
+    waiting message is given to it."""
 
 
 @dataclass

@@ -8,6 +8,7 @@ from typing import Any
 import anyio
 import pytest
 
+from qoqpit.kernel.api.events import Connection
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES, Launch, LaunchRequest, Login
 from qoqpit.kernel.place_lifecycle import ManagedPlace
@@ -17,7 +18,7 @@ from qoqpit.testing.place_lifecycle import FakeManagedPlace
 from qoqpit.testing.places import FakePlace
 from tests.chats import chat
 from tests.messages import answering, key, listed, message
-from tests.sessions import IN_A_TERMINAL, create, refusal, running
+from tests.sessions import CHANGED, IN_A_TERMINAL, create, received, refusal, running
 
 pytestmark = pytest.mark.anyio
 
@@ -84,6 +85,23 @@ async def checked(kernel: Kernel, id: str) -> dict[str, Any]:
 
 def notices(page: dict[str, Any]) -> list[str]:
     return [event["text"] for event in page["events"] if event["kind"] == "notice"]
+
+
+async def test_a_resumed_session_notes_it_in_its_chat_before_it_is_shown_running() -> None:
+    harness, place = Resuming(), FakePlace()
+    async with running(None, harness, place) as kernel:
+        session = await create(kernel)
+        harness.session(session["id"]).play(Ends())
+        await settled(kernel, session["id"], "interrupted")
+        watcher = Connection()
+        kernel.events.subscribe(watcher, [CHANGED, "kernel.sessions.chat.changed"], None)
+        await kernel.call("kernel.sessions.resume", {"id": session["id"]})
+
+    shown = [
+        event["payload"].get("state") or event["payload"]["event"]["text"]
+        for event in received(watcher)
+    ]
+    assert shown.index(STARTED_AGAIN) < shown.index("idle")
 
 
 async def test_a_session_whose_agent_stopped_while_the_kernel_was_away_is_resumed_once(
