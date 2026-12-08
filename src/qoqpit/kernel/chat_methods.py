@@ -1,5 +1,7 @@
-"""The public API of conversations: reading, sending and stopping, and their event."""
+"""The public API of conversations: reading, sending and stopping, their event, and
+answering the questions an agent asks in them (`question_methods`)."""
 
+from qoqpit.kernel.api.events import EventHub
 from qoqpit.kernel.api.table import Namespace
 from qoqpit.kernel.chat_records import (
     ChatChanged,
@@ -11,12 +13,15 @@ from qoqpit.kernel.chat_records import (
     WaitingRemoved,
 )
 from qoqpit.kernel.chats import Outgoing
+from qoqpit.kernel.question_methods import declare as declare_answers
 from qoqpit.kernel.session_methods import SessionId
 from qoqpit.kernel.session_records import SessionInfo
 from qoqpit.kernel.sessions import Sessions
+from qoqpit.kernel.settings import Settings
 
 
-def declare(kernel: Namespace, sessions: Sessions) -> None:
+def declare(kernel: Namespace, sessions: Sessions, events: EventHub, settings: Settings) -> None:
+    declare_answers(kernel, sessions, events, settings)
     kernel.topic(
         "sessions.chat.changed",
         ChatChanged,
