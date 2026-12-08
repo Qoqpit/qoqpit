@@ -3,12 +3,13 @@
 import re
 from typing import NamedTuple
 
-from qoqpit.plugin_api import WaitingFor
+from qoqpit.plugin_api import WaitingFor, columns
 
 ANSI = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
 PROMPT = "\u276f"
 START_PERMISSION = "confirm folder trust"
 SIGN_IN = re.compile(r"(?:please |must |to use copilot, )(?:run )?(?:/login|sign in|log in)")
+CURSOR = re.compile(rb"\x1b\[\d+;(\d+)H((?:\x1b\[\??[0-9;]*[A-Za-z]|\x1b=)*)\Z")
 MODE = re.compile(r"^(?:← open sidebar · )?(?:interactive|plan|autopilot)(?: · |…)")
 
 
@@ -17,6 +18,19 @@ class Screen(NamedTuple):
     working: bool = False
     waiting: WaitingFor | None = None
     tool_permission: bool = False
+
+
+def typed_draft(draft: str, plain: bytes) -> str:
+    """The draft in a joined screen without the spaces Copilot writes past the end of its last
+    row over what a longer, earlier draft left there: it keeps the cursor right after the text,
+    as the `plain` screen's end says."""
+    cursor = CURSOR.search(plain)
+    if cursor is None or b"\x1b[?25l" in cursor[2]:
+        return draft
+    end = int(cursor[1]) - len(f"{PROMPT} ") - 1
+    while draft.endswith(" ") and columns(draft.rpartition("\n")[2]) > end:
+        draft = draft[:-1]
+    return draft
 
 
 def screen_of(raw: bytes, *, joined: bool = False) -> Screen:

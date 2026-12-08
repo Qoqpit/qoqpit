@@ -29,6 +29,9 @@ MODELS = {
 """Each model's name, the efforts its picker offers and the one it starts at."""
 SAID: list[str] = []
 """The lines Copilot shows for each change of the model or the effort."""
+REACHED: list[int] = []
+"""How far each row of the box has reached: Copilot writes spaces over what a shorter row
+leaves of an earlier one, and a joined screen keeps them."""
 EFFORTS = {
     "none": "None",
     "low": "Low",
@@ -137,11 +140,17 @@ def draw(footer: str = IDLE, draft: str = "") -> None:
     # The cursor takes an empty row after a last row that fills the box.
     rows += [""] * (len(rows[-1]) == size.columns - 5)
     # The box grows to about half the terminal's height and then shows only its last rows.
-    composed = "\r\n  ".join(rows[-max(1, size.lines // 2 - 2) :])
+    shown = rows[-max(1, size.lines // 2 - 2) :]
+    REACHED[: len(shown)] = [max([len(row), *REACHED[at : at + 1]]) for at, row in enumerate(shown)]
+    composed = "\r\n  ".join(row.ljust(reach) for row, reach in zip(shown, REACHED, strict=False))
+    said = "".join(SAID)
+    # Copilot leaves the cursor right after the text.
+    last = said.count("\n") + 1 + len(shown)
+    cursor = f"\x1b[{last};{len(shown[-1]) + 3}H"
     body = (
         PERMISSION.replace("\n", "\r\n")
         if footer == PERMISSION
-        else "".join(SAID) + f"{RULE}\r\n{PROMPT} {composed}\r\n{RULE}\r\n{footer}"
+        else f"{said}{RULE}\r\n{PROMPT} {composed}\r\n{RULE}\r\n{footer}{cursor}"
     )
     sys.stdout.write("\x1b[2J\x1b[H" + body)
     sys.stdout.flush()

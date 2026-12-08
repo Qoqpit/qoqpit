@@ -350,7 +350,11 @@ version 1.0.121 on Linux.
   before submitting it. Copilot (as seen on 1.0.122) draws each line of a draft as rows of
   its own, five columns narrower than the terminal, broken at a space it leaves out or
   inside a long word; after a last row that fills them, its cursor takes an empty row of its
-  own, which the plugin does not count as part of the draft. It shows a paste of more
+  own, which the plugin does not count as part of the draft. Over what a longer, earlier
+  draft left on a row it writes spaces, which the joined screen keeps: the plugin allows
+  them at the end of the rows before the last, and on the last ignores those past the
+  cursor, which Copilot leaves right after the text, so a space the text ends with still
+  counts. It shows a paste of more
   than ten lines as `[Paste #N - M lines]`, M being its number of lines; the plugin
   recognises both. Its box grows to about half the terminal's height and then shows only
   its last rows, with no sign that others are hidden (the first row shown takes the prompt), so the plugin cannot confirm them: such a message, ten lines or fewer and

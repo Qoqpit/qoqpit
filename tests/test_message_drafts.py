@@ -8,7 +8,7 @@ import anyio
 import pytest
 
 from qoqpit.kernel.message_records import message_launch
-from tests.messages import reached
+from tests.messages import listed, reached
 from tests.test_codex_local import call, chat, state
 from tests.test_waiting_broker import screen_contains, start
 from tests.test_waiting_removal import Machine, configured_machine, lose_enter, machine, press
@@ -23,6 +23,7 @@ LONG = "\n\n".join(
     + " ".join(["Zdanie próbne."] * 20)
     for number in range(1, 6)
 )
+SECOND = "Druga, krótsza wiadomość — gęślą jaźń"
 HARNESSES = ["claude-code", "codex", "copilot"]
 
 
@@ -91,6 +92,22 @@ async def test_a_message_is_recognised_in_the_box_and_sent_once(
         assert given_once(events, text)
         page = await call(host.kernel, "kernel.sessions.chat", id=id)
         assert page["waiting"] == []
+
+
+async def test_a_message_after_a_longer_one_is_sent_from_the_spaces_copilot_leaves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with machine(tmp_path, monkeypatch, ssh=False) as host:
+        sender, recipient = await sessions(host, "copilot", 80)
+        id = recipient["id"]
+        await message(host, sender, id, SHORT)
+        await chat(host.kernel, id, 2, messages_only=True)
+        await message(host, sender, id, SECOND)
+        events = await chat(host.kernel, id, 4, messages_only=True)
+        assert given_once(events, SHORT)
+        assert given_once(events, SECOND)
+        found = await listed(host.kernel, id)
+        assert [(m["state"], m["offers"]) for m in found] == [("delivered", 1)] * 2
 
 
 async def test_a_message_waits_behind_a_draft_the_box_shows_instead_of_its_paste(

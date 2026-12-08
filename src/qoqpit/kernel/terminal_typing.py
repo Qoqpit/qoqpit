@@ -42,7 +42,11 @@ def wrapped_rows_match(
     spaces of its own. A box whose rows hold `room` columns puts its cursor on an empty row of
     its own after a last row that fills them."""
     drawn = draft.split("\n")
-    full = room is not None and len(drawn) > 1 and columns(drawn[-2]) == room
+    full = (
+        room is not None
+        and len(drawn) > 1
+        and columns(drawn[-2].rstrip(" ") if padded else drawn[-2]) == room
+    )
     if full and drawn[-1] == "" and not expected.endswith("\n"):
         drawn.pop()
     rows = iter(drawn)

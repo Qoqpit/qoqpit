@@ -42,10 +42,15 @@ class ScreenReader(Protocol):
     ) -> tuple[str | None, bool, WaitingFor | None, bool]: ...
 
 
-read_screen = cast(
-    "ScreenReader",
-    runpy.run_path(str(Path(__file__).with_name("screen.py")))["screen_of"],
-)
+SCREEN = runpy.run_path(str(Path(__file__).with_name("screen.py")))
+read_screen = cast("ScreenReader", SCREEN["screen_of"])
+typed_draft = cast("Callable[[str, bytes], str]", SCREEN["typed_draft"])
+
+
+def same_end(draft: str, expected: str) -> bool:
+    """The draft's last row ends with as many spaces as the text it should show."""
+    last, line = draft.rpartition("\n")[2], expected.rpartition("\n")[2]
+    return len(last) - len(last.rstrip(" ")) == len(line) - len(line.rstrip(" "))
 
 
 class EventLog(Protocol):
@@ -256,7 +261,10 @@ class Session:
 
     async def look(self, terminal: api.Attachment, *, confirm_paste: bool = False) -> Screen:
         if confirm_paste and isinstance(terminal, api.JoinedScreen):
+            plain = await terminal.read()
             self.screen = Screen(*read_screen(await terminal.read_joined(), joined=True))
+            if self.screen.draft is not None:
+                self.screen = self.screen._replace(draft=typed_draft(self.screen.draft, plain))
         else:
             self.screen = Screen(*read_screen(await terminal.read()))
         if self.log.seen and self.screen.draft is not None and not self.screen.working:
@@ -285,9 +293,10 @@ class Session:
             return screen.draft
         if summary := COMPACT_PASTE.fullmatch(screen.draft):
             return expected if expected.count("\n") + 1 == int(summary[1]) else screen.draft
+        # Rows before the last may keep spaces Copilot wrote over a longer, earlier draft.
         room = await self._room() if screen.draft.endswith("\n") else None
-        shown = api.wrapped_rows_match(screen.draft, expected, room=room)
-        return expected if shown else screen.draft
+        shown = api.wrapped_rows_match(screen.draft, expected, padded=True, room=room)
+        return expected if shown and same_end(screen.draft, expected) else screen.draft
 
     async def _room(self) -> int | None:
         terminals = await self.place.terminals()
