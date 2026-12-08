@@ -29,6 +29,10 @@
   --terminal-surface: #111418;
   --terminal-text: #e6e6e6;
   --terminal-selection: rgb(255 255 255 / 30%);
+  --terminal-muted: rgb(230 230 230 / 62%);
+  --terminal-hover: rgb(255 255 255 / 7%);
+  --terminal-chosen: rgb(255 255 255 / 12%);
+  --terminal-activity: #8fb0ff;
 
   --note-added: rgb(46 160 67 / 22%);
   --note-changed: rgb(250 204 21 / 14%);
@@ -94,6 +98,11 @@
   --rename-width: 420px;
   --small-icon-button: 24px;
   --small-icon: 14px;
+  --terminal-tabs-height: 34px;
+  --terminal-tab-height: 28px;
+  --terminal-tab-min: 72px;
+  --terminal-tab-width: 200px;
+  --terminal-tab-close: 20px;
   --holder-mark: 12px;
   --menu-width: 200px;
   --menu-wide: 320px;

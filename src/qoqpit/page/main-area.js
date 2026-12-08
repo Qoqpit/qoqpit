@@ -1,6 +1,6 @@
 // The main area: the bar naming the chosen session with its mark and its model, where a click on the name
 // renames it (session-name.js), with the choice of its views, and the room for them. A view names the sections of the workspace it shows: the chat (chat.js),
-// the terminal (terminal.js) when the session's harness declares one, or both; more come
+// the terminal (terminal.js) when the session's harness declares one or a terminal was opened beside it, as tabs (terminal-tabs.js), or both; more come
 // with `addView`. A plain terminal (plain-terminals.js) has its terminal alone: no chat. A sidebar tab's screen (screens.js) is shown in place of the session
 // while its tab is chosen.
 
@@ -80,9 +80,22 @@ export class MainArea {
     this.room = root.querySelector('#terminal');
     this.views = [
       { id: 'chat', label: 'Chat', available: (session) => !session?.plain, sections: [this.chatRoom] },
-      { id: 'terminal', label: 'Terminal', available: hasTerminal, sections: [this.room] },
-      { id: 'both', label: 'Both', available: (session, harnesses) => !session?.plain && hasTerminal(session, harnesses), sections: [this.chatRoom, this.room] },
+      { id: 'terminal', label: 'Terminal', available: (session, harnesses) => this.hasTerminal(session, harnesses), sections: [this.room] },
+      { id: 'both', label: 'Both', available: (session, harnesses) => !session?.plain && this.hasTerminal(session, harnesses), sections: [this.chatRoom, this.room] },
     ];
+  }
+
+  // Whether the session has a terminal to show: its agent's, or with tabs (terminal-tabs.js)
+  // one opened beside it.
+  hasTerminal(session, harnesses) {
+    return this.terminal.has?.(session, harnesses) ?? hasTerminal(session, harnesses);
+  }
+
+  // Show the terminal of the session `id`: in the view it is in when that shows it, else
+  // in the terminal view.
+  showTerminal(id) {
+    if (this.session?.id === id && this.current?.sections.includes(this.room)) return;
+    keepView(this.storage, id, 'terminal');
   }
 
   // Offer one more view: `available(session, harnesses)` says whether the session has it,
@@ -143,9 +156,9 @@ export class MainArea {
     }
     this.workspace.dataset.view = id;
     this.drawSwitch(!tab && available.length > 1 ? available : [], id);
-    const terminal = hasTerminal(this.session, this.harnesses) ? this.session : null;
+    const terminal = this.hasTerminal(this.session, this.harnesses) ? this.session : null;
     const capabilities = this.harnesses.find((harness) => harness.id === this.session?.harness)?.capabilities;
-    this.terminal.show(terminal, !tab && view.sections.includes(this.room));
+    this.terminal.show(terminal, !tab && view.sections.includes(this.room), this.harnesses);
     this.chat.show(this.session?.plain ? null : this.session, !tab && view.sections.includes(this.chatRoom), capabilities);
     const current = tab ? null : view;
     if (current !== this.current) current?.shown?.();

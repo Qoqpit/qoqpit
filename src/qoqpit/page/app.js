@@ -25,7 +25,8 @@ import { SETTINGS_TOPICS, SettingStore } from './settings-store.js';
 import { SettingsWindow } from './settings-window.js';
 import { Shortcuts, shortcutPage } from './shortcuts.js';
 import { Sidebar, TOPICS } from './sidebar.js';
-import { TERMINAL_TOPICS, TerminalView } from './terminal.js';
+import { TERMINAL_TOPICS } from './terminal.js';
+import { TerminalTabs } from './terminal-tabs.js';
 import { BrowserListener, BrowserSpeaker } from './voice.js';
 import { VoiceSettings } from './voice-settings.js';
 import { VoiceView } from './voice-view.js';
@@ -60,7 +61,14 @@ const chat = new ChatView({
   nameOf: (id) => sidebar.list.get(id)?.name ?? null,
   voice,
 });
-const terminal = new TerminalView({ kernel, root: document.getElementById('terminal') });
+const terminal = new TerminalTabs({
+  kernel,
+  root: document.getElementById('terminal'),
+  storage,
+  entries: () => [...sidebar.list.sessions.values()],
+  places: () => sidebar.places,
+  plain: { opened: (info) => sidebar.plain.opened(info, true), say: (text) => sidebar.plain.say(text), askToEnd: (entry, why) => sidebar.plain.askToEnd(entry, why) },
+});
 const main = new MainArea({ kernel, root: document.body, storage, chat, terminal });
 const changes = new ChangePanel({ kernel, root: document.body });
 const ring = new ContextRing({ kernel, root: document.body });
@@ -123,6 +131,10 @@ const sidebar = new Sidebar({
   },
   onPick: () => { screens.open(null); list.leave(); },
 });
+sidebar.plain.besideOpened = (info) => {
+  terminal.select(info.beside, info.id);
+  main.showTerminal(info.beside);
+};
 new SessionGroups({ kernel, root: document.body, sidebar });
 sidebar.resumes.attachChat(chat.status);
 new MessageHistory(chat);
