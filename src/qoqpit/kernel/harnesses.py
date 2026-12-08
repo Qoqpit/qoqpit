@@ -19,6 +19,7 @@ from qoqpit.kernel.input_confirmation import InputPosition, WaitingInput
 from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.one_shot import OneShot
 from qoqpit.kernel.places import Place, TerminalSpec
+from qoqpit.kernel.start_choices import StartChoices
 from qoqpit.kernel.terminal_order import TerminalInputOrder
 
 Activity = Literal["starting", "working", "idle", "waiting", "ended"]
@@ -214,6 +215,8 @@ class Capabilities:
     """What its running sessions can change for themselves; None for nothing."""
     one_shot: OneShot | None = field(default=None, kw_only=True)
     """Asks its smallest model one question; without it, the kernel asks none."""
+    start: StartChoices | None = field(default=None, kw_only=True)
+    """What a new session can start with besides its model; None for nothing."""
 
 
 FILES = "{files}"
@@ -279,6 +282,11 @@ class LaunchRequest:
     options. None for the harness's own login, where `model` is one of the harness's
     own; with a source, `model` is one the source gives and is taken as it is. The
     source's files are already written, and `{files}` replaced, when the harness gets it."""
+    effort: str | None = field(default=None, kw_only=True)
+    permission_mode: str | None = field(default=None, kw_only=True)
+    compact: str | None = field(default=None, kw_only=True)
+    """The effort, permission mode and auto-compact size the session starts with, each
+    one the harness offers (`Capabilities.start`), or None for the harness's own."""
 
 
 @dataclass(frozen=True)

@@ -173,7 +173,8 @@ class Fixture:
             self.profile = (
                 path / f"{arguments[arguments.index('--agent') + 1]}.agent.md"
             ).read_text()
-        self.model, self.effort = MODEL, "medium"
+        effort, self.model = "--reasoning-effort", MODEL
+        self.effort = arguments[arguments.index(effort) + 1] if effort in arguments else "medium"
         self.picking: str | None = None
         self.shown_effort = ""
         kind = "session.resume" if flag.startswith("--resume=") else "session.start"

@@ -45,11 +45,12 @@ export function effortName(effort) {
 }
 
 // What the header says of a session's model: the model of its newest reply, or the one
-// asked for before the first, with the effort its harness recorded for that reply; the
-// raw id and any warning of another model having answered in the tooltip. Null without a
-// model to name.
+// asked for before the first, with the effort its harness recorded for that reply, or the
+// one it started with; the raw id and any warning of another model having answered in
+// the tooltip. Null with neither a model nor an effort to name.
 export function modelLine(session) {
   const id = session?.answered ?? session?.model ?? null;
+  if (id === null && session?.effort) return { text: `Default model · ${effortName(session.effort)}`, title: '', warning: false };
   if (id === null) return null;
   return {
     text: [modelName(id), effortName(session.effort)].filter(Boolean).join(' · '),

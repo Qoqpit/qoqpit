@@ -8,7 +8,8 @@ import anyio
 import pytest
 
 from qoqpit.kernel.core import Kernel
-from tests.sessions import newest_reply
+from qoqpit.testing.start_choices import holds
+from tests.sessions import newest_reply, stored_command
 from tests.test_codex_local import Machine, call, chat, machine, state
 from tests.test_codex_local import pytestmark as codex_marks
 
@@ -126,3 +127,31 @@ async def test_without_a_choice_for_this_session_codex_is_left_unchanged(
     assert shown["effort"] == "low"
     assert confirmations(machine) == []
     assert after[-2:] == [("person", "After"), ("agent", "Echo: After")]
+
+
+async def test_codex_starts_with_an_effort_and_a_permission_mode_for_this_session_only(
+    codex_machine: Machine,
+) -> None:
+    machine = codex_machine
+    config = machine.digest()
+    kernel = Kernel(machine.data)
+    async with kernel.running():
+        made = await call(
+            kernel,
+            "kernel.sessions.create",
+            harness="codex",
+            place="local",
+            folder=str(machine.work),
+            effort="xhigh",
+            permissionMode="never-ask",
+        )
+        await call(kernel, "kernel.sessions.send", id=made["id"], text="Hello")
+        await chat(kernel, made["id"], 2)
+        replied = await newest_reply(kernel, made["id"], ("model-sol", "xhigh"))
+        command = stored_command(machine.data, made["id"])
+        assert machine.digest() == config
+
+    assert (made["effort"], made["permissionMode"]) == ("xhigh", "never-ask")
+    assert replied == ("model-sol", "xhigh")
+    assert holds(command, ["-c", 'model_reasoning_effort="xhigh"'])
+    assert holds(command, ["--sandbox", "workspace-write", "--ask-for-approval", "never"])

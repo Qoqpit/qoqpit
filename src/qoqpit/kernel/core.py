@@ -51,6 +51,8 @@ from qoqpit.kernel.prices import PriceSource
 from qoqpit.kernel.screens import declare as declare_screens
 from qoqpit.kernel.session_changes import KINDS, SessionChanges
 from qoqpit.kernel.session_changes import declare as declare_changes
+from qoqpit.kernel.session_defaults import StartInfo, start_info
+from qoqpit.kernel.session_defaults import declare as declare_defaults
 from qoqpit.kernel.session_kinds import SessionKinds
 from qoqpit.kernel.session_methods import declare as declare_sessions
 from qoqpit.kernel.session_records import now
@@ -148,6 +150,8 @@ class CapabilitiesInfo(ApiModel):
     `kernel.modelSources.list` rather than in `models`."""
     changes: list[ChangeKind] = Field(default_factory=list, exclude_if=lambda value: not value)
     """What its running sessions can change for themselves (`kernel.sessions.change`)."""
+    start: StartInfo | None = Field(default=None, exclude_if=lambda value: value is None)
+    """What a new session can start with besides its model (`kernel.sessions.create`)."""
 
 
 def changed(changes: Changes | None) -> list[ChangeKind]:
@@ -328,6 +332,7 @@ class Kernel:
         declare_messages(self.table.namespace("kernel"), self.messages)
         declare_notes(self.table.namespace("kernel"), self.notes)
         declare_sources(self.table.namespace("kernel"), self.sources)
+        declare_defaults(self.table.namespace("kernel"), self.sources)
         declare_screens(self.table.namespace("kernel"), self.contributions)
 
     def _declare_own(self) -> None:
@@ -470,6 +475,7 @@ class Kernel:
                             workspace_trust_on_start=capabilities.workspace_trust_on_start,
                             reads_models=capabilities.model_reader is not None,
                             changes=changed(capabilities.changes),
+                            start=start_info(capabilities.start),
                         ),
                     )
                 )

@@ -1,10 +1,11 @@
 """What a session is made of: its harness, its place and its model source. The source
-and the model are chosen when the session is created, with defaults from settings, and
-used again when it is resumed; `kernel.modelSources.*` offers the sources of a harness
-for a new session. The harness's own login gives a harness with a model reader the models
-read on the session's computer and account (`harness_models`)."""
+and the model are chosen when the session is created, with the harness's defaults
+(`session_defaults`), and used again when it is resumed; `kernel.modelSources.*` offers
+the sources of a harness for a new session. The harness's own login gives a harness with a
+model reader the models read on the session's computer and account (`harness_models`)."""
 
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from pydantic import Field
@@ -18,6 +19,7 @@ from qoqpit.kernel.native_archives import NativeArchives
 from qoqpit.kernel.place_lifecycle import OFFLINE, ManagedPlace, machine_state
 from qoqpit.kernel.places import PLACES, Place, PlaceState, SecretPlace
 from qoqpit.kernel.prices import PriceSource, Table
+from qoqpit.kernel.session_defaults import SessionDefaults, Starting
 from qoqpit.kernel.session_logins import CarryLogin, select_login
 from qoqpit.kernel.session_records import NewSession, SessionRecord, refused
 from qoqpit.kernel.settings import Setting, Settings
@@ -27,18 +29,20 @@ SOURCE = Setting(
     value_type=str,
     default=OWN_LOGIN,
     label="Model source",
-    description="Where a new session's model comes from when none is chosen. A session "
-    "whose harness this source does not serve uses the harness's own login.",
+    description="Where a new session's model comes from for a harness without defaults "
+    "of its own; one whose harness this source does not serve uses the harness's own login.",
     order=20,
+    listed=False,
 )
 MODEL = Setting(
     name="sessions.model",
     value_type=str,
     default="",
     label="Model",
-    description="The model a new session asks for when none is chosen and its source "
-    "gives it; empty for the harness's own default.",
+    description="The model a new session of a harness without defaults of its own asks "
+    "for when its source gives it; empty for the harness's own default.",
     order=21,
+    listed=False,
 )
 CARRY_CREDENTIALS = Setting(
     name="carryCredentials",
@@ -70,6 +74,9 @@ class Choice:
     model: str | None
     resolved: str | None = None
     """The model the replies name for `model`, when it differs."""
+    efforts: Sequence[str] = ()
+    """The efforts `model` takes, where the source says."""
+    starting: Starting = field(default_factory=Starting)
 
 
 @dataclass
@@ -89,6 +96,7 @@ class SessionSources:
         self.default_source = self.settings.declare("kernel", SOURCE)
         self.default_model = self.settings.declare("kernel", MODEL)
         self.carry_credentials = self.settings.declare("kernel", CARRY_CREDENTIALS)
+        self.defaults = SessionDefaults(self.settings, self.default_source, self.default_model)
 
     async def login_for(
         self, record: SessionRecord, harness: Harness, place: Place
@@ -152,10 +160,17 @@ class SessionSources:
             raise RpcError(INVALID_PARAMS, "No harness: name one, or a kind that names one")
         harness, place = self.harness(harness_id), self.place(params.place)
         self.require_place_running(place.id)
+        defaults = self.defaults.of(harness.id)
+        model = defaults.model if params.use_defaults else None
         choice = await self.choose(
-            harness, place.id, params.source, params.model, proot=params.run_in_proot
+            harness,
+            place.id,
+            (params.source, params.model),
+            proot=params.run_in_proot,
+            default=(defaults.source, model),
         )
-        return harness, place, choice
+        starting = self.defaults.starting(params, harness, choice.efforts)
+        return harness, place, replace(choice, starting=starting)
 
     async def offered(
         self, source: ModelSource, harness: Harness, place: str, *, proot: bool, fresh: bool
@@ -169,15 +184,16 @@ class SessionSources:
         self,
         harness: Harness,
         place: str,
-        source: str | None,
-        model: str | None,
+        named: tuple[str | None, str | None],
         *,
         proot: bool = False,
+        default: tuple[str | None, str | None] = (None, None),
     ) -> Choice:
-        """The source and model of a new session, as chosen or by default; refused when
-        the source cannot be used now."""
+        """The source and model of a new session, as `named` or else the `default` source
+        and model; refused when the source cannot be used now."""
+        source, model = named
         if source is None:
-            chosen = self.default(harness)
+            chosen = self.default(harness, default[0])
         else:
             chosen = self.source(source)
             if not chosen.serves(harness.id):
@@ -187,7 +203,7 @@ class SessionSources:
         offer = await self.offered(chosen, harness, place, proot=proot, fresh=False)
         offered = {offered.id: offered for offered in offer.models}
         if model is None:
-            model = self.settings.value(self.default_model)
+            model = default[1]
             if model not in offered:
                 return Choice(chosen, None)
         elif model not in offered:
@@ -195,10 +211,12 @@ class SessionSources:
             if offer.reason is not None:
                 data["reason"] = offer.reason
             raise RpcError(INVALID_PARAMS, "The model source gives no such model", data)
-        return Choice(chosen, model, offered[model].resolved)
+        return Choice(chosen, model, offered[model].resolved, tuple(offered[model].efforts))
 
-    def default(self, harness: Harness) -> ModelSource:
-        id = self.settings.value(self.default_source)
+    def default(self, harness: Harness, id: str | None = None) -> ModelSource:
+        """The source named, else the setting's, or the harness's own login where that
+        source does not serve the harness."""
+        id = id or self.settings.value(self.default_source)
         contribution = self.contributions.of(MODEL_SOURCES).get(id)
         if contribution is None:
             raise refused(f"the default model source {id} is not available")
@@ -279,6 +297,8 @@ class SourcesQuery(ApiModel):
 class SourceModel(ApiModel):
     id: str
     name: str
+    efforts: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+    """The reasoning efforts it takes, lowest first; absent where the harness gives none."""
 
 
 class SourceInfo(ApiModel):
@@ -327,12 +347,16 @@ def declare(kernel: Namespace, sources: SessionSources) -> None:
                     plugin=contribution.plugin,
                     usable=check.usable,
                     reason=check.reason,
-                    models=[SourceModel(id=m.id, name=m.name) for m in offer.models],
+                    models=[
+                        SourceModel(id=m.id, name=m.name, efforts=list(m.efforts))
+                        for m in offer.models
+                    ],
                     models_reason=offer.reason,
                 )
             )
+        named = sources.defaults.of(harness.id).source
         try:
-            default = sources.default(harness).id
+            default = sources.default(harness, named).id
         except RpcError:
-            default = sources.settings.value(sources.default_source)
+            default = named or sources.settings.value(sources.default_source)
         return SourceList(sources=listed, default=default)

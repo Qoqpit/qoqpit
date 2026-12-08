@@ -16,7 +16,7 @@ terminal and no real agent, and it never touches the place it is opened in.
 
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import astuple, dataclass, replace
 from datetime import UTC, datetime
 
 import anyio
@@ -42,6 +42,7 @@ from qoqpit.kernel.harnesses import (
 )
 from qoqpit.kernel.input_confirmation import FileBoundary, InputPosition, WaitingInput
 from qoqpit.kernel.places import Place
+from qoqpit.kernel.start_choices import PermissionMode, Start, StartChoices
 
 
 @dataclass(frozen=True)
@@ -131,6 +132,30 @@ CHANGING = replace(
     changes=Changes(frozenset({"model", "effort", "compact"}), compact=("auto", "200k")),
 )
 """A fake whose running sessions change their model, effort and auto-compact size."""
+
+
+def fake_options(start: Start) -> list[str]:
+    """The fake agent's start options for a session's choices."""
+    options = ("--model", "--effort", "--permission-mode", "--compact")
+    named = zip(options, astuple(start), strict=True)
+    return [word for option, value in named if value is not None for word in (option, value)]
+
+
+STARTING = replace(
+    CHANGING,
+    start=StartChoices(
+        "fake-agent",
+        fake_options,
+        ("low", "medium", "high"),
+        (
+            PermissionMode("ask", "Ask", "Asks before each change."),
+            PermissionMode("auto", "Auto", "Acts without asking.", unattended=True),
+        ),
+        ("auto", "200k"),
+    ),
+)
+"""A fake that also starts a session with an effort, a permission mode and an auto-compact
+size."""
 
 
 class Log[T]:
@@ -412,8 +437,7 @@ class FakeHarness:
         command = ["fake-agent", *source.options, "--conversation", conversation]
         if request.resume is not None:
             command.append("--resume")
-        if request.model is not None:
-            command += ["--model", request.model]
+        command += fake_options(Start.of(request))
         environment = {"FAKE_SESSION": request.session, "FAKE_COMMAND": " ".join(command)}
         environment |= {**source.environment, **source.secrets}
         if request.instructions is not None:

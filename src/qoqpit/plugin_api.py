@@ -103,6 +103,7 @@ from qoqpit.kernel.screens import SCREENS, Screen
 from qoqpit.kernel.settings import Setting
 from qoqpit.kernel.ssh_bootstrap import SshPreparation
 from qoqpit.kernel.ssh_place import SSH_OPTIONS, SshEndpoint, SshPlace, ssh_identity, ssh_worker
+from qoqpit.kernel.start_choices import PermissionMode, Start, StartChoices
 from qoqpit.kernel.terminal_keys import DOWN, ENTER, ESCAPE, LEFT, RIGHT, UP, TerminalKeys
 from qoqpit.kernel.terminal_typing import (
     DraftUnconfirmedError,
@@ -194,6 +195,7 @@ __all__ = [
     "NoParams",
     "OneShot",
     "OneShotAnswer",
+    "PermissionMode",
     "Phase",
     "Place",
     "PlaceError",
@@ -215,6 +217,8 @@ __all__ = [
     "SshEndpoint",
     "SshPlace",
     "SshPreparation",
+    "Start",
+    "StartChoices",
     "TerminalExistsError",
     "TerminalFolderMissingError",
     "TerminalInfo",

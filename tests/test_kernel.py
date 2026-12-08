@@ -191,6 +191,7 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         ("kernel.sessions.source", "own"),
         ("kernel.sessions.model", ""),
         ("kernel.carryCredentials", True),
+        ("kernel.sessions.defaults", "{}"),
         ("kernel.prices", ""),
         ("kernel.sessions.autoResume", True),
         ("kernel.sessions.autoName", True),

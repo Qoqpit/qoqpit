@@ -1,9 +1,13 @@
 // Form values for starting a session. A browsed path is already the computer's path.
-export function newSession({ harness, place, folder, name, model = '', workspace, runInProot, pickedFolder, trustWorkspace }) {
+// The new session the form asks for. With the model list read, the form names every
+// choice, its "Default" ones being the harness's own; without it, the kernel takes the
+// harness's defaults for what the form does not name.
+export function newSession({ harness, place, folder, name, model = '', workspace, runInProot, pickedFolder, trustWorkspace, ...start }) {
   const params = { harness, place, folder: pickedFolder ?? folder.trim() };
   if (trustWorkspace) params.trustWorkspace = true;
   if (name.trim() !== '') params.name = name.trim();
-  if (model !== '') Object.assign(params, JSON.parse(model));
+  if (model !== '') Object.assign(params, JSON.parse(model), { useDefaults: false });
+  for (const field of ['effort', 'permissionMode', 'compact']) if (start[field]) params[field] = start[field];
   if (workspace === 'worktree') params.workspace = workspace;
   if (runInProot === 'on') params.runInProot = true;
   return params;

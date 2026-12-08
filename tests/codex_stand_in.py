@@ -75,8 +75,11 @@ def option(name: str) -> str | None:
 
 
 def settings() -> dict[str, Any]:
+    """`config.toml` with the `-c` values given at the start, as Codex reads them."""
     config = HOME / "config.toml"
-    return tomllib.loads(config.read_text()) if config.exists() else {}
+    kept = tomllib.loads(config.read_text()) if config.exists() else {}
+    given = [value for flag, value in zip(sys.argv[1:], sys.argv[2:], strict=False) if flag == "-c"]
+    return kept | {key: value for entry in given for key, value in tomllib.loads(entry).items()}
 
 
 def instructions() -> str | None:

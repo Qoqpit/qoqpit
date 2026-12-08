@@ -1,0 +1,124 @@
+// What a new session starts with besides its model: its reasoning effort, permission mode
+// and auto-compact size. Each offers only what the harness and the chosen model take, as
+// the kernel reads them from the harness (its `start` capability and each model's
+// `efforts`), with "Default" first, which leaves the choice to the harness. The New
+// session form and Settings → Default sessions both draw them; a permission mode in which
+// the agent acts without asking says so under its field.
+
+import { effortName } from './model-name.js';
+
+export const DEFAULT = { value: '', label: 'Default' };
+export const FIELDS = [
+  { name: 'effort', label: 'Effort' },
+  { name: 'permissionMode', label: 'Permission mode' },
+  { name: 'compact', label: 'Auto-compact' },
+];
+
+export function compactName(size) {
+  return size === 'auto' ? 'Auto' : size;
+}
+
+// The choices of each field for a new session of `harness` with `model` (one a model
+// source lists, or null for the default model), each field's `defaults` value chosen
+// where it is offered.
+export function startChoices(harness, model, defaults = {}) {
+  const start = harness?.capabilities?.start ?? { efforts: [], permissionModes: [], compact: [] };
+  const efforts = model?.efforts?.length ? model.efforts : start.efforts;
+  const offered = {
+    effort: efforts.map((value) => ({ value, label: effortName(value) })),
+    permissionMode: start.permissionModes.map((mode) => ({ value: mode.id, label: mode.name, mode })),
+    compact: start.compact.map((value) => ({ value, label: compactName(value) })),
+  };
+  return Object.fromEntries(FIELDS.map(({ name }) => {
+    const choices = offered[name];
+    const chosen = choices.some((choice) => choice.value === defaults[name]) ? defaults[name] : '';
+    return [name, { choices: choices.length ? [DEFAULT, ...choices] : [], chosen }];
+  }));
+}
+
+// What is said under the permission mode: what the agent may do in it, in plain words,
+// and whether it acts without asking first; null for the harness's own.
+export function modeNote(choices, value) {
+  const mode = choices.permissionMode.choices.find((choice) => choice.value === value)?.mode;
+  if (!mode) return null;
+  return { text: mode.note, unattended: mode.unattended };
+}
+
+// The quiet line before Start: what the session will start as, `model` being the chosen
+// model's name, or null for the default model.
+export function startsAs({ harness, model, effort, permissionMode, compact }, choices) {
+  const label = (name, value) => choices[name].choices.find((choice) => choice.value === value)?.label;
+  const parts = [model ?? `${harness?.name ?? 'The harness'}'s default model`];
+  if (effort) parts.push(`${label('effort', effort) ?? effort} effort`);
+  if (permissionMode) parts.push(label('permissionMode', permissionMode) ?? permissionMode);
+  if (compact) parts.push(`auto-compact ${label('compact', compact) ?? compact}`);
+  return `Starts as ${parts.join(' · ')}`;
+}
+
+// Fill each field of `root` (a select named after it, in a `[data-start]` wrapper) with
+// its choices, hiding a field the harness does not offer.
+export function fillStart(root, choices) {
+  for (const { name } of FIELDS) {
+    const wrapper = root.querySelector(`[data-start="${name}"]`);
+    const select = wrapper.querySelector('select');
+    const { choices: offered, chosen } = choices[name];
+    select.replaceChildren(...offered.map(({ value, label }) => new Option(label, value)));
+    select.value = chosen;
+    wrapper.hidden = offered.length === 0;
+  }
+}
+
+export function showModeNote(note, choices, value) {
+  const said = modeNote(choices, value);
+  note.hidden = said === null;
+  note.textContent = said?.text ?? '';
+  note.classList.toggle('attention', said?.unattended === true);
+}
+
+// The fields in the New session form. They are drawn again when the harness or the model
+// changes: the harness's defaults (`kernel.sessionDefaults.list`) are chosen for a harness
+// newly chosen, and the person's own choices are kept while they are still offered.
+export class StartFields {
+  constructor(form, { harnesses, model, defaults }) {
+    this.form = form;
+    this.harnesses = harnesses;
+    this.model = model;
+    this.defaults = defaults;
+    this.note = form.querySelector('.mode-note');
+    this.line = form.querySelector('.starts-as');
+    this.drawn = null;
+    this.drawing = 0;
+    form.elements.model.addEventListener('change', () => this.draw());
+    for (const { name } of FIELDS) form.elements[name].addEventListener('change', () => this.show());
+  }
+
+  // Choose the harness's defaults at the next drawing, as when the form opens.
+  reset() {
+    this.drawn = null;
+  }
+
+  async draw() {
+    const drawing = ++this.drawing;
+    const { harness } = this.form.elements;
+    const kept = (await this.defaults())?.harnesses?.find((entry) => entry.harness === harness.value) ?? {};
+    if (drawing !== this.drawing) return;
+    const current = Object.fromEntries(FIELDS.map(({ name }) => [name, this.form.elements[name].value]));
+    const chosen = this.drawn === harness.value ? current : kept;
+    this.drawn = harness.value;
+    this.choices = startChoices(this.chosenHarness(), this.model(), chosen);
+    fillStart(this.form, this.choices);
+    this.show();
+  }
+
+  chosenHarness() {
+    return this.harnesses()?.find(({ id }) => id === this.form.elements.harness.value) ?? null;
+  }
+
+  show() {
+    if (!this.choices) return;
+    const values = Object.fromEntries(FIELDS.map(({ name }) => [name, this.form.elements[name].value]));
+    showModeNote(this.note, this.choices, values.permissionMode);
+    const model = this.model()?.name ?? null;
+    this.line.textContent = startsAs({ harness: this.chosenHarness(), model, ...values }, this.choices);
+  }
+}

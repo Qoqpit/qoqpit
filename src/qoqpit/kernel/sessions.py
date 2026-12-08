@@ -176,7 +176,7 @@ class Sessions:
         request, environment, instructions = await self.kinds.request(place, record, snapshot)
         if record.conversation is not None and record.terminal is not None:
             await remove_terminal(place, record.terminal)
-        launch = await harness.launch(replace(request, model=record.model, source=source), place)
+        launch = await harness.launch(replace(request, source=source), place)
         launch = replace(launch, environment={**launch.environment, **environment})
         terminal = None
         if secret := () if source is None else source.secrets.keys():

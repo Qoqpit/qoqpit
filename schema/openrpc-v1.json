@@ -302,6 +302,17 @@
             "title": "Resume",
             "type": "boolean"
           },
+          "start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StartInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "stopWaitingForPermission": {
             "default": false,
             "title": "Stopwaitingforpermission",
@@ -1014,6 +1025,23 @@
         "title": "Defaults",
         "type": "object"
       },
+      "DefaultsList": {
+        "additionalProperties": false,
+        "properties": {
+          "harnesses": {
+            "items": {
+              "$ref": "#/components/schemas/HarnessDefaults"
+            },
+            "title": "Harnesses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "harnesses"
+        ],
+        "title": "DefaultsList",
+        "type": "object"
+      },
       "DeletePlace": {
         "additionalProperties": false,
         "properties": {
@@ -1050,6 +1078,81 @@
           "path"
         ],
         "title": "FolderLocation",
+        "type": "object"
+      },
+      "HarnessDefaults": {
+        "additionalProperties": false,
+        "description": "A harness's defaults for a new session, each None for the harness's own.",
+        "properties": {
+          "compact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Compact"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Effort"
+          },
+          "harness": {
+            "title": "Harness",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model"
+          },
+          "permissionMode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Permissionmode"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source"
+          }
+        },
+        "required": [
+          "harness"
+        ],
+        "title": "HarnessDefaults",
         "type": "object"
       },
       "HarnessInfo": {
@@ -1647,6 +1750,30 @@
       "NewSession": {
         "additionalProperties": false,
         "properties": {
+          "compact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Compact"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Effort"
+          },
           "folder": {
             "title": "Folder",
             "type": "string"
@@ -1729,6 +1856,18 @@
             "default": null,
             "title": "Operationkey"
           },
+          "permissionMode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Permissionmode"
+          },
           "place": {
             "title": "Place",
             "type": "string"
@@ -1753,6 +1892,11 @@
           "trustWorkspace": {
             "default": false,
             "title": "Trustworkspace",
+            "type": "boolean"
+          },
+          "useDefaults": {
+            "default": true,
+            "title": "Usedefaults",
             "type": "boolean"
           },
           "workspace": {
@@ -2963,6 +3107,18 @@
             ],
             "title": "Answered"
           },
+          "compact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Compact"
+          },
           "conversation": {
             "anyOf": [
               {
@@ -3048,6 +3204,18 @@
             ],
             "title": "Namedby",
             "type": "string"
+          },
+          "permissionMode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Permissionmode"
           },
           "place": {
             "title": "Place",
@@ -3686,6 +3854,13 @@
       "SourceModel": {
         "additionalProperties": false,
         "properties": {
+          "efforts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Efforts",
+            "type": "array"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -3729,6 +3904,69 @@
           "place"
         ],
         "title": "SourcesQuery",
+        "type": "object"
+      },
+      "StartInfo": {
+        "additionalProperties": false,
+        "description": "What a new session of the harness can start with besides its model.",
+        "properties": {
+          "compact": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Compact",
+            "type": "array"
+          },
+          "efforts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Efforts",
+            "type": "array"
+          },
+          "permissionModes": {
+            "items": {
+              "$ref": "#/components/schemas/StartMode"
+            },
+            "title": "Permissionmodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "efforts",
+          "permissionModes",
+          "compact"
+        ],
+        "title": "StartInfo",
+        "type": "object"
+      },
+      "StartMode": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "unattended": {
+            "title": "Unattended",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "note",
+          "unattended"
+        ],
+        "title": "StartMode",
         "type": "object"
       },
       "StartTask": {
@@ -5586,6 +5824,119 @@
       "summary": "The screens of the enabled plugins, by id; kernel.plugins.changed tells when they may have changed."
     },
     {
+      "name": "kernel.sessionDefaults.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/DefaultsList"
+        }
+      },
+      "summary": "Each harness's defaults for a new session (Settings \u2192 Default sessions)."
+    },
+    {
+      "name": "kernel.sessionDefaults.set",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "harness",
+          "required": true,
+          "schema": {
+            "title": "Harness",
+            "type": "string"
+          }
+        },
+        {
+          "name": "source",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source"
+          }
+        },
+        {
+          "name": "model",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model"
+          }
+        },
+        {
+          "name": "effort",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Effort"
+          }
+        },
+        {
+          "name": "permissionMode",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Permissionmode"
+          }
+        },
+        {
+          "name": "compact",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Compact"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/HarnessDefaults"
+        }
+      },
+      "summary": "Keep a harness's defaults for a new session, all of them at once. The model and effort are checked when a session starts, as the models depend on the computer and account; there a default the model does not take is left to the harness."
+    },
+    {
       "name": "kernel.sessions.change",
       "paramStructure": "by-name",
       "params": [
@@ -5826,6 +6177,63 @@
             ],
             "default": null,
             "title": "Model"
+          }
+        },
+        {
+          "name": "effort",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Effort"
+          }
+        },
+        {
+          "name": "permissionMode",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Permissionmode"
+          }
+        },
+        {
+          "name": "compact",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Compact"
+          }
+        },
+        {
+          "name": "useDefaults",
+          "required": false,
+          "schema": {
+            "default": true,
+            "title": "Usedefaults",
+            "type": "boolean"
           }
         },
         {

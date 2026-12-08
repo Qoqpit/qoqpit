@@ -8,6 +8,7 @@ import { FolderPicker } from './folder-picker.js';
 import { modelName } from './model-name.js';
 import { ModelField, modelChoices } from './model-field.js';
 import { NameField } from './session-name.js';
+import { StartFields } from './start-fields.js';
 import { Resumes } from './session-resume.js';
 import { applyPlaceWorkspace, fill, fillHarnesses, newSession, placeChoices, SessionPreparation, showWorkspaceTrust, workspaceTrustFor } from './session-preparation.js';
 
@@ -258,7 +259,9 @@ export class Sidebar {
       this.submissions.dismiss(START);
       this.drawCreating(form);
     });
-    this.models = new ModelField(this.kernel, form, () => this.harnesses);
+    const defaults = () => this.sessionDefaults ?? Promise.resolve(null);
+    this.models = new ModelField(this.kernel, form, () => this.harnesses, defaults);
+    this.start = new StartFields(form, { harnesses: () => this.harnesses, model: () => this.models.chosen(), defaults });
     for (const name of ['harness', 'place', 'runInProot']) {
       form.elements[name].addEventListener('change', () => this.loadModels(form));
     }
@@ -324,6 +327,8 @@ export class Sidebar {
     this.workspaceReading = null;
     form.elements.workspace.value = 'folder';
     this.preparation.reset();
+    this.sessionDefaults = this.kernel.call('kernel.sessionDefaults.list').catch(() => null);
+    this.start.reset();
     fillHarnesses(form.elements.harness, this.harnesses);
     fill(select, placeChoices(this.places ?? []));
     applyPlaceWorkspace(this.places, form);

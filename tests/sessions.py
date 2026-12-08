@@ -39,6 +39,13 @@ async def create(kernel: Kernel, **params: str) -> dict[str, Any]:
     return created
 
 
+def stored_command(data: Path, id: str) -> list[str]:
+    """The command a session was last launched with, as its record keeps it."""
+    sessions = json.loads((data / "sessions.json").read_text())["sessions"]
+    command: list[str] = next(s for s in sessions if s["id"] == id)["launch"]["command"]
+    return command
+
+
 async def listed(kernel: Kernel) -> list[dict[str, Any]]:
     sessions: list[dict[str, Any]] = (await kernel.call("kernel.sessions.list"))["sessions"]
     return sessions

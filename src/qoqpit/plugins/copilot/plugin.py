@@ -21,6 +21,7 @@ from qoqpit.plugin_api import AgentState, ConversationEvent, Usage, WaitingFor
 WRAPPER = Path(__file__).with_name("launch.py").read_bytes()
 NATIVE = runpy.run_path(str(Path(__file__).with_name("native.py")))
 CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
+START: api.StartChoices = runpy.run_path(str(Path(__file__).with_name("start.py")))["START"]
 COMPACT_PASTE = re.compile(r"\[Paste #\d+ - (\d+) lines\]")
 ROW_MARGIN = 5
 """Copilot's input rows hold the terminal's width less five columns."""
@@ -89,7 +90,7 @@ class Copilot(api.NativeFileHistory):
     @property
     def capabilities(self) -> api.Capabilities:
         native = cast("api.Capabilities", NATIVE["capabilities"](self.models))
-        return replace(native, changes=CHOICES["CHANGES"])
+        return replace(native, changes=CHOICES["CHANGES"], start=START)
 
     async def launch(self, request: api.LaunchRequest, place: api.Place) -> api.Launch:
         if request.source is None and request.model not in {
@@ -131,8 +132,7 @@ class Copilot(api.NativeFileHistory):
         ]
         if request.instructions:
             command += ["--add-dir", folder, "--agent", agent]
-        if request.model is not None:
-            command += ["--model", request.model]
+        command += START.options(api.Start.of(request))
         return api.Launch(
             command, request.folder, {**source.environment, **source.secrets}, conversation
         )

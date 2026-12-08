@@ -113,8 +113,14 @@ class SessionRecord(Record):
     answered: str | None = None
     """The model that wrote the newest reply; None before the first."""
     effort: str | None = None
-    """The reasoning effort of the newest reply, as its harness records it; None before
-    the first reply and where the harness records none."""
+    """The reasoning effort of the newest reply, as its harness records it; before the
+    first reply the one it started with, and None where neither is known."""
+    asked_effort: str | None = None
+    """The effort the session starts with, and is resumed with; None for the harness's own."""
+    permission_mode: str | None = None
+    """The permission mode it starts with; None for the harness's own."""
+    compact: str | None = None
+    """The auto-compact size it starts with; None for the harness's own."""
     conversation: str | None = None
     """The harness's id of the session's conversation, once known."""
     terminal: str | None = None
@@ -209,7 +215,12 @@ class SessionInfo(ApiModel):
     model: str | None
     answered: str | None
     effort: str | None
-    """The reasoning effort of the newest reply; None where it is not known."""
+    """The reasoning effort of the newest reply, else the one it started with; None where
+    it is not known."""
+    permission_mode: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The permission mode it starts with; absent for the harness's own."""
+    compact: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The auto-compact size it starts with; absent for the harness's own."""
     warning: str | None
     """Shown to the person: a model other than the one asked for wrote the newest reply."""
     conversation: str | None
@@ -282,10 +293,20 @@ class NewSession(ApiModel):
     kind: str | None = None
     """A kind of agent, whose instructions the session starts with."""
     source: str | None = None
-    """The model source; the setting kernel.sessions.source without it."""
+    """The model source; without it, the harness's default source."""
     model: str | None = None
-    """One of the source's models for the harness; without it, the setting
-    kernel.sessions.model when the source gives that model, else the harness's default."""
+    """One of the source's models for the harness; without it, the harness's default model
+    (`kernel.sessionDefaults`) when the source gives it, else the harness's own."""
+    effort: str | None = None
+    """A reasoning effort the model takes; without it, the harness's default effort when
+    the model takes it, else the harness's own."""
+    permission_mode: str | None = None
+    """One of the harness's permission modes; without it, the harness's default one."""
+    compact: str | None = None
+    """One of the harness's auto-compact sizes; without it, the harness's default one."""
+    use_defaults: bool = True
+    """Without a model, effort, permission mode or auto-compact size, take the harness's
+    default; false leaves each one not named to the harness itself."""
     message: str | None = None
     """A first message for the agent, sent once it runs."""
     run_in_proot: bool = False

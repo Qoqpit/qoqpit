@@ -58,6 +58,7 @@ from qoqpit.testing.harness_login import HarnessLoginContract
 from qoqpit.testing.harness_models import HarnessModelsContract
 from qoqpit.testing.harness_questions import HarnessQuestionsContract
 from qoqpit.testing.places import FakePlace
+from qoqpit.testing.start_choices import StartChoicesContract
 
 __all__ = ["Drive", "HarnessContract", "take", "to_the_end", "until", "until_text"]
 
@@ -95,7 +96,9 @@ def told(events: list[ConversationEvent]) -> list[tuple[str, str]]:
     return [(event.kind, event.text) for event in events]
 
 
-class HarnessContract(HarnessLoginContract, HarnessModelsContract, HarnessQuestionsContract):
+class HarnessContract(
+    HarnessLoginContract, HarnessModelsContract, HarnessQuestionsContract, StartChoicesContract
+):
     @pytest.fixture
     def harness(self) -> Harness:
         raise NotImplementedError("a subclass names the implementation in this fixture")
@@ -169,22 +172,6 @@ class HarnessContract(HarnessLoginContract, HarnessModelsContract, HarnessQuesti
         request = LaunchRequest("s1", "/work/s1", instructions=text, kind_folder=folder)
         async with self.started(harness, place, drive, request) as (_, driver):
             assert text in await driver.instructions()
-
-    @pytest.mark.anyio
-    async def test_a_launch_takes_each_model_it_offers(
-        self, harness: Harness, place: Place
-    ) -> None:
-        for model in harness.capabilities.models:
-            assert (await harness.launch(LaunchRequest("s1", "/work", model.id), place)).command
-
-    @pytest.mark.anyio
-    async def test_a_launch_refuses_a_model_it_does_not_offer(
-        self, harness: Harness, place: Place
-    ) -> None:
-        if harness.capabilities.model_reader is not None:
-            pytest.skip("the kernel checks a model against the models it read")
-        with pytest.raises(ValueError, match="no-such-model"):
-            await harness.launch(LaunchRequest("s1", "/work", "no-such-model"), place)
 
     @pytest.mark.anyio
     async def test_a_launch_carries_what_its_model_source_needs(

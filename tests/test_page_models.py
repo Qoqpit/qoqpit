@@ -60,8 +60,8 @@ def test_the_form_offers_each_source_s_models_and_gives_the_chosen_one(page: Pag
     }
     assert result["fallback"] == ['{"source":"gw"}', '{"source":"gw"}', None]
     where = {"harness": "h", "place": "p", "folder": "/work"}
-    assert result["model"] == where | {"source": "own", "model": "small"}
-    assert result["source"] == where | {"source": "gw"}
+    assert result["model"] == where | {"source": "own", "model": "small", "useDefaults": False}
+    assert result["source"] == where | {"source": "gw", "useDefaults": False}
     assert result["none"] == where
 
 

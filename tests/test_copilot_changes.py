@@ -13,8 +13,9 @@ import anyio
 import pytest
 
 from qoqpit.kernel.core import Kernel
+from qoqpit.testing.start_choices import holds
 from tests.places import own_tmux
-from tests.sessions import newest_reply
+from tests.sessions import newest_reply, stored_command
 from tests.test_codex_local import chat, state
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("copilot_cli", "measure_plugin_launchers")]
@@ -152,3 +153,23 @@ async def test_before_copilot_keeps_its_log_the_change_it_shows_is_its_confirmat
     assert (shown["model"], shown["effort"]) == ("fixture-other", "medium")
     assert changes(tmp_path) == []
     assert replied == ("fixture-other", "medium")
+
+
+async def test_copilot_starts_with_an_effort_and_a_permission_mode_for_this_session_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with copilot(tmp_path, monkeypatch) as kernel:
+        params = {"place": "local", "folder": str(tmp_path / "work"), "harness": "copilot"}
+        made = await kernel.call(
+            "kernel.sessions.create", params | {"effort": "high", "permissionMode": "allow-tools"}
+        )
+        await kernel.call("kernel.sessions.send", {"id": made["id"], "text": "Hello"})
+        await chat(kernel, made["id"], 2)
+        replied = await newest_reply(kernel, made["id"], ("fixture-native", "high"))
+        command = stored_command(tmp_path / "data", made["id"])
+
+    assert (made["effort"], made["permissionMode"]) == ("high", "allow-tools")
+    assert replied == ("fixture-native", "high")
+    assert holds(command, ["--reasoning-effort", "high"])
+    assert "--allow-all-tools" in command
+    assert changes(tmp_path) == []

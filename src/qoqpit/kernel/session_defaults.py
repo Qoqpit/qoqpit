@@ -1,0 +1,194 @@
+"""What a new session of each harness starts with when nothing else is named: its model
+source, model, reasoning effort, permission mode and auto-compact size. They are Qoqpit's
+own settings, given to the harness through its start options (`Capabilities.start`) for
+that session only; nothing is written to the harness's own configuration.
+
+A harness without defaults of its own takes the source and model of the settings
+`kernel.sessions.source` and `kernel.sessions.model`, which every harness shared before;
+its first change keeps them as its own."""
+
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, Namespace, NoParams, RpcError
+from qoqpit.kernel.harnesses import HARNESSES, Harness
+from qoqpit.kernel.model_sources import MODEL_SOURCES
+from qoqpit.kernel.session_records import NewSession
+from qoqpit.kernel.settings import Setting, Settings
+from qoqpit.kernel.start_choices import StartChoices
+
+if TYPE_CHECKING:
+    from qoqpit.kernel.session_sources import SessionSources
+
+FIELDS = ("source", "model", "effort", "permission_mode", "compact")
+NOTHING = StartChoices("", lambda _: ())
+"""What a harness that declares no start choices offers."""
+
+
+def stored_defaults(text: str) -> str | None:
+    """Why the setting's text is not defaults by harness, or None when it is."""
+    try:
+        stored = json.loads(text)
+    except ValueError:
+        return "Input should be JSON"
+    if not isinstance(stored, dict) or not all(
+        isinstance(entry, dict) and all(isinstance(entry.get(name), str | None) for name in FIELDS)
+        for entry in stored.values()
+    ):
+        return "Input should be an object of each harness's defaults"
+    return None
+
+
+DEFAULTS = Setting(
+    name="sessions.defaults",
+    value_type=str,
+    default="{}",
+    label="Default sessions",
+    description="What a new session of each harness starts with, by harness; written "
+    "through kernel.sessionDefaults.set.",
+    listed=False,
+    valid=stored_defaults,
+)
+
+
+class StartMode(ApiModel):
+    id: str
+    name: str
+    note: str
+    """What the agent may do in it, in plain words."""
+    unattended: bool
+    """Whether the agent acts in it without asking the person first."""
+
+
+class StartInfo(ApiModel):
+    """What a new session of the harness can start with besides its model."""
+
+    efforts: list[str]
+    """The efforts offered with the harness's default model; a model's own are listed
+    with it (`kernel.modelSources.list`)."""
+    permission_modes: list[StartMode]
+    compact: list[str]
+    """The auto-compact sizes, such as `auto`, `200k` and `1m`; empty where it takes none."""
+
+
+def start_info(choices: StartChoices | None) -> StartInfo | None:
+    if choices is None:
+        return None
+    return StartInfo(
+        efforts=list(choices.efforts),
+        permission_modes=[
+            StartMode(id=mode.id, name=mode.name, note=mode.note, unattended=mode.unattended)
+            for mode in choices.permission_modes
+        ],
+        compact=list(choices.compact),
+    )
+
+
+class HarnessDefaults(ApiModel):
+    """A harness's defaults for a new session, each None for the harness's own."""
+
+    harness: str
+    source: str | None = None
+    """The model source; None for the setting kernel.sessions.source."""
+    model: str | None = None
+    """Used when the source gives it."""
+    effort: str | None = None
+    """Used when the model takes it."""
+    permission_mode: str | None = None
+    compact: str | None = None
+
+
+class DefaultsList(ApiModel):
+    harnesses: list[HarnessDefaults]
+    """Every harness's, including a harness's defaults not changed yet."""
+
+
+@dataclass(frozen=True)
+class Starting:
+    """The effort, permission mode and auto-compact size a new session starts with."""
+
+    effort: str | None = None
+    permission_mode: str | None = None
+    compact: str | None = None
+
+
+def picked(value: str | None, default: str | None, offered: Sequence[str], what: str) -> str | None:
+    """The value named, refused when not offered, else the default when it is offered."""
+    if value is None:
+        return default if default in offered else None
+    if value not in offered:
+        raise RpcError(INVALID_PARAMS, f"The harness offers no such {what}", {what: value})
+    return value
+
+
+@dataclass
+class SessionDefaults:
+    settings: Settings
+    source: Setting[str]
+    model: Setting[str]
+
+    def __post_init__(self) -> None:
+        self.setting = self.settings.declare("kernel", DEFAULTS)
+
+    def stored(self) -> dict[str, dict[str, Any]]:
+        stored: dict[str, dict[str, Any]] = json.loads(self.settings.value(self.setting))
+        return stored
+
+    def of(self, harness: str) -> HarnessDefaults:
+        entry = self.stored().get(harness)
+        if entry is None:
+            model = self.settings.value(self.model) or None
+            return HarnessDefaults(harness=harness, model=model)
+        return HarnessDefaults(harness=harness, **{name: entry.get(name) for name in FIELDS})
+
+    def starting(
+        self, params: NewSession, harness: Harness, model_efforts: Sequence[str]
+    ) -> Starting:
+        """The start choices of a new session: those named, else the harness's defaults
+        that it and the model take; refused when a named one is not offered."""
+        choices = harness.capabilities.start or NOTHING
+        defaults = self.of(harness.id) if params.use_defaults else HarnessDefaults(harness="")
+        modes = [mode.id for mode in choices.permission_modes]
+        efforts = model_efforts or choices.efforts
+        return Starting(
+            picked(params.effort, defaults.effort, efforts, "effort"),
+            picked(params.permission_mode, defaults.permission_mode, modes, "permission mode"),
+            picked(params.compact, defaults.compact, choices.compact, "auto-compact size"),
+        )
+
+    async def keep(self, defaults: HarnessDefaults, harness: Harness) -> HarnessDefaults:
+        choices = harness.capabilities.start or NOTHING
+        efforts = [*choices.efforts, *(e for m in harness.capabilities.models for e in m.efforts)]
+        picked(defaults.effort, None, efforts, "effort")
+        modes = [mode.id for mode in choices.permission_modes]
+        picked(defaults.permission_mode, None, modes, "permission mode")
+        picked(defaults.compact, None, choices.compact, "auto-compact size")
+        entry = defaults.model_dump(include=set(FIELDS), by_alias=False)
+        stored = {**self.stored(), harness.id: entry}
+        await self.settings.write(self.setting.key, json.dumps(stored, sort_keys=True))
+        return self.of(harness.id)
+
+
+def declare(kernel: Namespace, sources: "SessionSources") -> None:
+    defaults = sources.defaults
+
+    @kernel.method("sessionDefaults.list")
+    async def list_defaults(_params: NoParams) -> DefaultsList:
+        """Each harness's defaults for a new session (Settings → Default sessions)."""
+        harnesses = sorted(sources.contributions.of(HARNESSES))
+        return DefaultsList(harnesses=[defaults.of(harness) for harness in harnesses])
+
+    @kernel.method("sessionDefaults.set", finish_on_disconnect=True)
+    async def set_defaults(params: HarnessDefaults) -> HarnessDefaults:
+        """Keep a harness's defaults for a new session, all of them at once. The model and
+        effort are checked when a session starts, as the models depend on the computer
+        and account; there a default the model does not take is left to the harness."""
+        harness = sources.harness(params.harness)
+        if params.source is not None:
+            contribution = sources.contributions.of(MODEL_SOURCES).get(params.source)
+            if contribution is None or not contribution.implementation.serves(harness.id):
+                data = {"source": params.source, "harness": harness.id}
+                raise RpcError(INVALID_PARAMS, "The model source does not serve the harness", data)
+        return await defaults.keep(params, harness)

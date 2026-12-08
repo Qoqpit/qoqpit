@@ -11,7 +11,8 @@ import anyio
 import pytest
 
 from qoqpit.kernel.core import Kernel
-from tests.sessions import newest_reply
+from qoqpit.testing.start_choices import holds
+from tests.sessions import newest_reply, stored_command
 from tests.test_claude_code_local import Machine, machine
 from tests.test_claude_code_local import pytestmark as claude_marks
 from tests.test_codex_local import call, chat, state
@@ -141,3 +142,40 @@ async def test_without_a_choice_for_this_session_claude_code_is_left_unchanged(
     assert said(machine) == []
     assert after[-2:] == [("person", "After"), ("agent", "Echo: After")]
     assert kept(machine) == before
+
+
+async def test_claude_code_starts_with_an_effort_mode_and_window_for_this_session_only(
+    claude_machine: Machine,
+) -> None:
+    machine = claude_machine
+    before = kept(machine)
+    kernel = Kernel(machine.data)
+    async with kernel.running():
+        made = await call(
+            kernel,
+            "kernel.sessions.create",
+            harness="claude-code",
+            place="local",
+            folder=str(machine.work),
+            effort="max",
+            permissionMode="acceptEdits",
+            compact="400k",
+        )
+        await call(kernel, "kernel.sessions.send", id=made["id"], text="Hello")
+        await chat(kernel, made["id"], 2)
+        replied = await newest_reply(kernel, made["id"], ("claude-stand-in", "max"))
+        command = stored_command(machine.data, made["id"])
+        assert kept(machine) == before
+
+    assert (made["effort"], made["permissionMode"], made["compact"]) == (
+        "max",
+        "acceptEdits",
+        "400k",
+    )
+    assert replied == ("claude-stand-in", "max")
+    for words in (
+        ["--effort", "max"],
+        ["--permission-mode", "acceptEdits"],
+        ["--autocompact", "400000"],
+    ):
+        assert holds(command, words), command

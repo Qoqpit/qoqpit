@@ -18,8 +18,9 @@ from qoqpit.plugin_api import Activity, AgentState, ConversationEvent, Place, Us
 
 PROGRAM, ALONE = "codex", "--no-daemon"
 CATALOG = runpy.run_path(str(Path(__file__).with_name("catalog.py")))
-listed = CATALOG["listed"]
-read_models = CATALOG["read_models"]
+listed, read_models = CATALOG["listed"], CATALOG["read_models"]
+STARTING = runpy.run_path(str(Path(__file__).with_name("start.py")))
+START: api.StartChoices = STARTING["START"]
 LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 TERMINAL = runpy.run_path(str(Path(__file__).with_name("terminal.py")))
 lines_of: Callable[[bytes], list[str]] = TERMINAL["lines_of"]
@@ -80,17 +81,16 @@ class Codex(api.NativeFileHistory):
 
     @property
     def capabilities(self) -> api.Capabilities:
-        return replace(CAPABILITIES, models=tuple(self.catalog), changes=PICKER["CHANGES"])
+        return replace(
+            CAPABILITIES, models=tuple(self.catalog), changes=PICKER["CHANGES"], start=START
+        )
 
     async def launch(self, request: api.LaunchRequest, place: Place) -> api.Launch:
-        offered = {model.id for model in self.catalog}
-        if request.source is None and request.model not in {None, *offered}:
-            raise ValueError(f"Codex offers no model {request.model!r}")
         if request.resume is not None and not request.resume.strip():
             raise ValueError(f"Codex cannot resume {request.resume!r}")
         needs = request.source or api.SourceLaunch()
         command = [PROGRAM, *(("resume",) if request.resume else ()), *needs.options, ALONE]
-        command += ["--model", request.model] if request.model is not None else []
+        command += STARTING["checked"](request, self.catalog)
         supported = False
         with suppress(FileNotFoundError):
             probe = await place.run(["python3", "-I", "-c", FIND], 10)

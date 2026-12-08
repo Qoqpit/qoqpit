@@ -433,11 +433,11 @@ class SessionChanges:
         self.announce(id)
 
     async def keep(self, id: str, pending: Pending, outcome: ChangeOutcome) -> None:
-        fields: dict[str, object] = {}
+        fields: dict[str, object] = {"compact": pending.value} if pending.kind == "compact" else {}
         if pending.kind == "model":
             fields = {"model": pending.value, "resolved_model": pending.resolved, "answered": None}
         if pending.kind == "effort" or outcome.effort is not None:
-            fields["effort"] = outcome.effort or pending.value
+            fields["effort"] = fields["asked_effort"] = outcome.effort or pending.value
         if fields:
             self.applied[id] = now()
             try:

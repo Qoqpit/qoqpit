@@ -49,6 +49,15 @@ class HarnessLoginContract:
             info["readsModels"] = True
         if capabilities.changes is not None:
             info["changes"] = [kind for kind in KINDS if kind in capabilities.changes.kinds]
+        if (start := capabilities.start) is not None:
+            info["start"] = {
+                "efforts": list(start.efforts),
+                "permissionModes": [
+                    {"id": m.id, "name": m.name, "note": m.note, "unattended": m.unattended}
+                    for m in start.permission_modes
+                ],
+                "compact": list(start.compact),
+            }
         assert {
             "id": harness.id,
             "name": harness.name,

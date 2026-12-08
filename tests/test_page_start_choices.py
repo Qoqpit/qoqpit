@@ -1,0 +1,186 @@
+"""The New session form's Effort and Permission mode beside its Model, and Settings → Default
+sessions: each offers only what the harness and the chosen model take, opens with the
+harness's defaults, names a mode in which the agent acts without asking, and says in one
+quiet line what the session will start as."""
+
+import json
+from collections.abc import Iterator
+
+import pytest
+from playwright.sync_api import Browser, Locator, Page, WebSocketRoute, expect
+
+from qoqpit.testing.fake_harness import STARTING, FakeHarness
+from tests.kernel import free_port
+from tests.page import Opened, Served, served
+from tests.page_modules import modules, run
+
+
+@pytest.fixture
+def kernel() -> Iterator[Served]:
+    with served(None, free_port(), FakeHarness(capabilities=STARTING)) as serving:
+        yield serving
+
+
+def fake_models_only(socket: WebSocketRoute) -> None:
+    """Answer a reading of the built-in harnesses' models without the kernel, so that no
+    real program or login of the computer is asked."""
+    server = socket.connect_to_server()
+
+    def request(message: str | bytes) -> None:
+        call = json.loads(message)
+        if call.get("method") == "kernel.modelSources.list" and call["params"]["harness"] != "fake":
+            error = {"code": -32004, "message": "Not read in this test"}
+            socket.send(json.dumps({"jsonrpc": "2.0", "id": call["id"], "error": error}))
+        else:
+            server.send(message)
+
+    socket.on_message(request)
+    server.on_message(socket.send)
+
+
+@pytest.fixture
+def page(browser: Browser, kernel: Served) -> Iterator[Page]:
+    context = browser.new_context(color_scheme="light")
+    context.route_web_socket("**/api/v1/ws", fake_models_only)
+    opened = Opened(context, kernel.address)
+    yield opened.page
+    opened.close()
+
+
+def opened_form(page: Page) -> Locator:
+    page.click("#new-session")
+    dialog = page.get_by_role("dialog", name="New session")
+    dialog.get_by_label("Harness").select_option("fake")
+    dialog.get_by_label("Place").select_option("fake")
+    return dialog
+
+
+def test_the_form_offers_what_the_harness_and_model_take_and_starts_the_session_with_it(
+    page: Page, kernel: Served
+) -> None:
+    dialog = opened_form(page)
+    effort, mode = dialog.get_by_label("Effort"), dialog.get_by_label("Permission mode")
+    line = dialog.locator(".starts-as")
+
+    expect(effort.locator("option")).to_have_text(["Default", "Low", "Medium", "High"])
+    expect(effort).to_have_value("")
+    expect(mode.locator("option")).to_have_text(["Default", "Ask", "Auto"])
+    expect(dialog.get_by_label("Auto-compact").locator("option")).to_have_text(
+        ["Default", "Auto", "200k"]
+    )
+    expect(line).to_have_text("Starts as Fake's default model")
+    dialog.get_by_label("Model").select_option(label="Fake small")
+    expect(effort.locator("option")).to_have_text(["Default", "Low", "High"])
+    effort.select_option("high")
+    mode.select_option("auto")
+    expect(dialog.locator("#mode-note")).to_have_text("Acts without asking.")
+    expect(dialog.locator("#mode-note")).to_have_class("note-text mode-note attention")
+    expect(mode).to_have_accessible_description("Acts without asking.")
+    expect(line).to_have_text("Starts as Fake small · High effort · Auto")
+    dialog.get_by_role("textbox", name="Folder").fill("/work")
+    dialog.get_by_role("button", name="Start").click()
+    expect(dialog).to_be_hidden()
+
+    session = kernel.call("kernel.sessions.list")["sessions"][0]
+    assert (session["model"], session["effort"], session["permissionMode"]) == (
+        "fake-small",
+        "high",
+        "auto",
+    )
+    assert "compact" not in session
+
+
+def test_the_form_opens_with_the_harness_s_defaults_and_default_leaves_the_harness_s_own(
+    page: Page, kernel: Served
+) -> None:
+    kernel.call(
+        "kernel.sessionDefaults.set",
+        {"harness": "fake", "model": "fake-large", "effort": "medium", "permissionMode": "ask"},
+    )
+    dialog = opened_form(page)
+
+    expect(dialog.get_by_label("Model")).to_have_value('{"source":"own","model":"fake-large"}')
+    expect(dialog.get_by_label("Effort")).to_have_value("medium")
+    expect(dialog.get_by_label("Permission mode")).to_have_value("ask")
+    expect(dialog.locator("#mode-note")).to_have_text("Asks before each change.")
+    dialog.get_by_label("Effort").select_option("")
+    dialog.get_by_role("textbox", name="Folder").fill("/work")
+    dialog.get_by_role("button", name="Start").click()
+    expect(dialog).to_be_hidden()
+
+    session = kernel.call("kernel.sessions.list")["sessions"][0]
+    assert (session["model"], session["effort"], session["permissionMode"]) == (
+        "fake-large",
+        None,
+        "ask",
+    )
+
+
+def test_settings_keep_each_harness_s_defaults(page: Page, kernel: Served) -> None:
+    page.click("#open-settings")
+    page.locator(".set-item", has_text="Default sessions").click()
+    card = page.get_by_role("region", name="Fake")
+    effort = card.get_by_label("Effort")
+
+    expect(effort.locator("option")).to_have_text(["Default", "Low", "Medium", "High"])
+    card.get_by_label("Model", exact=True).select_option("fake-small")
+    expect(effort.locator("option")).to_have_text(["Default", "Low", "High"])
+    effort.select_option("low")
+    card.get_by_label("Permission mode").select_option("auto")
+    expect(card.locator(".mode-note")).to_have_text("Acts without asking.")
+    expect(page.locator("#settings-saved")).to_have_class("set-saved on")
+
+    listed = kernel.call("kernel.sessionDefaults.list")["harnesses"]
+    (kept,) = (entry for entry in listed if entry["harness"] == "fake")
+    assert (kept["model"], kept["effort"], kept["permissionMode"]) == ("fake-small", "low", "auto")
+
+
+def test_the_choices_and_the_line_are_drawn_from_the_harness_and_the_model(
+    browser: Browser,
+) -> None:
+    with modules(browser) as page:
+        result = run(
+            page,
+            """
+            const start = await import('/start-fields.js');
+            const yes = { id: 'yes', name: 'Yes', note: 'Acts alone.', unattended: true };
+            const harness = { name: 'H', capabilities: { start: {
+                efforts: ['low', 'xhigh'], compact: [], permissionModes: [yes] } } };
+            const choices = start.startChoices(harness, null, { effort: 'xhigh', compact: '1m' });
+            const small = { id: 'm', efforts: ['low'] };
+            const model = start.startChoices(harness, small, { effort: 'xhigh' });
+            const values = {
+                harness, model: 'm', effort: 'xhigh', permissionMode: 'yes', compact: '' };
+            return {
+                choices,
+                model: model.effort,
+                none: start.startChoices({ capabilities: {} }, null).effort,
+                note: start.modeNote(choices, 'yes'),
+                line: start.startsAs(values, choices),
+                session: sidebar.newSession({ harness: 'h', place: 'p', folder: '/w', name: '',
+                    model: '{"source":"own"}', effort: 'low', permissionMode: '', compact: '' }),
+            };
+            """,
+        )
+
+    assert result["choices"]["effort"] == {
+        "choices": [
+            {"value": "", "label": "Default"},
+            {"value": "low", "label": "Low"},
+            {"value": "xhigh", "label": "Extra high"},
+        ],
+        "chosen": "xhigh",
+    }
+    assert result["choices"]["compact"] == {"choices": [], "chosen": ""}
+    assert result["model"]["chosen"] == ""
+    assert result["none"] == {"choices": [], "chosen": ""}
+    assert result["note"] == {"text": "Acts alone.", "unattended": True}
+    assert result["line"] == "Starts as m · Extra high effort · Yes"
+    assert result["session"] == {
+        "harness": "h",
+        "place": "p",
+        "folder": "/w",
+        "source": "own",
+        "useDefaults": False,
+        "effort": "low",
+    }

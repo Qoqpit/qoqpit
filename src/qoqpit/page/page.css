@@ -306,6 +306,11 @@ div.row-main { cursor: default; }
 .model-row { display: flex; align-items: center; gap: var(--space-2); }
 .model-row select { min-width: 0; flex: 1; }
 .model-status.failed { color: var(--warning); }
+.start-row { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+.start-row .field { flex: 1 1 6.5rem; min-width: 0; }
+.start-row .field[hidden], .start-row:not(:has(.field:not([hidden]))) { display: none; }
+.mode-note, .starts-as { font-size: var(--text-sm); }
+.mode-note.attention { color: var(--warning); }
 .folder-field { display: flex; align-items: end; gap: var(--space-4); }
 .folder-field .field { min-width: 0; flex: 1; }
 .folder-picker { padding: var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-group); }
@@ -411,6 +416,10 @@ button.ghost { background: transparent; }
 .set-error { flex: 0 0 100%; margin: 0; color: var(--danger); font-size: var(--text-sm); }
 
 .set-card + .copy-status { margin-top: var(--space-7); }
+.set-card-title { margin: 0; padding: var(--space-5) var(--space-8); font-size: var(--text-md); font-weight: 600; }
+.default-session .set-row[hidden] { display: none; }
+.default-session .mode-note { flex: 0 0 100%; margin: 0; color: var(--text-muted); }
+.default-session .mode-note.attention { color: var(--warning); }
 .copy-status .copy-failure { color: var(--danger); }
 .copy-status .set-text { overflow-wrap: anywhere; }
 .copy-omitted { margin: 0; padding-inline-start: var(--space-6); color: var(--text-muted); font-size: var(--text-sm); }

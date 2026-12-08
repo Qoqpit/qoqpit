@@ -66,6 +66,12 @@
       </div>
       <span class="model-status" id="model-status" role="status" hidden></span>
     </div>
+    <div class="start-row">
+      <label class="field" data-start="effort" hidden>Effort <select name="effort"></select></label>
+      <label class="field" data-start="permissionMode" hidden>Permission mode <select name="permissionMode" aria-describedby="mode-note"></select></label>
+      <label class="field" data-start="compact" hidden>Auto-compact <select name="compact"></select></label>
+    </div>
+    <p class="note-text mode-note" id="mode-note" hidden></p>
     <div class="folder-field">
       <div class="field">
         <label for="session-folder">Folder</label>
@@ -98,6 +104,7 @@
     <p class="note-text creation-progress" role="status" hidden></p>
     <p class="note-text workspace-trust" id="workspace-trust" hidden>Start lets the harness trust this folder on the selected computer and account, with its project settings and, inside a repository, the whole repository. It also lets the harness trust the hooks it asks to review.</p>
     <p class="error" role="alert" hidden></p>
+    <p class="note-text starts-as" aria-live="polite"></p>
     <div class="actions">
       <button type="button" value="cancel" class="cancel">Cancel</button>
       <button type="button" class="dismiss-retry" hidden>Dismiss retry</button>

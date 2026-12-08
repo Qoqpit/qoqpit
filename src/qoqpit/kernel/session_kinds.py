@@ -122,7 +122,8 @@ class SessionKinds:
         record: SessionRecord,
         snapshot: KindSnapshot | None,
     ) -> tuple[LaunchRequest, dict[str, str], str | None]:
-        """The launch request, with the saved kind's material and the command guidance."""
+        """The launch request, with the session's start choices, the saved kind's material
+        and the command guidance."""
         environment, guidance = await self.prepare_commands(record, place)
         command_instructions = (
             guidance if record.conversation is None else record.command_instructions
@@ -142,6 +143,10 @@ class SessionKinds:
             instructions=instructions,
             resume=record.conversation,
             kind_folder=folder,
+            model=record.model,
+            effort=record.asked_effort,
+            permission_mode=record.permission_mode,
+            compact=record.compact,
         )
         return request, environment, command_instructions
 

@@ -5,10 +5,11 @@
 import { icon } from './icons.js';
 
 // The models offered for a new session, one group per model source of the harness: its
-// default model, which the kernel's settings choose, then each of its models. A source
-// that cannot be used is disabled with its reason. The default source's default model
-// is the one chosen first.
-export function modelChoices({ sources, default: preferred }) {
+// default model, which the harness chooses, then each of its models. A source that cannot
+// be used is disabled with its reason. The harness's default model in Settings → Default
+// sessions (`wanted`) is chosen first where it is offered, else the default source's
+// default model.
+export function modelChoices({ sources, default: preferred }, wanted = null) {
   const groups = sources.map((source) => ({
     label: source.usable ? source.name : `${source.name} (${source.reason})`,
     disabled: !source.usable,
@@ -23,7 +24,10 @@ export function modelChoices({ sources, default: preferred }) {
   const usable = groups.filter((group) => !group.disabled);
   const first = groups[sources.findIndex((source) => source.id === preferred)];
   const group = first && !first.disabled ? first : usable[0];
-  return { groups, chosen: group?.choices[0].value ?? null };
+  const source = sources[groups.indexOf(group)]?.id;
+  const kept = wanted?.model ? JSON.stringify({ source, model: wanted.model }) : null;
+  const offered = group?.choices.some((choice) => choice.value === kept);
+  return { groups, chosen: offered ? kept : group?.choices[0].value ?? null };
 }
 
 // What the field says under it: that the models are being read, or why they could not be.
@@ -34,10 +38,12 @@ export function modelStatus(harness, list) {
 }
 
 export class ModelField {
-  constructor(kernel, form, harnesses) {
+  constructor(kernel, form, harnesses, defaults) {
     this.kernel = kernel;
     this.form = form;
     this.harnesses = harnesses;
+    this.defaults = defaults;
+    this.list = null;
     this.select = form.elements.model;
     this.status = form.querySelector('.model-status');
     this.again = form.querySelector('.model-again');
@@ -48,22 +54,31 @@ export class ModelField {
 
   // Read the model sources of the chosen harness in the chosen place and account, again
   // when `fresh`. A reading that fails, or that a newer one overtook, leaves the field as
-  // it is: empty, or the default model while the harness reads its models.
+  // it is: empty, or the default model while the harness reads its models. The field
+  // tells of each change (`change`), for the fields that depend on the model.
   async load({ fresh = false } = {}) {
     const { harness, place, runInProot } = this.form.elements;
     const reading = ++this.reading;
     const chosen = this.harnesses()?.find(({ id }) => id === harness.value);
     const reads = chosen?.capabilities?.readsModels === true;
     this.select.replaceChildren(...(reads ? [new Option('Default model', '')] : []));
+    this.list = null;
+    this.select.dispatchEvent(new Event('change'));
     this.again.hidden = !reads;
     this.again.disabled = true;
     this.show(modelStatus(chosen, null));
     if (!harness.value || !place.value) return;
     try {
-      const list = await this.kernel.call('kernel.modelSources.list',
-        { harness: harness.value, place: place.value, runInProot: runInProot.checked, fresh });
+      const [list, defaults] = await Promise.all([
+        this.kernel.call('kernel.modelSources.list',
+          { harness: harness.value, place: place.value, runInProot: runInProot.checked, fresh }),
+        this.defaults(),
+      ]);
       if (reading !== this.reading) return;
-      fillGroups(this.select, modelChoices(list));
+      const wanted = defaults?.harnesses?.find((entry) => entry.harness === harness.value);
+      this.list = list;
+      fillGroups(this.select, modelChoices(list, wanted));
+      this.select.dispatchEvent(new Event('change'));
       this.show(modelStatus(chosen, list));
     } catch {
       // Without the list the kernel's settings choose the source and the model.
@@ -71,6 +86,14 @@ export class ModelField {
     } finally {
       if (reading === this.reading) this.again.disabled = false;
     }
+  }
+
+  // The chosen model as its source lists it, with the efforts it takes; null for a
+  // default model.
+  chosen() {
+    if (!this.list || !this.select.value) return null;
+    const { source, model } = JSON.parse(this.select.value);
+    return this.list.sources.find(({ id }) => id === source)?.models.find(({ id }) => id === model) ?? null;
   }
 
   show(status) {

@@ -33,6 +33,7 @@ collect: Callable[[Place, dict[str, Usage]], Callable[[set[str]], Awaitable[list
 STOP, EXIT = b"\x1b", "/exit"
 LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 MODELS = runpy.run_path(str(Path(__file__).with_name("models.py")))["MODELS"]
+START: api.StartChoices = runpy.run_path(str(Path(__file__).with_name("start.py")))["START"]
 ONE_SHOT = runpy.run_path(str(Path(__file__).with_name("one_shot.py")))["ONE_SHOT"]
 CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
 TEXT = runpy.run_path(str(Path(__file__).with_name("text.py")))
@@ -65,7 +66,7 @@ IN_A_TERMINAL = api.Capabilities(
     terminal=True, resume=True, reports_state=True, login=LOGIN, workspace_trust_on_start=True
 )
 CAPABILITIES = replace(
-    IN_A_TERMINAL, model_reader=MODELS, changes=CHOICES["CHANGES"], one_shot=ONE_SHOT
+    IN_A_TERMINAL, model_reader=MODELS, changes=CHOICES["CHANGES"], one_shot=ONE_SHOT, start=START
 )
 # Claude Code can append the argument warning in a separate write.
 ARGUMENT_WAIT = 0.3
@@ -112,7 +113,7 @@ class ClaudeCode(api.NativeFileHistory):
         command = ["claude", start, conversation, "--settings", f"{folder}/{SETTINGS}"]
         needs = request.source or api.SourceLaunch()
         command[1:1] = needs.options
-        command += ["--model", request.model] if request.model is not None else []
+        command += START.options(api.Start.of(request))
         instructions = request.instructions or ""
         if reference is not None:
             instructions += "\n\n" + REFERENCE.format(reference)
