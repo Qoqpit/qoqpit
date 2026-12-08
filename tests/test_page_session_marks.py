@@ -3,11 +3,11 @@ or the plain one, its harness's mark on the corner, and a frame for PRoot."""
 
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser, expect
+from playwright.sync_api import Browser, BrowserContext, WebSocketRoute, expect
 
 from qoqpit.testing.fake_harness import FakeHarness
 from tests.kernel import free_port
@@ -25,6 +25,13 @@ SESSIONS: list[tuple[str, str, str, dict[str, object]]] = [
     ("proot", "Check the login", "copilot", {"runInProot": True}),
     ("marked", "Plot the figures", "marked", {"kind": "tester"}),
 ]
+MARKS = {
+    "Draft the release notes": ("assistant", "F", "Helpful assistant\nFake"),
+    "Tidy the build": ("plain", "CC", "Claude Code"),
+    "Answer the mail": ("plain", "C", "General\nCodex"),
+    "Check the login": ("plain", "GC", f"GitHub Copilot\n{PROOT}"),
+    "Plot the figures": ("plain", "", "Tester\nMarked agent"),
+}
 
 
 def plant(data: Path) -> None:
@@ -64,30 +71,69 @@ def opened(request: pytest.FixtureRequest, browser: Browser, kernel: Served) -> 
 
 def test_each_row_starts_with_its_kinds_icon_and_its_harnesss_mark(opened: Opened) -> None:
     page = opened.page
-    shown = {}
-    for _, name, _, _ in SESSIONS:
+    # Why: a row is drawn again as each list the sidebar reads comes, so each part is
+    # awaited until it shows what all the lists give, not read once from an earlier draw.
+    for name, (icon, letters, title) in MARKS.items():
         mark = opened.row(name).locator(".session-mark")
-        expect(mark).to_be_visible()
-        corner = mark.locator(".harness-mark")
-        shown[name] = (
-            mark.get_attribute("data-icon"),
-            corner.text_content(),
-            mark.get_attribute("title"),
-        )
-
-    assert shown == {
-        "Draft the release notes": ("assistant", "F", "Helpful assistant\nFake"),
-        "Tidy the build": ("plain", "CC", "Claude Code"),
-        "Answer the mail": ("plain", "C", "General\nCodex"),
-        "Check the login": ("plain", "GC", f"GitHub Copilot\n{PROOT}"),
-        "Plot the figures": ("plain", "", "Tester\nMarked agent"),
-    }
+        expect(mark).to_have_attribute("data-icon", icon)
+        expect(mark.locator(".harness-mark")).to_have_text(letters)
+        expect(mark).to_have_attribute("title", title)
     drawing = opened.row("Plot the figures").locator(".harness-drawing")
     expect(drawing).to_have_css("mask-image", re.compile(r'url\(".*/plugins/marked/mark\.svg"\)'))
     framed = re.compile("proot")
     expect(opened.row("Check the login").locator(".session-mark")).to_have_class(framed)
     expect(opened.row("Tidy the build").locator(".session-mark")).not_to_have_class(framed)
     assert page.evaluate("fetch('/plugins/marked/mark.svg').then((reply) => reply.status)") == 200
+
+
+def holding_kinds(context: BrowserContext) -> Callable[[], None]:
+    """Hold the kernel's answers to `kernel.agentKinds.list` on their way to the page, and
+    give the function that lets them through."""
+    held: list[tuple[WebSocketRoute, str | bytes]] = []
+    asked: set[object] = set()
+    state = {"holding": True}
+
+    def route(page_side: WebSocketRoute) -> None:
+        kernel_side = page_side.connect_to_server()
+
+        def to_kernel(message: str | bytes) -> None:
+            if isinstance(message, str) and '"kernel.agentKinds.list"' in message:
+                asked.add(json.loads(message).get("id"))
+            kernel_side.send(message)
+
+        def to_page(message: str | bytes) -> None:
+            answer = json.loads(message) if isinstance(message, str) else {}
+            if state["holding"] and isinstance(answer, dict) and answer.get("id") in asked:
+                held.append((page_side, message))
+                return
+            page_side.send(message)
+
+        page_side.on_message(to_kernel)
+        kernel_side.on_message(to_page)
+
+    def let_through() -> None:
+        state["holding"] = False
+        for page_side, message in held:
+            page_side.send(message)
+
+    context.route_web_socket(re.compile(r"^wss?://"), route)
+    return let_through
+
+
+def test_a_kinds_icon_comes_when_the_kinds_come_after_the_sessions(
+    browser: Browser, kernel: Served
+) -> None:
+    context = browser.new_context()
+    let_through = holding_kinds(context)
+    opened = Opened(context, kernel.address)
+    mark = opened.row("Draft the release notes").locator(".session-mark")
+    expect(mark).to_have_attribute("data-icon", "plain")
+    expect(mark).to_have_attribute("title", "helpful-assistant\nFake")
+
+    let_through()
+    expect(mark).to_have_attribute("data-icon", "assistant")
+    expect(mark).to_have_attribute("title", "Helpful assistant\nFake")
+    opened.close()
 
 
 def test_the_harness_kind_and_proot_are_words_for_a_screen_reader(opened: Opened) -> None:
