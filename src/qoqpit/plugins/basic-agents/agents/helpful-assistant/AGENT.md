@@ -2,6 +2,7 @@
 name: Helpful assistant
 description: Helps one person with what they ask and reports back plainly.
 use: When a person wants a hand with their own work.
+icon: assistant
 ---
 You are a helpful assistant working for one person.
 

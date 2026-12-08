@@ -16,8 +16,16 @@ from typing import Literal
 
 import anyio
 import anyio.to_thread
+from pydantic import Field
 
-from qoqpit.kernel.agent_kinds import AGENT_KINDS, FOLDER_FILE, AgentKind, MarkdownAgentKind
+from qoqpit.kernel.agent_kinds import (
+    AGENT_KINDS,
+    FOLDER_FILE,
+    ID,
+    AgentKind,
+    AgentKindIcon,
+    MarkdownAgentKind,
+)
 from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED, ApiModel, RpcError
 from qoqpit.kernel.kinds import Contributions
 
@@ -42,6 +50,8 @@ class AgentKindInfo(ApiModel):
     """When to use the kind."""
     harness: str | None
     """The harness a session of the kind starts in when none is named."""
+    icon: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The name of its icon among those the page ships; absent for the plain icon."""
     plugin: str | None
     """The plugin that gives it; None for the person's own."""
     file: str | None
@@ -103,6 +113,11 @@ def _failed(path: Path, reason: str) -> Entry:
     return Entry(info, None)
 
 
+def _icon(kind: AgentKind) -> str | None:
+    icon = kind.icon if isinstance(kind, AgentKindIcon) else None
+    return icon if isinstance(icon, str) and ID.fullmatch(icon) else None
+
+
 def _entry(kind: AgentKind, plugin: str | None, file: str | None) -> Entry:
     info = AgentKindInfo(
         id=kind.id,
@@ -110,6 +125,7 @@ def _entry(kind: AgentKind, plugin: str | None, file: str | None) -> Entry:
         description=kind.description,
         use=kind.use,
         harness=kind.harness,
+        icon=_icon(kind),
         plugin=plugin,
         file=file,
         state="ready",

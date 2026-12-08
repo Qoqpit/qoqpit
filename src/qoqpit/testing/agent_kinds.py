@@ -16,7 +16,7 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from qoqpit.kernel.agent_kinds import AGENT_KINDS, ID, AgentKind, version
+from qoqpit.kernel.agent_kinds import AGENT_KINDS, ID, AgentKind, AgentKindIcon, version
 from qoqpit.kernel.core import Kernel
 
 
@@ -105,6 +105,10 @@ class AgentKindContract:
             "state": "ready",
             "reason": None,
         }
+        icon = kind.icon if isinstance(kind, AgentKindIcon) else None
+        if icon is not None:
+            assert ID.fullmatch(icon)
+            info["icon"] = icon
         text, files = await kind.instructions(), await kind.files()
         assert info in listed["agentKinds"]
         assert detail == info | {

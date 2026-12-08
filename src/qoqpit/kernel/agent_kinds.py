@@ -8,13 +8,15 @@ instructions a session of that kind starts with.
     description: Reviews a pull request.
     use: When a pull request is ready for review.
     harness: my-harness
+    icon: review
     ---
     You review pull requests...
 
-`name` is required; `id`, `description`, `use` and `harness` are optional. The id is
-the file's name without `.md`, unless the front matter gives one. A file named
-`AGENT.md` is a kind of its own folder: its id is the folder's name, and every other
-file in the folder is the kind's reference material.
+`name` is required; `id`, `description`, `use`, `harness` and `icon`, the name of one of
+the icons the page ships, are optional. The id is the file's name without `.md`, unless
+the front matter gives one. A file named `AGENT.md` is a kind of its own folder: its id
+is the folder's name, and every other file in the folder is the kind's reference
+material.
 """
 
 import hashlib
@@ -30,7 +32,7 @@ from qoqpit.kernel.kinds import Kind
 ID = re.compile(r"[a-z][a-z0-9-]*")
 FOLDER_FILE = "AGENT.md"
 """The Markdown file of a kind that is a folder."""
-FIELDS = ("id", "name", "description", "use", "harness")
+FIELDS = ("id", "name", "description", "use", "harness", "icon")
 REFERENCE_LIMIT = 1_000_000
 """The most bytes of reference material a kind of agent has."""
 
@@ -65,6 +67,15 @@ class AgentKind(Protocol):
     async def instructions(self) -> str: ...
 
     async def files(self) -> Mapping[str, bytes]: ...
+
+
+@runtime_checkable
+class AgentKindIcon(Protocol):
+    """A kind of agent that names its icon: one of those the page ships, by name, or None
+    for the plain icon. A name the page does not ship is shown as the plain icon."""
+
+    @property
+    def icon(self) -> str | None: ...
 
 
 def version(instructions: str, files: Mapping[str, bytes]) -> str:
@@ -119,6 +130,7 @@ class MarkdownAgentKind:
     use: str = ""
     harness: str | None = None
     reference: Mapping[str, bytes] = field(default_factory=dict)
+    icon: str | None = None
 
     async def instructions(self) -> str:
         return self.text
@@ -145,6 +157,9 @@ class MarkdownAgentKind:
         harness = fields.get("harness") or None
         if harness is not None and not ID.fullmatch(harness):
             raise ValueError(f"{path}: {harness!r} is not a harness id")
+        icon = fields.get("icon") or None
+        if icon is not None and not ID.fullmatch(icon):
+            raise ValueError(f"{path}: {icon!r} is not an icon name")
         return cls(
             id,
             fields["name"],
@@ -153,6 +168,7 @@ class MarkdownAgentKind:
             fields.get("use", ""),
             harness,
             _reference(path) if in_folder else {},
+            icon,
         )
 
 

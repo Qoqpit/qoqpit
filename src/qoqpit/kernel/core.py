@@ -35,6 +35,7 @@ from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.data_copy import COPY_CHANGED, DataCopy
 from qoqpit.kernel.data_copy import declare as declare_copies
 from qoqpit.kernel.harness_context import Context, same_size, size_of
+from qoqpit.kernel.harness_marks import mark_address
 from qoqpit.kernel.harnesses import HARNESSES, ChangeKind, Changes
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.message_methods import declare as declare_messages
@@ -165,6 +166,8 @@ class HarnessInfo(ApiModel):
     name: str
     plugin: str
     capabilities: CapabilitiesInfo
+    mark: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    """Where the kernel serves the mark its plugin gives; absent for the letters of its name."""
 
 
 class HarnessList(ApiModel):
@@ -489,6 +492,7 @@ class Kernel:
                             changes=changed(capabilities.changes),
                             start=start_info(capabilities.start),
                         ),
+                        mark=mark_address(contribution, self.plugins.static),
                     )
                 )
             return HarnessList(harnesses=harnesses)

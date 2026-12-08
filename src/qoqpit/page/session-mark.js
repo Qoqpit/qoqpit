@@ -1,0 +1,104 @@
+// A session's mark: the icon of its kind of agent, or the plain one, with its harness's own
+// mark on the corner and a frame when it runs in PRoot. A kind names its icon from the set
+// here; a harness's mark comes from its plugin, else it is the letters of the harness's
+// name. The functions above `sessionMark` hold its logic and know nothing of the page.
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+// The kinds' icons, by the name a kind gives in its file: line drawings on a 24-unit grid.
+export const KIND_ICONS = {
+  assistant: ['M12 4c.6 4.2 2.6 6.4 7 8-4.4 1.6-6.4 3.8-7 8-.6-4.2-2.6-6.4-7-8 4.4-1.6 6.4-3.8 7-8z'],
+  book: ['M5 5.5A2.5 2.5 0 0 1 7.5 3H19v13H7.5A2.5 2.5 0 0 0 5 18.5z', 'M5 18.5A2.5 2.5 0 0 0 7.5 21H19v-5'],
+  chart: ['M4 20h16', 'M7 16v-5', 'M12 16V6', 'M17 16v-8'],
+  chat: ['M4 5h16v11H10l-6 4z'],
+  code: ['M9 7l-5 5 5 5', 'M15 7l5 5-5 5'],
+  eye: ['M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
+  plan: ['M9 6h11', 'M9 12h11', 'M9 18h11', 'M4 6h1', 'M4 12h1', 'M4 18h1'],
+  review: ['M14 3H6v18h12V7z', 'M14 3v4h4', 'M9 14l2 2 4-4'],
+  search: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M20 20l-4-4'],
+  shield: ['M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z'],
+  test: ['M9 3h6', 'M10 3v6l-5.6 9.6A1.6 1.6 0 0 0 5.8 21h12.4a1.6 1.6 0 0 0 1.4-2.4L14 9V3', 'M7.5 15h9'],
+  write: ['M12 20h8', 'M16 4.5a2.1 2.1 0 0 1 3 3L8 18.5l-4 1 1-4z'],
+};
+// A session without a kind, or whose kind names no icon of the set: an agent at a prompt.
+export const PLAIN = 'plain';
+const PLAIN_PATHS = ['M4 6l5 5-5 5', 'M11 16h5'];
+export const PROOT = 'Runs in PRoot with separate user settings';
+
+// The letters a harness without a mark of its own is marked with: the first letter of
+// each of the first two words of its name.
+export function markLetters(name) {
+  const words = name.trim().split(/\s+/).filter((word) => word);
+  const letters = words.slice(0, 2).map((word) => Array.from(word)[0].toLocaleUpperCase());
+  return letters.join('') || '?';
+}
+
+// What the mark of `session` shows, from the names and marks the kernel gave: `names`
+// has `harnesses` (id to name), and may have `marks` (harness id to the address of its
+// plugin's mark, or null) and `kinds` (id to { name, icon }).
+export function markOf(session, names) {
+  const kind = session.kind ? names.kinds?.get(session.kind) ?? null : null;
+  const harness = names.harnesses.get(session.harness) ?? session.harness;
+  return {
+    kind: kind?.name ?? session.kind ?? null,
+    icon: Object.hasOwn(KIND_ICONS, kind?.icon ?? '') ? kind.icon : PLAIN,
+    harness,
+    drawing: names.marks?.get(session.harness) ?? null,
+    letters: markLetters(harness),
+    proot: session.runInProot === true,
+  };
+}
+
+// The mark in words, one line each: its kind, its harness, and PRoot.
+export function markWords(mark) {
+  return [mark.kind, mark.harness, mark.proot ? PROOT : null].filter((line) => line);
+}
+
+// The mark's words among a row's facts, for a screen reader only: the mark shows them.
+export function markFacts(mark) {
+  const facts = [['kind', mark.kind], ['harness', mark.harness], ['proot-words', mark.proot ? PROOT : null]];
+  return facts.filter(([, text]) => text).map(([name, text]) => {
+    const fact = document.createElement('span');
+    fact.className = `${name} visually-hidden`;
+    fact.textContent = text;
+    return fact;
+  });
+}
+
+function drawing(paths) {
+  const svg = document.createElementNS(SVG, 'svg');
+  for (const [name, value] of Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) {
+    svg.setAttribute(name, value);
+  }
+  for (const d of paths) {
+    const path = document.createElementNS(SVG, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+// The mark drawn: its words are its tooltip, and the page gives them to a screen reader
+// beside it, as the row's facts or the bar's label.
+export function sessionMark(mark) {
+  const node = document.createElement('span');
+  node.className = 'session-mark';
+  node.setAttribute('aria-hidden', 'true');
+  node.dataset.icon = mark.icon;
+  node.classList.toggle('proot', mark.proot);
+  node.title = markWords(mark).join('\n');
+  node.append(drawing(mark.icon === PLAIN ? PLAIN_PATHS : KIND_ICONS[mark.icon]));
+  const corner = document.createElement('span');
+  corner.className = 'harness-mark';
+  if (mark.drawing === null) {
+    corner.classList.add('letters');
+    corner.textContent = mark.letters;
+  } else {
+    const picture = document.createElement('span');
+    picture.className = 'harness-drawing';
+    picture.style.maskImage = `url(${JSON.stringify(mark.drawing)})`;
+    corner.append(picture);
+  }
+  node.append(corner);
+  return node;
+}

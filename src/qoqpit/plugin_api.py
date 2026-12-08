@@ -1,6 +1,6 @@
 """What a plugin imports: everything it needs, and nothing of the kernel's insides."""
 
-from qoqpit.kernel.agent_kinds import AGENT_KINDS, AgentKind
+from qoqpit.kernel.agent_kinds import AGENT_KINDS, AgentKind, AgentKindIcon
 from qoqpit.kernel.api.table import ApiModel, Caller, NoParams, RpcError
 from qoqpit.kernel.container_place import ContainerPlace
 from qoqpit.kernel.copy_destinations import (
@@ -17,6 +17,7 @@ from qoqpit.kernel.copy_destinations import (
 from qoqpit.kernel.file_lines import FileLine, LineBuffer, line_bytes
 from qoqpit.kernel.harness_context import Context, ContextSession, ShareOf
 from qoqpit.kernel.harness_logs import HarnessHistory, JsonlReader
+from qoqpit.kernel.harness_marks import MarkedHarness
 from qoqpit.kernel.harnesses import (
     HARNESSES,
     Activity,
@@ -140,6 +141,7 @@ __all__ = [
     "Action",
     "Activity",
     "AgentKind",
+    "AgentKindIcon",
     "AgentState",
     "ApiModel",
     "Attachment",
@@ -188,6 +190,7 @@ __all__ = [
     "MachineDescription",
     "MachineState",
     "ManagedPlace",
+    "MarkedHarness",
     "Model",
     "ModelReader",
     "ModelSource",

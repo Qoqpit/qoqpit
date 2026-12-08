@@ -1,10 +1,11 @@
-// The main area: the bar naming the chosen session and its model, where a click on the name
+// The main area: the bar naming the chosen session with its mark and its model, where a click on the name
 // renames it (session-name.js), with the choice of its views, and the room for them. A view names the sections of the workspace it shows: the chat (chat.js),
 // the terminal (terminal.js) when the session's harness declares one, or both; more come
 // with `addView`. A sidebar tab's screen (screens.js) is shown in place of the session
 // while its tab is chosen.
 
 import { modelLine } from './model-name.js';
+import { markOf, markWords, sessionMark } from './session-mark.js';
 import { NameField } from './session-name.js';
 import { errorText, FROM_CONVERSATION } from './sidebar.js';
 import { hasTerminal } from './terminal.js';
@@ -55,6 +56,7 @@ export function viewOf(views, session, available) {
 export class MainArea {
   constructor({ kernel, root, storage, chat, terminal }) {
     this.title = root.querySelector('#title');
+    this.mark = root.querySelector('#session-mark');
     this.naming = new NameField({ kernel, redraw: () => this.draw(), describe: errorText });
     this.title.addEventListener('click', () => this.rename());
     this.title.addEventListener('keydown', (event) => {
@@ -71,6 +73,7 @@ export class MainArea {
     this.terminal = terminal;
     this.session = null;
     this.harnesses = [];
+    this.names = null;
     this.tab = null;
     this.current = null;
     this.room = root.querySelector('#terminal');
@@ -94,10 +97,12 @@ export class MainArea {
     this.draw();
   }
 
-  // Show `session`, or none for null; `harnesses` are the kernel's, with what each can do.
-  show(session, harnesses = []) {
+  // Show `session`, or none for null; `harnesses` are the kernel's, with what each can do,
+  // and `names` the sidebar's, from which its mark is drawn (session-mark.js).
+  show(session, harnesses = [], names = null) {
     this.session = session;
     this.harnesses = harnesses;
+    this.names = names;
     this.draw();
   }
 
@@ -120,6 +125,7 @@ export class MainArea {
   draw() {
     const tab = this.tab !== null;
     this.naming.keep(() => this.drawTitle(tab));
+    this.drawMark(tab || this.session === null || this.names === null ? null : markOf(this.session, this.names));
     this.drawModel(tab ? null : modelLine(this.session));
     this.worktree.textContent = tab ? '' : worktreeDetails(this.session);
     this.worktree.hidden = !this.worktree.textContent;
@@ -154,6 +160,13 @@ export class MainArea {
     this.title.title = named ? headingTitle(this.session) : '';
     if (renaming) this.title.after(this.naming.input);
     else this.naming.input.remove();
+  }
+
+  // The session's mark, the same as its row's, before its name.
+  drawMark(mark) {
+    this.mark.hidden = mark === null;
+    this.mark.replaceChildren(...(mark === null ? [] : [sessionMark(mark)]));
+    this.mark.setAttribute('aria-label', mark === null ? '' : markWords(mark).join(', '));
   }
 
   // The session's model and effort, as quiet text beside its name.

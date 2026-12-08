@@ -10,11 +10,12 @@ import { ModelField, modelChoices } from './model-field.js';
 import { NameField } from './session-name.js';
 import { StartFields } from './start-fields.js';
 import { Resumes } from './session-resume.js';
+import { markFacts, markOf, sessionMark } from './session-mark.js';
 import { applyPlaceWorkspace, fill, fillHarnesses, newSession, placeChoices, SessionPreparation, showWorkspaceTrust, workspaceTrustFor } from './session-preparation.js';
 
 export { modelChoices, newSession, placeChoices };
 
-export const TOPICS = ['kernel.sessions.changed', 'kernel.sessions.removed'];
+export const TOPICS = ['kernel.sessions.changed', 'kernel.sessions.removed', 'kernel.agentKinds.changed'];
 const CHOSEN = 'qoqpit.session';
 const START = 'kernel.sessions.create';
 
@@ -68,11 +69,13 @@ export function stateLabel(session) {
   return STATES[session.state] ?? session.state;
 }
 
-// What a row shows: the session's name, whether Qoqpit took it from the conversation, its
-// harness and place by their names when the kernel gave them, its state, and the model of
-// its newest reply, or the one asked for before the first, as a person says it.
+// What a row shows: its mark (session-mark.js), the session's name, whether Qoqpit took it
+// from the conversation, its harness and place by their names when the kernel gave them,
+// its state, and the model of its newest reply, or the one asked for before the first, as a
+// person says it.
 export function describe(session, names) {
   return {
+    mark: markOf(session, names),
     name: session.name,
     fromConversation: session.namedBy === 'conversation',
     harness: names.harnesses.get(session.harness) ?? session.harness,
@@ -116,7 +119,7 @@ export class Sidebar {
     this.onChoose = onChoose;
     this.onPick = onPick;
     this.list = new SessionList();
-    this.names = { harnesses: new Map(), places: new Map() };
+    this.names = { harnesses: new Map(), places: new Map(), marks: new Map(), kinds: new Map() };
     this.choice = storage.getItem(CHOSEN);
     this.loaded = false;
     this.synced = false;
@@ -126,15 +129,16 @@ export class Sidebar {
     this.container.before(this.resumes.places);
     kernel.on('kernel.sessions.changed', (session) => this.changed(() => this.list.change(session)));
     kernel.on('kernel.sessions.removed', ({ id }) => this.changed(() => this.list.remove(id)));
+    kernel.on('kernel.agentKinds.changed', (list) => this.changed(() => this.keepKinds(list)));
     kernel.onReady(({ reload }) => (reload || !this.synced) && this.load());
     this.setUpCreating();
     this.setUpEnding();
   }
 
-  // Read the sessions and the names of the harnesses and places, each applied as soon as
-  // its answer comes: the list's answer is followed by the events published after it, so
-  // it has to be in place before them. Until all three are read, every new connection
-  // reads them again, even one that caught up through the events.
+  // Read the sessions, the names of the harnesses and places and the kinds of agents, each
+  // applied as soon as its answer comes: the list's answer is followed by the events
+  // published after it, so it has to be in place before them. Until all are read, every
+  // new connection reads them again, even one that caught up through the events.
   async load() {
     this.synced = false;
     const reading = [
@@ -144,10 +148,14 @@ export class Sidebar {
       }),
       this.kernel.call('kernel.harnesses.list').then(({ harnesses }) => {
         this.harnesses = harnesses;
-        this.changed(() => { this.names.harnesses = new Map(harnesses.map((h) => [h.id, h.name])); });
+        this.changed(() => {
+          this.names.harnesses = new Map(harnesses.map((h) => [h.id, h.name]));
+          this.names.marks = new Map(harnesses.map((h) => [h.id, h.mark ?? null]));
+        });
         this.refreshOpenHarnesses();
       }),
       this.loadPlaces(),
+      this.kernel.call('kernel.agentKinds.list').then((list) => this.changed(() => this.keepKinds(list))),
     ];
     try {
       await Promise.all(reading);
@@ -161,6 +169,11 @@ export class Sidebar {
     const { places } = await this.kernel.call('kernel.terminals.list');
     this.places = places;
     this.changed(() => { this.names.places = new Map(places.map((place) => [place.id, place.name])); });
+  }
+
+  keepKinds({ agentKinds }) {
+    const ready = agentKinds.filter((kind) => kind.state === 'ready');
+    this.names.kinds = new Map(ready.map((kind) => [kind.id, { name: kind.name, icon: kind.icon ?? null }]));
   }
 
   changed(update) {
@@ -211,16 +224,17 @@ export class Sidebar {
     }
     const dot = element('span', 'dot');
     dot.dataset.state = shown.state;
-    const state = element('span', 'state', shown.stateLabel);
+    const state = element('span', 'state');
     state.dataset.state = shown.state;
+    state.append(dot, shown.stateLabel);
     const facts = element('span', 'row-facts');
-    facts.append(state, element('span', 'harness', shown.harness), element('span', 'place', shown.place));
+    facts.append(state, ...markFacts(shown.mark), element('span', 'place', shown.place));
     if (shown.model !== null) {
       const model = element('span', 'model', shown.model);
       model.classList.toggle('warning', shown.warning !== null);
       facts.append(model);
     }
-    main.append(dot, renaming ? this.naming.input : element('span', 'row-name', shown.name), facts);
+    main.append(sessionMark(shown.mark), renaming ? this.naming.input : element('span', 'row-name', shown.name), facts);
     row.append(main, this.actions(session, shown));
     return row;
   }

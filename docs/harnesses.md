@@ -57,6 +57,12 @@ before the harness runs. In installer arguments and environment values,
 `LoginPlace.receives_login` when its own private connection can carry login
 material. Ordinary local starts use the harness directly.
 
+## Its mark in the page
+
+The page marks each session's row, and the chosen session's bar, with its harness on the corner of its kind's icon, and gives the harness's name in the tooltip. A harness gives its mark with a `mark` attribute (`MarkedHarness` in `qoqpit.plugin_api`): the path of an SVG drawing among its plugin's static files (`static` in the manifest), which the page draws at 10 pixels in the colour of the text, so a simple line or solid shape on a square reads best. A harness without one, or whose mark is not an SVG file among its static files, is marked with the letters of its name: the first letter of each of its first two words. `kernel.harnesses.list` gives where the kernel serves the mark, as `mark`.
+
+A program's logo belongs to its owner. Give it as the mark only where the owner's rules allow it to be drawn this way, in the text's colour and at that size; otherwise give none. The built-in harnesses give none, since their owners' rules forbid changing the colour of their logos, and are marked with their letters.
+
 ## An example: an agent that keeps a log
 
 The agent in this example is a program, `log-agent`, that runs in a terminal and writes each event as one JSON line to the log named by `--log`: `person`, `assistant`, `tool-call` and `tool-result` lines for the conversation, `permission`, `idle` and `ended` lines for its state, and a `queued` line when it notes a message typed while it works. The harness follows the log and types into the terminal.

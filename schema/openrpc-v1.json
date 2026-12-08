@@ -37,6 +37,18 @@
             ],
             "title": "Harness"
           },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Icon"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -161,6 +173,18 @@
               }
             ],
             "title": "Harness"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Icon"
           },
           "id": {
             "title": "Id",
@@ -1292,6 +1316,18 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "mark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mark"
           },
           "name": {
             "title": "Name",

@@ -99,7 +99,7 @@ const sidebar = new Sidebar({
   root: document.body,
   storage,
   onChoose: (session) => {
-    main.show(session, sidebar.harnesses ?? []);
+    main.show(session, sidebar.harnesses ?? [], sidebar.names);
     sidebar.resumes.showChat(session);
     changes.show(session, sidebar.harnesses ?? []);
     ring.show(session, sidebar.harnesses ?? []);
