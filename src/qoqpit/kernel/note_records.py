@@ -131,6 +131,15 @@ class NoteWrite(ApiModel):
     is told, once, to read it again before it writes."""
 
 
+class NoteRestore(ApiModel):
+    id: str
+    version: int = Field(ge=1)
+    """The kept earlier version whose content becomes the newest."""
+    base: int = Field(ge=1)
+    """The version the person saw as the current one; the restore is refused when the note
+    has moved on since."""
+
+
 class NoteRename(ApiModel):
     id: str
     title: Title

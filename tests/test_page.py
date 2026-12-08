@@ -171,6 +171,8 @@ PAGE_FILES = (
     "note-edit-model.js",
     "note-new.js",
     "note-editor.css",
+    "note-history.js",
+    "note-history.css",
     "voice.js",
     "voice-model.js",
     "voice-talk.js",

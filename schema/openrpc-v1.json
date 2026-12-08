@@ -2768,6 +2768,32 @@
         "title": "NoteRename",
         "type": "object"
       },
+      "NoteRestore": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "minimum": 1,
+            "title": "Base",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "base"
+        ],
+        "title": "NoteRestore",
+        "type": "object"
+      },
       "NoteVersionInfo": {
         "additionalProperties": false,
         "properties": {
@@ -6419,6 +6445,45 @@
         }
       },
       "summary": "Give a note another title; its content and version stay."
+    },
+    {
+      "name": "kernel.notes.restore",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "version",
+          "required": true,
+          "schema": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "base",
+          "required": true,
+          "schema": {
+            "minimum": 1,
+            "title": "Base",
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Note"
+        }
+      },
+      "summary": "Make a kept earlier version's content the newest version of a note, written by the person; its title stays, and nothing leaves the history."
     },
     {
       "name": "kernel.notes.versions",
