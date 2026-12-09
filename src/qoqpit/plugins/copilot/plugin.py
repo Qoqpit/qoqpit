@@ -26,8 +26,7 @@ SKILLS = runpy.run_path(str(Path(__file__).with_name("commands.py")))["Skills"]
 SIDE = runpy.run_path(str(Path(__file__).with_name("side_work.py")))
 COMPACT_PASTE = re.compile(r"\[Paste #\d+ - (\d+) lines\]")
 COMMAND = re.compile(r"\s*(?:!|/[^/\s]*(?:\s|$))")
-"""A shell line or a slash command; a message that starts with an attached file's path is
-neither."""
+"""A shell line or a slash command; a message starting with an attached file's path is neither."""
 ROW_MARGIN = 5
 """Copilot's input rows hold the terminal's width less five columns."""
 STOP, CANCEL = b"\x03", b"\x1b"

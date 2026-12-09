@@ -16,7 +16,7 @@ from playwright.sync_api import Browser, expect
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.testing.places import FakePlace
-from tests.head import view_button
+from tests.head import expect_view, view_button
 from tests.kernel import free_port
 from tests.messages import answering, key, place
 from tests.page import Opened, Served, served
@@ -97,7 +97,7 @@ def test_a_terminal_opens_beside_the_session_at_its_agents_request(
     }
     expect(page.locator("#terminal")).to_be_visible()
     expect(page.locator("#chat")).to_be_hidden()
-    expect(view_button(page, "Terminal")).to_have_attribute("aria-pressed", "true")
+    expect_view(page, "Terminal")
     expect(page.locator("#terminal .terminal-tabs [role='tab']")).to_have_text(["Terminal 1"])
     expect(page.locator("#title")).to_have_text("Release notes")
     beside = serving.call("kernel.plainTerminals.list")["terminals"]
@@ -108,7 +108,7 @@ def test_a_terminal_opens_beside_the_session_at_its_agents_request(
     both = ask(serving, local, ids["Release notes"], "view", value="both")
 
     assert both["said"] == "Release notes shows chat and terminal now."
-    expect(view_button(page, "Chat and terminal")).to_have_attribute("aria-pressed", "true")
+    expect_view(page, "Chat and terminal")
     expect(page.locator("#chat")).to_be_visible()
     expect(page.locator("#terminal")).to_be_visible()
 
@@ -141,7 +141,7 @@ def test_a_page_the_agent_moved_follows_it_until_the_person_chooses_a_view(
     expect(page.locator("#title")).to_have_text("Build checks")
     expect(opened.row("Build checks")).to_have_attribute("aria-current", "true")
     viewed = ask(serving, local, mine, "view", value="note", session="Build checks")
-    expect(view_button(page, "Chat and note")).to_have_attribute("aria-pressed", "true")
+    expect_view(page, "Chat and note")
     back = ask(serving, local, mine, "view", value="chat")
     expect(page.locator("#title")).to_have_text("Release notes")
     missing = ask(serving, local, mine, "view", value="terminal")

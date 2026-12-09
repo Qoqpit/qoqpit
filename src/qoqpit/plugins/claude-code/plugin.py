@@ -144,8 +144,7 @@ class ClaudeSession:
         self.place, self.terminal, self.timing = place, running.terminal, timing
         self.terminal_input = running.terminal_input
         launched = PurePosixPath(command[command.index("--settings") + 1]).parent
-        self.state_file = f"{launched}/{STATE}"
-        self.conversation_id = running.launch.conversation
+        self.state_file, self.conversation_id = f"{launched}/{STATE}", running.launch.conversation
         self.transcript: str | None = None
         self.replies: dict[str, Usage] = {}
         self.transcripts, self.collect_usage = set[str](), collect(place, self.replies)

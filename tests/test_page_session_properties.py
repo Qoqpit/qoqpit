@@ -15,7 +15,7 @@ from playwright.sync_api import Browser, Locator, Page, expect
 from qoqpit.testing.fake_harness import FakeHarness
 from tests.head import head_menu
 from tests.kernel import free_port
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, served, show_sidebar
 from tests.page_modules import modules
 from tests.sessions import IN_A_TERMINAL
 
@@ -47,7 +47,7 @@ def opened_on(
     page = opened.page
     page.evaluate("navigator.clipboard.writeText = async (text) => { window.copied = text; }")
     if width < 600:
-        page.get_by_role("button", name="Show the sidebar").first.click()
+        show_sidebar(page)
     opened.row(NAME).locator(".row-main").click()
     expect(page.locator("#title")).to_have_text(NAME)
     return opened

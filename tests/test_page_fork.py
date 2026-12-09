@@ -22,7 +22,7 @@ from qoqpit.testing.places import FakePlace
 from tests.chats import usage
 from tests.head import head_menu
 from tests.kernel import free_port
-from tests.page import Opened, Served, served, show_sidebar
+from tests.page import Opened, Served, regular_answers, served, show_sidebar
 from tests.page_modules import modules, run
 from tests.test_page_session_changes import Scheme
 
@@ -83,6 +83,7 @@ def kernel(tmp_path: Path, repo: Path) -> Iterator[Served]:
     harness = CopyingFakeHarness(answer=answer)
     place = Computer(tmp_path / "worktrees")
     with served(tmp_path / "data", free_port(), harness, place=place) as serving:
+        regular_answers(serving)
         yield serving
     assert repo.exists()
 

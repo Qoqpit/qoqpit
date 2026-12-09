@@ -14,7 +14,7 @@ from playwright.sync_api import Browser, Locator, Page, ViewportSize, expect
 
 from qoqpit.testing.places import FakePlace
 from tests.messages import key
-from tests.page import Opened, Served, show_sidebar, regular_answers
+from tests.page import Opened, Served, regular_answers, show_sidebar
 from tests.test_chat_selection_page import ACTIONS, SPEECH, Scheme, bar
 from tests.test_page_notes import choose, kernel, local, session, view
 

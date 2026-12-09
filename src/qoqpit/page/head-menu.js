@@ -30,7 +30,7 @@ export class HeadMenu {
   open() {
     const { session } = this.main;
     if (session === null || this.main.tab !== null) return;
-    const items = [...(this.narrow.matches ? this.crowded() : []), ...this.own(session)];
+    const items = [...(this.narrow.matches ? this.crowded(session) : []), ...this.own(session)];
     const actions = this.actions(session, () => this.main.rename());
     const switching = this.main.switcher?.menuItem(session, this.button) ?? null;
     if (switching !== null) actions.splice(actions.findIndex((item) => item.label === 'Rename') + 1, 0, switching);
