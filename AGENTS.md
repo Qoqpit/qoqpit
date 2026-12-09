@@ -85,6 +85,8 @@ In a new checkout, run `git config core.hooksPath .githooks` once: the pre-push 
 - `scripts/rules.py` (`[tool.qoqpit.checks]`): at most 500 lines per module; a plugin's module imports nothing of Qoqpit but `qoqpit.plugin_api` (it is loaded from its folder, so import-linter does not see it); `src/qoqpit/remote/` imports the standard library only; a `# noqa`, `# type: ignore` or `# pragma: no cover` names its rule and gives a reason on the same line (`# noqa: BLE001 - why`), and an unused one fails in Ruff or mypy;
 - the tests, including the built-in plugins'. No coverage minimum: `uv run coverage run -m pytest` still measures it when wanted.
 
+Run the whole check with `scripts/check`: it installs the browser once, then runs the tests in one process per processor (pytest-xdist, `-n auto`). Run a part of the tests by path or name, `uv run --locked pytest tests/test_page.py::test_name`, which runs in one process; add `-n auto` to a large part. Since other tests run beside it, a test keeps its ports, tmux socket, HOME and files to itself: a free port, its temporary folder.
+
 Fix the code rather than suppress a rule; suppress only where the rule is wrong for that line. Look up the current documentation of every tool and package before using it.
 
 ## How a change is made
