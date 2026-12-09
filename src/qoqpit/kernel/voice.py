@@ -2,7 +2,9 @@
 settings so that every client follows them. Listening and speaking themselves are the
 page's, through the voice engine chosen: the browser's, a cloud service's with a key kept on
 the device alone, or a voice plugin's (`voice_engines.py`); the kernel only keeps what the
-person chose, never a service's key."""
+person chose, never a service's key. The note given to the agent after a message said aloud
+(`BRIEF`) is Qoqpit's own text: a setting only turns it on or off, and
+`kernel.answerLengths.list` gives it to the page as `spoken`."""
 
 import json
 import re
@@ -21,11 +23,6 @@ LANGUAGE = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*")
 ENGINE = re.compile(r"[a-z][a-z0-9-]*")
 BROWSER = "browser"
 """The browser's own speech, the voice engine chosen until the person chooses another."""
-LONGEST = 2000
-
-
-def _brief(text: str) -> str | None:
-    return None if len(text) <= LONGEST else f"At most {LONGEST} characters"
 
 
 def _language(text: str) -> str | None:
@@ -87,16 +84,15 @@ RATE = Setting(
     listed=False,
 )
 
-BRIEF_INSTRUCTION = Setting(
-    name="voiceBrief",
-    value_type=str,
-    default=BRIEF,
-    label="Instruction for brief answers",
+BRIEF_ANSWERS = Setting(
+    name="voiceBriefAnswers",
+    value_type=bool,
+    default=True,
+    label="Brief spoken answers",
     description=(
-        "Given to the agent after each message said in the conversation mode, and never"
-        " shown in the chat. Empty asks for nothing."
+        "Ask the agent to answer each message said in the voice conversation in two or three"
+        " short sentences of plain words, to be read aloud."
     ),
-    valid=_brief,
     order=23,
     listed=False,
 )
@@ -106,7 +102,7 @@ LISTENING = Setting(
     value_type=str,
     default="",
     label="Listening language",
-    description="The language you speak, such as pl-PL; empty for the browser's language.",
+    description="The language you speak; empty follows the browser's language.",
     scope="device",
     valid=_language,
     order=24,

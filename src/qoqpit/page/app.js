@@ -85,12 +85,16 @@ const engines = new VoiceEngines({ store, storage, notify: (text) => showToast(t
 new PluginEngines({ kernel, engines }).start();
 const listener = new EngineListener({ engines, browser: new BrowserListener() });
 const speaker = new EngineSpeaker({ engines, browser: new BrowserSpeaker() });
+// The note the kernel gives after a message said aloud (`kernel.answerLengths.list`).
+let spoken = '';
+kernel.onReady(() => kernel.call('kernel.answerLengths.list').then((lengths) => { spoken = lengths.spoken; }, () => {}));
 const voice = new VoiceView({
   store,
   listener,
   speaker,
   storage,
   tones: new BrowserTones(),
+  spoken: () => spoken,
   send: (id, text, instruction) => chat.say(id, text, instruction),
   stop: (id) => chat.session?.id === id && chat.stopTurn(),
 });

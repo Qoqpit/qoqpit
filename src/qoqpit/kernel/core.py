@@ -82,7 +82,7 @@ from qoqpit.kernel.usage import UsageBook
 from qoqpit.kernel.usage_methods import declare as declare_usage
 from qoqpit.kernel.usage_methods import prices
 from qoqpit.kernel.voice import (
-    BRIEF_INSTRUCTION,
+    BRIEF_ANSWERS,
     ENGINES,
     LISTENING,
     RATE,
@@ -415,7 +415,7 @@ class Kernel:
     def _declare_settings(self) -> None:
         kernel = self.table.namespace("kernel")
         known: tuple[Setting[Any], ...] = (THEME, TEXT_SIZE, COPY_ON_DRAG, VOICE, READ_NEW, RATE)
-        for setting in (*known, BRIEF_INSTRUCTION, LISTENING, VOICES, *TALK, *ENGINES):
+        for setting in (*known, BRIEF_ANSWERS, LISTENING, VOICES, *TALK, *ENGINES):
             self.settings.declare("kernel", setting)
 
         kernel.topic(

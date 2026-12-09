@@ -17,6 +17,7 @@ from typing import Literal, NamedTuple
 
 from qoqpit.kernel.api.table import ApiModel
 from qoqpit.kernel.settings import Setting
+from qoqpit.kernel.voice import BRIEF
 
 AnswerLength = Literal["regular", "medium", "short", "veryShort"]
 FIRST: AnswerLength = "veryShort"
@@ -119,6 +120,9 @@ class LengthOptions(ApiModel):
     """In order, Regular first."""
     default: AnswerLength
     """The length a session without its own choice asks for (`kernel.sessions.answerLength`)."""
+    spoken: str
+    """The note given after a message said aloud in the voice conversation, while the setting
+    `kernel.voiceBriefAnswers` is on; it replaces the typed answer length's note."""
 
 
 def chosen(value: str) -> AnswerLength:
@@ -135,4 +139,5 @@ def options(default: AnswerLength) -> LengthOptions:
             for key, length in LENGTHS.items()
         ],
         default=default,
+        spoken=BRIEF,
     )

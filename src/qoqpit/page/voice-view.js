@@ -26,7 +26,7 @@ const DEFAULTS = {
   'kernel.voice': true,
   'kernel.voiceReadNew': false,
   'kernel.voiceRate': 1,
-  'kernel.voiceBrief': '',
+  'kernel.voiceBriefAnswers': true,
   'kernel.voiceListening': '',
   'kernel.voices': '{}',
   'kernel.voiceMode': 'auto',
@@ -36,15 +36,17 @@ const DEFAULTS = {
 
 // The values the voice follows, from the settings as the kernel told them, the defaults
 // until then, and the browser's language for listening while none is chosen; `chosen` are
-// the voices chosen for `engine`, the one reading aloud, and `voices` every engine's.
-export function voiceOptions(get, browserLanguage, engine = 'browser') {
+// the voices chosen for `engine`, the one reading aloud, and `voices` every engine's; the
+// note for a brief answer is the kernel's own (`spoken`), given while Brief spoken answers
+// is on.
+export function voiceOptions(get, browserLanguage, engine = 'browser', spoken = '') {
   const value = (key) => get(key)?.value ?? DEFAULTS[key];
   const voices = readVoices(value('kernel.voices'));
   return {
     on: value('kernel.voice'),
     readNew: value('kernel.voiceReadNew'),
     rate: value('kernel.voiceRate'),
-    instruction: value('kernel.voiceBrief'),
+    instruction: value('kernel.voiceBriefAnswers') ? spoken : '',
     language: value('kernel.voiceListening') || browserLanguage || 'en-US',
     chosen: engineVoices(voices, engine),
     voices,
@@ -59,8 +61,10 @@ export class VoiceView {
   // `send(id, text, instruction)` sends a message through the chat and gives the kernel's
   // answer, `stop(id)` stops the session's agent, `tones` plays the conversation's tones
   // (`play(kind)`); `scope` is the document whose keys and visibility the voice follows;
-  // `storage` keeps each session's way of listening and place of the figure.
-  constructor({ store, listener, speaker, send, stop = async () => {}, tones = null, scope = document, language = navigator.language, later, cancel, storage = pageStorage() }) {
+  // `storage` keeps each session's way of listening and place of the figure; `spoken()`
+  // gives the kernel's note for a brief spoken answer.
+  constructor({ store, listener, speaker, send, stop = async () => {}, tones = null, scope = document, language = navigator.language, later, cancel, storage = pageStorage(), spoken = () => '' }) {
+    this.spoken = spoken;
     this.store = store;
     this.tones = tones;
     this.storage = storage;
@@ -106,7 +110,7 @@ export class VoiceView {
   }
 
   options() {
-    return voiceOptions((key) => this.store.get(key), this.browserLanguage, this.speaker.engine);
+    return voiceOptions((key) => this.store.get(key), this.browserLanguage, this.speaker.engine, this.spoken());
   }
 
   // The session's notes the conversation may read (Talk's `notes`).

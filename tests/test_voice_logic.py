@@ -284,3 +284,36 @@ def test_an_online_voice_is_named_without_guessing_whose_service_reads_it(page: 
         ["Online English (online: the text goes to a speech service)", True],
         ["Samantha (this device)", False],
     ]
+
+
+def test_the_listening_language_is_a_choice_and_the_brief_note_only_switches_on(
+    page: Page,
+) -> None:
+    result = run(
+        page,
+        """
+        const settings = await import('/voice-settings.js');
+        const view = await import('/voice-view.js');
+        const listed = (chosen) => settings.listeningChoices('pl-PL', chosen)
+            .map((c) => [c.id, c.label, c.chosen]);
+        const values = (brief) => (key) => key === 'kernel.voiceBriefAnswers'
+            ? { value: brief } : undefined;
+        return {
+            browser: listed('').slice(0, 3),
+            other: listed('fi-FI').at(-1),
+            count: listed('en-US').length,
+            on: view.voiceOptions(values(true), 'pl-PL', 'browser', '[Spoken.]').instruction,
+            off: view.voiceOptions(values(false), 'pl-PL', 'browser', '[Spoken.]').instruction,
+            unread: view.voiceOptions(() => undefined, 'pl-PL', 'browser', '[Spoken.]').instruction,
+        };
+        """,
+    )
+
+    assert result["browser"] == [
+        ["", "Browser's language (Polish)", True],
+        ["pl-PL", "Polish (Poland)", False],
+        ["en-US", "American English", False],
+    ]
+    assert result["other"] == ["fi-FI", "Finnish (Finland)", True]
+    assert result["count"] == 16
+    assert (result["on"], result["off"], result["unread"]) == ("[Spoken.]", "", "[Spoken.]")
