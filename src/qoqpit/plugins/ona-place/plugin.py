@@ -49,7 +49,7 @@ else:
     kernel_setting, on_ona = keeping["kernel_setting"], keeping["on_ona"]
 
 Configure = Callable[
-    [Plugin], tuple[tuple[str, ...], dict[str, str], str | None, bool, int, int] | None
+    [str, str, str], tuple[tuple[str, ...], dict[str, str], str | None, bool] | None
 ]
 configuration = runpy.run_path(str(Path(__file__).with_name("configure.py")))
 configure = cast("Configure", configuration["configure"])
@@ -64,6 +64,7 @@ create_refusal = cast("Callable[[Path, str, int], LifecycleError]", refusals["cr
 limits_for = cast("Callable[[int, int], Limits]", refusals["Limits"])
 commands = runpy.run_path(str(Path(__file__).with_name("commands.py")))
 ssh_command = cast("Callable[[tuple[str, ...], Path, str], tuple[str, ...]]", commands["ssh"])
+Account = runpy.run_path(str(Path(__file__).with_name("account.py")))["Account"]
 created = runpy.run_path(str(Path(__file__).with_name("created.py")))
 accepted_id = cast("Callable[[str, str], str]", created["accepted_id"])
 keep_created = cast(
@@ -471,20 +472,21 @@ class Provider:
 
 async def setup(plugin: Plugin) -> None:
     manual = plugin.setting(manual_setting)
-    found = await anyio.to_thread.run_sync(configure, plugin)
+    account = Account(plugin)
+    found = await account.configured(configure)
     keep, let_go = plugin.setting(KEEP), plugin.setting(LET_GO)
     if found is None or plugin.data is None:
         plugin.setting(kernel_setting("unset" if on_ona() else "elsewhere"))
         return
-    base, environment, own, unknown, running, total = found
+    base, environment, own, unknown = found
     where = "kept" if own else "unknown" if unknown else "elsewhere"
     keep_kernel = plugin.setting(kernel_setting(where))
     cli = Ona(base, plugin.data, environment)
     worker = await ssh_worker()
     key = await plugin.store.machine_id()
-    provider = Provider(
-        plugin, Connection(cli, worker, key, own, unknown), limits_for(running, total), manual
-    )
+    connection = Connection(cli, worker, key, own, unknown)
+    provider = Provider(plugin, connection, limits_for(0, 0), manual)
+    account.provider = provider
     plugin.contribute(LIFECYCLE_PROVIDERS, provider)
     plugin.on_close(provider.close)
     keeper = provider.keeper = Keeper(plugin, provider, (keep, let_go, keep_kernel))

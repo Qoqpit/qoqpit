@@ -248,8 +248,6 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         ("ona-place.config", ""),
         ("ona-place.context", ""),
         ("ona-place.kernelMachineId", ""),
-        ("ona-place.runningLimit", 0),
-        ("ona-place.totalLimit", 0),
         ("ona-place.keepAwake", True),
         ("ona-place.letGoAfter", 15),
         ("ona-place.keepKernelAwake", True),

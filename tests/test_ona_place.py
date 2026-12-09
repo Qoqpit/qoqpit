@@ -8,6 +8,7 @@ import pytest
 from qoqpit.kernel.api.events import Connection
 from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED
 from qoqpit.kernel.harnesses import HARNESSES, Usage
+from qoqpit.kernel.place_lifecycle import LIFECYCLE_PROVIDERS
 from qoqpit.kernel.place_methods import PHASE_CHANGED
 from qoqpit.kernel.places import PlaceUnreachableError
 from qoqpit.testing.fake_harness import Ends, FakeHarness, Says
@@ -454,16 +455,17 @@ async def test_lifecycle_rejection_preserves_phase_for_an_explicit_retry(
         assert sum("start" in args for args in ona.calls()) == 2
 
 
-async def test_provider_rejects_the_configured_kernel_id_if_the_host_reports_another(
+async def test_provider_refuses_a_typed_kernel_environment_the_host_contradicts(
     tmp_path: Path, remote: Computer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with configured(tmp_path / "ona", remote, monkeypatch) as ona:
         kernel = ona.kernel
-        await kernel.settings.write(f"{PROVIDER}.kernelMachineId", value=NEW)
         before = ona.calls()
-        await kernel.plugins.disable(PROVIDER)
-        plugin = await kernel.plugins.enable(PROVIDER)
-        assert plugin.state == "failed"
-        assert plugin.reason is not None
-        assert "disagrees with the host" in plugin.reason
+        await kernel.settings.write(f"{PROVIDER}.kernelMachineId", value=NEW)
+        await kernel.plugins.restarted()
+        assert kernel.plugins.record(PROVIDER).state == "enabled"
+        assert PROVIDER not in kernel.contributions.of(LIFECYCLE_PROVIDERS)
+        checked = await kernel.call(f"{PROVIDER}.check")
+        assert checked["ok"] is False
+        assert "differs from the one Ona gives this computer" in checked["text"]
         assert ona.calls() == before

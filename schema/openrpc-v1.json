@@ -1327,6 +1327,26 @@
         "title": "ChatRead",
         "type": "object"
       },
+      "CheckResult": {
+        "additionalProperties": false,
+        "description": "What a setting's check (`Setting.checker`) found, in plain words.",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "text"
+        ],
+        "title": "CheckResult",
+        "type": "object"
+      },
       "CommandInfo": {
         "additionalProperties": false,
         "description": "A command or skill as the page lists it.",
@@ -13562,6 +13582,54 @@
         }
       },
       "summary": "Wake the agent of the session the key names at these minutes of each hour."
+    },
+    {
+      "name": "ona-place.check",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/CheckResult"
+        }
+      },
+      "summary": "Whether Ona answers with the chosen configuration and context, and as whom."
+    },
+    {
+      "name": "ona-place.configs",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OfferedValues"
+        }
+      },
+      "summary": "The Ona CLI configurations found for Qoqpit, which Ona configuration is chosen from; first the empty value, which leaves Ona places off."
+    },
+    {
+      "name": "ona-place.contexts",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OfferedValues"
+        }
+      },
+      "summary": "The contexts of the chosen Ona configuration, which Ona context is chosen from; first the empty value, which stands for the configuration's active context."
+    },
+    {
+      "name": "ona-place.environments",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OfferedValues"
+        }
+      },
+      "summary": "The account's environments by name, which the kernel's Ona environment is chosen from; first the empty value, which stands for the one found by itself."
     },
     {
       "name": "place-state.places",
