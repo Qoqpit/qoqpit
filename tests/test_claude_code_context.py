@@ -1,7 +1,8 @@
 """How full a Claude Code conversation is, in the stand-in: the tokens of its newest reply,
-the window once Claude Code was given one, at its start or later, and before that only Claude
-Code's own share, and `/compact` asked for through the public API with the sizes its boundary
-names, said once although Claude Code also reports it, or the error it gives instead."""
+the window once Claude Code was given one, at its start or later, a later one in place of the
+one it started with, and before that only Claude Code's own share, and `/compact` asked for
+through the public API with the sizes its boundary names, said once although Claude Code also
+reports it, or the error it gives instead."""
 
 import json
 from typing import Any
@@ -10,7 +11,7 @@ import anyio
 
 from qoqpit.kernel.core import Kernel
 from tests.sessions import newest_reply
-from tests.test_claude_code_changes import change, created
+from tests.test_claude_code_changes import change, created, made
 from tests.test_claude_code_local import Machine, machine
 from tests.test_claude_code_local import pytestmark as claude_marks
 from tests.test_codex_local import call, chat, state
@@ -31,6 +32,30 @@ async def context(kernel: Kernel, id: str, **expected: object) -> dict[str, Any]
             await anyio.sleep(0.1)
             shown = (await call(kernel, "kernel.sessions.get", id=id)).get("context")
     return shown
+
+
+async def test_a_window_set_after_the_start_shows_in_place_of_the_one_it_started_with(
+    claude_machine: Machine,
+) -> None:
+    """A new session starts at 400k (`--autocompact`); Change the limit to 200k, which Claude
+    Code keeps in its settings, then shows 200k."""
+    machine = claude_machine
+    kernel = Kernel(machine.data)
+    async with kernel.running():
+        id = await created(kernel, machine)
+        await change(kernel, id, "model", f"{SONNET}[1m]")
+        await call(kernel, "kernel.sessions.send", id=id, text="After")
+        await chat(kernel, id, 4, messages_only=True)
+        await newest_reply(kernel, id, (SONNET, "high"))
+        started = await context(kernel, id, window=400_000)
+        changed = await made(kernel, id, "compact", "200k")
+        given = await context(kernel, id, window=200_000)
+
+    assert started is not None
+    assert (started["window"], started["limit"]) == (400_000, 367_000)
+    assert changed["outcome"] == "applied"
+    assert given is not None
+    assert (given["window"], given["limit"]) == (200_000, 167_000)
 
 
 async def test_claude_code_shows_its_window_once_given_one_and_compacts_when_asked(

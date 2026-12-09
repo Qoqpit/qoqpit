@@ -1,7 +1,7 @@
 """How full a Codex conversation is, in the stand-in: the input of the newest request, the
 window Codex names with it and the limit it compacts at, the 350k a new session starts with
-below nine tenths of that window, and `/compact` asked for through the public API, which waits
-while the agent works and ends with what the compaction left."""
+below nine tenths of that window and no change of it later, and `/compact` asked for through
+the public API, which waits while the agent works and ends with what the compaction left."""
 
 from typing import Any
 
@@ -34,6 +34,7 @@ async def test_codex_shows_its_context_and_compacts_once_idle_with_what_it_left(
     async with kernel.running():
         id = await created(kernel, machine)
         first = await context(kernel, id, 60)
+        kinds = (await call(kernel, "kernel.sessions.changes", id=id))["kinds"]
         await call(kernel, "kernel.sessions.send", id=id, text="work on it")
         await state(kernel, id, "working")
         waiting = await change(kernel, id, "compaction", "now")
@@ -49,6 +50,7 @@ async def test_codex_shows_its_context_and_compacts_once_idle_with_what_it_left(
 
     assert first is not None
     assert (first["window"], first["limit"]) == (475_000, 350_000)
+    assert "compact" not in kinds, "Codex takes its limit at the start only, offered no later"
     assert (waiting["outcome"], early) == ("waiting", 0)
     assert done["waiting"] == []
     assert (last["outcome"], last["before"], last["after"]) == ("applied", 60, 14)

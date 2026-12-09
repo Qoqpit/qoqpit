@@ -1,20 +1,21 @@
 """How full a Claude Code conversation is, and the window it runs with, as the Ona cockpit
 reads them (`claude_context`).
 
-The tokens are those of the newest main reply's input (fresh, cache writes and cache reads),
-or what the newest `compact_boundary` says a compaction left. The window is the auto-compact
-window Claude Code was given: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in its environment, else
+The tokens are those of the newest main reply's input (fresh, cache writes and cache reads), or
+what the newest `compact_boundary` says a compaction left. The window is the auto-compact window
+Claude Code was given: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in its environment, else
 `--autocompact`, else the first settings scope that names one for the reply's model
 (`modelSettings`, as `/autocompact` keeps it) or for every model (`autoCompactWindow`): managed,
-`--settings`, local, project, user. Claude Code caps it at 200k under
-`CLAUDE_CODE_DISABLE_1M_CONTEXT` and compacts by itself 33k below it. On `auto`, its default,
-Anthropic picks the window per model and session (on 2.1.339, 400k for a new session of a 1M
-model and 1M for a resumed one) and Claude Code writes it nowhere outside its own screens, so
-the window is not known, and such a session shows instead the share Claude Code itself gives
-its status line command (`status.py`), with the tokens it is of: from 2.1.336 on a share of the
-window it compacts by itself in, before that of the model's whole context window. It gives none
-before the first reply nor after `/compact` until the next one, and no window is ever worked out
-from it. With compaction turned off there is neither.
+`--settings`, local, project, user. `--autocompact` is only where a session starts: once its
+transcript says `/autocompact` set the window after its process started, the settings say it.
+Claude Code caps it at 200k under `CLAUDE_CODE_DISABLE_1M_CONTEXT` and compacts by itself 33k
+below it. On `auto`, its default, Anthropic picks the window per model and session (on 2.1.339,
+400k for a new session of a 1M model and 1M for a resumed one) and Claude Code writes it nowhere
+outside its own screens, so the window is not known, and such a session shows instead the share
+Claude Code itself gives its status line command (`status.py`), with the tokens it is of: from
+2.1.336 on a share of the window it compacts by itself in, before that of the model's whole
+context window. It gives none before the first reply nor after `/compact` until the next one,
+and no window is ever worked out from it. With compaction turned off there is neither.
 """
 
 import json
@@ -43,6 +44,8 @@ THOUSANDS = range(100, 1001)
 REREAD = 15.0
 """Seconds a reading of the settings is kept."""
 EARLIEST = datetime.min.replace(tzinfo=UTC)
+WINDOW_SET = re.compile(r"<local-command-stdout>Auto-compact window\b.*? set to ")
+"""What Claude Code says in its transcript once `/autocompact` has set the window."""
 CLOUD = re.compile(r"^(?:[a-z]{2,6}\.)?anthropic\.|(?:-\d{8})?(?:-v\d+(?::\d+)?)?$")
 READ = """
 import json, os, sys
@@ -74,7 +77,13 @@ scopes = [
 ]
 names = sys.argv[2:]
 kept = {name: environment[name] for name in names if name in environment}
-print(json.dumps({"argv": argv, "environment": kept, "settings": scopes}))
+try:
+    ticks = int(text(f"/proc/{pid}/stat").rpartition(")")[2].split()[19])
+    boot = next(int(line[6:]) for line in text("/proc/stat").splitlines() if line[:6] == "btime ")
+    started = boot + ticks / os.sysconf("SC_CLK_TCK")
+except (ValueError, IndexError, StopIteration, OSError):
+    started = None
+print(json.dumps({"argv": argv, "environment": kept, "settings": scopes, "started": started}))
 """
 
 
@@ -122,9 +131,10 @@ def given(argv: list[str]) -> int | None:
     return None
 
 
-def window(found: dict[str, Any], model: str) -> int | None:
-    """The auto-compact window Claude Code runs with, from what `READ` found; None on `auto`,
-    NEVER with compaction off."""
+def window(found: dict[str, Any], model: str, set_at: datetime | None = None) -> int | None:
+    """The auto-compact window Claude Code runs with, from what `READ` found and when its
+    transcript last said `/autocompact` set it (`set_at`); None on `auto`, NEVER with
+    compaction off."""
     scopes = []
     for text in found.get("settings") or []:
         with suppress(ValueError, TypeError):
@@ -141,7 +151,9 @@ def window(found: dict[str, Any], model: str) -> int | None:
     if any(map(on, OFF)):
         return NEVER
     chosen = size(environment.get(VARIABLE), thousands=False) if VARIABLE in environment else None
-    if chosen is None:
+    begun = found.get("started")
+    since = set_at is not None and isinstance(begun, int | float) and set_at.timestamp() >= begun
+    if chosen is None and not since:
         chosen = given([str(word) for word in found.get("argv") or []])
     if chosen is None:
         chosen = by_scope(scopes, model)
@@ -155,9 +167,15 @@ class Measure:
         self.place, self.terminal, self.status = place, terminal, f"{folder}/{STATUS}"
         self.compacted: tuple[datetime, int | None] | None = None
         self.read: tuple[str, float, int | None] | None = None
+        self.set_at: datetime | None = None
+        """When the transcript last said `/autocompact` set the window, by the page or typed."""
 
     def take(self, entry: dict[str, Any], at: datetime) -> None:
-        """Note a compaction's boundary in the main conversation."""
+        """Note a compaction's boundary and a window set in the main conversation."""
+        message = entry.get("message") if entry.get("type") == "user" else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, str) and not entry.get("isSidechain") and WINDOW_SET.search(content):
+            self.set_at, self.read = at, None
         if entry.get("type") == "system" and entry.get("subtype") == "compact_boundary":
             facts = entry.get("compactMetadata")
             if not entry.get("isSidechain"):
@@ -204,7 +222,7 @@ class Measure:
             found = await self.found()
             if found is None:
                 return None if read is None or read[0] != model else read[2]
-            self.read = read = (model, now, window(found, model))
+            self.read = read = (model, now, window(found, model, self.set_at))
         return read[2]
 
     async def found(self) -> dict[str, Any] | None:

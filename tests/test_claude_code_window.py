@@ -1,8 +1,10 @@
 """The auto-compact window a Claude Code session runs with, read as Claude Code 2.1.339 reads
 it: its environment, then `--autocompact`, then the first settings scope that names one, the
-model's own entry before the one for every model; none on `auto`, NEVER with compaction off."""
+model's own entry before the one for every model; none on `auto`, NEVER with compaction off;
+and a window set in the session since it started, which takes over `--autocompact`."""
 
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -69,3 +71,16 @@ def test_a_settings_scope_that_is_not_json_is_passed_over() -> None:
     settings["settings"].insert(0, "{not json")
 
     assert window(settings) == 300_000
+
+
+def test_a_window_set_in_the_session_since_it_started_takes_over_its_start() -> None:
+    """`--autocompact` is where a session starts; `/autocompact` once it runs, kept for the
+    model in the settings, says the window from then on, and one from an earlier run does not."""
+    kept = {"modelSettings": {MODEL: {"autoCompactWindow": 200_000}}}
+    settings = found(kept, argv=("--autocompact", "400000"))
+    settings["started"] = 1_000.0
+    model = f"{MODEL}[1m]"
+
+    assert CONTEXT.window(settings, model, datetime.fromtimestamp(1_005, UTC)) == 200_000
+    assert CONTEXT.window(settings, model, datetime.fromtimestamp(995, UTC)) == 400_000
+    assert CONTEXT.window(settings, model) == 400_000
