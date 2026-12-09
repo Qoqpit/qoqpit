@@ -20,6 +20,7 @@ import anyio
 from qoqpit.kernel import session_records, worktrees
 from qoqpit.kernel.api.table import RpcError
 from qoqpit.kernel.container_place import ContainerPlace
+from qoqpit.kernel.full_folders import full_record
 from qoqpit.kernel.harnesses import AgentState, HarnessError
 from qoqpit.kernel.place_lifecycle import machine_state
 from qoqpit.kernel.places import Place, PlaceError
@@ -173,11 +174,18 @@ class Resumes:
                 host = worktree_host(place)
                 await worktrees.check_resume(host, record.worktree, record.conversation)
             elif not isinstance(place, ContainerPlace):
-                await folder_present(place, record.folder)
+                await folder_present(place, await self.full(record))
                 await self.sessions.sources.login_for(record, harness, place)
         except (ValueError, OSError, PlaceError, worktrees.WorktreeError, HarnessError) as error:
             return str(error)
         return None
+
+    async def full(self, record: SessionRecord) -> str:
+        """The session's folder as its full path, kept so; why not, as a `ValueError`."""
+        try:
+            return (await full_record(self.sessions, record.id)).folder
+        except RpcError as error:
+            raise ValueError(str((error.data or {}).get("reason") or error.message)) from error
 
     def forget(self, place: str) -> None:
         """Check the sessions of a place again, once it changed."""

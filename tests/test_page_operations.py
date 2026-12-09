@@ -215,7 +215,7 @@ def test_cancelling_new_session_does_not_create_the_folder(
             options = kernel.call(
                 "kernel.sessions.workspaceOptions", {"place": "local", "folder": str(folder)}
             )
-            assert options == {"worktree": False}
+            assert options == {"worktree": False, "folder": str(folder)}
             dialog.get_by_role("button", name="Cancel").click()
             expect(dialog).to_be_hidden()
             assert not folder.exists()

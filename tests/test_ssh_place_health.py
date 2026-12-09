@@ -22,7 +22,7 @@ from qoqpit.kernel.places import PLACES, PlaceState, PlaceUnreachableError, Term
 from qoqpit.kernel.ssh_place import CONNECT, SshEndpoint, SshPlace
 from qoqpit.kernel.ssh_transport import Transport
 from qoqpit.testing.fake_harness import FakeHarness
-from qoqpit.testing.places import read_until
+from qoqpit.testing.place_reading import read_until
 from tests.ona_place import NEW, PROVIDER, configured
 from tests.sessions import IN_A_TERMINAL, listed, refusal
 from tests.ssh_place import Computer, computer, connected, script

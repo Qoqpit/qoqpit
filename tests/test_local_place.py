@@ -20,7 +20,7 @@ from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.local_worker import LocalTransport
 from qoqpit.kernel.places import PLACES, Place, PlaceUnreachableError, TerminalSpec
 from qoqpit.testing.fake_harness import FakeHarness
-from qoqpit.testing.places import POLISH, WAIT, read_until
+from qoqpit.testing.place_reading import POLISH, WAIT, read_until
 from tests.places import kernel_place, own_tmux, socket_of
 from tests.sessions import IN_A_TERMINAL, listed, refusal
 

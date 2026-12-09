@@ -21,6 +21,7 @@ import anyio.to_thread
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
 from qoqpit.kernel.container_place import ContainerPlace
 from qoqpit.kernel.data import DataWriter, KeptFiles
+from qoqpit.kernel.full_folders import resolved
 from qoqpit.kernel.places import (
     PLACES,
     Place,
@@ -175,6 +176,7 @@ class PlainTerminals:
         """Start a shell in the folder of the place and keep it as a plain terminal."""
         place_id, folder = self._where(params)
         place = self._place(place_id)
+        folder = await resolved(place, folder, place=place_id)
         taken = {record.name for record in self.records.values()}
         record = PlainTerminalRecord(
             id=f"terminal-{uuid4().hex[:16]}",

@@ -7,6 +7,7 @@ import { icon } from './icons.js';
 import { FolderPicker } from './folder-picker.js';
 import { ModelField, modelChoices } from './model-field.js';
 import { NameField } from './session-name.js';
+import { showFolderHelp } from './new-session-form.js';
 import { StartFields } from './start-fields.js';
 import { Resumes } from './session-resume.js';
 import { Sleeps } from './session-sleep.js';
@@ -266,6 +267,7 @@ export class Sidebar {
     const readWorkspace = () => {
       clearTimeout(this.workspaceTimer);
       this.workspaceReading = null;
+      showFolderHelp(form);
       applyPlaceWorkspace(this.places, form);
       this.workspaceTimer = setTimeout(() => this.loadWorkspace(dialog, form), 200);
     };
@@ -329,6 +331,7 @@ export class Sidebar {
     this.workspaceChosen = false;
     this.workspaceReading = null;
     form.elements.workspace.value = 'folder';
+    showFolderHelp(form);
     this.preparation.reset();
     this.sessionDefaults = this.kernel.call('kernel.sessionDefaults.list').catch(() => null);
     this.start.reset();
@@ -372,26 +375,33 @@ export class Sidebar {
       workspace.value = 'folder';
       return;
     }
-    const request = this.workspaceFor({ place: place.value, folder: folder.value, pickedFolder: this.folders.selection() });
+    const typed = { place: place.value, folder: folder.value, pickedFolder: this.folders.selection() };
+    const request = this.workspaceOptions(typed);
     const reading = this.workspaceReading;
     const current = this.preparation.watch('workspace', dialog, place.value);
     try {
-      const worktree = await request;
+      const { worktree, folder: full } = await request;
       if (!this.workspaceChosen && this.workspaceReading === reading && !applyPlaceWorkspace(this.places, form)) {
         workspace.value = worktree ? 'worktree' : 'folder';
+        showFolderHelp(form, typed.pickedFolder ?? typed.folder, full);
       }
     } finally {
       this.preparation.done('workspace', current);
     }
   }
 
-  workspaceFor({ place, folder, pickedFolder }) {
+  workspaceFor(values) {
+    return this.workspaceOptions(values).then(({ worktree }) => worktree);
+  }
+
+  // Whether the folder can start a worktree, and the full path a session starts in there.
+  workspaceOptions({ place, folder, pickedFolder }) {
     const params = { place, folder: pickedFolder ?? folder.trim() };
-    if (!place || !params.folder) return Promise.resolve(false);
+    if (!place || !params.folder) return Promise.resolve({ worktree: false, folder: null });
     const key = JSON.stringify(params);
     if (this.workspaceReading?.key !== key) {
       const request = this.kernel.call('kernel.sessions.workspaceOptions', params)
-        .then(({ worktree }) => worktree, () => false);
+        .then(({ worktree, folder: full }) => ({ worktree, folder: full ?? null }), () => ({ worktree: false, folder: null }));
       this.workspaceReading = { key, request };
     }
     return this.workspaceReading.request;

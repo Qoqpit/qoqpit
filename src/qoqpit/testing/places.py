@@ -15,6 +15,7 @@ The suite knows only the contract.
 """
 
 import asyncio
+import posixpath
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -25,6 +26,7 @@ import pytest
 
 from qoqpit.kernel.agent_kinds import ID
 from qoqpit.kernel.file_lines import FileLine, LineBuffer, line_bytes
+from qoqpit.kernel.full_folders import FULL_FOLDER
 from qoqpit.kernel.input_confirmation import FILE_BOUNDARY
 from qoqpit.kernel.places import (
     Attachment,
@@ -39,6 +41,7 @@ from qoqpit.kernel.places import (
     launch_files,
 )
 from qoqpit.kernel.shell_children import CHILDREN
+from qoqpit.testing.place_reading import POLISH, STOPPED_WITHIN, WAIT, next_line, read_until, shape
 
 CLEAR = b"\x1b[H\x1b[2J"
 POLL = 0.05
@@ -83,11 +86,12 @@ class FakeFile:
 
 class FakePlace:
     """A place in memory. Its terminals echo what is typed; `run` knows `echo`, `sleep`,
-    `true`, `false` and the kernel's script for a terminal's `programs`, and keeps each
-    command in `runs`; its files are kept in `files`,
-    and a test gives it files with `write_file`, `append_file` and `replace_file`."""
+    `true`, `false`, the kernel's script for a terminal's `programs` and its script for a
+    folder's full path, from `HOME`, and keeps each command in `runs`; its files are kept in
+    `files`, and a test gives it files with `write_file`, `append_file` and `replace_file`."""
 
     LAUNCHES = "/fake/launches"
+    HOME = "/fake/home"
     credential_scope = "local"
 
     def __init__(self, id: str = "fake", name: str = "Fake place") -> None:
@@ -175,6 +179,9 @@ class FakePlace:
         return CommandResult(127, b"", f"{program}: not found\n".encode(), timed_out=False)
 
     def _python(self, script: str, arguments: list[str]) -> CommandResult:
+        if script == FULL_FOLDER:
+            path = posixpath.join(self.HOME, arguments[0].removeprefix("~").lstrip("/"))
+            return CommandResult(0, posixpath.normpath(path).encode(), b"", timed_out=False)
         if script == FILE_BOUNDARY:
             file = self.files.get(arguments[0])
             output = b"missing\n" if file is None else f"0 {id(file)} {len(file.data)}\n".encode()
@@ -271,32 +278,6 @@ class FakeFiles:
 
     def replace(self, path: str, data: bytes) -> None:
         self.place.replace_file(path, data)
-
-
-POLISH = "Zażółć gęślą jaźń, ŻÓŁW 🙂"
-STOPPED_WITHIN = 3
-"""Seconds in which a command past its time limit is stopped."""
-WAIT = 5.0
-
-
-async def read_until(attachment: Attachment, wanted: str, seen: bytes = b"") -> bytes:
-    """Read until the output, decoded, holds `wanted`; return all that was read."""
-    async with asyncio.timeout(WAIT):
-        while wanted not in seen.decode("utf-8", "replace"):
-            chunk = await attachment.read()
-            if not chunk:
-                raise AssertionError(f"the terminal ended before showing {wanted!r}")
-            seen += chunk
-    return seen
-
-
-def shape(terminal: TerminalInfo) -> tuple[str, bool, int, int]:
-    return terminal.name, terminal.alive, terminal.width, terminal.height
-
-
-async def next_line(lines: AsyncIterator[bytes], within: float = 1.0) -> bytes:
-    async with asyncio.timeout(within):
-        return await anext(lines)
 
 
 class PlaceContract:

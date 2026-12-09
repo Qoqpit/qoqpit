@@ -24,6 +24,7 @@ import anyio
 
 from qoqpit.kernel import session_recovery
 from qoqpit.kernel.api.table import Namespace, RpcError
+from qoqpit.kernel.full_folders import full_record
 from qoqpit.kernel.harness_setup import CheckedHarness
 from qoqpit.kernel.harnesses import HARNESSES, Harness, HarnessError, TerminalInputSession
 from qoqpit.kernel.model_sources import OWN_LOGIN
@@ -203,7 +204,7 @@ class Switches:
         sessions, id = self.sessions, params.id
         harness = sessions.sources.harness(params.harness)
         self.require(sessions.record(id), harness, stop_work=params.stop_work)
-        choice = await self.chosen(sessions.record(id), harness)
+        choice = await self.chosen(await full_record(sessions, id), harness)
         await self.settled(id)
         record = await self.begin(params, harness)
         try:

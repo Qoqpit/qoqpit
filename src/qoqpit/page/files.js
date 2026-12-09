@@ -5,7 +5,9 @@
 // level at a time; what the repository ignores is dimmed, and a link that points outside
 // the folder, or to nothing, is listed and not opened. While the panel is shown, the folders
 // unfolded are read again every few seconds in one call, so that the files the agent adds
-// appear, and the open file is marked once it changed. Its left edge drags its width; below
+// appear, and the open file is marked once it changed; while the session's folder itself is
+// not there, the panel says so once, above no tree, and reads it again only on Refresh. Its
+// left edge drags its width; below
 // the page's narrow width it takes the whole room, with a way back. Its head is the
 // cockpit's, 44 pixels: Files and the folder's name, Refresh, Open in a window and Close;
 // under it Open a file… (files-search.js). Open in a window opens a window of the page that
@@ -23,6 +25,7 @@ import {
   ancestorsOf,
   changedSince,
   folded,
+  folderMissing,
   keep,
   keptOf,
   nameOf,
@@ -92,6 +95,7 @@ export class FilesPanel {
     this.content = null;
     this.changed = false;
     this.error = null;
+    this.missing = false;
     this.ticket = 0;
     this.pending = 0;
     this.reads = 0;
@@ -165,6 +169,7 @@ export class FilesPanel {
     this.content = null;
     this.changed = false;
     this.error = null;
+    this.missing = false;
     this.drawn = null;
     this.state = keptOf(this.storage, this.session?.id ?? '');
     this.unfolded = new Set(this.state.folders);
@@ -231,7 +236,7 @@ export class FilesPanel {
   }
 
   tick() {
-    if (!this.shown || this.pending > 0 || document.hidden || !this.aside.checkVisibility()) return;
+    if (!this.shown || this.pending > 0 || this.missing || document.hidden || !this.aside.checkVisibility()) return;
     this.refresh();
   }
 
@@ -245,9 +250,11 @@ export class FilesPanel {
       if (ticket !== this.ticket) return;
       for (const listing of found.folders) this.listings.set(listing.path, listing);
       this.error = null;
+      this.missing = false;
     } catch (error) {
       if (ticket !== this.ticket) return;
       this.error = sentence(error);
+      this.missing = folderMissing(error);
     } finally {
       if (ticket === this.ticket) this.pending -= 1;
     }
@@ -280,7 +287,9 @@ export class FilesPanel {
     } catch (error) {
       if (!current()) return;
       this.content = null;
-      this.view.failed(path, sentence(error));
+      // A folder that is not there is said once, above the tree.
+      if (folderMissing(error)) this.view.empty();
+      else this.view.failed(path, sentence(error));
     } finally {
       this.reads += 1;
     }
@@ -322,7 +331,7 @@ export class FilesPanel {
     if (!this.shown) return;
     this.errorLine.textContent = this.error ?? '';
     this.errorLine.hidden = this.error === null;
-    const rows = treeRows(this.listings, this.unfolded);
+    const rows = treeRows(this.listings, this.unfolded, this.error !== null);
     const drawn = JSON.stringify([rows, this.state.file]);
     if (drawn === this.drawn) return;
     this.drawn = drawn;

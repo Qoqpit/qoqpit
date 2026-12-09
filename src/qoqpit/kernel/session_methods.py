@@ -7,6 +7,8 @@ from qoqpit.kernel.answer_lengths import AnswerLength, LengthOptions
 from qoqpit.kernel.api.table import ApiModel, Namespace, NoParams
 from qoqpit.kernel.command_methods import declare as declare_commands
 from qoqpit.kernel.fork_methods import declare as declare_forks
+from qoqpit.kernel.full_folders import full_folder
+from qoqpit.kernel.places import PlaceError
 from qoqpit.kernel.plain_terminals import PlainTerminals
 from qoqpit.kernel.session_groups import SessionGroupStore, declare_groups
 from qoqpit.kernel.session_placement import worktree_host
@@ -40,6 +42,10 @@ class SessionFolder(ApiModel):
 
 class WorkspaceOptions(ApiModel):
     worktree: bool
+    folder: str | None = None
+    """The full path a session started with the folder works in, taken from the place's
+    home folder when the folder is relative or starts with `~`; None when the place cannot
+    tell it now."""
 
 
 class SessionList(ApiModel):
@@ -55,12 +61,16 @@ class SessionLength(ApiModel):
 def declare_workspace(kernel: Namespace, sessions: Sessions) -> None:
     @kernel.method("sessions.workspaceOptions")
     async def workspace_options(params: SessionFolder) -> WorkspaceOptions:
-        """Whether the folder in this place can be used to start a Git worktree."""
+        """Whether the folder in this place can be used to start a Git worktree, and the
+        full path a session started with it works in."""
         place = sessions.sources.place(params.place)
         sessions.sources.require_place_running(place.id)
-        return WorkspaceOptions(
-            worktree=await worktrees.available(worktree_host(place), params.folder)
-        )
+        host = worktree_host(place)
+        try:
+            folder = await full_folder(host, params.folder)
+        except PlaceError:
+            return WorkspaceOptions(worktree=False)
+        return WorkspaceOptions(worktree=await worktrees.available(host, folder), folder=folder)
 
 
 def declare_lengths(kernel: Namespace, sessions: Sessions) -> None:

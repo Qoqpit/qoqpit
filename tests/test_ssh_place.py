@@ -28,7 +28,7 @@ from qoqpit.kernel.places import (
 )
 from qoqpit.kernel.ssh_place import SshPlace
 from qoqpit.kernel.ssh_transport import Transport
-from qoqpit.testing.places import POLISH, read_until
+from qoqpit.testing.place_reading import POLISH, read_until
 from tests.ssh_place import (
     Computer,
     GatedEnter,

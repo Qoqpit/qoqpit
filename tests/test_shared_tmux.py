@@ -25,7 +25,7 @@ from qoqpit.kernel.terminal_wire import TERMINAL_NOT_FOUND, TerminalRef
 from qoqpit.kernel.terminals import OUTPUT
 from qoqpit.kernel.tmux import TmuxAttachment
 from qoqpit.kernel.tmux_screen import TmuxScreen
-from qoqpit.testing.places import read_until
+from qoqpit.testing.place_reading import read_until
 from tests.places import socket_of
 from tests.ssh_place import computer, connected
 

@@ -14,7 +14,7 @@ import pytest
 
 from qoqpit.kernel.container_worker import ContainerWorker
 from qoqpit.kernel.places import PlaceState, TerminalSpec
-from qoqpit.testing.places import read_until
+from qoqpit.testing.place_reading import read_until
 
 CONTAINER = "qoqpit-test-session"
 

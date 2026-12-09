@@ -7,6 +7,7 @@ import anyio
 
 from qoqpit.kernel import session_records, worktrees
 from qoqpit.kernel.container_place import ContainerPlace
+from qoqpit.kernel.full_folders import resolved
 from qoqpit.kernel.harnesses import HarnessError
 from qoqpit.kernel.operation_keys import StartOperation
 from qoqpit.kernel.places import PlaceError, TerminalFolderMissingError, TerminalProgramMissingError
@@ -52,8 +53,13 @@ async def create(sessions: "Sessions", params: NewSession) -> SessionInfo:
             await require_proot(place, harness)
         except HarnessError as error:
             raise refused(str(error)) from error
+    sessions.sources.require_place_running(place.id)
+    host = worktree_host(place)
+    # Only the full path is kept, taken from the place's home as its agent's terminal takes it.
+    folder = await resolved(host, params.folder, place=place.id)
+    params = params.model_copy(update={"folder": folder})
     id = uuid4().hex
-    worktree = await session_records.plan_worktree(params, worktree_host(place), id)
+    worktree = await session_records.plan_worktree(params, host, id)
     async with sessions.record_lock:
         if previous := repeated(sessions, operation):
             return previous

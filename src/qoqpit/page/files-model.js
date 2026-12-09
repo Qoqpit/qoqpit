@@ -89,8 +89,10 @@ export function polledFolders(unfolded, file) {
 // The rows of the tree, in order: { kind: 'entry', entry, depth, open } for an entry,
 // { kind: 'loading' | 'truncated' | 'error' | 'empty', path, depth, error } under a folder
 // not yet read, listed in part, not read or with nothing in it. `listings` are the
-// kernel's by folder.
-export function treeRows(listings, unfolded) {
+// kernel's by folder. After a reading that `failed` as a whole, a session's folder never read
+// has no rows, so that no Reading… stays under the failure.
+export function treeRows(listings, unfolded, failed = false) {
+  if (failed && !listings.has('')) return [];
   const rows = [];
   const add = (folder, depth) => {
     const listing = listings.get(folder);
@@ -175,6 +177,11 @@ export const FOLDER_ERRORS = {
   missing: 'No longer there',
   unreadable: 'Cannot be read',
 };
+
+// Whether the kernel refused a reading because the session's folder itself is not there.
+export function folderMissing(error) {
+  return typeof error?.data?.missing === 'string';
+}
 
 // The folders unfolded that the newest listings say are gone, with those under them.
 export function withoutGone(unfolded, listings) {

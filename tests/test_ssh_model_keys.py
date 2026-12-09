@@ -22,7 +22,7 @@ from qoqpit.kernel.api.events import Connection
 from qoqpit.kernel.api.table import RpcError
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.places import Place, PlaceError, TerminalExistsError, TerminalSpec
-from qoqpit.testing.places import read_until
+from qoqpit.testing.place_reading import read_until
 from tests import copilot_stand_in
 from tests.model_sources import KEY, configure_endpoint
 from tests.sessions import CHANGED, received

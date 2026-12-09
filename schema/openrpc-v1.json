@@ -8557,6 +8557,18 @@
       "WorkspaceOptions": {
         "additionalProperties": false,
         "properties": {
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folder"
+          },
           "worktree": {
             "title": "Worktree",
             "type": "boolean"
@@ -11564,7 +11576,7 @@
           "$ref": "#/components/schemas/FolderListings"
         }
       },
-      "summary": "The entries of folders under the session's folder, each read on its place: its folders first, then its files, by name. The version control's folder is left out, what the repository ignores is marked, and a link that points outside the folder is listed as a link and not followed. Reading only."
+      "summary": "The entries of folders under the session's folder, each read on its place: its folders first, then its files, by name. The version control's folder is left out, what the repository ignores is marked, and a link that points outside the folder is listed as a link and not followed. Reading only. While the session's folder itself is not there, the refusal's data names it as `missing`."
     },
     {
       "name": "kernel.sessions.files.read",
@@ -12259,7 +12271,7 @@
           "$ref": "#/components/schemas/WorkspaceOptions"
         }
       },
-      "summary": "Whether the folder in this place can be used to start a Git worktree."
+      "summary": "Whether the folder in this place can be used to start a Git worktree, and the full path a session started with it works in."
     },
     {
       "name": "kernel.settings.get",

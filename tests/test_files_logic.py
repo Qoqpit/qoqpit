@@ -143,6 +143,24 @@ def test_the_tree_lists_unfolded_folders_under_their_rows_with_what_is_not_read(
     ]
 
 
+def test_a_reading_that_failed_leaves_no_reading_under_a_folder_never_read(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const read = new Map([['', listing('', [file('a.txt')])]]);
+        const kinds = (listings, failed) => model.treeRows(listings, new Set(), failed)
+          .map((row) => row.kind);
+        const missing = { data: { reason: "the session's folder is not there", missing: '/w' } };
+        return [
+          kinds(new Map(), true), kinds(new Map(), false), kinds(read, true),
+          [missing, { data: { reason: 'the machine is stopped' } }, new Error('x'), null]
+            .map(model.folderMissing),
+        ];
+        """,
+    )
+    assert result == [[], ["loading"], ["entry"], [True, False, False, False]]
+
+
 def test_an_empty_folder_says_so_where_it_is_unfolded(page: Page) -> None:
     result = run(
         page,

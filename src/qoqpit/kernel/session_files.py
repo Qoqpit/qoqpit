@@ -24,6 +24,7 @@ from uuid import uuid4
 from pydantic import Field, ValidationError
 
 from qoqpit.kernel.api.table import REFUSED, ApiModel, Namespace, RpcError
+from qoqpit.kernel.full_folders import full_record
 from qoqpit.kernel.places import PlaceError
 from qoqpit.kernel.session_placement import worktree_host
 from qoqpit.kernel.session_records import SessionRecord, refused
@@ -257,6 +258,7 @@ def main(mode, root, *arguments):
 if __name__ == "__main__":
     print(json.dumps(main(*sys.argv[1:])))
 """
+FOLDER_MISSING = 6
 EXITS = {
     2: "there is no such file in the session's folder",
     5: "the path is outside the session's folder",
@@ -355,8 +357,9 @@ def relative(path: str, id: str) -> str:
 
 async def run(sessions: "Sessions", record: SessionRecord, *arguments: str) -> bytes:
     """Run `FILES` on the place's host in the session's folder, which is its worktree when it
-    has one; a failure is a refusal."""
+    has one, always as its full path; a failure is a refusal."""
     sessions.sources.require_place_running(record.place)
+    record = await full_record(sessions, record.id)
     host = worktree_host(sessions.sources.place(record.place))
     command = ["python3", "-I", "-c", FILES, arguments[0], record.folder, *arguments[1:]]
     try:
@@ -367,7 +370,9 @@ async def run(sessions: "Sessions", record: SessionRecord, *arguments: str) -> b
         raise refused("the computer took too long to read the files", id=record.id)
     if result.exit_code != 0:
         reason = EXITS.get(result.exit_code or -1, "the computer could not read the files")
-        raise refused(reason, id=record.id)
+        # The folder itself is missing: the refusal names it, and a client stops reading.
+        missing = {"missing": record.folder} if result.exit_code == FOLDER_MISSING else {}
+        raise refused(reason, id=record.id, **missing)
     return result.stdout
 
 
@@ -433,7 +438,8 @@ def declare(kernel: Namespace, sessions: "Sessions") -> None:
         """The entries of folders under the session's folder, each read on its place: its
         folders first, then its files, by name. The version control's folder is left out,
         what the repository ignores is marked, and a link that points outside the folder is
-        listed as a link and not followed. Reading only."""
+        listed as a link and not followed. Reading only. While the session's folder itself
+        is not there, the refusal's data names it as `missing`."""
         return await listings(sessions, params)
 
     @kernel.method("sessions.files.read")

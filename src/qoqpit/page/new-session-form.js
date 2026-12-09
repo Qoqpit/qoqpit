@@ -2,7 +2,9 @@
 // ready to start (`kernel.agentKinds.list`), each with its icon and a line on what it does,
 // read each time the list opens; a kind that names its harness chooses that agent's card,
 // which the person may change again. Also the folder's error under its field when the form
-// is sent without one, and the warning sign of the banner that says a start was refused.
+// is sent without one, the full path a relative folder or one under `~` starts in, taken from
+// the place's home folder, in the help under the field, and the warning sign of the banner
+// that says a start was refused.
 // The functions above `NewSessionForm` hold its logic and know nothing of the page.
 
 import { showFieldError } from './dialogs.js';
@@ -27,6 +29,19 @@ export function kindChoices(kinds, chosen) {
 // The agent card a kind chooses: its own harness while that card is offered, else none.
 export function kindHarness(kind, offered) {
   return kind.harness && offered.includes(kind.harness) ? kind.harness : null;
+}
+
+// The help under the Folder field: where a session starts when the folder sent (`typed`) is
+// not the full path the kernel gives for it (`full`), else the field's own help (`plain`).
+export function folderHelp(typed, full, plain) {
+  return full && full !== typed.trim() ? `Starts in ${full}` : plain;
+}
+
+// Show that help in the form; without a full path, the field's own help again.
+export function showFolderHelp(form, typed = '', full = null) {
+  const help = form.querySelector('#folder-help');
+  help.dataset.plain ??= help.textContent;
+  help.textContent = folderHelp(typed, full, help.dataset.plain);
 }
 
 export class NewSessionForm {

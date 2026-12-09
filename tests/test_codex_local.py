@@ -17,7 +17,7 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES, Harness, LaunchRequest, Running
 from qoqpit.kernel.places import PLACES, Attachment, Place
 from qoqpit.testing.harness_events import offer, take, to_the_end, until
-from qoqpit.testing.places import read_until
+from qoqpit.testing.place_reading import read_until
 from tests.chats import changes, subscribed
 from tests.codex import PLUGIN, codex, stand_in
 from tests.places import kernel_place, own_tmux

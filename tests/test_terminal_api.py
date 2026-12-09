@@ -17,7 +17,8 @@ from qoqpit.kernel.api.web import create_app
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.places import PLACES
 from qoqpit.kernel.terminals import OUTPUT
-from qoqpit.testing.places import POLISH, FakePlace
+from qoqpit.testing.place_reading import POLISH
+from qoqpit.testing.places import FakePlace
 from tests.places import own_tmux
 
 PORT = 7800

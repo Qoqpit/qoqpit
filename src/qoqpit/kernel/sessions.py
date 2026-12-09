@@ -12,7 +12,7 @@ import anyio
 import anyio.to_thread
 from anyio.abc import TaskGroup, TaskStatus
 
-from qoqpit.kernel import session_records, session_start, worktrees
+from qoqpit.kernel import full_folders, session_records, session_start, worktrees
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
 from qoqpit.kernel.chat_records import PERSON, Sender, Sent
 from qoqpit.kernel.chats import Chats, Outgoing
@@ -98,6 +98,7 @@ class Sessions:
             self.records, self._remaining = await read
         async with anyio.create_task_group() as tasks:
             self._tasks = tasks
+            tasks.start_soon(full_folders.settle, self)
             for record in list(self.records.values()):
                 if record.ended is None:
                     await self.switches.recover(record)
@@ -372,6 +373,7 @@ class Sessions:
         self.changed(id)
         needs = None
         try:
+            record = await full_folders.full_record(self, id)
             if record.run_in_proot:
                 await require_proot(place, harness)
             await worktrees.check_resume(worktree_host(place), record.worktree, record.conversation)

@@ -15,6 +15,7 @@ from qoqpit.kernel import session_files
 from qoqpit.kernel.api.table import ApiModel
 from qoqpit.kernel.chat_images import IMAGE_LIMIT
 from qoqpit.kernel.chat_records import ChatEvent
+from qoqpit.kernel.full_folders import full_record
 from qoqpit.kernel.session_files import FileContent
 from qoqpit.kernel.session_records import refused
 
@@ -86,6 +87,7 @@ async def picture(sessions: "Sessions", params: ChatImageRead) -> ChatPicture:
         return ChatPicture(mime=image.mime, size=image.size, large=False, data=encoded)
     if not named(chat.events, params.path):
         raise refused("the conversation does not name this file", id=params.id, path=params.path)
+    record = await full_record(sessions, params.id)
     path = under(params.path, record.folder, params.id)
     found = await session_files.run(sessions, record, "read", path, "0", str(IMAGE_LIMIT))
     try:
