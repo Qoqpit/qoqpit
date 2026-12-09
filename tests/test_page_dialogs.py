@@ -1,5 +1,5 @@
 """Dialogs, menus and the toast in a browser against a kernel with the fake harness: the
-New session form's agent cards, Role and folder error, every dialog's lead line and close
+New session form's agent cards, Kind of agent and folder error, every dialog's lead line and close
 button, a confirmation that names its thing, selects with the page's own arrow and field
 edges that read, a menu row's icon, value and check, and the ink toast with Undo."""
 
@@ -52,7 +52,7 @@ def new_session(page: Page) -> Locator:
     return dialog
 
 
-def test_new_session_offers_the_agents_as_cards_and_starts_in_the_chosen_role(
+def test_new_session_offers_the_agents_as_cards_and_starts_in_the_chosen_kind(
     opened: Opened, kernel: Served
 ) -> None:
     page = opened.page
@@ -73,12 +73,12 @@ def test_new_session_offers_the_agents_as_cards_and_starts_in_the_chosen_role(
     )
     assert edge == [True, True]
 
-    role = dialog.get_by_role("button", name="Role")
-    expect(role).to_have_text("NoneThe agent with no role's instructions")
+    role = dialog.get_by_role("button", name="Kind of agent")
+    expect(role).to_have_text("NoneThe agent with no kind's instructions")
     role.click()
-    menu = dialog.get_by_role("menu", name="Role")
+    menu = dialog.get_by_role("menu", name="Kind of agent")
     expect(menu.get_by_role("menuitemradio")).to_have_accessible_name(
-        re.compile(r"^None\s?The agent with no role's instructions$")
+        re.compile(r"^None\s?The agent with no kind's instructions$")
     )
     helper = menu.get_by_role("menuitem", name="Helpful assistant")
     expect(helper.locator(".muted")).to_have_text(
@@ -162,7 +162,8 @@ def test_no_select_uses_the_system_arrow_and_every_field_edge_reads(opened: Open
     )
     assert set(map(tuple, looks)) == {("none", True)}
     fields = [*selects.all(), dialog.get_by_role("textbox", name="Folder")]
-    fields.append(dialog.get_by_role("button", name="Role"))
+    fields.append(dialog.get_by_role("button", name="Kind of agent"))
+    fields.append(dialog.get_by_role("textbox", name="First message"))
     edges = [field.evaluate(EDGE) for field in fields]
     assert min(edges) >= 3, edges
 
@@ -220,7 +221,7 @@ def test_the_toast_is_an_ink_pill_at_the_bottom_centre_with_undo(
     opened.close()
 
 
-def test_the_choices_of_agents_and_roles_are_worked_out_from_what_the_kernel_gave(
+def test_the_choices_of_agents_and_kinds_are_worked_out_from_what_the_kernel_gave(
     browser: Browser,
 ) -> None:
     with modules(browser) as page:
@@ -228,7 +229,7 @@ def test_the_choices_of_agents_and_roles_are_worked_out_from_what_the_kernel_gav
             page,
             """
             const { harnessChoices } = await import('/session-preparation.js');
-            const { roleChoices } = await import('/new-session-form.js');
+            const { kindChoices, kindHarness } = await import('/new-session-form.js');
             const harnesses = [
                 { id: 'h', name: 'Some Tool', mark: '/m.svg' }, { id: 'b', name: 'Bare' },
             ];
@@ -241,8 +242,10 @@ def test_the_choices_of_agents_and_roles_are_worked_out_from_what_the_kernel_gav
                 loading: harnessChoices(undefined),
                 none: harnessChoices([]).map(({ value, disabled }) => [value, !!disabled]),
                 some: harnessChoices(harnesses).map(({ value, mark }) => [value, mark ?? null]),
-                roles: roleChoices(kinds, 'u').map(({ label, description, current }) =>
+                roles: kindChoices(kinds, 'u').map(({ label, description, current }) =>
                     [label, description, current]),
+                harnesses: [{ harness: 'h' }, { harness: 'gone' }, {}].map((kind) =>
+                    kindHarness(kind, ['h', 'b'])),
             };
             """,
         )
@@ -251,7 +254,8 @@ def test_the_choices_of_agents_and_roles_are_worked_out_from_what_the_kernel_gav
     assert result["none"] == [["", True], [":plain-terminal", False]]
     assert result["some"] == [["h", "/m.svg"], ["b", None], [":plain-terminal", None]]
     assert result["roles"] == [
-        ["None", "The agent with no role's instructions", False],
+        ["None", "The agent with no kind's instructions", False],
         ["Kind", "Does a thing", False],
         ["Used", "When it is needed", True],
     ]
+    assert result["harnesses"] == ["h", None, None]

@@ -263,7 +263,9 @@ def test_a_refused_creation_says_why_in_the_dialog(opened: Opened) -> None:
     page.click("#create-dialog button[type=submit]")
 
     dialog = page.get_by_role("dialog", name="New session")
-    expect(dialog.get_by_role("alert")).to_have_text("Unknown place")
+    alert = dialog.get_by_role("alert")
+    expect(alert.locator(".error-head")).to_have_text("Could not start the session.")
+    expect(alert.locator(".error-text")).to_have_text("Unknown place")
     page.click("#create-dialog .cancel")
     expect(page.locator("#create-dialog")).not_to_be_visible()
 

@@ -22,6 +22,7 @@ export { describe, FROM_CONVERSATION, rowTitle, stateLabel } from './session-row
 export const TOPICS = ['kernel.sessions.changed', 'kernel.sessions.removed', 'kernel.agentKinds.changed', ...PLAIN_TOPICS];
 const CHOSEN = 'qoqpit.session';
 const START = 'kernel.sessions.create';
+const START_FAILED = 'Could not start the session.';
 const MINUTE = 60000;
 
 // The sessions as the kernel last told them, and the plain terminals (plain-terminals.js)
@@ -305,7 +306,12 @@ export class Sidebar {
         }
         if (!dialog.open || opening !== this.opening) return null;
         return this.submissions.run(START, START, values === null ? null : newSession(values));
-      }, (session) => { if (session) this.choose(session.id); });
+      }, (session) => {
+        if (!session) return;
+        // The first message went with the session; the next start begins without it.
+        form.elements.message.value = '';
+        this.choose(session.id);
+      }, START_FAILED);
     } finally {
       this.creating = false;
       this.preparation.done('start', current);
@@ -394,7 +400,7 @@ export class Sidebar {
   drawCreating(form) {
     const submission = this.submissions.pending(START);
     const pending = submission !== null;
-    for (const field of form.querySelectorAll('input, select')) field.disabled = pending;
+    for (const field of form.querySelectorAll('input, select, textarea')) field.disabled = pending;
     const { harness, place } = form.elements;
     for (const card of form.querySelectorAll('[name="harness"]')) card.disabled = pending || !card.value;
     showWorkspaceTrust(form, pending ? submission.trustWorkspace : workspaceTrustFor(this.harnesses, harness.value));
@@ -434,7 +440,8 @@ export class Sidebar {
     dialog.showModal();
   }
 
-  async submit(dialog, form, request, done) {
+  // A failure shows under `head`, when given, as the New session form says what did not happen.
+  async submit(dialog, form, request, done, head = null) {
     const button = form.querySelector('[type="submit"]');
     button.disabled = true;
     try {
@@ -442,7 +449,7 @@ export class Sidebar {
       if (result !== null) dialog.close();
       done(result);
     } catch (error) {
-      showError(form, errorText(error));
+      showError(form, errorText(error), head);
     } finally {
       button.disabled = false;
     }
@@ -459,8 +466,13 @@ function iconButton(name, label, onClick) {
   return button;
 }
 
-function showError(form, text) {
+function showError(form, text, head = null) {
   const error = form.querySelector(':scope > .error');
   error.hidden = text === null;
-  error.textContent = text ?? '';
+  const heading = error.querySelector('.error-head');
+  if (heading !== null) {
+    heading.hidden = head === null || text === null;
+    heading.textContent = text === null ? '' : head ?? '';
+  }
+  (error.querySelector('.error-text') ?? error).textContent = text ?? '';
 }

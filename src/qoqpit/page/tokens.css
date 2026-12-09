@@ -196,6 +196,9 @@
   --thumb-height: 130px;
   --thumb-caption: 20px;
   --picture-note: 32px;
+  --danger-surface: #faf0ef;
+  --first-message-min: 56px;
+  --first-message-max: 180px;
 }
 
 :root[data-theme="dark"] {
@@ -258,6 +261,7 @@
   --voice-listening: #d4382c;
   --voice-thinking: #8250df;
   --voice-speaking: #1a7f37;
+  --danger-surface: #3c302f;
 }
 
 /* A telephone: larger text and targets of 44 px. */

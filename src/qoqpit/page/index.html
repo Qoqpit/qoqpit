@@ -101,6 +101,7 @@
   <form method="dialog" id="create-form" novalidate>
     <h2 id="create-title">New session</h2>
     <p class="lead" id="create-lead">Starts an agent in a folder on the computer you choose.</p>
+    <div class="error start-error" role="alert" hidden><strong class="error-head" hidden></strong><p class="error-text"></p></div>
     <p class="note-text start-group" hidden></p>
     <input type="hidden" name="group">
     <fieldset class="field agent-field">
@@ -108,8 +109,8 @@
       <div class="agent-cards"></div>
     </fieldset>
     <div class="field agent-only">
-      <span id="role-label">Role</span>
-      <button type="button" class="select role-select" id="role-select" aria-labelledby="role-label role-select" aria-haspopup="menu" aria-expanded="false"></button>
+      <span id="kind-label">Kind of agent</span>
+      <button type="button" class="select kind-select" id="kind-select" aria-labelledby="kind-label kind-select" aria-haspopup="menu" aria-expanded="false"></button>
       <input type="hidden" name="kind">
     </div>
     <div class="field">
@@ -148,6 +149,8 @@
       <label class="field">Place <select name="place" required></select></label>
       <label class="field">Name <input name="name" autocomplete="off" placeholder="Optional"></label>
     </div>
+    <label class="field first-message agent-only"><span>First message <span class="field-optional">· optional</span></span>
+      <textarea name="message" rows="2" placeholder="Sent to the agent once it is ready"></textarea></label>
     <details class="advanced agent-only">
       <summary class="disclosure">Advanced: permissions, auto-compact, worktree, PRoot</summary>
       <div class="advanced-body">
@@ -168,7 +171,6 @@
     </details>
     <p class="note-text creation-progress" role="status" hidden></p>
     <p class="note-text workspace-trust agent-only" id="workspace-trust" hidden>Start lets the harness trust this folder on the selected computer and account, with its project settings and, inside a repository, the whole repository. It also lets the harness trust the hooks it asks to review.</p>
-    <p class="error" role="alert" hidden></p>
     <p class="note-text starts-as agent-only" aria-live="polite"></p>
     <p class="note-text plain-note plain-only">Opens the place's shell in this folder, with no agent.</p>
     <div class="actions">

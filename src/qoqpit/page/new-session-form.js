@@ -1,20 +1,22 @@
-// The New session form's Role, a select the page draws: none, or a kind of agent ready to
-// start (`kernel.agentKinds.list`), each with its icon and a line on what it does, read
-// each time the list opens; and the folder's error under its field when the form is sent
-// without one. The functions above `NewSessionForm` hold its logic and know nothing of the
-// page.
+// The New session form's Kind of agent, a select the page draws: none, or a kind of agent
+// ready to start (`kernel.agentKinds.list`), each with its icon and a line on what it does,
+// read each time the list opens; a kind that names its harness chooses that agent's card,
+// which the person may change again. Also the folder's error under its field when the form
+// is sent without one, and the warning sign of the banner that says a start was refused.
+// The functions above `NewSessionForm` hold its logic and know nothing of the page.
 
 import { showFieldError } from './dialogs.js';
+import { icon } from './icons.js';
 import { Menu } from './menu.js';
 import { kindIcon } from './session-mark.js';
 
-export const NO_ROLE = { id: '', name: 'None', description: "The agent with no role's instructions" };
+export const NO_KIND = { id: '', name: 'None', description: "The agent with no kind's instructions" };
 
-// The roles offered: none first, then each kind ready to start, `chosen` (a kind's id, or
+// The kinds offered: none first, then each kind ready to start, `chosen` (a kind's id, or
 // '' for none) checked.
-export function roleChoices(kinds, chosen) {
+export function kindChoices(kinds, chosen) {
   const ready = kinds.filter((kind) => kind.state === 'ready');
-  return [NO_ROLE, ...ready].map((kind) => ({
+  return [NO_KIND, ...ready].map((kind) => ({
     kind,
     label: kind.name,
     description: kind.description ?? kind.use ?? null,
@@ -22,19 +24,25 @@ export function roleChoices(kinds, chosen) {
   }));
 }
 
+// The agent card a kind chooses: its own harness while that card is offered, else none.
+export function kindHarness(kind, offered) {
+  return kind.harness && offered.includes(kind.harness) ? kind.harness : null;
+}
+
 export class NewSessionForm {
   constructor({ kernel, root }) {
     this.kernel = kernel;
     this.dialog = root.querySelector('#create-dialog');
     this.form = this.dialog.querySelector('form');
-    this.button = this.form.querySelector('.role-select');
+    this.button = this.form.querySelector('.kind-select');
     this.kind = this.form.elements.kind;
     this.folder = this.form.elements.folder;
     this.kinds = [];
     this.menu = new Menu(this.dialog);
-    this.show(NO_ROLE);
+    this.show(NO_KIND);
+    this.form.querySelector('.start-error').prepend(icon('warning'));
     this.button.addEventListener('click', () => this.open());
-    // The role is off while the form is, as its other fields are while a start awaits.
+    // The kind is off while the form is, as its other fields are while a start awaits.
     new MutationObserver(() => { this.button.disabled = this.kind.disabled; })
       .observe(this.kind, { attributes: true, attributeFilter: ['disabled'] });
     this.dialog.addEventListener('submit', (event) => this.checkFolder(event), true);
@@ -46,18 +54,19 @@ export class NewSessionForm {
     try {
       ({ agentKinds: this.kinds } = await this.kernel.call('kernel.agentKinds.list'));
     } catch {
-      // The roles last read are offered.
+      // The kinds last read are offered.
     }
     if (!this.dialog.open || this.button.disabled) return;
-    const items = roleChoices(this.kinds, this.kind.value).map(({ kind, ...row }) => ({
+    const items = kindChoices(this.kinds, this.kind.value).map(({ kind, ...row }) => ({
       ...row,
       mark: kindIcon(kind.icon),
       action: () => {
         this.show(kind);
+        this.chooseHarness(kind);
         this.button.focus();
       },
     }));
-    this.menu.show({ anchor: this.button, label: 'Role', items, fit: true });
+    this.menu.show({ anchor: this.button, label: 'Kind of agent', items, fit: true });
   }
 
   show(kind) {
@@ -69,6 +78,16 @@ export class NewSessionForm {
     about.className = 'select-sub';
     about.textContent = kind.description ?? kind.use ?? '';
     this.button.replaceChildren(kindIcon(kind.icon), name, about);
+  }
+
+  // Check the card of the kind's own harness, and let the form read that agent's models.
+  chooseHarness(kind) {
+    const cards = [...this.form.querySelectorAll('[name="harness"]')];
+    const harness = kindHarness(kind, cards.filter((card) => !card.disabled).map((card) => card.value));
+    const card = cards.find((each) => each.value === harness);
+    if (!card || card.checked) return;
+    card.checked = true;
+    card.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
   // A form sent without a folder says so under the field, before anything is asked of the
