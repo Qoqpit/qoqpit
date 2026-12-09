@@ -11,6 +11,7 @@ from qoqpit.kernel.api.events import Connection
 from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES, Launch, LaunchRequest, Usage
+from qoqpit.kernel.message_envelopes import FOLDER_VARIABLE
 from qoqpit.kernel.model_sources import MODEL_SOURCES
 from qoqpit.kernel.places import PLACES, Place
 from qoqpit.testing.fake_harness import Ends, FakeHarness, Finishes, Says, Takes
@@ -43,7 +44,13 @@ async def test_without_configuration_a_session_uses_the_harness_s_own_login() ->
     launch = harness.launches[session["id"]]
     assert (session["source"], session["model"], session["warning"]) == ("own", None, None)
     assert launch.command == ["fake-agent", "--conversation", f"conversation-{session['id']}"]
-    assert set(launch.environment) == {"FAKE_SESSION", "FAKE_COMMAND"}
+    # Every place gets the message folder now, and the stand-in its instructions.
+    assert set(launch.environment) == {
+        "FAKE_SESSION",
+        "FAKE_COMMAND",
+        FOLDER_VARIABLE,
+        "FAKE_INSTRUCTIONS",
+    }
 
 
 async def test_the_sources_of_a_harness_are_listed_with_their_check() -> None:
