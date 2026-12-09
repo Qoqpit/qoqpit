@@ -191,4 +191,9 @@ button.link:hover { color: var(--accent); }
     overflow-y: auto;
   }
   .dialog.new-session > .close, .dialog.note-dialog > .close { position: fixed; top: var(--space-5); right: var(--space-5); }
+  /* A finger's targets: the folder's recent list is as tall and wide as the input it sits in,
+     and the link into the settings is a whole target rather than a line of text. */
+  .folder-field .folder-recent { width: var(--target); height: var(--target); right: 0; }
+  .field .folder-field input { padding-right: calc(var(--target) + var(--space-3)); }
+  button.link { display: inline-flex; align-items: center; min-height: var(--target); }
 }

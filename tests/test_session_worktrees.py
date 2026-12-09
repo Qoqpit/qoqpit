@@ -438,6 +438,7 @@ def test_the_page_offers_a_worktree_and_explains_why_it_was_kept(
             dialog = page.locator("#create-dialog")
             page.locator("#new-session").click()
             choose_agent(dialog, "fake")
+            unfold_advanced(dialog)
             dialog.get_by_label("Place").select_option("local")
             dialog.get_by_label("Folder", exact=True).fill(str(repo))
             expect(dialog.get_by_label("Work in")).to_have_value("worktree")
@@ -463,6 +464,7 @@ def test_the_page_offers_a_worktree_and_explains_why_it_was_kept(
 
             page.locator("#new-session").click()
             choose_agent(dialog, "fake")
+            unfold_advanced(dialog)
             dialog.get_by_label("Place").select_option("local")
             dialog.get_by_label("Folder", exact=True).fill(str(repo))
             expect(dialog.get_by_label("Work in")).to_have_value("worktree")

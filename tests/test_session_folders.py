@@ -144,7 +144,7 @@ def test_browsing_selects_the_working_directory_of_a_running_session(
         page = opened.page
         try:
             page.locator("#new-session").click()
-            dialog = page.get_by_role("dialog", name="New session")
+            dialog = unfold_advanced(page.get_by_role("dialog", name="New session"))
             choose_agent(dialog, "shell")
             dialog.get_by_label("Place").select_option("local")
             dialog.get_by_role("button", name="Browse folders").click()
@@ -205,8 +205,8 @@ def test_start_after_the_browsed_ssh_folder_disappears(
                 opened.page.locator("#new-session").click()
                 dialog = opened.page.get_by_role("dialog", name="New session")
                 choose_agent(dialog, "shell")
-                dialog.get_by_label("Place").select_option("ssh-test")
                 unfold_advanced(dialog)
+                dialog.get_by_label("Place").select_option("ssh-test")
                 dialog.get_by_label("Work in").select_option("folder")
                 dialog.get_by_label("Name").fill("Recover from a missing folder")
                 browse = dialog.get_by_role("button", name="Browse folders")
@@ -339,6 +339,7 @@ def test_changing_place_discards_a_browsed_choice_and_late_results_but_cancel_ke
             page = opened.page
             page.locator("#new-session").click()
             dialog = page.get_by_role("dialog", name="New session")
+            unfold_advanced(dialog)
             place, folder = dialog.get_by_label("Place"), dialog.get_by_label("Folder", exact=True)
             browse = dialog.get_by_role("button", name="Browse folders")
             panel = dialog.get_by_role("region", name="Choose a folder")
