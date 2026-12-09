@@ -130,7 +130,7 @@ def test_the_views_the_session_alone_and_the_full_terminal_leave_the_terminal_it
         page = opened.page
         choose(page, "Shell")
         expect(shown_view(page)).to_have_attribute(
-            "title", "Chat and terminal view (Alt+J). Click to choose another"
+            "title", "Chat view (Alt+H). Click to choose another"
         )
         radios = offered(page)
         page.locator("#chat .chat-list").focus()

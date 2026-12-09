@@ -192,7 +192,7 @@ def test_the_view_says_why_it_shows_no_live_terminal(page: Page) -> None:
     ]
 
 
-def test_the_view_is_kept_per_session_while_the_session_has_it(page: Page) -> None:
+def test_a_session_opens_in_the_chat_or_the_view_kept_for_it_while_it_has_it(page: Page) -> None:
     result = run(
         page,
         """
@@ -202,7 +202,7 @@ def test_the_view_is_kept_per_session_while_the_session_has_it(page: Page) -> No
             setItem: (key, value) => stored.set(key, value),
         };
         const session = { id: 's1' };
-        const all = ['chat', 'terminal', 'both'];
+        const all = ['terminal', 'chat', 'both'];
         const before = main.viewOf(main.readViews(storage), session, all);
         main.keepView(storage, 's1', 'terminal');
         main.keepView(storage, 's2', 'chat');
@@ -217,19 +217,21 @@ def test_the_view_is_kept_per_session_while_the_session_has_it(page: Page) -> No
             main.viewOf(views, session, ['chat', 'screen:p.s']),
             main.viewOf({ s1: 'screen:p.s' }, session, ['chat', 'screen:p.s']),
             main.viewOf(views, null, all),
+            main.viewOf(views, { id: 'plain' }, ['terminal']),
             broken,
         ];
         """,
     )
 
     assert result == [
-        "both",
+        "chat",
         {"s1": "terminal", "s2": "chat"},
         "terminal",
         "chat",
         "chat",
         "screen:p.s",
-        "both",
+        "chat",
+        "terminal",
         {},
     ]
 
