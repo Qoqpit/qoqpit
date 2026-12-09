@@ -137,9 +137,8 @@ def test_the_model_menu_changes_the_model_and_the_effort_of_the_session(
     menu = model_menu(page)
     expect(menu.locator(".menu-heading")).to_have_text(["Model", "Effort"])
     rows = menu.locator(".menu-row")
-    expect(rows.locator(".menu-label")).to_have_text(
-        ["Fake smallfake-small", "Fake largefake-large"]
-    )
+    expect(rows.locator(".menu-label")).to_have_text(["Fake small", "Fake large"])
+    expect(rows.locator(".muted")).to_have_count(0)
     expect(rows.first).to_have_attribute("aria-checked", "true")
     efforts = menu.get_by_role("radiogroup", name="Effort").get_by_role("radio")
     expect(efforts).to_have_text(["Low", "High"])
