@@ -242,7 +242,6 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         ("ona-place.runningLimit", 0),
         ("ona-place.totalLimit", 0),
         ("place-state.enabled", True),
-        ("place-state.interval", 60),
         ("place-state.diskLimit", 90),
         ("place-state.memoryLimit", 90),
         ("place-state.sidebarDisk", True),

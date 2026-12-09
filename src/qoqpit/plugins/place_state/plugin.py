@@ -1,6 +1,6 @@
-"""Measure the disk and the memory of each place at the interval of the plugin's settings,
-and show them: the kernel's own computer as the sidebar's Disk and Memory, and a warning
-by Settings, naming the place, for any place near a limit.
+"""Measure the disk and the memory of each place once a minute (`INTERVAL`), and show them:
+the kernel's own computer as the sidebar's Disk and Memory, and a warning by Settings,
+naming the place, for any place near a limit.
 
 A place is measured through the place contract: measure.py is run there with
 `kernel.places.run`. A machine that does not run is not measured, so it is never started
@@ -58,16 +58,9 @@ FIRST_WAIT = 4.0
 """Seconds the sidebar's first reading waits for the first round, within the kernel's five."""
 HISTORY = "disk-history.json"
 
-INTERVAL = Setting(
-    name="interval",
-    value_type=int,
-    default=60,
-    label="Measure every",
-    description="Seconds between two readings of each place's disk and memory.",
-    minimum=10,
-    maximum=3600,
-    order=1,
-)
+INTERVAL = 60
+"""Seconds between two readings of each place's disk and memory: Qoqpit's own, not a
+setting."""
 DISK_LIMIT = Setting(
     name="diskLimit",
     value_type=int,
@@ -79,7 +72,7 @@ DISK_LIMIT = Setting(
     ),
     minimum=50,
     maximum=99,
-    order=2,
+    order=1,
 )
 MEMORY_LIMIT = Setting(
     name="memoryLimit",
@@ -89,7 +82,7 @@ MEMORY_LIMIT = Setting(
     description="The share of the memory in use, in percent, from which it warns.",
     minimum=50,
     maximum=99,
-    order=2,
+    order=1,
 )
 SHOW_DISK = Setting(
     name="sidebarDisk",
@@ -97,7 +90,7 @@ SHOW_DISK = Setting(
     default=True,
     label="Disk in the sidebar",
     description="Show above Settings how full the disk of the kernel's computer is.",
-    order=3,
+    order=2,
 )
 SHOW_MEMORY = Setting(
     name="sidebarMemory",
@@ -105,7 +98,7 @@ SHOW_MEMORY = Setting(
     default=True,
     label="Memory in the sidebar",
     description="Show above Settings how much of the kernel computer's memory is in use.",
-    order=3,
+    order=2,
 )
 
 
@@ -147,7 +140,6 @@ def histories(content: dict[str, JsonValue]) -> dict[str, History]:
 class Choices:
     """The plugin's settings, as declared."""
 
-    interval: Setting[int]
     disk: Setting[int]
     memory: Setting[int]
 
@@ -169,7 +161,7 @@ class Measurer:
         self.running = True
         try:
             while True:
-                with anyio.move_on_after(self.plugin.value(self.choices.interval)):
+                with anyio.move_on_after(INTERVAL):
                     await self.wake.wait()
                 self.wake = anyio.Event()
                 try:
@@ -301,12 +293,11 @@ class Warnings:
 
 
 def setup(plugin: Plugin) -> None:
-    choices = Choices(*(plugin.setting(each) for each in (INTERVAL, DISK_LIMIT, MEMORY_LIMIT)))
+    choices = Choices(*(plugin.setting(each) for each in (DISK_LIMIT, MEMORY_LIMIT)))
     measurer = Measurer(plugin, choices)
     plugin.contribute(INDICATORS, Shown(measurer, "disk", plugin.setting(SHOW_DISK)))
     plugin.contribute(INDICATORS, Shown(measurer, "memory", plugin.setting(SHOW_MEMORY)))
     plugin.contribute(PROBLEMS, Warnings(measurer))
-    plugin.watch(choices.interval, lambda _value, _device: measurer.wake.set())
     plugin.run(measurer.job)
 
     @plugin.method("places")
