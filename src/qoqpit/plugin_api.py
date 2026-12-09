@@ -34,6 +34,14 @@ from qoqpit.kernel.harness_setup import (
     find_program,
     with_login,
 )
+from qoqpit.kernel.harness_side_work import (
+    Background,
+    BackgroundKind,
+    Compaction,
+    SideWork,
+    SideWorkSession,
+    Trigger,
+)
 from qoqpit.kernel.harnesses import (
     HARNESSES,
     Activity,
@@ -177,6 +185,8 @@ __all__ = [
     "AgentState",
     "ApiModel",
     "Attachment",
+    "Background",
+    "BackgroundKind",
     "BeforeKeep",
     "Caller",
     "Capabilities",
@@ -188,6 +198,7 @@ __all__ = [
     "Command",
     "CommandResult",
     "CommandSession",
+    "Compaction",
     "ContainerPlace",
     "Context",
     "ContextSession",
@@ -279,6 +290,8 @@ __all__ = [
     "SetupSource",
     "ShareOf",
     "SharedTmux",
+    "SideWork",
+    "SideWorkSession",
     "SourceCheck",
     "SourceLaunch",
     "SshEndpoint",
@@ -296,6 +309,7 @@ __all__ = [
     "TerminalTyping",
     "TmuxAttachment",
     "TmuxError",
+    "Trigger",
     "TypingText",
     "Usage",
     "WaitingFor",

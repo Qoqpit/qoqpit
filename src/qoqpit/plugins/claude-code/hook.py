@@ -18,6 +18,8 @@ ASKING = frozenset({"AskUserQuestion"})
 """Tools that ask the person a question in the terminal."""
 GOING_ON = frozenset({"clear", "resume"})
 """Why a conversation ends while the program goes on with another (`/clear`, `/resume`)."""
+TOLD = ("trigger", "source")
+"""What a compaction began by (`PreCompact`) and why the program started (`SessionStart`)."""
 
 
 def reported(event: dict[str, Any], asks: Callable[[object], bool]) -> list[str | None] | None:
@@ -37,13 +39,14 @@ def reported(event: dict[str, Any], asks: Callable[[object], bool]) -> list[str 
 
 
 def line(event: dict[str, Any], asks: Callable[[object], bool]) -> dict[str, Any]:
-    """What the plugin reads of an event."""
+    """What the plugin reads of an event: its state, and what began a compaction or a start."""
     return {
         "at": time.time(),
         "event": event.get("hook_event_name"),
         "conversation": event.get("session_id"),
         "transcript": event.get("transcript_path"),
         "state": reported(event, asks),
+        **{key: event[key] for key in TOLD if isinstance(event.get(key), str)},
     }
 
 

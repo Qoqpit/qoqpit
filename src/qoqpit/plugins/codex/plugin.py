@@ -37,11 +37,11 @@ MODEL_COMMAND: str = PICKER["COMMAND"]
 PICKER_POLL: float = PICKER["POLL"]
 ROLLOUT = runpy.run_path(str(Path(__file__).with_name("rollout.py")))
 COMMANDS = runpy.run_path(str(Path(__file__).with_name("commands.py")))
+SIDE = runpy.run_path(str(Path(__file__).with_name("side_work.py")))
 FIND: str = ROLLOUT["FIND"]
 check_followable: Callable[[Place], Awaitable[None]] = ROLLOUT["check_followable"]
-input_source: Callable[
-    [Place, int | None, str | None, float], Awaitable[tuple[api.FileBoundary, bool, int] | None]
-] = ROLLOUT["input_source"]
+Source = Awaitable[tuple[api.FileBoundary, bool, int] | None]
+input_source: Callable[[Place, int | None, str | None, float], Source] = ROLLOUT["input_source"]
 TOOLS: dict[str, str] = ROLLOUT["TOOLS"]
 parse: Callable[[bytes], dict[str, Any]] = ROLLOUT["parse"]
 moment: Callable[[object], datetime] = ROLLOUT["moment"]
@@ -153,6 +153,7 @@ class CodexSession:
         self.pid: int | None = None
         self.context = self.replies.context
         self.read_skills, self.commands = COMMANDS["listing"]()
+        self.side_take, self.side_look, self.side_work = SIDE["reading"]()
         self.typing = anyio.Lock()
         self.following = anyio.CancelScope()
         self._publish(datetime.now(UTC))
@@ -240,6 +241,7 @@ class CodexSession:
         return ready
 
     def _screen_state(self, lines: list[str], *, ready: bool, reason: str | None = None) -> None:
+        self.side_look(lines)
         reason = reason or unanswered(lines, self.screen_reason, ready=ready)
         question = "permission" if reason else question_on(lines) if lines else self.screen
         if (question, reason) != (self.screen, self.screen_reason) or (ready and not self.started):
@@ -262,6 +264,7 @@ class CodexSession:
         activity: Activity = "idle" if self.input.offsets[path] <= self.old_bytes else "working"
         self.read_skills(entry := parse(line.data))
         self.sent.see(entry)
+        self.side_take(entry)
         self._entry(f"{name}:{index}", entry, activity)
         self.heard = datetime.now(UTC)
         self.history.wake()
@@ -343,9 +346,8 @@ class CodexSession:
 
     async def input_history(self) -> list[ConversationEvent] | None:
         if self.rollout is None and self.conversation_id is not None:
-            source = await input_source(
-                self.place, self.pid, self.conversation_id, self.timing.find
-            )
+            find = self.timing.find
+            source = await input_source(self.place, self.pid, self.conversation_id, find)
             if self.rollout is None and source is not None and (path := source[0].path) is not None:
                 self._use_rollout(path, source[2], opened=source[1])
         if (path := self.rollout) is not None and await self.reader.drain(path, self._take):
@@ -395,9 +397,8 @@ class CodexSession:
         if message is None:
             return False
         try:
-            if not await self.terminal_typing.submit(
-                message, api.typed_text(message.text), defer=True
-            ):
+            text = api.typed_text(message.text)
+            if not await self.terminal_typing.submit(message, text, defer=True):
                 return False
         except api.InputUncertainError:
             self.drafted = False
@@ -472,11 +473,10 @@ class CodexSession:
                 self.place, self.timing.read_timeout
             ):
                 raise api.HarnessError("Confirm the pending input in the Codex terminal.")
+            sent = False
             if not self.drafted and await self._look(api.paste_keys(EXIT)):
                 await anyio.sleep(self.timing.paste)
                 sent = await self._look(b"\r")
-            else:
-                sent = False
             if not sent and not self.ended:
                 raise api.HarnessError("Codex shows no message box for /exit; end its terminal")
         await self.history.until(lambda: self.ended, self.timing.end)

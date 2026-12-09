@@ -5,12 +5,13 @@ both, beginning the new transcript as a copy of the resumed one, and `--settings
 settings' hooks with the events Claude Code gives them, keeps its transcript and its status where
 Claude Code keeps them, under `$HOME/.claude`, and answers each message with `Echo: <message>`,
 ending on `/exit`; `/model` opens the picker of `claude_stand_in_picker.py`, its input box is drawn
-by `claude_stand_in_composer.py`, its status line run by `claude_stand_in_status.py`, and
-`work on it` works until Esc. With `$HOME/.fixture-hold-picker` the picker stays drawn, its keys
-unread, until the file is gone. In a folder `$HOME/.claude.json` does not trust it shows the trust
-question and waits, as Claude Code does, before any hook: for a folder inside a Git repository it
-asks about the repository and keeps the trust for its root, the main repository's for a linked
-worktree, and for a folder with `.claude/settings.json` it says that trusting loads them.
+by `claude_stand_in_composer.py`, its status line run by `claude_stand_in_status.py`, and `work on
+it` works until Esc and `compact by yourself` compacts by itself. With `$HOME/.fixture-hold-picker`
+the picker stays drawn, its keys unread, until the file is gone. In a folder `$HOME/.claude.json`
+does not trust it shows the trust question and waits, as Claude Code does, before any hook: for a
+folder inside a Git repository it asks about the repository and keeps the trust for its root, the
+main repository's for a linked worktree, and for a folder with `.claude/settings.json` it says that
+trusting loads them.
 """
 
 import hashlib
@@ -428,6 +429,8 @@ class StandIn:
                 self.said(message, f"Auto-compact window for {name} set to {message[13:]} tokens")
             elif message == "/compact":
                 COMPACT["compact"](self, show_prompt)
+            elif message == "compact by yourself":
+                COMPACT["by_itself"](self, message, show_prompt)
             elif message == "work on it":
                 self.work(message)
             else:

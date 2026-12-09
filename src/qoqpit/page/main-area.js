@@ -205,9 +205,9 @@ export class MainArea {
     this.workspace.dataset.view = id;
     this.drawSwitch(!tab && available.length > 1 ? available : [], id);
     const terminal = this.hasTerminal(this.session, this.harnesses) ? this.session : null;
-    const capabilities = this.harnesses.find((harness) => harness.id === this.session?.harness)?.capabilities;
+    const harness = this.harnesses.find((each) => each.id === this.session?.harness);
     this.terminal.show(terminal, !tab && view.sections.includes(this.room), this.harnesses);
-    this.chat.show(this.session?.plain ? null : this.session, !tab && view.sections.includes(this.chatRoom), capabilities);
+    this.chat.show(this.session?.plain ? null : this.session, !tab && view.sections.includes(this.chatRoom), harness?.capabilities, harness?.name);
     const current = tab ? null : view;
     if (current !== this.current) current?.shown?.();
     this.current = current;

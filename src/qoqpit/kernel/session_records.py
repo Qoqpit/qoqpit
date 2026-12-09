@@ -17,6 +17,7 @@ from qoqpit.kernel.api.table import REFUSED, ApiModel, RpcError
 from qoqpit.kernel.copy_records import Forked, ForkOf, SideOf
 from qoqpit.kernel.data import KeptFiles
 from qoqpit.kernel.harness_context import ContextSize
+from qoqpit.kernel.harness_side_work import SessionWork
 from qoqpit.kernel.harnesses import AgentState, Harness, HarnessSession, Launch, WaitingFor
 from qoqpit.kernel.model_sources import OWN_LOGIN
 from qoqpit.kernel.operation_keys import OperationKey, StartOperation, fingerprint
@@ -301,6 +302,8 @@ class Live:
     replacing: bool = False
     """A newly launched replacement waits for the Broker to reconcile its old offers."""
     place: Place | None = None
+    work: SessionWork | None = None
+    """What its agent does beside its answers, as its harness last read it (`side_work.py`)."""
 
 
 class SessionInfo(ApiModel):
@@ -358,6 +361,10 @@ class SessionInfo(ApiModel):
     fork: Forked | None = Field(default=None, exclude_if=lambda value: value is None)
     """For a fork (`kernel.sessions.fork`), the session it was forked from and when; absent
     for one started anew."""
+    work: SessionWork | None = Field(default=None, exclude_if=lambda value: value is None)
+    """What its running agent does beside its answers to the person: a compaction of the
+    conversation under way and the commands and subagents still running in the background;
+    absent when there is none or its harness cannot tell."""
 
 
 DATED = r"(?:-\d{8}|-\d{4}-\d{2}-\d{2})?"
@@ -379,12 +386,14 @@ def warning(record: SessionRecord) -> str | None:
     return f"{record.model} was asked for, but the newest reply came from {record.answered}"
 
 
-def session_info(
+def session_info(  # noqa: PLR0913 - the record and what the open agent says of its state
     record: SessionRecord,
     state: SessionState,
     since: datetime,
     waiting_for: WaitingFor | None,
     reason: str | None,
+    *,
+    work: SessionWork | None = None,
 ) -> SessionInfo:
     fields = record.model_dump(include=set(SessionInfo.model_fields))
     fields["warning"] = warning(record)
@@ -396,6 +405,7 @@ def session_info(
         state = "sleeping"
     if state == "starting" and record.start_operation is not None:
         fields["start_pending"] = not record.start_operation.finished
+    fields["work"] = work if state in ("idle", "working", "waiting") else None
     return SessionInfo(**fields, state=state, since=since, waiting_for=waiting_for, reason=reason)
 
 

@@ -32,6 +32,12 @@ from qoqpit.testing.fake_harness import (
     Takes,
 )
 from qoqpit.testing.places import FakePlace
+from qoqpit.testing.side_work_steps import (
+    BeginsCompacting,
+    Compacts,
+    EndsInBackground,
+    StartsInBackground,
+)
 
 FOLDER = BUILT_IN / "claude-code"
 CONFIGURATION = "/fake/home/.claude"
@@ -39,6 +45,7 @@ CONFIGURATION = "/fake/home/.claude"
 PASTE = (b"\x1b[200~", b"\x1b[201~")
 FAST = {"check": 0.05, "quiet": 0.3, "start": 2, "settle": 0.05, "paste": 0.01, "end": 2}
 RULE = "─" * 24
+BACKGROUND = {"command": ("Bash", "command"), "subagent": ("Agent", "description")}
 
 
 def load(name: str) -> ModuleType:
@@ -102,6 +109,7 @@ class ClaudeDriver:
         self.transcript = transcript_of(running.launch.folder, self.conversation)
         self.working, self.seen, self.last = False, 0, ""
         self.queued: list[str] = []
+        self.trigger = "auto"
         if start:
             resumed = "--resume" in running.launch.command
             self.hook("SessionStart", source="resume" if resumed else "startup")
@@ -145,6 +153,7 @@ class ClaudeDriver:
         for step in steps:
             self.step(step)
             self.working = isinstance(step, Takes | Says | Asks | Calls | Returns)
+            self.working |= isinstance(step, StartsInBackground)
 
     def step(self, step: Step) -> None:
         match step:
@@ -178,6 +187,48 @@ class ClaudeDriver:
                 self.entry("user", message={"role": "user", "content": stopped})
             case Ends():
                 self.hook("SessionEnd", reason="prompt_input_exit")
+            case _:
+                self.side(step)
+
+    def side(self, step: Step) -> None:
+        """What Claude Code 2.1.337 writes of a compaction and of work in the background."""
+        match step:
+            case BeginsCompacting(trigger):
+                self.trigger = trigger
+                self.hook("PreCompact", trigger=trigger, custom_instructions="")
+            case Compacts(before, after):
+                told = {"trigger": self.trigger, "preTokens": before, "postTokens": after}
+                self.entry(
+                    "system",
+                    subtype="compact_boundary",
+                    content="Conversation compacted",
+                    compactMetadata=told | {"durationMs": 14_000},
+                    level="info",
+                )
+                summary = {"role": "user", "content": "This session is being continued."}
+                self.entry("user", message=summary, isCompactSummary=True)
+                self.hook("SessionStart", source="compact")
+            case StartsInBackground(kind, label, call, usage):
+                tool, key = BACKGROUND[kind]
+                given = {key: label, "description": label, "run_in_background": True}
+                self.reply(usage, {"type": "tool_use", "id": call, "name": tool, "input": given})
+                self.hook("PreToolUse", tool_name=tool, tool_input=given)
+                task, said = f"task-{call}", "Command running in background with ID: "
+                facts: dict[str, Any] = {"stdout": "", "stderr": "", "backgroundTaskId": task}
+                if kind == "subagent":
+                    said = "Async agent launched successfully.\nagentId: "
+                    facts = {"isAsync": True, "status": "async_launched", "agentId": task}
+                result = {"type": "tool_result", "tool_use_id": call, "content": said + task}
+                message = {"role": "user", "content": [result]}
+                self.entry("user", message=message, toolUseResult=facts)
+            case EndsInBackground(call):
+                notice = (
+                    f"<task-notification>\n<task-id>task-{call}</task-id>\n"
+                    "<status>completed</status>\n<summary>Completed</summary>\n"
+                    "</task-notification>"
+                )
+                message = {"role": "user", "content": notice}
+                self.entry("user", message=message, turnOrigin="task_notification")
 
     def typed(self) -> bytes:
         assert self.running.terminal is not None

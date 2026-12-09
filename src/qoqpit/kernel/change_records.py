@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import Field
 
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
+from qoqpit.kernel.harness_side_work import Trigger
 from qoqpit.kernel.harnesses import ChangeKind, Changes
 
 KINDS: tuple[ChangeKind, ...] = ("model", "effort", "compact", "compaction")
@@ -16,6 +17,13 @@ NOW, COMPACT_NOW = "now", "Compact now"
 MAKING = "The agent is making it now."
 COMPACTING = "The agent is compacting the conversation."
 THOUSAND, MILLION, MINUTE = 1000, 1_000_000, 60
+COMPACTED: dict[Trigger | None, str] = {
+    "auto": "Compacted automatically",
+    "manual": "Compacted on request",
+    None: "Compacted the conversation",
+}
+COMPACTION_KEY = "compaction-"
+"""How the key of a compaction's notice begins, so that the page adds its time."""
 
 
 def changed(changes: Changes | None) -> list[ChangeKind]:
@@ -144,17 +152,43 @@ def took_words(took: timedelta) -> str:
     return f"{minutes // MINUTE}h {minutes % MINUTE:02d}m"
 
 
-def said(done: ChangeDone, kept: str | None, took: timedelta | None = None) -> str:
+def share(count: int, window: int) -> str:
+    """A count's share of the context window, as the context ring rounds it."""
+    percent = round(100 * min(count, window) / window)
+    return "<1%" if percent == 0 and count > 0 else f"{percent}%"
+
+
+def compacted(
+    trigger: Trigger | None,
+    before: int | None,
+    after: int | None,
+    took: timedelta | None,
+    window: int | None,
+) -> str:
+    """The chat's notice of a compaction that ended: how it began, how full the context was
+    before and after it, as shares of the window or else in tokens, and how long it took;
+    each figure only where it is known. The page adds the time it ended after the first
+    part."""
+    parts = [COMPACTED[trigger]]
+    if before is not None and after is not None:
+        if window:
+            parts.append(f"context {share(before, window)} → {share(after, window)}")
+        else:
+            parts.append(f"{tokens(before)} → {tokens(after)} tokens")
+    if took is not None:
+        parts.append(f"took {took_words(took)}")
+    return " · ".join(parts)
+
+
+def said(
+    done: ChangeDone, kept: str | None, took: timedelta | None = None, window: int | None = None
+) -> str:
     """The chat's notice of a change made, refused or failed; a compaction's says that it
-    was asked for, its sizes where the harness gives them, and how long it took."""
+    was asked for, the sizes where the harness gives them, and how long it took."""
     if done.kind == "compaction":
         if done.outcome != "applied":
             return f"The conversation was not compacted: {done.reason or 'the outcome is unclear'}"
-        sizes = ""
-        if done.before is not None and done.after is not None:
-            sizes = f" from {tokens(done.before)} to {tokens(done.after)} tokens"
-        length = "" if took is None else f" in {took_words(took)}"
-        return f"Compacted the conversation on request{sizes}{length}."
+        return compacted("manual", done.before, done.after, took, window)
     word = WORDS[done.kind]
     if done.outcome == "applied":
         return f"{word} set to {done.label}{f'. {kept}' if kept else ' for this session.'}"

@@ -63,6 +63,7 @@ from qoqpit.testing.harness_events import offer, take, to_the_end, until, until_
 from qoqpit.testing.harness_login import HarnessLoginContract
 from qoqpit.testing.harness_models import HarnessModelsContract
 from qoqpit.testing.harness_questions import HarnessQuestionsContract
+from qoqpit.testing.harness_side_work import HarnessSideWorkContract
 from qoqpit.testing.places import FakePlace
 from qoqpit.testing.start_choices import StartChoicesContract
 
@@ -109,6 +110,7 @@ class HarnessContract(
     HarnessLoginContract,
     HarnessModelsContract,
     HarnessQuestionsContract,
+    HarnessSideWorkContract,
     StartChoicesContract,
 ):
     @pytest.fixture

@@ -47,6 +47,7 @@ from qoqpit.kernel.input_confirmation import FileBoundary, InputPosition, Waitin
 from qoqpit.kernel.places import Place
 from qoqpit.kernel.start_choices import PermissionMode, Start, StartChoices
 from qoqpit.testing.fake_log import Log
+from qoqpit.testing.side_work_steps import FakeSideWork, SideStep
 
 if TYPE_CHECKING:
     import anyio
@@ -122,7 +123,8 @@ class Ends:
     """The agent's program ends."""
 
 
-Step = Takes | Says | Asks | Calls | AsksPermission | Returns | Finishes | Interrupted | Ends
+TurnStep = Takes | Says | Asks | Calls | AsksPermission | Returns | Finishes | Interrupted | Ends
+Step = TurnStep | SideStep
 Answer = Callable[[str], Sequence[Step]]
 """What an agent does with a message it takes, after taking it."""
 
@@ -180,16 +182,16 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
-class FakeSession:
-    """One session of the fake harness: what it was told to produce, and what it was
-    given. `received` holds every message sent to it, `queue` models the agent's own
-    native queue, and `stops` counts the times it was told to stop while working;
-    `conversation_id` is the conversation it reports. `changed` holds every change it
+class FakeSession(FakeSideWork):
+    """One session of the fake harness: what it was told to produce, what it was given and what it
+    does beside its answers (`FakeSideWork`). `received` holds every message sent to it, `queue`
+    models the agent's own native queue, and `stops` counts the times it was told to stop while
+    working; `conversation_id` is the conversation it reports. `changed` holds every change it
     was given, and `outcomes` the outcomes it gives them in turn, `applied` after them; while
-    `holding` is set, a change waits for it. `measured` is the context it reports, and
-    `offered` the commands and skills. `events_named` begins the ids of its conversation's
-    events. It starts with `history` and the usage of its `replies`, as a copy of a
-    conversation holds them."""
+    `holding` is set, a change waits for it. `measured` is the context it reports, and `offered`
+    the commands and skills. `events_named` begins the ids of its conversation's events. It
+    starts with `history` and the usage of its `replies`, as a copy of a conversation holds
+    them."""
 
     def __init__(
         self,
@@ -265,6 +267,9 @@ class FakeSession:
                 self._become("ended")
                 self._events.close()
                 self._states.close()
+            case _:
+                for event in self.played(step, self._next_id(), now()):
+                    self._events.add(event)
 
     def _next_id(self) -> str:
         return f"{self.events_named}-{len(self._events.items) + 1}"

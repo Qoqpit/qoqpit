@@ -31,6 +31,7 @@ from qoqpit.testing.fake_harness import (
     Takes,
 )
 from qoqpit.testing.places import FakePlace
+from qoqpit.testing.side_work_steps import BeginsCompacting, Compacts
 
 FOLDER = BUILT_IN / "codex"
 STAND_IN = Path(__file__).parent / "codex_stand_in.py"
@@ -52,6 +53,7 @@ APPROVAL = (
     "  Press enter to confirm or esc to cancel\r\n"
 )
 PASTED = re.compile(rb"\x1b\[200~(.*?)\x1b\[201~", re.DOTALL)
+COMPACTING = "\u2022 Compacting context (3s \u2022 esc to interrupt)\r\n"
 
 
 def draft_screen(text: str) -> str:
@@ -154,7 +156,9 @@ def addresses(images: Sequence[EventImage], kind: str) -> list[dict[str, Any]]:
 class CodexDriver:
     """Plays Codex: draws its message box, writes its session file once it takes a first
     message, which its process then holds open, and reads what was typed into its terminal.
-    An approval it asks for is drawn on the screen and in no file."""
+    An approval it asks for is drawn on the screen and in no file, and so is a compaction
+    under way, which the file records once it ended. Work in the background it does not
+    play: where Codex records its end is not established."""
 
     def __init__(self, place: CodexPlace, running: Running) -> None:
         assert running.terminal is not None
@@ -260,6 +264,21 @@ class CodexDriver:
                 self.terminal.info = type(self.terminal.info)(
                     **{**vars(self.terminal.info), "alive": False}
                 )
+            case _:
+                self.side(step)
+
+    def side(self, step: Step) -> None:
+        """What Codex writes of a compaction: its status above the message box while it
+        runs, its record once it ended, between the counts before and after it."""
+        match step:
+            case BeginsCompacting():
+                self.terminal.screen[:] = (COMPACTING + BOX).encode()
+            case Compacts(before, after):
+                self.event("token_count", info={"last_token_usage": {"input_tokens": before}})
+                self.write("compacted", {"message": "Summary of the conversation so far."})
+                left = {"input_tokens": 0, "output_tokens": 0, "total_tokens": after}
+                self.event("token_count", info={"last_token_usage": left})
+                self.terminal.screen[:] = BOX.encode()
 
     async def received(self) -> list[str]:
         return [text.decode() for text in PASTED.findall(bytes(self.terminal.screen))]

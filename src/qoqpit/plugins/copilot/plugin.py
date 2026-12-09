@@ -22,6 +22,7 @@ CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
 START: api.StartChoices = runpy.run_path(str(Path(__file__).with_name("start.py")))["START"]
 TRUST = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))["DIALOG"]
 SKILLS = runpy.run_path(str(Path(__file__).with_name("commands.py")))["Skills"]
+SIDE = runpy.run_path(str(Path(__file__).with_name("side_work.py")))
 COMPACT_PASTE = re.compile(r"\[Paste #\d+ - (\d+) lines\]")
 COMMAND = re.compile(r"\s*(?:!|/[^/\s]*(?:\s|$))")
 """A shell line or a slash command; a message that starts with an attached file's path is
@@ -107,10 +108,8 @@ class Copilot(api.NativeFileHistory):
         return replace(native, changes=CHOICES["CHANGES"], start=START)
 
     async def launch(self, request: api.LaunchRequest, place: api.Place) -> api.Launch:
-        if request.source is None and request.model not in {
-            None,
-            *(model.id for model in self.models),
-        }:
+        known = {None, *(model.id for model in self.models)}
+        if request.source is None and request.model not in known:
             raise ValueError(f"GitHub Copilot offers no model {request.model!r}")
         conversation = str(uuid4()) if request.resume is None else request.resume
         valid = False
@@ -179,6 +178,7 @@ class Session:
         self.reader = api.JsonlReader(place)
         self.log = Log(self.add)
         self.context = self.log.context
+        self.side_take, self.side_work = SIDE["reading"]()
         self.skills = SKILLS(place, launch.folder, lambda: self.path)
         self.commands = self.skills.commands
         self.screen = Screen()
@@ -223,6 +223,7 @@ class Session:
 
     def take(self, path: str, _index: int, line: api.FileLine) -> None:
         self.input.read(path, line.data, offset=line.offset)
+        self.side_take(line.data)
         if (at := self.log.take(line.data)) is not None:
             self.publish(at)
 
@@ -346,9 +347,8 @@ class Session:
     async def _prepare_keys(self, message: api.WaitingInput) -> bool:
         boundary = None
         if message.changed is not None:
-            boundary = await api.file_boundary(
-                self.place, await self.locate(), self.harness.confirm
-            )
+            path, confirm = await self.locate(), self.harness.confirm
+            boundary = await api.file_boundary(self.place, path, confirm)
             if boundary is None:
                 return False
         if not await message.begin_paste(boundary):

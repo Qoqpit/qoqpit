@@ -154,6 +154,8 @@ def log_lines(step: Step) -> list[dict[str, Any]]:
             lines = [{"type": "idle"}]
         case Ends():
             lines = [{"type": "ended"}]
+        case _:
+            lines = []
     return lines
 
 

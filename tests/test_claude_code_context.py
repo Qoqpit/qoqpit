@@ -1,7 +1,7 @@
 """How full a Claude Code conversation is, in the stand-in: the tokens of its newest reply,
 the window once Claude Code was given one, at its start or later, and before that only Claude
 Code's own share, and `/compact` asked for through the public API with the sizes its boundary
-names, or the error it gives instead."""
+names, said once although Claude Code also reports it, or the error it gives instead."""
 
 import json
 from typing import Any
@@ -63,8 +63,9 @@ async def test_claude_code_shows_its_window_once_given_one_and_compacts_when_ask
     assert left is not None
     assert left["window"] == 200_000
     notices = [event["text"] for event in events if event["kind"] == "notice"]
-    sized = "Compacted the conversation on request from 60 to 12 tokens in "
-    assert any(notice.startswith(sized) for notice in notices)
+    compactions = [notice for notice in notices if notice.startswith("Compacted")]
+    assert len(compactions) == 1
+    assert compactions[0].startswith("Compacted on request · context <1% → <1% · took ")
 
 
 async def test_a_window_chosen_at_the_start_shows_from_the_first_reply(

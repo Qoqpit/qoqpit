@@ -117,7 +117,6 @@ async def test_only_the_person_s_turn_can_take_a_waiting_claude_message(
         assert before["waiting"] == [sent["event"]]
         assert [(row["kind"], row["sender"]["kind"], row["text"]) for row in before["events"]] == [
             ("message", "person", "Start the review."),
-            ("notice", "kernel", "Claude Code compacted the conversation."),
             ("notice", "kernel", "Scheduled prompt."),
             ("notice", "kernel", "Background task notification."),
             ("notice", "kernel", "Message from another session."),
