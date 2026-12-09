@@ -1,9 +1,6 @@
 """Demand and idle cleanup over the disposable SSH connection."""
 
 import asyncio
-import os
-import shlex
-import shutil
 import sys
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
@@ -20,7 +17,7 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.places import Place
 from qoqpit.kernel.ssh_place import SshEndpoint, SshPlace, WorkerPlace
 from qoqpit.kernel.ssh_transport import Transport
-from tests.ssh_place import Computer, computer, connected, script
+from tests.ssh_place import Computer, computer, connected
 
 pytestmark = pytest.mark.anyio
 TERMINAL = {"place": "ssh-test", "name": "standalone"}
@@ -116,54 +113,6 @@ async def test_after_restart_watching_a_known_name_discovers_the_standalone_term
     assert remote.connections() == 0
 
 
-def dropping_worker(tmp_path: Path, remote: Computer, monkeypatch: pytest.MonkeyPatch) -> Path:
-    timing = tmp_path / "timing"
-    timing.touch()
-    probe = tmp_path / "timing.py"
-    probe.write_text(
-        """import sys, time
-from pathlib import Path
-action, destination = sys.argv[1:]
-path = Path(destination)
-if action == 'drop':
-    sys.stdin.buffer.readline()
-    print('[0,"ok",true]', flush=True)
-    time.sleep(0.02)
-with path.open('a') as log:
-    print(action, time.monotonic(), file=log)
-"""
-    )
-    command = [sys.executable, str(probe)]
-    script(remote.bin / "python3", f"exec {shlex.join([*command, 'drop', str(timing)])}")
-    ssh = shutil.which("ssh")
-    assert ssh is not None
-    shim = tmp_path / "record"
-    shim.mkdir()
-    script(
-        shim / "ssh",
-        f'{shlex.join([*command, "open", str(timing)])}\nexec {shlex.quote(ssh)} "$@"',
-    )
-    monkeypatch.setenv("PATH", f"{shim}{os.pathsep}{os.environ['PATH']}")
-    return timing
-
-
-def times(path: Path, action: str) -> list[float]:
-    return [
-        float(stamp)
-        for event, stamp in map(str.split, path.read_text().splitlines())
-        if event == action
-    ]
-
-
-def retry_gaps(path: Path, count: int) -> list[float]:
-    return [
-        opened - dropped
-        for opened, dropped in zip(
-            times(path, "open")[1 : count + 1], times(path, "drop")[:count], strict=True
-        )
-    ]
-
-
 class Connections:
     """The place's connection attempts, ready workers and noticed drops, on the kernel's clock."""
 
@@ -257,6 +206,7 @@ async def test_active_demand_retries_a_dropped_connection_with_backoff(
 ) -> None:
     monkeypatch.setattr(ssh_place, "RETRY", 0.15)
     monkeypatch.setattr(ssh_place, "MAX_RETRY", 0.6)
+    connections = Connections(monkeypatch)
     async with connected(tmp_path / "kernel", remote) as (kernel, place), AsyncExitStack() as stack:
         assert isinstance(place, SshPlace)
         if demand == "watch":
@@ -274,15 +224,19 @@ async def test_active_demand_retries_a_dropped_connection_with_backoff(
 
         transport = place.transport
         assert transport is not None
-        timing = dropping_worker(tmp_path, remote, monkeypatch)
-        transport.process.kill()
-        async with asyncio.timeout(8):
-            while len(times(timing, "open")) < 4:  # noqa: ASYNC110 - observe private SSH attempts
-                await asyncio.sleep(0.03)
+        connections.attempts.clear()
+        connections.drops.clear()
+        for _ in range(4):
+            # The demand alone opens each next worker; each is dropped once it is ready.
+            transport.process.kill()
+            transport = await connections.next_ready()
 
-    first, second, third = retry_gaps(timing, 3)
-    assert 0.29 <= first < 0.65
-    assert all(0.59 <= gap < 1.05 for gap in (second, third))
+    pairs = zip(connections.attempts, connections.drops, strict=True)
+    gaps = [attempt - drop for attempt, drop in pairs]
+    # The demand asks again at most RETRY after the place refused it.
+    assert 0.14 <= gaps[0] < 0.5
+    assert 0.29 <= gaps[1] < 0.65
+    assert all(0.59 <= gap < 1.05 for gap in gaps[2:])
     assert remote.connections() == 0
 
 

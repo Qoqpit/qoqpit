@@ -3,11 +3,13 @@
 import asyncio
 import base64
 import os
+import shutil
 import signal
 import socket
+import subprocess
 import sys
 from collections.abc import AsyncGenerator, Iterator
-from contextlib import AsyncExitStack, aclosing, suppress
+from contextlib import AsyncExitStack, aclosing, contextmanager, suppress
 from pathlib import Path
 
 import pytest
@@ -23,9 +25,11 @@ from qoqpit.kernel.ssh_place import CONNECT, SshEndpoint, SshPlace
 from qoqpit.kernel.ssh_transport import Transport
 from qoqpit.testing.fake_harness import FakeHarness
 from qoqpit.testing.place_reading import read_until
+from tests import ssh_place as disposable
+from tests.kernel import free_listener
 from tests.ona_place import NEW, PROVIDER, configured
 from tests.sessions import IN_A_TERMINAL, listed, refusal
-from tests.ssh_place import Computer, computer, connected, script
+from tests.ssh_place import ALIAS, Computer, computer, connected, script
 from tests.test_terminals import outputs, texts
 
 pytestmark = pytest.mark.anyio
@@ -131,6 +135,32 @@ def test_only_clients_of_the_test_sshd_count_as_its_connections(remote: Computer
         stranger.connect(other.getsockname())
         with other.accept()[0]:
             assert remote.connections() == 0
+
+
+def test_the_test_sshd_takes_another_port_when_another_test_took_its_free_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with socket.create_server(("127.0.0.1", 0)) as other:
+        taken = [other.getsockname()[1]]
+
+        @contextmanager
+        def taken_first() -> Iterator[tuple[socket.socket, int]]:
+            """The first port chosen is bound again before the sshd binds it."""
+            if taken:
+                yield other, taken.pop()
+            else:
+                with free_listener() as chosen:
+                    yield chosen
+
+        monkeypatch.setattr(disposable, "free_listener", taken_first)
+        with computer(tmp_path, monkeypatch) as machine:
+            assert machine.port != other.getsockname()[1]
+            ssh = shutil.which("ssh")
+            assert ssh is not None
+            reached = subprocess.run(
+                [ssh, ALIAS, "echo", "reached"], capture_output=True, timeout=10, check=True
+            )
+            assert reached.stdout == b"reached\n"
 
 
 async def test_a_harness_installed_in_local_bin_starts_over_ssh(

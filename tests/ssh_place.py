@@ -28,6 +28,7 @@ from qoqpit.kernel.tmux import TmuxAttachment
 from tests.kernel import free_listener
 
 ALIAS = "qoqpit-test"
+PORT_TRIES = 5
 SETTING = "ssh-place.hosts"
 
 
@@ -256,13 +257,41 @@ def client(folder: Path, port: int, ssh: str) -> Path:
     return wrapper
 
 
-def ready(daemon: subprocess.Popen[bytes], log: Path) -> None:
+def ready(daemon: subprocess.Popen[bytes], log: Path) -> bool:
+    """Whether the sshd listens; false when another process bound its port first."""
     until = time.monotonic() + 3
     while daemon.poll() is None and time.monotonic() < until:
         if "Server listening" in log.read_text():
-            return
+            return True
         time.sleep(0.02)
+    if daemon.poll() is not None and "Address already in use" in log.read_text():
+        return False
     pytest.fail(log.read_text())
+
+
+@contextmanager
+def listening(sshd: str, folder: Path, forced: Path) -> Iterator[tuple[int, Path]]:
+    """An sshd on a free loopback port, and its log. The port is free when it is chosen, but
+    another test may bind it before the sshd does: the sshd then starts on another one."""
+    log = folder / "sshd.log"
+    for _ in range(PORT_TRIES):
+        with free_listener() as (_, port):
+            pass
+        settings = config(folder, port, forced)
+        with (
+            log.open("wb") as errors,
+            subprocess.Popen(
+                [sshd, "-D", "-e", "-f", settings], stderr=errors, stdin=subprocess.DEVNULL
+            ) as daemon,
+        ):
+            try:
+                if not ready(daemon, log):
+                    continue
+                yield port, log
+                return
+            finally:
+                daemon.terminate()
+    pytest.fail(f"another process took each of {PORT_TRIES} free ports before the sshd")
 
 
 @contextmanager
@@ -277,35 +306,22 @@ def computer(
     home.mkdir()
     remote_bin.mkdir()
     track_worker(remote_bin)
-    with free_listener() as (_, port):
-        pass
-    with (folder / "known").open("w") as known:
-        known.write(f"[127.0.0.1]:{port} {key(folder / 'host')}")
+    host = key(folder / "host")
     (folder / "accepted").write_text(key(folder / "wanted"))
     key(folder / "refused")
     forced = folder / "forced"
     force_shell(forced, home, f"{remote_bin}:{os.defpath}")
-    settings = config(folder, port, forced)
-    wrapper = client(folder, port, ssh)
-    monkeypatch.setenv("PATH", f"{wrapper}{os.pathsep}{os.environ['PATH']}")
-    log = folder / "sshd.log"
-    machine = Computer(home, remote_bin, port, log)
-    with (
-        log.open("wb") as errors,
-        subprocess.Popen(
-            [sshd, "-D", "-e", "-f", settings],
-            stderr=errors,
-            stdin=subprocess.DEVNULL,
-        ) as daemon,
-    ):
+    with listening(sshd, folder, forced) as (port, log):
+        (folder / "known").write_text(f"[127.0.0.1]:{port} {host}")
+        wrapper = client(folder, port, ssh)
+        monkeypatch.setenv("PATH", f"{wrapper}{os.pathsep}{os.environ['PATH']}")
+        machine = Computer(home, remote_bin, port, log)
         try:
-            ready(daemon, log)
             yield machine
         finally:
             if pid := machine.tmux("display-message", "-p", "#{pid}"):
                 with suppress(ProcessLookupError):
                     os.kill(int(pid), signal.SIGTERM)
-            daemon.terminate()
 
 
 @asynccontextmanager
