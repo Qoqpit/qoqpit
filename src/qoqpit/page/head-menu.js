@@ -1,8 +1,9 @@
 // The menu at the end of the session's head (`#session-menu`): on a telephone first the views,
 // the notes and Focus mode, which its head has no room for; then a new note (note-new.js), a terminal
-// opened beside it (plain-terminals.js) and its worktree in words; then the actions of its
-// row's menu (session-groups.js), renaming in the head, with Switch agent after Rename
-// (session-switch.js). The model and effort are the message field's (model-menu.js).
+// opened beside it (plain-terminals.js), its side chat (side-chat.js), a fork (fork.js) and its
+// worktree in words; then the actions of its row's menu (session-groups.js), renaming in the head,
+// with Switch agent after Rename (session-switch.js). The model and effort are the message field's
+// (model-menu.js).
 
 import { icon } from './icons.js';
 import { worktreeDetails } from './main-area.js';
@@ -13,9 +14,9 @@ export class HeadMenu {
   // `main` is the main area, `plain` the sidebar's plain terminals, `newNote` the New note
   // dialog and `notes` the notes' view, whose buttons in the head the telephone's menu offers;
   // `actions(session, rename)` gives the row menu's items, `sideChat` the side chat's
-  // (side-chat.js).
-  constructor({ root, main, plain, newNote, notes, actions = () => [], sideChat = null }) {
-    Object.assign(this, { main, plain, newNote, notes, actions, sideChat });
+  // (side-chat.js) and `fork` the fork's (fork.js).
+  constructor({ root, main, plain, newNote, notes, actions = () => [], sideChat = null, fork = null }) {
+    Object.assign(this, { main, plain, newNote, notes, actions, sideChat, fork });
     this.button = root.querySelector('#session-menu');
     this.focusButton = root.querySelector('#focus-mode');
     this.button.append(icon('more'));
@@ -63,7 +64,7 @@ export class HeadMenu {
     if (this.plain.session?.id === session.id) {
       items.push({ label: 'Open a terminal in this session\'s folder', icon: 'terminal', action: () => this.plain.openBeside() });
     }
-    items.push(...(this.sideChat?.items(session) ?? []));
+    items.push(...(this.sideChat?.items(session) ?? []), ...(this.fork?.items(session) ?? []));
     const tree = worktreeDetails(session);
     if (tree) items.push({ text: tree });
     return items;

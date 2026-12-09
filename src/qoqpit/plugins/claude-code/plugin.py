@@ -28,9 +28,8 @@ State = tuple[Activity, WaitingFor | None]
 KNOWN = (("idle", None), ("working", None), ("waiting", "question"), ("waiting", "permission"))
 USAGE = runpy.run_path(str(Path(__file__).with_name("accounting.py")))
 main_reply: Callable[[dict[str, Usage], dict[str, Any], datetime], None] = USAGE["main_reply"]
-collect: Callable[[Place, dict[str, Usage]], Callable[[set[str]], Awaitable[list[Usage]]]] = USAGE[
-    "collector"
-]
+Collector = Callable[[Place, dict[str, Usage]], Callable[[set[str]], Awaitable[list[Usage]]]]
+collect: Collector = USAGE["collector"]
 STOP, EXIT = b"\x1b", "/exit"
 LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 MODELS = runpy.run_path(str(Path(__file__).with_name("models.py")))["MODELS"]
@@ -99,6 +98,7 @@ class ClaudeCode(api.NativeFileHistory):
     folders: dict[tuple[str, str], str] = field(default_factory=dict)
     check_setup = runpy.run_path(str(Path(__file__).with_name("setup_check.py")))["check_setup"]
     copy = runpy.run_path(str(Path(__file__).with_name("conversation_copy.py")))["copy"]
+    copies_in_original_folder: bool = True
 
     async def launch(self, request: api.LaunchRequest, place: Place) -> api.Launch:
         try:

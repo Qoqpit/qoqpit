@@ -6,6 +6,7 @@ from qoqpit.kernel import answer_lengths, worktrees
 from qoqpit.kernel.answer_lengths import AnswerLength, LengthOptions
 from qoqpit.kernel.api.table import ApiModel, Namespace, NoParams
 from qoqpit.kernel.command_methods import declare as declare_commands
+from qoqpit.kernel.fork_methods import declare as declare_forks
 from qoqpit.kernel.plain_terminals import PlainTerminals
 from qoqpit.kernel.session_groups import SessionGroupStore, declare_groups
 from qoqpit.kernel.session_placement import worktree_host
@@ -87,14 +88,16 @@ def declare_lengths(kernel: Namespace, sessions: Sessions) -> None:
 def declare(
     kernel: Namespace, sessions: Sessions, usage: UsageBook, terminals: PlainTerminals
 ) -> SessionGroupStore:
-    """Declare `kernel.sessions.*`, `kernel.sessions.commands` among them,
+    """Declare `kernel.sessions.*`, `kernel.sessions.commands` and forks among them,
     `kernel.sideChats.*`, and `kernel.sessionGroups.*`, whose store it returns."""
     declare_workspace(kernel, sessions)
     declare_lengths(kernel, sessions)
     declare_commands(kernel, sessions)
     declare_side_chats(kernel, sessions, usage)
     declare_switch(kernel, sessions.switches)
+    usage.copied = sessions.copies.copied
     groups = declare_groups(kernel, sessions, terminals)
+    declare_forks(kernel, sessions, usage, groups)
     kernel.topic(
         "sessions.changed",
         SessionInfo,

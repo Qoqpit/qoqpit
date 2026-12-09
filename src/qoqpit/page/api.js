@@ -138,7 +138,8 @@ export class Submissions {
   }
 }
 
-function randomId(length = 16) {
+// A random id of `length` bytes in hex, for operation keys and device ids.
+export function randomId(length = 16) {
   return [...crypto.getRandomValues(new Uint8Array(length))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 

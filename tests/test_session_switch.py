@@ -1,8 +1,9 @@
 """Switching a session's agent to another harness, on two fake harnesses: the same session
 goes on in a new conversation of the other harness, pointed at the earlier one in a file of
 its place; the messages waiting for it are given once to the new agent, in order; a switch
-refused or failed at each step leaves the earlier agent, resumable; and a kernel that stops
-at each step finishes or undoes it when it starts again."""
+refused or failed at each step leaves the earlier agent, resumable; a fork switches as any
+session, without another copy; and a kernel that stops at each step finishes or undoes it
+when it starts again."""
 
 import json
 from collections.abc import AsyncIterator
@@ -254,6 +255,30 @@ async def test_a_side_chat_keeps_its_agent_and_a_switch_of_its_session_leaves_it
     assert not first.session(side).ended
     assert side not in second.launches
     assert [(each["session"], each["chat"]["id"]) for each in listing] == [(id, side)]
+
+
+@pytest.mark.parametrize("other", [FakeHarness, CopyingFakeHarness])
+async def test_a_fork_switches_as_any_session_without_another_copy(
+    other: type[FakeHarness],
+) -> None:
+    first = CopyingFakeHarness()
+    second = other("other", "Other", answer=lambda _: [Finishes()], own_event_ids=True)
+    async with kernel_of(first, second, place()) as kernel:
+        id = await answered(kernel, first, "Prepare the notes.")
+        fork = (await kernel.call("kernel.sessions.fork", {"id": id}))["id"]
+        await settled()
+        after = await switch(kernel, fork)
+        original = await info(kernel, id)
+
+    assert (after["harness"], after["state"]) == ("other", "idle")
+    assert "switch" not in after
+    assert after["fork"]["session"] == id
+    assert [request.session for request, _ in first.copies] == [fork]
+    assert getattr(second, "copies", []) == []
+    assert "--resume" not in second.launches[fork].command
+    assert first.session(fork).ended
+    assert (original["harness"], original["state"]) == ("fake", "idle")
+    assert not first.session(id).ended
 
 
 async def test_an_agent_that_does_not_end_leaves_the_session_as_it_was() -> None:

@@ -8,6 +8,7 @@ import anyio
 from qoqpit.kernel import session_records, worktrees
 from qoqpit.kernel.container_place import ContainerPlace
 from qoqpit.kernel.harnesses import HarnessError
+from qoqpit.kernel.operation_keys import StartOperation
 from qoqpit.kernel.places import PlaceError, TerminalFolderMissingError, TerminalProgramMissingError
 from qoqpit.kernel.session_end import discard, start_refusal
 from qoqpit.kernel.session_isolation import require_proot
@@ -18,7 +19,6 @@ from qoqpit.kernel.session_records import (
     Opening,
     SessionInfo,
     SessionRecord,
-    StartOperation,
     now,
     refused,
 )

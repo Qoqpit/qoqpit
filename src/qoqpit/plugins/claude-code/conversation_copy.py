@@ -4,7 +4,10 @@ resumes the original with `--fork-session`, under the id the plugin gives a new 
 the original's as it is. Claude Code sends a resumed conversation's recorded system prompt
 and drops one appended at the launch unless `--system-prompt-snapshot off` is given, so the
 copy is launched with it and with its note after its instructions, and so is every resume
-of the copy."""
+of the copy. Claude Code resumes only a conversation of the folder it runs in, so the copy
+starts in the original's folder (`FolderBound`): it offers no fork into a new worktree. The
+copy of a side chat or fork that fails is removed as its transcript (`DiscardingHarness`,
+through the plugin's native layout)."""
 
 from dataclasses import replace
 from uuid import UUID

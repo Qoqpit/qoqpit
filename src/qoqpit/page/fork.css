@@ -1,0 +1,13 @@
+/* The Fork form (fork.js): where the copy works as two cards, each with its name and a
+   muted line under it, and why a fork failed in a red box over them. */
+.fork-cards { grid-template-columns: 1fr 1fr; }
+.fork-cards .agent-card { gap: var(--space-1); min-height: 0; }
+.fork-card-name { font-weight: 600; }
+.fork-card-sub { color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.fork-refusal { display: flex; align-items: flex-start; gap: var(--space-5); padding: var(--space-6) var(--space-8); border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line)); border-radius: var(--radius-group); background: color-mix(in srgb, var(--danger) 7%, var(--surface-raised)); }
+.fork-refusal > svg { flex: none; width: var(--small-icon); height: var(--small-icon); margin-top: 2px; color: var(--danger); }
+.fork-refusal-words { min-width: 0; }
+.fork-refusal-words p { margin: 0; overflow-wrap: anywhere; }
+.fork-refusal-title { color: var(--text); font-weight: 600; font-size: var(--text-md); }
+.fork-refusal-text { margin-top: var(--space-2) !important; color: var(--text-muted); font-size: var(--text-sm); }
+@media (max-width: 520px) { .fork-cards { grid-template-columns: 1fr; } }

@@ -179,6 +179,31 @@ export function dayLabel(at, now = new Date()) {
   return day.toLocaleDateString('en-US', options);
 }
 
+// A fork's conversation (forks.py) with the quiet line where its copy began, `fork`
+// ({ session, name, at }) as its session gives it: before its first event from the copy
+// on, once what comes before is read; `more` says older events are still unread.
+export function withCopyLine(events, fork, more) {
+  if (!fork) return events;
+  const from = Date.parse(fork.at);
+  const first = events.findIndex((event) => Date.parse(event.at) >= from);
+  const at = first < 0 ? events.length : first;
+  if (at === 0 && more) return events;
+  return [...events.slice(0, at), copyLine(fork), ...events.slice(at)];
+}
+
+const copyLines = new Map();
+
+// The quiet line itself, a kernel notice made once for each fork so that it is drawn once.
+function copyLine(fork) {
+  const key = `${fork.session} ${fork.at} ${fork.name}`;
+  if (!copyLines.has(key)) {
+    const time = new Date(fork.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const text = `Conversation copied from ${fork.name} · ${time}`;
+    copyLines.set(key, { id: `copied:${fork.session}`, kind: 'notice', at: fork.at, text, sender: { kind: 'kernel' } });
+  }
+  return copyLines.get(key);
+}
+
 // Who a message is from, as its heading says: nothing for the session's own agent, its side
 // chat's summary (side-chat.js) as such, and another session's agent by that session's name.
 export function senderLabel(sender, nameOf) {

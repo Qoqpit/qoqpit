@@ -10,7 +10,8 @@ const URGENCY = ['waiting', 'interrupted', 'unknown', 'working', 'starting', 'id
 
 // The kernel's units ({ session } or { group }) with the sessions the page knows, the oldest
 // first: { session } or { group, sessions }, each session once, one the kernel did not list
-// yet after the rest, and one the page does not know left out.
+// yet after the rest, a fork it did not list yet right after its original, and one the page
+// does not know left out.
 export function arrange(units, sessions) {
   const known = new Map(sessions.map((session) => [session.id, session]));
   const placedIds = new Set();
@@ -22,7 +23,27 @@ export function arrange(units, sessions) {
   const arranged = units.flatMap((unit) => (unit.group
     ? [{ group: unit.group, sessions: unit.group.sessions.flatMap(take) }]
     : take(unit.session).map((session) => ({ session }))));
-  return [...arranged, ...sessions.filter((session) => !placedIds.has(session.id)).map((session) => ({ session }))];
+  const loose = sessions.filter((session) => !placedIds.has(session.id) && !afterOriginal(arranged, session));
+  return [...arranged, ...loose.map((session) => ({ session }))];
+}
+
+// Put a fork right after its original in `arranged`, in its group or in none; false where
+// it is no fork or its original is not there.
+function afterOriginal(arranged, session) {
+  const original = session.fork?.session;
+  if (!original) return false;
+  for (const [at, unit] of arranged.entries()) {
+    const index = unit.group ? unit.sessions.findIndex((each) => each.id === original) : -1;
+    if (index >= 0) {
+      unit.sessions.splice(index + 1, 0, session);
+      return true;
+    }
+    if (unit.session?.id === original) {
+      arranged.splice(at + 1, 0, { session });
+      return true;
+    }
+  }
+  return false;
 }
 
 // The draft of a new group, its name being asked, in place of the unit `before` (at the top

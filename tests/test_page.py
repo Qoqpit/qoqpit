@@ -144,6 +144,8 @@ PAGE_FILES = (
     "side-chat-selection.js",
     "session-switch.js",
     "session-switch.css",
+    "fork.js",
+    "fork.css",
     "model-name.js",
     "session-changes.js",
     "context-ring.js",

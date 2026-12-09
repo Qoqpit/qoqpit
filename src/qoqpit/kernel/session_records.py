@@ -14,11 +14,12 @@ from pydantic import ConfigDict, Field, StringConstraints
 from qoqpit.kernel import worktrees
 from qoqpit.kernel.answer_lengths import AnswerLength
 from qoqpit.kernel.api.table import REFUSED, ApiModel, RpcError
+from qoqpit.kernel.copy_records import Forked, ForkOf, SideOf
 from qoqpit.kernel.data import KeptFiles
 from qoqpit.kernel.harness_context import ContextSize
 from qoqpit.kernel.harnesses import AgentState, Harness, HarnessSession, Launch, WaitingFor
 from qoqpit.kernel.model_sources import OWN_LOGIN
-from qoqpit.kernel.operation_keys import OperationKey, fingerprint
+from qoqpit.kernel.operation_keys import OperationKey, StartOperation, fingerprint
 from qoqpit.kernel.places import Place, PlaceError
 from qoqpit.kernel.prices import REGION, VERSION
 from qoqpit.kernel.record_files import Record, Remainder, load_records, save_records
@@ -99,19 +100,6 @@ class StoredLaunch(ApiModel):
         return Launch(self.command, self.folder, self.environment, self.conversation)
 
 
-class SideOf(ApiModel):
-    """What makes a session a side chat (`side_chats.py`): a copy of another session's
-    conversation, shown beside it and never as a session of the list."""
-
-    session: str
-    """The session it is beside."""
-    conversation: str
-    """That session's conversation it is a copy of."""
-    note: str
-    """What its agent was told of being a copy, again on every launch where its harness
-    needs that."""
-
-
 class SwitchInfo(ApiModel):
     """A switch of a session's agent to another harness (`kernel.sessions.switch`): its
     earlier agent ending, the new one starting in a new conversation, or failed, the
@@ -167,12 +155,6 @@ class Switch(SwitchInfo):
 
     def shown(self) -> SwitchInfo:
         return SwitchInfo.model_validate(self.model_dump(include=set(SwitchInfo.model_fields)))
-
-
-class StartOperation(ApiModel):
-    key: OperationKey
-    intent: str
-    finished: bool = False
 
 
 class TerminalProcess(ApiModel):
@@ -253,6 +235,8 @@ class SessionRecord(Record):
     """For a side chat, whose session it is beside; None for a session."""
     switch: Switch | None = Field(default=None, exclude_if=lambda value: value is None)
     """A switch of its agent under way, or the last one, which failed (`session_switch.py`)."""
+    fork: ForkOf | None = Field(default=None, exclude_if=lambda value: value is None)
+    """For a fork, the session it was forked from; None for one started anew."""
 
     def run(self) -> AgentRun:
         """What it runs its agent with now."""
@@ -371,6 +355,9 @@ class SessionInfo(ApiModel):
     switch: SwitchInfo | None = Field(default=None, exclude_if=lambda value: value is None)
     """A switch of its agent under way (`kernel.sessions.switch`), or the last one when it
     failed, until its agent runs again; absent otherwise."""
+    fork: Forked | None = Field(default=None, exclude_if=lambda value: value is None)
+    """For a fork (`kernel.sessions.fork`), the session it was forked from and when; absent
+    for one started anew."""
 
 
 DATED = r"(?:-\d{8}|-\d{4}-\d{2}-\d{2})?"
@@ -403,6 +390,8 @@ def session_info(
     fields["warning"] = warning(record)
     fields["wake"] = shown(record.wake, record.conversation, ended=record.ended is not None)
     fields["switch"] = None if record.switch is None else record.switch.shown()
+    if (fork := record.fork) is not None:
+        fields["fork"] = Forked(session=fork.session, name=fork.name, at=record.created)
     if asleep(record) and state in ("interrupted", "unknown"):
         state = "sleeping"
     if state == "starting" and record.start_operation is not None:

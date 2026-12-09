@@ -91,6 +91,7 @@ class Copilot(api.NativeFileHistory):
         ".copilot",
         "session-state/{id}/events.jsonl",
         ("session-state/{id}/workspace.yaml", "session-state/{id}/checkpoints/*.md"),
+        ("session-state/{id}", "session-state/.{id}.copying"),
     )
     models: tuple[api.Model, ...] = ()
     poll: float = 0.5

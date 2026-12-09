@@ -15,6 +15,14 @@ class WorktreeError(Exception):
     pass
 
 
+class FolderError(WorktreeError):
+    """The folder asked for a worktree cannot hold one; `hint` says why in a few words."""
+
+    def __init__(self, reason: str, hint: str | None = None) -> None:
+        super().__init__(reason)
+        self.hint = hint or reason + "."
+
+
 class Worktree(ApiModel):
     path: str
     branch: str
@@ -83,7 +91,16 @@ async def available(place: Place, folder: str) -> bool:
     return True
 
 
-async def plan(place: Place, folder: str, session: str, *, branch: str | None = None) -> Worktree:
+async def plan(
+    place: Place,
+    folder: str,
+    session: str,
+    *,
+    branch: str | None = None,
+    path: str | None = None,
+) -> Worktree:
+    """A worktree for the session, of the repository of `folder` at its current commit, on
+    `branch` or the session's own, in the new folder `path` or one of the place's own."""
     if not isinstance(place, WorktreePlace):
         raise WorktreeError("This place cannot store session worktrees")
     repo, base = await _base(place, folder)
@@ -92,10 +109,44 @@ async def plan(place: Place, folder: str, session: str, *, branch: str | None = 
     else:
         await _check_branch(place, repo, branch)
         await _require_new_branch(place, repo, branch)
-    path = PurePosixPath(await place.worktree_root()) / session
-    if path.is_relative_to(repo):
-        raise WorktreeError("The place's worktree directory is inside the Git repository")
-    return Worktree(path=str(path), branch=branch, repository=repo, base=base)
+    if path is not None:
+        chosen = await _new_folder(place, repo, path)
+    else:
+        chosen = PurePosixPath(await place.worktree_root()) / session
+        if chosen.is_relative_to(repo):
+            raise WorktreeError("The place's worktree directory is inside the Git repository")
+    return Worktree(path=str(chosen), branch=branch, repository=repo, base=base)
+
+
+async def _new_folder(place: Place, repo: str, path: str) -> PurePosixPath:
+    chosen = PurePosixPath(path)
+    if not chosen.is_absolute() or ".." in chosen.parts:
+        raise FolderError("The folder must be a full path, such as /home/me/work-copy")
+    if chosen.is_relative_to(repo):
+        raise FolderError("The folder is inside the Git repository")
+    if await exists(place, str(chosen)):
+        raise FolderError(f"The folder {chosen} already exists", "This folder already exists.")
+    return chosen
+
+
+async def exists(place: Place, path: str) -> bool:
+    result = await place.run(["test", "-e", path], GIT_TIME)
+    return result.exit_code == 0 and not result.timed_out
+
+
+async def free_folder(place: Place, path: str) -> str:
+    """`path`, or with the first number after it that names no folder yet."""
+    candidates = [path, *(f"{path}-{number}" for number in range(2, 10))]
+    for chosen in candidates:
+        if not await exists(place, chosen):
+            return chosen
+    return candidates[-1]
+
+
+async def current_branch(place: Place, folder: str) -> str | None:
+    """The branch the folder's checkout is on; None when it is on none."""
+    result = await git(place, "symbolic-ref", "--quiet", "--short", "HEAD", folder=folder)
+    return (output(result) or None) if result.exit_code == 0 else None
 
 
 async def _check_branch(place: Place, folder: str, branch: str) -> None:

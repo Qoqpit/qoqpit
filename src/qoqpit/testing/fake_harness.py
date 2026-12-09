@@ -188,7 +188,8 @@ class FakeSession:
     was given, and `outcomes` the outcomes it gives them in turn, `applied` after them; while
     `holding` is set, a change waits for it. `measured` is the context it reports, and
     `offered` the commands and skills. `events_named` begins the ids of its conversation's
-    events."""
+    events. It starts with `history` and the usage of its `replies`, as a copy of a
+    conversation holds them."""
 
     def __init__(
         self,
@@ -196,6 +197,7 @@ class FakeSession:
         conversation: str,
         answer: Answer | None,
         history: Sequence[ConversationEvent] = (),
+        replies: Sequence[Usage] = (),
     ) -> None:
         self.id = id
         self.events_named = id
@@ -213,7 +215,7 @@ class FakeSession:
         self._events.items.extend(history)
         self._states: Log[AgentState] = Log()
         self._states.add(AgentState("idle", now()))
-        self._usage: dict[str, Usage] = {}
+        self._usage: dict[str, Usage] = {usage.reply: usage for usage in replies}
         self._asked = False
         self.native_receipts = True
         self.transcript = f"fake:{conversation}"
