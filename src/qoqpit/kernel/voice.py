@@ -1,6 +1,8 @@
 """Talking to a session by voice: the choices the page's voice follows, kept as the kernel's
 settings so that every client follows them. Listening and speaking themselves are the
-browser's; the kernel only keeps what the person chose."""
+page's, through the voice engine chosen: the browser's, a cloud service's with a key kept on
+the device alone, or a voice plugin's (`voice_engines.py`); the kernel only keeps what the
+person chose, never a service's key."""
 
 import json
 import re
@@ -16,6 +18,9 @@ BRIEF = (
     " say it.]"
 )
 LANGUAGE = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*")
+ENGINE = re.compile(r"[a-z][a-z0-9-]*")
+BROWSER = "browser"
+"""The browser's own speech, the voice engine chosen until the person chooses another."""
 LONGEST = 2000
 
 
@@ -27,6 +32,12 @@ def _language(text: str) -> str | None:
     if text == "" or LANGUAGE.fullmatch(text):
         return None
     return "A language tag such as pl-PL or en-US, or empty for the browser's language"
+
+
+def _engine(text: str) -> str | None:
+    if ENGINE.fullmatch(text):
+        return None
+    return "A voice engine's id, such as browser or elevenlabs"
 
 
 def _voices(text: str) -> str | None:
@@ -154,6 +165,36 @@ TONES = Setting(
     order=28,
     listed=False,
 )
+
+SPEAKER = Setting(
+    name="voiceSpeaker",
+    value_type=str,
+    default=BROWSER,
+    label="Reads aloud",
+    description=(
+        "The voice engine that reads answers, notes and the conversation aloud on every"
+        " device: the browser's own, a cloud service's with this device's key, or a voice"
+        " plugin's."
+    ),
+    valid=_engine,
+    order=29,
+    listed=False,
+)
+
+LISTENER = Setting(
+    name="voiceListener",
+    value_type=str,
+    default=BROWSER,
+    label="Writes down",
+    description="The voice engine that writes down what you say on this device.",
+    scope="device",
+    valid=_engine,
+    order=30,
+    listed=False,
+)
+
+ENGINES: tuple[Setting[Any], ...] = (SPEAKER, LISTENER)
+"""The voice engines chosen, drawn by the page's Voice settings, which knows the engines."""
 
 TALK: tuple[Setting[Any], ...] = (MODE, PAUSE, TONES)
 """How the conversation mode listens and marks its turns."""

@@ -46,16 +46,25 @@ PAGE = Path(str(files("qoqpit") / "page"))
 """The page's static files; the kernel serves them and imports nothing of the page."""
 CLIENT_FILE = PAGE / CLIENT.removeprefix("/")
 """The client module, which the kernel also puts into each screen's entry."""
+VOICE_SERVICES = (
+    "https://api.elevenlabs.io",
+    "https://api.deepinfra.com",
+    "https://api.groq.com",
+)
+"""The cloud voice services the page reaches itself with this device's key (voice-cloud.js),
+which read aloud and write down when chosen in Settings → Voice."""
 PAGE_POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; "
     "style-src-elem 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; "
-    "img-src 'self' data:; connect-src 'self'; frame-src 'self' blob:; worker-src 'self'; "
+    f"img-src 'self' data:; connect-src 'self' {' '.join(VOICE_SERVICES)}; "
+    "media-src 'self' blob: data:; frame-src 'self' blob:; worker-src 'self'; "
     "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 """The page loads its own files, frames the plugins' screens and a session's PDF, which it
-hands the browser's own viewer as a `blob:` address, and reaches the kernel's API only. Its
-workers and its manifest, which lets a telephone keep the page on its home screen as an
-app, are its own files too.
+hands the browser's own viewer as a `blob:` address, and reaches the kernel's API and the
+cloud voice services only. It plays the recordings a voice engine reads aloud as `blob:`
+addresses, and a moment of silence as a `data:` one. Its workers and its manifest, which
+lets a telephone keep the page on its home screen as an app, are its own files too.
 The terminal view needs inline styles, which xterm.js writes as it draws: `<style>`
 elements for its cells and the colours of its theme (`style-src-elem`), and a `style`
 attribute on every cell drawn in a 24-bit colour (`style-src-attr`). Scripts and

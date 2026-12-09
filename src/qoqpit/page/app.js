@@ -63,6 +63,7 @@ import { TerminalTabs } from './terminal-tabs.js';
 import { COPY_SETTING } from './terminal-mouse.js';
 import { showToast } from './toast.js';
 import { BrowserListener, BrowserSpeaker, BrowserTones } from './voice.js';
+import { EngineListener, EngineSpeaker, VoiceEngines } from './voice-engines.js';
 import { VoiceSettings } from './voice-settings.js';
 import { VoiceView } from './voice-view.js';
 
@@ -77,8 +78,9 @@ const submissions = new Submissions(kernel, pageStorage(() => window.sessionStor
 const store = new SettingStore({ kernel, device });
 followAppearance(store, storage);
 const settings = new SettingsWindow({ store, root: document.body, opener: document.getElementById('open-settings') });
-const listener = new BrowserListener();
-const speaker = new BrowserSpeaker();
+const engines = new VoiceEngines({ store, storage, notify: (text) => showToast(text) });
+const listener = new EngineListener({ engines, browser: new BrowserListener() });
+const speaker = new EngineSpeaker({ engines, browser: new BrowserSpeaker() });
 const voice = new VoiceView({
   store,
   listener,
@@ -88,7 +90,7 @@ const voice = new VoiceView({
   send: (id, text, instruction) => chat.say(id, text, instruction),
   stop: (id) => chat.session?.id === id && chat.stopTurn(),
 });
-const voiceSettings = new VoiceSettings({ store, window: settings, listener, speaker, reader: voice.reader });
+const voiceSettings = new VoiceSettings({ store, window: settings, listener, speaker, reader: voice.reader, engines });
 settings.addPage(new DefaultSessions({ kernel, settings }).page());
 settings.addPage(new PlacesPage({ kernel, settings }).page());
 settings.addPage(voiceSettings.page());
@@ -237,7 +239,7 @@ sidebar.plain.besideOpened = (info) => {
   main.showTerminal(info.beside);
 };
 // What an agent's page command moves here; the person's own choice of a view ends a follow.
-new PageCommands({ kernel, moves, sidebar, main, settings, store, speaker, chosenVoices: () => voiceSettings.options().chosen });
+new PageCommands({ kernel, moves, sidebar, main, settings, store, speaker, chosenVoices: () => voiceSettings.options().voices });
 main.onChoose(() => moves.personMoved());
 const groups = new SessionGroups({ kernel, root: document.body, sidebar, files });
 const fork = new ForkForm({

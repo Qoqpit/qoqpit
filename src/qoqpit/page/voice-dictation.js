@@ -1,7 +1,8 @@
 // Dictation into the message field, for voice-view.js: what is heard appears in it as it
 // arrives, after what it held, and stays there for the person to send or correct; nothing is
 // sent by itself. While it listens, the field's row shows a meter of the sound it hears and
-// the time it has listened.
+// the time it has listened; stopped while a voice engine still writes down what was said, it
+// says so until the words are in.
 
 import { dictated, listeningError } from './voice-model.js';
 
@@ -10,11 +11,13 @@ const LEVEL = [0.35, 0.6, 0.95, 0.55, 0.8, 0.3, 0.7, 1, 0.45, 0.75];
 
 export class Dictation {
   // `listener` listens in the language `language()` gives; `later(run, delay)` waits; `node`
-  // is the meter and the time, for the field's row.
-  constructor({ listener, language, later }) {
+  // is the meter and the time, for the field's row; `changed()` learns that dictation ended
+  // once the last words were written down.
+  constructor({ listener, language, later, changed = () => {} }) {
     this.listener = listener;
     this.language = language;
     this.later = later;
+    this.changed = changed;
     this.current = null;
     this.ticket = 0;
     this.node = element('span', 'dictation');
@@ -23,7 +26,8 @@ export class Dictation {
     this.meter.setAttribute('aria-hidden', 'true');
     this.meter.append(...LEVEL.map(() => element('i', '')));
     this.clock = element('b', 'dictation-time', '0:00');
-    this.node.append(this.meter, this.clock, element('span', 'dictation-words', 'Listening…'));
+    this.words = element('span', 'dictation-words', 'Listening…');
+    this.node.append(this.meter, this.clock, this.words);
   }
 
   get on() {
@@ -41,6 +45,7 @@ export class Dictation {
       box.dispatchEvent(new Event('input'));
     };
     this.current = current;
+    this.words.textContent = 'Listening…';
     current.handle = this.listener.start({
       language: this.language(),
       onPartial: mine((text) => { current.partial = text; fill(); }),
@@ -57,10 +62,24 @@ export class Dictation {
     this.drawLevel(0);
   }
 
-  // Stop dictating; false when it was not.
-  stop() {
+  // Stop dictating; false when it was not. With `finish`, a listener that writes recordings
+  // down still fills the box with what was said up to now, and dictation ends after it.
+  stop(finish = false) {
     if (this.current === null) return false;
     const { handle } = this.current;
+    if (finish && typeof handle?.finish === 'function') {
+      if (this.current.finishing) return false;
+      const ticket = this.ticket;
+      this.current.finishing = true;
+      this.words.textContent = 'Writing down…';
+      handle.finish().finally(() => {
+        if (ticket !== this.ticket) return;
+        this.current = null;
+        this.ticket += 1;
+        this.changed();
+      });
+      return true;
+    }
     this.current = null;
     this.ticket += 1;
     handle?.stop();

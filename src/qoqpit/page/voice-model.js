@@ -10,9 +10,14 @@
 // `onEnd(error)` the end of listening, with an error code or null, `onLevel(level)`,
 // when given and where the listener can measure it, the sound's level from 0 to 1, and
 // `onStart()`, when given, the moment the browser opened the microphone.
-// A speaker: `{ available, voices(), utter(text, { language, voice, rate, onEnd }) }`, where
+// A speaker: `{ available, voices(), utter(text, { language, voice, rate, onEnd, next }) }`, where
 // `utter` gives `{ stop() }`, calls `onEnd(error)` with null or the browser's error code, and
-// a voice is `{ id, name, language, local, isDefault }`.
+// a voice is `{ id, name, language, local, isDefault }`, with `service` naming the service of
+// a voice engine's (voice-engines.js); `next` is the piece read after this one, which a
+// speaker may prepare meanwhile, and a speaker's `pieces(spoken)`, when it gives them, are
+// the pieces it reads a text in. A listener's `start` may also take `onBusy(busy)`, told
+// while speech is heard and not yet written down, and its handle may have `finish()`, which
+// stops listening and resolves once what was said up to then has arrived (voice-capture.js).
 
 import { Marked } from './vendor/marked.js';
 
@@ -126,8 +131,9 @@ export function voiceLanguages(listening, chosen = {}) {
   return [...new Set(['pl', 'en', base(listening), ...Object.keys(chosen)].filter(Boolean))];
 }
 
-// The chosen voices as kept in the device setting `kernel.voices`; nothing for a value
-// that is not an object of names.
+// The chosen voices as kept in the device setting `kernel.voices`, the browser's by their
+// language and a voice engine's as `<engine>:<language>`; nothing for a value that is not
+// an object of names.
 export function readVoices(text) {
   try {
     const voices = JSON.parse(text ?? '{}');
@@ -137,11 +143,22 @@ export function readVoices(text) {
   }
 }
 
-export function keepVoice(chosen, language, id) {
-  const voices = { ...chosen };
-  if (id === '') delete voices[base(language)];
-  else voices[base(language)] = id;
-  return JSON.stringify(voices);
+// The voices chosen for `engine`, by their language.
+export function engineVoices(voices, engine = 'browser') {
+  const prefix = engine === 'browser' ? '' : `${engine}:`;
+  return Object.fromEntries(Object.entries(voices)
+    .filter(([key]) => (prefix === '' ? !key.includes(':') : key.startsWith(prefix)))
+    .map(([key, id]) => [key.slice(prefix.length), id]));
+}
+
+// The value of `kernel.voices` with `id` chosen for `language` of `engine`, every other
+// choice kept; an empty id goes back to the automatic voice.
+export function keepVoice(voices, language, id, engine = 'browser') {
+  const kept = { ...voices };
+  const key = engine === 'browser' ? base(language) : `${engine}:${base(language)}`;
+  if (id === '') delete kept[key];
+  else kept[key] = id;
+  return JSON.stringify(kept);
 }
 
 // The pieces an answer is read in, a few sentences each, since some browsers cut off a
@@ -212,6 +229,7 @@ export function listeningNote({ available, reason, maker }) {
 // A voice as the settings name it: on this device, or online, where the text it reads goes
 // over the network to a speech service the browser does not name.
 export function voiceNote(voice) {
+  if (voice.service) return `${voice.name} (${voice.service})`;
   return voice.local ? `${voice.name} (this device)` : `${voice.name} (online: the text goes to a speech service)`;
 }
 
@@ -264,7 +282,7 @@ export class Reader {
     this.subject = subject;
     this.spoken = spoken;
     this.onEnd = onEnd;
-    const queue = pieces(spoken);
+    const queue = this.speaker.pieces?.(spoken) ?? pieces(spoken);
     let at = Math.max(0, from) - 1;
     const next = () => {
       if (ticket !== this.ticket) return;
@@ -277,7 +295,8 @@ export class Reader {
       this.piece = piece;
       this.at = at;
       this.tell();
-      this.handle = this.speaker.utter(piece, { language: voice?.language ?? language, voice, rate, onEnd: ended });
+      const following = queue[at + 1] ?? null;
+      this.handle = this.speaker.utter(piece, { language: voice?.language ?? language, voice, rate, onEnd: ended, next: following });
     };
     next();
     return { spoken, language, voice };

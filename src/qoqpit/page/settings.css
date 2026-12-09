@@ -140,6 +140,7 @@
 .copy-status .set-text { overflow-wrap: anywhere; }
 .copy-status .set-problem + .set-row, .copy-status .set-row + .set-problem { border-top: 1px solid var(--line); }
 .copy-omitted { margin: 0; padding-inline-start: var(--space-6); color: var(--text-muted); font-size: var(--text-sm); }
+.set-text .voice-engine-note { margin-top: var(--space-2); color: var(--warning); }
 .voice-voices > .voice-where { margin: 0; padding: var(--space-6) var(--space-8); color: var(--text-muted); font-size: var(--text-sm); }
 /* The spoken commands' words, each in its own pill, in Polish and English. */
 .voice-words { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; width: auto; max-width: 60%; gap: var(--space-3); }

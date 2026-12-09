@@ -13,7 +13,7 @@ import { pageStorage } from './api.js';
 import { icon } from './icons.js';
 import { hint } from './shortcut-keys.js';
 import { Dictation } from './voice-dictation.js';
-import { QUIET, Reader, readVoices } from './voice-model.js';
+import { QUIET, Reader, engineVoices, readVoices } from './voice-model.js';
 import { VoiceOrb } from './voice-orb.js';
 import { VoiceStart, keepPlace, placeOf } from './voice-start.js';
 import { MODES, PAUSE, Talk } from './voice-talk.js';
@@ -35,16 +35,20 @@ const DEFAULTS = {
 };
 
 // The values the voice follows, from the settings as the kernel told them, the defaults
-// until then, and the browser's language for listening while none is chosen.
-export function voiceOptions(get, browserLanguage) {
+// until then, and the browser's language for listening while none is chosen; `chosen` are
+// the voices chosen for `engine`, the one reading aloud, and `voices` every engine's.
+export function voiceOptions(get, browserLanguage, engine = 'browser') {
   const value = (key) => get(key)?.value ?? DEFAULTS[key];
+  const voices = readVoices(value('kernel.voices'));
   return {
     on: value('kernel.voice'),
     readNew: value('kernel.voiceReadNew'),
     rate: value('kernel.voiceRate'),
     instruction: value('kernel.voiceBrief'),
     language: value('kernel.voiceListening') || browserLanguage || 'en-US',
-    chosen: readVoices(value('kernel.voices')),
+    chosen: engineVoices(voices, engine),
+    voices,
+    engine,
     mode: MODES.includes(value('kernel.voiceMode')) ? value('kernel.voiceMode') : DEFAULTS['kernel.voiceMode'],
     pause: value('kernel.voicePause'),
     tones: value('kernel.voiceTones'),
@@ -75,7 +79,7 @@ export class VoiceView {
     this.watchers = new Set();
     this.later = later ?? ((run, delay) => setTimeout(run, delay));
     this.cancel = cancel ?? ((timer) => clearTimeout(timer));
-    this.dictation = new Dictation({ listener, language: () => this.options().language, later: this.later });
+    this.dictation = new Dictation({ listener, language: () => this.options().language, later: this.later, changed: () => this.draw() });
     const options = () => {
       const { rate, chosen, language: listening } = this.options();
       return { rate, chosen, fallback: listening };
@@ -102,7 +106,7 @@ export class VoiceView {
   }
 
   options() {
-    return voiceOptions((key) => this.store.get(key), this.browserLanguage);
+    return voiceOptions((key) => this.store.get(key), this.browserLanguage, this.speaker.engine);
   }
 
   // The session's notes the conversation may read (Talk's `notes`).
@@ -359,7 +363,7 @@ export class VoiceView {
   // Dictate into the box (voice-dictation.js), or stop dictating.
   toggleDictation() {
     if (this.dictation.on) {
-      this.stopDictation();
+      this.stopDictation(true);
       return;
     }
     if (this.session === null || !this.offers().listen || this.box.disabled) return;
@@ -372,15 +376,17 @@ export class VoiceView {
     this.draw();
   }
 
-  stopDictation() {
-    if (this.dictation.stop()) this.draw();
+  // Stop dictating; with `finish`, what was said up to now still arrives when the engine
+  // writes recordings down.
+  stopDictation(finish = false) {
+    if (this.dictation.stop(finish)) this.draw();
   }
 
   // The person typed in the box: reading stops, and so does dictation, whose words would
-  // otherwise overwrite theirs.
+  // otherwise overwrite theirs, without the words still being written down.
   typed() {
     this.hush();
-    this.stopDictation();
+    this.stopDictation(false);
   }
 
   // A key pressed anywhere stops the reading; the conversation mode listens on.

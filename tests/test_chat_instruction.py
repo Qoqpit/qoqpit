@@ -156,7 +156,13 @@ async def test_the_voice_settings_are_declared_shared_and_for_the_device() -> No
         "kernel.voiceMode": ("shared", False),
         "kernel.voicePause": ("shared", False),
         "kernel.voiceTones": ("shared", False),
+        "kernel.voiceSpeaker": ("shared", False),
+        "kernel.voiceListener": ("device", False),
     }
+    assert (voice["kernel.voiceSpeaker"]["value"], voice["kernel.voiceListener"]["value"]) == (
+        "browser",
+        "browser",
+    )
     assert (voice["kernel.voice"]["value"], voice["kernel.voiceReadNew"]["value"]) == (True, False)
     assert voice["kernel.voiceListening"]["value"] == ""
     assert voice["kernel.voiceBrief"]["value"] == VOICE_BRIEF
@@ -173,6 +179,8 @@ async def test_the_voice_settings_are_declared_shared_and_for_the_device() -> No
         ("kernel.voiceListening", "Polish please", "A language tag"),
         ("kernel.voices", "[]", "An object"),
         ("kernel.voices", "{not json", "An object"),
+        ("kernel.voiceSpeaker", "Eleven Labs", "A voice engine's id"),
+        ("kernel.voiceListener", "", "A voice engine's id"),
         ("kernel.voices", '{"pl": 3}', "An object"),
         ("kernel.voiceBrief", "x" * 2001, "At most 2000"),
         ("kernel.voiceRate", 3.0, "one of 0.8"),

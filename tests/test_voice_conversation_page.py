@@ -39,7 +39,7 @@ def test_the_voice_settings_set_the_way_of_listening_the_pause_and_tones_and_sho
     voice_page(page)
 
     expect(page.locator(".set-section")).to_have_text(
-        ["Conversation", "Spoken commands", "Listening", "Voices"]
+        ["Voice engine", "Conversation", "Spoken commands", "Listening", "Voices"]
     )
     modes = page.get_by_role("radiogroup", name="Listening")
     expect(modes.get_by_role("radio", name="Auto")).to_have_attribute("aria-checked", "true")

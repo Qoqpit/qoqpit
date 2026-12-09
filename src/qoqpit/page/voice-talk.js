@@ -56,6 +56,10 @@ export class Talk extends Turns {
     this.notice = null;
     this.state = null;
     this.handle = null;
+    // Whether speech is heard that the listener has not yet written down, which Auto's pause
+    // waits for, and whether a turn of Manual waits for its last words to be written down.
+    this.writing = false;
+    this.finishing = false;
     // Whether a turn of Manual is open, and the pause of Auto's turn under way.
     this.open = false;
     this.pause = null;
@@ -149,11 +153,25 @@ export class Talk extends Turns {
       onPartial: mine((text) => this.heardPartial(text)),
       onPhrase: mine((text) => this.heardPhrase(text)),
       onEnd: mine((error) => this.ended(error)),
+      onBusy: mine((busy) => this.busyWriting(busy)),
       onStart: mine(() => {
         this.microphone = true;
         this.tell();
       }),
     });
+  }
+
+  // The listener hears speech it has not written down yet, or has written it all down.
+  busyWriting(busy) {
+    if (busy === this.writing) return;
+    this.writing = busy;
+    if (busy) {
+      this.cancel(this.pauseTimer);
+      this.pauseTimer = null;
+    } else {
+      this.waitForPause();
+    }
+    this.tell();
   }
 
   // The person's next turn is about `text`, a passage they selected (`source` naming where
@@ -184,6 +202,8 @@ export class Talk extends Turns {
   // Listening stops at the end of a turn of Manual.
   closeTurn() {
     this.open = false;
+    this.writing = false;
+    this.finishing = false;
     this.ear += 1;
     const handle = this.handle;
     this.handle = null;
@@ -193,7 +213,7 @@ export class Talk extends Turns {
   // A tap or Space in Manual: it opens the person's turn, and the next one sends it; a
   // reading stops first, a note's at the piece it was in, kept to go on from.
   turn() {
-    if (!this.on) return;
+    if (!this.on || this.finishing) return;
     if (this.muted) this.mute(false);
     if (this.phase === 'speaking' && this.reading !== null) this.hold();
     else if (this.phase === 'speaking') this.hush();
@@ -205,7 +225,33 @@ export class Talk extends Turns {
       this.tell();
       return;
     }
+    if (typeof this.handle?.finish === 'function') {
+      this.finishTurn();
+      return;
+    }
     this.closeTurn();
+    this.turnClosed();
+  }
+
+  // A turn of Manual closed while its listener writes recordings down: its last words are
+  // waited for, then it goes as any turn closed.
+  finishTurn() {
+    const { ticket, ear, handle } = this;
+    this.open = false;
+    this.handle = null;
+    this.finishing = true;
+    this.writing = true;
+    this.tell();
+    handle.finish().then(() => {
+      if (ticket !== this.ticket || ear !== this.ear) return;
+      this.finishing = false;
+      this.writing = false;
+      this.ear += 1;
+      this.turnClosed();
+    });
+  }
+
+  turnClosed() {
     if (this.heard !== '') {
       this.paused();
       return;
@@ -321,7 +367,7 @@ export class Talk extends Turns {
   waitForPause() {
     this.cancel(this.pauseTimer);
     this.pauseTimer = null;
-    if (this.mode !== 'auto' || this.partial.trim() !== '' || this.phrases.length === 0) return;
+    if (this.mode !== 'auto' || this.writing || this.partial.trim() !== '' || this.phrases.length === 0) return;
     this.pause ??= this.pauseFor();
     this.pauseTimer = this.later(() => this.paused(), this.pause);
   }

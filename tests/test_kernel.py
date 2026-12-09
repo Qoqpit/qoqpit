@@ -213,6 +213,8 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         ("kernel.voiceMode", "auto"),
         ("kernel.voicePause", 2.0),
         ("kernel.voiceTones", True),
+        ("kernel.voiceSpeaker", "browser"),
+        ("kernel.voiceListener", "browser"),
         ("kernel.sessions.answerLength", "regular"),
         ("kernel.sidebarSpending", True),
         ("kernel.spendingPeriod", "day"),

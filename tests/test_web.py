@@ -224,6 +224,8 @@ def test_the_page_can_be_kept_on_a_home_screen_as_an_app_with_its_name_and_icons
     assert manifest.headers["content-security-policy"] == PAGE_POLICY
     assert "manifest-src 'self'" in PAGE_POLICY
     assert "worker-src 'self'" in PAGE_POLICY
+    assert "media-src 'self' blob: data:" in PAGE_POLICY
+    assert "https://api.groq.com" in PAGE_POLICY
     described = manifest.json()
     assert (described["name"], described["display"], described["start_url"]) == (
         "Qoqpit",

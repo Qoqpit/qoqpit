@@ -15,7 +15,8 @@ const DOES = {
 
 // What the orb shows of the conversation mode: the session's name; the orb's `phase`
 // (ready while muted or between turns of Manual, listening, hearing while words come,
-// sending, thinking while the agent works on the turn, speaking); `said`, what was heard or
+// sending, thinking while the agent works on the turn, speaking; hearing too while a voice
+// engine writes down what was said); `said`, what was heard or
 // the part being read, quoted; `status`, the step in words, or what was heard and done with
 // it, so that a command taken by mistake is seen, and while a quote waits for the next
 // utterance, that it is about the quote; `keys`, what a tap, Space, a spoken
@@ -31,7 +32,7 @@ export function talkView(talk) {
   const notice = talk.notice === null ? null : `Heard “${talk.notice.said}” · ${talk.notice.did}`;
   const listening = talk.held !== null
     ? 'Paused the note. Say “go on” or “stop”'
-    : talk.quote === null ? 'Listening…' : 'Listening… speak about the quote';
+    : talk.writing ? 'Writing down what you said…' : talk.quote === null ? 'Listening…' : 'Listening… speak about the quote';
   const send = manual ? 'Send your turn' : heard === '' ? 'Pause listening' : 'Send now';
   const speaking = note === null
     ? `Speaking. ${manual ? 'Press' : 'Speak or press'} a key to stop`
@@ -40,7 +41,7 @@ export function talkView(talk) {
     ? { phase: 'ready', status: 'Muted. Press the ball to talk', press: 'Talk' }
     : {
       ready: { phase: 'ready', status: notice ?? 'Ready', press: 'Start your turn' },
-      listening: { phase: heard === '' ? 'listening' : 'hearing', status: notice ?? listening, said: quote(heard), press: send },
+      listening: { phase: heard === '' && !talk.writing ? 'listening' : 'hearing', status: notice ?? listening, said: quote(heard), press: talk.finishing ? null : send },
       sending: { phase: 'sending', status: notice ?? 'Sending…', said: notice === null ? quote(talk.last?.text ?? '') : '' },
       answering: {
         phase: 'thinking',

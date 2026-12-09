@@ -1,10 +1,14 @@
 // The Voice page of the settings: the shared choices, drawn from their descriptions; then
-// Conversation, its way of listening, its pause and tones; its spoken commands;
+// Voice engine, the engines that read aloud and write down with their keys
+// (voice-engine-settings.js); Conversation, its way of listening, its pause and tones; its spoken commands;
 // Listening, whether this browser listens and where the sound of the person's voice goes,
-// with the listening language; then Voices, the voice this device reads each language with.
+// with the listening language; then Voices, the voice this device reads each language with
+// in the engine that reads aloud.
 
 import { voiceOptions } from './voice-view.js';
 import { base, chooseVoice, keepVoice, listeningNote, makerOf, voiceLanguages, voiceNote } from './voice-model.js';
+import { BROWSER, LISTENER, SPEAKER } from './voice-engines.js';
+import { EngineSettings } from './voice-engine-settings.js';
 import { COMMANDS } from './voice-commands.js';
 
 export const VOICE_PAGE = 'voice';
@@ -37,23 +41,26 @@ export function voiceChoices(voices, language, chosen) {
 }
 
 export class VoiceSettings {
-  constructor({ store, window: settings, listener, speaker, reader, userAgent = navigator.userAgent, language = navigator.language }) {
-    Object.assign(this, { store, settings, listener, speaker, reader, language });
+  constructor({ store, window: settings, listener, speaker, reader, engines, userAgent = navigator.userAgent, language = navigator.language }) {
+    Object.assign(this, { store, settings, listener, speaker, reader, language, engines });
     this.maker = makerOf(userAgent);
+    this.engineRows = new EngineSettings({ engines, store, settings, page: VOICE_PAGE });
     speaker.onVoices?.(() => settings.refresh(VOICE_PAGE));
   }
 
   page() {
-    return { id: VOICE_PAGE, label: 'Voice', icon: 'mic', render: (body) => this.render(body), keys: [...KEYS, ...CONVERSATION, LISTENING] };
+    return { id: VOICE_PAGE, label: 'Voice', icon: 'mic', render: (body) => this.render(body), keys: [...KEYS, SPEAKER, LISTENER, ...CONVERSATION, LISTENING] };
   }
 
   options() {
-    return voiceOptions((key) => this.store.get(key), this.language);
+    return voiceOptions((key) => this.store.get(key), this.language, this.speaker.engine ?? BROWSER);
   }
 
   render(body) {
     body.append(
       this.settings.settingRows(KEYS),
+      element('h4', 'set-section', 'Voice engine'),
+      this.engineRows.card(),
       element('h4', 'set-section', 'Conversation'),
       this.settings.settingRows(CONVERSATION),
       ...this.commands(),
@@ -82,7 +89,11 @@ export class VoiceSettings {
   // The Listening section: where the sound goes, said above its card, and the language.
   listening() {
     const { reason, available } = this.listener;
-    const text = listeningNote({ available, reason, maker: this.maker });
+    const engine = this.listener.engine ?? BROWSER;
+    const named = this.engines.engine(engine, 'listening');
+    const text = engine === BROWSER || !available
+      ? listeningNote({ available, reason, maker: this.maker })
+      : named.where ?? `${named.name} hears a recording of each phrase you say, cut at your pauses, and writes it down; the sound goes to the service with this device's key.`;
     const card = this.settings.settingRows([LISTENING]);
     card.classList.add('voice-listening');
     return [element('h4', 'set-section', 'Listening'), element('p', 'set-section-about voice-where', text), card];
@@ -114,14 +125,14 @@ export class VoiceSettings {
     if (voices.length === 0) {
       card.append(element('p', 'voice-where', 'This browser offers no voices on this device, so an answer read aloud may not be heard.'));
     }
-    if (voices.some((voice) => !voice.local)) {
+    if (voices.some((voice) => !voice.local && !voice.service)) {
       card.append(element('p', 'voice-where', 'An online voice sends the text it reads over the network to a speech service, which the browser does not name and need not be its maker\'s; a voice of this device keeps the text here.'));
     }
     return card;
   }
 
   async choose(language, id) {
-    const value = keepVoice(this.options().chosen, language, id);
+    const value = keepVoice(this.options().voices, language, id, this.speaker.engine ?? BROWSER);
     try {
       this.store.put(await this.store.write('kernel.voices', value));
       this.settings.saved();

@@ -25,10 +25,14 @@ export function named(things, wanted, label = (thing) => thing.label) {
   return exact.length === 0 && near.length === 1 ? near[0] : null;
 }
 
-// The value of the voices setting with `voice` chosen for its language, or with every
-// language back to the automatic voice for null.
-export function voicesWith(chosen, voice) {
-  return voice === null ? '{}' : keepVoice(chosen, voice.language, voice.id);
+// The value of the voices setting with `voice` chosen for its language in `engine`, the one
+// reading aloud, or with every language of that engine back to the automatic voice for null;
+// the other engines' choices stay.
+export function voicesWith(voices, voice, engine = 'browser') {
+  if (voice !== null) return keepVoice(voices, voice.language, voice.id, engine);
+  const prefix = engine === 'browser' ? null : `${engine}:`;
+  const kept = Object.entries(voices).filter(([key]) => (prefix === null ? key.includes(':') : !key.startsWith(prefix)));
+  return JSON.stringify(Object.fromEntries(kept));
 }
 
 // The views of `session` among `views` (main-area.js), as `available` says.
@@ -39,7 +43,7 @@ export function viewsOf(views, session, harnesses) {
 export class PageCommands {
   // `sidebar` keeps the sessions and chooses one, `main` is the main area with its views,
   // `settings` the Settings window, `store` the settings' store, `speaker` the device's voices
-  // and `chosenVoices()` the voices chosen for each language now.
+  // and `chosenVoices()` every engine's voices chosen now (`kernel.voices`).
   constructor({ kernel, moves, sidebar, main, settings, store, speaker, chosenVoices }) {
     Object.assign(this, { kernel, sidebar, main, settings, store, speaker, chosenVoices });
     moves.handle('session', (move) => this.session(move));
@@ -117,7 +121,7 @@ export class PageCommands {
       const names = voices.slice(0, LISTED).map((each) => each.name).join(', ') || 'none';
       throw new Refusal(`This device has no one voice named ${args.voice}; it has: ${names}`);
     }
-    this.store.put(await this.store.write('kernel.voices', voicesWith(this.chosenVoices(), voice)));
+    this.store.put(await this.store.write('kernel.voices', voicesWith(this.chosenVoices(), voice, this.speaker.engine ?? 'browser')));
     return voice === null ? 'Answers are read in the automatic voice on this device.' : `Answers in its language are read by ${voice.name} on this device.`;
   }
 }
