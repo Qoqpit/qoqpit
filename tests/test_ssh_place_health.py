@@ -4,6 +4,7 @@ import asyncio
 import base64
 import os
 import signal
+import socket
 import sys
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import AsyncExitStack, aclosing, suppress
@@ -122,6 +123,14 @@ async def test_lost_worker_replies_fail_pending_requests_even_while_following(
 def remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Computer]:
     with computer(tmp_path, monkeypatch) as machine:
         yield machine
+
+
+def test_only_clients_of_the_test_sshd_count_as_its_connections(remote: Computer) -> None:
+    with socket.create_server(("127.0.0.1", 0)) as other, socket.socket() as stranger:
+        stranger.bind(("127.0.0.2", remote.port))
+        stranger.connect(other.getsockname())
+        with other.accept()[0]:
+            assert remote.connections() == 0
 
 
 async def test_a_harness_installed_in_local_bin_starts_over_ssh(

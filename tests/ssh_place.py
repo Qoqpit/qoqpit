@@ -8,6 +8,7 @@ import os
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -69,10 +70,16 @@ class Computer:
     log: Path
 
     def connections(self) -> int:
-        suffix = f":{self.port:04X}"
+        """SSH clients connected to this computer's sshd, counted at the clients' end.
+
+        A socket elsewhere with the sshd's port number as its own local port, at another
+        address, is not a connection to it, and a client's end stops being established when
+        its process closes it, while the sshd's end only follows once the close reaches it."""
+        loopback = int.from_bytes(socket.inet_aton("127.0.0.1"), sys.byteorder)
+        sshd = f"{loopback:08X}:{self.port:04X}"
         return sum(
-            local.endswith(suffix) and status == "01"
-            for _, local, _, status, *_ in (
+            peer == sshd and status == "01"
+            for _, _, peer, status, *_ in (
                 line.split() for line in Path("/proc/net/tcp").read_text().splitlines()[1:]
             )
         )
