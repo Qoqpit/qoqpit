@@ -54,9 +54,9 @@ export function noteLine(event, waiting, clock) {
   else for (const [words, strong] of noticeWords(parts)) text.append(strong ? element('strong', '', words) : words);
   const time = element('time', 'chat-note-time', clock(event.at));
   time.dateTime = event.at;
-  const holding = parts !== null && (parts.action === 'attached' || parts.action === 'detached');
+  const sign = { attached: 'attach-note', detached: 'detach-note' }[parts?.action] ?? 'file';
   line.title = `What the agent was told${waiting ? ', waiting for the agent' : ''}:\n${event.text}`;
-  line.append(icon(holding ? 'paperclip' : 'file'), text, time);
+  line.append(icon(sign), text, time);
   line.classList.toggle('waiting', waiting);
   return line;
 }

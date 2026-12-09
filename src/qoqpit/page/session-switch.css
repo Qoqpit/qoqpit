@@ -1,5 +1,5 @@
 /* Switching a session's agent (session-switch.js): Switch agent in the head's right group,
-   after the notes and their paperclip, the agents in its menu, each with its harness's mark,
+   after the notes and their Attach a note, the agents in its menu, each with its harness's mark,
    and the card of a switch that failed, with its warning in place of the dot and its time
    after Resume, drawn only with the tokens of tokens.css. */
 .bar button.tb.session-switch[aria-disabled="true"] { opacity: .5; cursor: default; }

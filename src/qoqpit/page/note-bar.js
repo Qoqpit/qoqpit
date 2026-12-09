@@ -108,7 +108,7 @@ export class NoteBar {
         ...notes,
         { line: true },
         { label: 'New note…', icon: 'plus', action: () => view.newNote() },
-        { label: 'Attach a note…', icon: 'paperclip', action: () => view.openPicker() },
+        { label: 'Attach a note…', icon: 'attach-note', action: () => view.openPicker() },
       ],
     });
   }
@@ -134,7 +134,7 @@ export class NoteBar {
       items: [
         ...phoneTools({ history: this.history, pdf: this.pdf, anchor }),
         { label: 'Rename', icon: 'rename', action: () => this.startRename() },
-        { label: 'Detach from this session', icon: 'paperclip', action: () => this.detach() },
+        { label: 'Detach from this session', icon: 'detach-note', action: () => this.detach() },
         { line: true },
         { label: 'Delete…', icon: 'remove', danger: true, action: () => this.view.askToDelete() },
       ],

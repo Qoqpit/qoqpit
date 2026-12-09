@@ -2,7 +2,7 @@
    the person works in it, and its head (`.bar`), the cockpit's pane head of 44 pixels: tinted
    while the card is lit, grey otherwise. The head holds the dot of the session's state, its
    mark, its name, its Sleep (session-sleep.js) and its context ring, then its notes (notes.js)
-   with the paperclip, Switch agent (session-switch.js), the views as the cockpit's icon
+   with Attach a note, Switch agent (session-switch.js), the views as the cockpit's icon
    buttons, Files (files.js), Focus mode (focus-mode.js) and the menu (head-menu.js). The name
    gives way to the rest in the cockpit's order. In a narrow card the notes and
    Files keep their icons only; on a telephone the card fills the screen, the head is 52
@@ -62,7 +62,7 @@
 @media (prefers-reduced-motion: reduce) { .context-ring.compacting svg { animation: none; } .context-ring.compacting .context-arc { stroke-dasharray: 2 2; } }
 
 /* The session's notes, each a toolbar button with a dot when it changed since it was read,
-   pressed while the view "note" shows it; then the paperclip that attaches another. */
+   pressed while the view "note" shows it; then Attach a note, which attaches another. */
 .note-bar, .note-tabs { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .note-tabs { overflow-x: auto; scrollbar-width: none; }
 .note-tabs:empty { display: none; }

@@ -34,7 +34,7 @@ export class HeadMenu {
     this.menu.show({ anchor: this.button, label: `More for ${session.name}`, items });
   }
 
-  // What a telephone's head leaves out: the views, then the notes and the paperclip.
+  // What a telephone's head leaves out: the views, then the notes and Attach a note.
   crowded(session) {
     const views = this.main.views.filter((view) => view.available(session, this.main.harnesses));
     const shown = this.main.workspace.dataset.view;
@@ -46,7 +46,7 @@ export class HeadMenu {
     items.push(
       { heading: 'Notes' },
       ...tabs.map((tab) => ({ label: tab.title, icon: 'notes', current: shown === 'note' && tab.getAttribute('aria-current') === 'true', action: () => tab.click() })),
-      { label: 'Attach a note…', icon: 'paperclip', action: () => this.notes.attachButton.click() },
+      { label: 'Attach a note…', icon: 'attach-note', action: () => this.notes.attachButton.click() },
       { line: true },
     );
     return items;

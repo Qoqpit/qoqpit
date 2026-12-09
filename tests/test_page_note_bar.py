@@ -9,6 +9,7 @@ import re
 from playwright.sync_api import Browser, Page, ViewportSize, expect
 
 from tests.page import Opened, Served
+from tests.test_page_note_notices import ICONS
 from tests.test_page_notes import (
     PLAN,
     SECOND,
@@ -82,6 +83,12 @@ def test_the_title_picks_another_of_the_sessions_notes_and_the_plus_attaches_it(
         [re.compile("^Login plan"), re.compile("^Risks"), "New note…", "Attach a note…"]
     )
     expect(menu.get_by_role("menuitemradio")).to_have_count(1)
+    attach_note, paperclip = page.evaluate(ICONS, ["attach-note", "paperclip"])
+    assert attach_note != paperclip
+    assert menu.get_by_role("menuitem", name="Attach a note…").locator("svg").inner_html() == (
+        attach_note
+    )
+    assert page.locator("#attach-note svg").inner_html() == attach_note
     menu.get_by_role("menuitem", name=re.compile("^Risks")).click()
     expect(page.get_by_role("heading", name="Risks")).to_be_visible()
     expect(page.locator("#notes .note-tab[aria-current=true]")).to_have_text("Risks")
@@ -131,6 +138,10 @@ def test_on_a_computer_more_keeps_only_its_own_items(opened: Opened, kernel: Ser
     open_plan(page, kernel)
     page.locator("#note").get_by_role("button", name="More for this note").click()
     assert more_items(page) == MORE
+    detach = page.get_by_role("menu", name="More for this note").get_by_role(
+        "menuitem", name="Detach from this session"
+    )
+    assert detach.locator("svg").inner_html() == page.evaluate(ICONS, ["detach-note"])[0]
     expect(page.locator("#note").get_by_role("button", name="History")).to_be_visible()
     expect(page.locator("#note").get_by_role("button", name="Save as PDF")).to_be_visible()
 
