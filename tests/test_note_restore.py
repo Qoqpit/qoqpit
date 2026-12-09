@@ -15,7 +15,7 @@ from qoqpit.testing.fake_harness import FakeHarness
 from qoqpit.testing.places import FakePlace
 from tests.messages import answering, key, place
 from tests.sessions import create, refusal, running
-from tests.test_note_person import PLAN, given, notes, told
+from tests.test_note_person import PLAN, a_minute_later, given, notes, told
 
 pytestmark = pytest.mark.anyio
 
@@ -45,6 +45,7 @@ async def test_a_restored_version_is_the_persons_newest_and_holders_are_told_onc
         await notes(kernel, "attach", id="plan", session=worker)
         await notes(kernel, "write", key=mine, id="plan", content="<p>Two.</p>", base=1)
         await notes(kernel, "rename", id="plan", title="Plan, renamed")
+        a_minute_later(kernel)
 
         back = await notes(kernel, "restore", id="plan", version=1, base=2)
 

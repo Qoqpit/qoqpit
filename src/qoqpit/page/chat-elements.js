@@ -1,6 +1,7 @@
 // The elements shared by the chat's steps, separators, notices and controls.
 
 import { icon } from './icons.js';
+import { isNoteNotice, noteLine } from './note-notice.js';
 import { REFUSED_PREFIX, refusedParts } from './session-sleep.js';
 import { wakeText } from './session-wake.js';
 
@@ -80,6 +81,16 @@ export function wakeLine(event, waiting) {
   line.append(icon('alarm'), element('span', 'chat-wake-label', 'Wake'), element('span', 'chat-wake-text', text), time);
   line.classList.toggle('waiting', waiting);
   return line;
+}
+
+// A message of the kernel's drawn as a quiet line, never as the person's words: a wake the
+// session's agent set, or what the agent was told of a note (note-notice.js).
+export function isQuiet(event) {
+  return Boolean(event.sender.wake) || isNoteNotice(event);
+}
+
+export function quietLine(event, waiting) {
+  return event.sender.wake ? wakeLine(event, waiting) : noteLine(event, waiting);
 }
 
 // A notice of the kernel's in the chat: a centred separator, and why the session cannot

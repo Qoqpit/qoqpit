@@ -4,7 +4,7 @@
 // centred separators. A block drawn once is kept while its events stay the same, and a step
 // opened stays open while the conversation changes around it.
 
-import { clock, element, messageResult, noticeLine, separator, toolDetail, wakeLine } from './chat-elements.js';
+import { clock, element, isQuiet, messageResult, noticeLine, quietLine, separator, toolDetail } from './chat-elements.js';
 import { dayLabel, senderLabel } from './chat-model.js';
 import { stepLine } from './chat-steps.js';
 import { icon } from './icons.js';
@@ -47,7 +47,7 @@ export class ChatItems {
   }
 
   message(event, waiting) {
-    if (event.sender.wake) return wakeLine(event, waiting);
+    if (isQuiet(event)) return quietLine(event, waiting);
     const { kind } = event.sender;
     const node = element('article', `msg ${kind === 'kernel' ? 'agent' : kind}`);
     node.dataset.id = event.id;

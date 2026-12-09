@@ -1,0 +1,8 @@
+/* What the kernel told a session's agent about a note (note-notice.js): a quiet line across
+   the chat's width, like a step of the agent's work, drawn only with the tokens of tokens.css. */
+.chat-notice.chat-note { align-self: stretch; display: flex; align-items: baseline; gap: var(--space-4); padding: var(--space-1) 0; font-size: var(--text-md); text-align: start; white-space: normal; }
+.chat-note svg { flex: none; align-self: flex-start; width: 14px; height: 14px; margin-top: .2em; }
+.chat-note-text { flex: 1; min-width: 0; }
+.chat-note-text strong { color: var(--text); font-weight: 500; }
+.chat-note-time { flex: none; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.chat-note.waiting { opacity: .7; }

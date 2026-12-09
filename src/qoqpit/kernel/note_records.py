@@ -114,7 +114,8 @@ class NoteCreate(ApiModel):
     """The note's id; without it, one made from the title. Creating again with the same
     id, title and content creates nothing new."""
     person: bool = False
-    """Made by the person, not with a key: the agent of `session` is told it exists."""
+    """Made by the person, not with a key: the agent of `session` is told the person
+    started it."""
 
 
 class NoteWrite(ApiModel):
@@ -127,8 +128,8 @@ class NoteWrite(ApiModel):
     key: str | None = None
     """The writing session's message key; without it, another client writes."""
     person: bool = False
-    """Written by the person, not with a key: every session that holds the note and runs
-    is told, once, to read it again before it writes."""
+    """Written by the person, not with a key: the sessions that hold the note are told
+    the person wrote it."""
 
 
 class NoteRestore(ApiModel):

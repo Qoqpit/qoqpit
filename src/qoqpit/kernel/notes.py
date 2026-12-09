@@ -6,12 +6,14 @@ since, so that no writer destroys a change it has not seen; the check and the wr
 keeps the new version are one step under one lock, whoever writes. An agent writes as the
 session its message key names (Task 12), and a session writes only the notes it holds,
 unless none of the sessions that hold one is still kept. The person writes with no key,
-as the person; every session that holds the note is then told (`note_notices`). Each note
-is kept in a file of its own, read once when the kernel starts, so that a list reads no
-file, and its last versions with it.
+as the person. Every other session that holds the note is told of a write, and a session
+of a note attached to it or detached from it (`note_notices`). Each note is kept in a file
+of its own, read once when the kernel starts, so that a list reads no file, and its last
+versions with it.
 """
 
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -62,10 +64,11 @@ INSTRUCTIONS = (
 )
 
 
-def edited(note: Note) -> str:
-    """What the sessions that hold the note are told when the person has written it."""
+def edited(note: Note, by: str = "The person") -> str:
+    """What the other sessions that hold the note are told when it was written `by` the
+    person, a session's agent or another client."""
     return (
-        f'[The person changed the note "{note.title}" ({note.id}); it is at version '
+        f'[{by} changed the note "{note.title}" ({note.id}); it is at version '
         f'{note.version}. Show it with "${FOLDER_VARIABLE}/{COMMAND}" show {note.id} '
         "before you write it again.]"
     )
@@ -81,12 +84,35 @@ def restored(note: Note, version: int) -> str:
     )
 
 
-def started(note: Note) -> str:
-    """What the session the person started a note for is told."""
+def started(note: Note, by: str = "The person") -> str:
+    """What a session a note was started for, `by` someone else, is told."""
     return (
-        f'[The person started the note "{note.title}" ({note.id}) for this session. Show it '
+        f'[{by} started the note "{note.title}" ({note.id}) for this session. Show it '
         f'with "${FOLDER_VARIABLE}/{COMMAND}" show {note.id} before you write it.]'
     )
+
+
+def attached(note: Note) -> str:
+    """What the session the person attached a note to is told."""
+    return (
+        f'[The person attached the note "{note.title}" ({note.id}) to this session. Show it '
+        f'with "${FOLDER_VARIABLE}/{COMMAND}" show {note.id} before you write it.]'
+    )
+
+
+def detached(note: Note) -> str:
+    """What the session the person detached a note from is told."""
+    return (
+        f'[The person detached the note "{note.title}" ({note.id}) from this session, which '
+        "no longer holds it.]"
+    )
+
+
+def by_whom(writer: SessionRecord | None, *, person: bool) -> str:
+    """Who wrote, as the other holders are told."""
+    if person:
+        return "The person"
+    return "Another client" if writer is None else f'Session "{writer.name}"'
 
 
 def by_person(params: NoteCreate | NoteWrite) -> bool:
@@ -121,11 +147,11 @@ class Notes:
     groups: NoteGroupStore = field(init=False)
     """The groups the person puts the notes in."""
     notices: NoteNotices = field(init=False)
-    """What the holders are told of the person's changes."""
+    """What the holders are told of changes, attaching and detaching."""
 
     def __post_init__(self) -> None:
         self.groups = NoteGroupStore(self.data, lambda: self.notes, self.publish, self.writer)
-        self.notices = NoteNotices(self.sessions)
+        self.notices = NoteNotices(self.data, self.sessions, self.writer)
         self.messages.settings.declare("kernel", NOTE_TEXT_SIZE)
         self._pdf_browser = self.messages.settings.declare("kernel", PDF_BROWSER)
 
@@ -142,6 +168,13 @@ class Notes:
             if name in self.messages.commands
         ]
         return environment, "\n\n".join(instructions) or None
+
+    @asynccontextmanager
+    async def running(self) -> AsyncIterator[None]:
+        """Load the notes, then give the holders their owed notices until the context ends."""
+        await self.load()
+        async with self.notices.running():
+            yield
 
     async def load(self) -> None:
         if self.data is not None:
@@ -244,8 +277,9 @@ class Notes:
             )
             await self._keep(note, version=True)
         self._changed(note, "created")
-        if person and session is not None:
-            await self.notices.tell(note, started(note), [session])
+        if session is not None and session != author:
+            told = started(note, by_whom(writer, person=person))
+            await self.notices.tell(note, told, [session], "started")
         return note
 
     def _new_id(self, title: str) -> str:
@@ -255,8 +289,8 @@ class Notes:
 
     async def write(self, params: NoteWrite) -> Note:
         """Write a new version of the note, based on version `base`; refused, and the note
-        left as it is, when it has moved on since. The person's write is told to every
-        session that holds the note."""
+        left as it is, when it has moved on since. The write is told to every other session
+        that holds the note."""
         id, content, base, title = params.id, params.content, params.base, params.title
         self.note(id)
         checked(content)
@@ -286,8 +320,10 @@ class Notes:
             )
             await self._keep(written, version=True)
         self._changed(written, "written")
-        if person:
-            await self.notices.tell(written, edited(written), written.holders)
+        if writer is not None:
+            await self.notices.forget(writer.id, id)
+        others = [holder for holder in written.holders if writer is None or holder != writer.id]
+        await self.notices.tell(written, edited(written, by_whom(writer, person=person)), others)
         return written
 
     async def restore(self, id: str, version: int, base: int) -> Note:
@@ -351,13 +387,18 @@ class Notes:
         return await self._change(id, "renamed", lambda _note: {"title": title})
 
     async def attach(self, id: str, session: str) -> Note:
+        """Let the session hold the note too; its agent is told once it holds it anew."""
         self._holder(session)
-        return await self._change(
-            id,
-            "attached",
-            lambda note: {"holders": list(dict.fromkeys([*note.holders, session]))},
-            session,
-        )
+        anew: list[bool] = []
+
+        def joined(note: Note) -> dict[str, object]:
+            anew.append(session not in note.holders)
+            return {"holders": list(dict.fromkeys([*note.holders, session]))}
+
+        note = await self._change(id, "attached", joined, session)
+        if anew[-1]:
+            await self.notices.tell(note, attached(note), [session], "attached")
+        return note
 
     async def detach(self, id: str, session: str) -> Note:
         def without(note: Note) -> dict[str, object]:
@@ -365,7 +406,9 @@ class Notes:
                 raise refused(f"the session {session} does not hold the note", id=id)
             return {"holders": [holder for holder in note.holders if holder != session]}
 
-        return await self._change(id, "detached", without, session)
+        note = await self._change(id, "detached", without, session)
+        await self.notices.tell(note, detached(note), [session], "detached")
+        return note
 
     async def _change(
         self,
@@ -401,6 +444,7 @@ class Notes:
                 remove = partial(note_records.remove, self.data, id, deleted)
                 await self.writer.commit(remove, accept=accept)
         self.publish(NOTES_REMOVED, NoteRemoved(id=id))
+        await self.notices.forget_note(id)
 
     async def _keep(self, note: Note, *, version: bool) -> None:
         """Keep the note, with its current version when it is a new one; it counts only
