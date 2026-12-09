@@ -18,6 +18,7 @@ from tests.kernel import free_port
 from tests.page import Served, served
 from tests.test_page_compose import opened_at
 from tests.test_page_session_changes import Scheme, opened_on, started
+from tests.test_page_sleep import until
 
 OFFERED = [
     Command("compact", "Summarize the conversation to free up context", built_in=True),
@@ -154,7 +155,7 @@ def test_the_keys_move_fill_close_and_never_hold_back_a_message(
     field.press("Enter")
 
     expect(page.locator(".msg.person")).to_have_count(4)
-    assert harness.session(id).received == ["/com", "/model", "/zzz"]
+    until(lambda: harness.session(id).received, ["/com", "/model", "/zzz"])
 
 
 def test_the_list_opens_only_at_the_cursor_and_closes_when_it_leaves_the_word(

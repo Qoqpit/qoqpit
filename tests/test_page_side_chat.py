@@ -20,7 +20,7 @@ from tests.chats import usage
 from tests.head import head_menu
 from tests.kernel import free_port
 from tests.messages import place
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, served, show_sidebar
 from tests.page_modules import modules, run
 from tests.test_chat_selection_page import SELECT, bar, centre
 from tests.test_page_session_changes import Scheme
@@ -31,7 +31,8 @@ AGREED = "We agreed to lead with the narrower sidebar and put keyboard shortcuts
 SETTLED = "Lead with the narrower sidebar; put keyboard shortcuts in the second paragraph."
 TAKEN = "Reordered: the narrower sidebar now opens the notes, and the shortcuts follow."
 NARROW = 600
-"""The page's narrow width, below which the sidebar is folded away (sidebar-frame.js)."""
+"""The page's narrow width, a telephone's, at which it shows one thing at a time
+(sidebar-frame.js)."""
 
 
 def answer(text: str) -> list[Step]:
@@ -67,7 +68,7 @@ def opened(
     )
     shown = Opened(context, kernel.address)
     if width <= NARROW:
-        shown.page.get_by_role("button", name="Show the sidebar").click()
+        show_sidebar(shown.page)
     shown.row(name).locator(".row-main").click()
     expect(shown.page.locator("#title")).to_have_text(name)
     expect(shown.page.locator("#chat .msg.agent")).to_have_count(1)

@@ -64,7 +64,7 @@ def test_a_session_without_a_note_says_what_one_is_for_and_starts_one(opened: Op
     empty.get_by_role("button", name="New note").click()
     page.get_by_role("dialog", name="New note").get_by_role("textbox", name="Title").fill("Review")
     page.keyboard.press("Enter")
-    expect(page.get_by_role("heading", name="Review")).to_be_visible(timeout=SECOND)
+    expect(page.get_by_role("heading", name="Review", exact=True)).to_be_visible(timeout=SECOND)
     expect(empty).to_be_hidden()
     expect(page.locator(".note-about")).to_have_text(re.compile("^Changed by You · just now$"))
 
