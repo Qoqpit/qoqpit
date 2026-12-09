@@ -37,12 +37,13 @@
 .place-banner > .spinner { margin-top: var(--space-2); }
 .place-banner.refused, .place-refusal { border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); background: color-mix(in srgb, var(--danger) 7%, var(--surface-raised)); }
 .place-banner.refused > svg, .place-refusal > svg { color: var(--danger); }
-.place-banner.unreachable { border-color: color-mix(in srgb, var(--state-waiting) 35%, var(--line)); background: var(--state-waiting-surface); }
-.place-banner.unreachable > svg { color: var(--state-waiting-text); }
+.place-banner.unreachable, .place-banner.stopped { border-color: color-mix(in srgb, var(--state-waiting) 35%, var(--line)); background: var(--state-waiting-surface); }
+.place-banner.unreachable > svg, .place-banner.stopped > svg { color: var(--state-waiting-text); }
 .place-banner-words { min-width: 0; }
 .place-banner-words p { margin: 0; overflow-wrap: anywhere; }
 .place-banner-title { font-weight: 600; font-size: var(--text-base); }
 .place-banner-text { margin-top: var(--space-2) !important; color: var(--text-muted); font-size: var(--text-md); }
+.place-banner-action { margin-top: var(--space-5); }
 .place-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3) var(--space-6); }
 .place-title { min-width: 0; margin: 0; font-size: var(--text-title); font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
 .place-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); }

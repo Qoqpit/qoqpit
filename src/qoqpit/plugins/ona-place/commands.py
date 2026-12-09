@@ -1,4 +1,4 @@
-"""Run Ona commands and build the worker's SSH invocation."""
+"""Run Ona commands and build the worker's SSH and keep-alive invocations."""
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -54,3 +54,10 @@ def ssh(base: tuple[str, ...], data: Path, id: str) -> tuple[str, ...]:
         "-oServerAliveInterval=5",
         "-oServerAliveCountMax=3",
     )
+
+
+def keep_alive(base: tuple[str, ...], id: str, seconds: int) -> tuple[str, ...]:
+    """Ona's own keep-alive for the environment `id`, held while a sleep of `seconds` runs, so
+    a keep-alive that Qoqpit leaves behind ends by itself."""
+    keep = ("environment", "keep-alive", "--environment-id", id, "-q")
+    return (*base, *keep, "--", "sleep", str(seconds))

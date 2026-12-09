@@ -27,6 +27,23 @@ for the kernel's own machine, and names the sessions that would end before it as
 `kernel.places.list` lists every place with its kind and state, and
 `kernel.places.changed` tells when one appears, changes or goes.
 
+## Keeping machines awake
+
+Ona stops a machine it sees as unused, and an agent working in a terminal is not use to it.
+While `ona-place.keepAwake` is on, the plugin keeps a place's machine awake while one of its
+sessions starts, works or waits for the person, or runs idle with a message waiting for its
+agent, and lets it go `ona-place.letGoAfter` minutes after the last of them, so an unused
+machine still stops. While `ona-place.keepKernelAwake` is on and Qoqpit runs on an Ona
+machine whose ID it knows, that machine is kept awake while any session anywhere is used so,
+and let go after the same time. Both are on at first; the switch's description in Settings
+says whether Qoqpit runs on an Ona machine. Each machine kept awake has one
+`ona environment keep-alive --environment-id <id> -q -- sleep <seconds>` of the dedicated
+configuration, in a process group of its own that ends when the machine is let go, stops or
+leaves the places; the sleep ends it by itself should Qoqpit not. A keep-alive that fails,
+such as for an ended sign-in or a refusal, is a warning by Settings on the Ona page naming
+the machine and why, and is tried again five minutes later. A machine that stops all the
+same shows on its page as stopped with the time, with the sessions it interrupted and Start.
+
 ## Manual check with one disposable environment
 
 Use an Ona Linux machine with the provisioned `ONA_DASHBOARD_TOKEN`. Obtain

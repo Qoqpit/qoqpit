@@ -7,3 +7,4 @@ module = "plugin.py"
 
 [contributes.places]
 [contributes.lifecycle-providers]
+[contributes.problems]

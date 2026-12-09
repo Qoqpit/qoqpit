@@ -1,13 +1,13 @@
 // A place's page, shown in the main area in place of the session when its row in the
-// sidebar is chosen (places.js): what it is doing while it settles, why it cannot be reached
-// or a refusal of its service, its name with New session there and the actions it offers,
+// sidebar is chosen (places.js): what it is doing while it settles, why it cannot be reached,
+// a refusal of its service or the sessions a stop interrupted, its name with New session there and the actions it offers,
 // its state, kind and sessions in a line, its disk and memory from the Place state plugin,
 // and its sessions, each opening the session, with Resume where it can be. It is the main
 // area's tab, in the room of the plugins' screens, and goes when another tab or a session
 // takes its place.
 
 import { icon } from './icons.js';
-import { placeActions, placeIcon, placeKind, placeSessions, placeState, resources, settlingText } from './places-model.js';
+import { placeActions, placeIcon, placeKind, placeSessions, placeState, resources, settlingText, stoppedText } from './places-model.js';
 import { markOf, sessionMark } from './session-mark.js';
 import { stateLabel } from './session-row.js';
 
@@ -112,7 +112,7 @@ export class PlacePage {
     const shown = placeState(place, sessions);
     const focused = this.node.contains(document.activeElement) ? document.activeElement.dataset.action : null;
     const body = element('div', 'place-body');
-    body.append(...[this.banner(place, shown), this.head(place, shown, sessions), this.resources(place), this.sessionList(place, sessions)].filter((part) => part !== null));
+    body.append(...[this.banner(place, shown, sessions), this.head(place, shown, sessions), this.resources(place), this.sessionList(place, sessions)].filter((part) => part !== null));
     this.node.replaceChildren(body);
     if (focused) this.node.querySelector(`[data-action="${focused}"]`)?.focus();
   }
@@ -124,16 +124,19 @@ export class PlacePage {
     this.main.showTab(this.tab);
   }
 
-  // What the place is doing while it settles, why it cannot be reached, or the refusal of
-  // its service, above its name.
-  banner(place, shown) {
+  // What the place is doing while it settles, why it cannot be reached, the refusal of its
+  // service, or the sessions a stop interrupted with Start, above its name.
+  banner(place, shown, sessions) {
+    const stopped = stoppedText(place, sessions);
     const parts = shown.settling
       ? ['settling', 'spinner', shown.label, settlingText(place)]
       : this.notice !== null
         ? ['refused', 'warning', this.notice.title, [this.notice.reason, this.notice.counts].filter(Boolean).join(' ')]
         : shown.reason
           ? ['unreachable', 'warning', `${shown.label}`, capital(shown.reason)]
-          : null;
+          : stopped !== null
+            ? ['stopped', 'warning', shown.label, stopped]
+            : null;
     if (parts === null) return null;
     const [kind, mark, title, text] = parts;
     const banner = element('div', `place-banner ${kind}`);
@@ -141,6 +144,13 @@ export class PlacePage {
     const sign = mark === 'spinner' ? element('span', 'spinner') : icon('warning');
     const words = element('div', 'place-banner-words');
     words.append(element('p', 'place-banner-title', title), element('p', 'place-banner-text', text));
+    if (kind === 'stopped' && placeActions(place).some((each) => each.action === 'start' && !each.disabled)) {
+      const start = element('button', 'small primary place-banner-action', 'Start');
+      start.type = 'button';
+      start.dataset.action = 'banner-start';
+      start.addEventListener('click', () => this.places.act(place, 'start'));
+      words.append(start);
+    }
     banner.append(sign, words);
     return banner;
   }

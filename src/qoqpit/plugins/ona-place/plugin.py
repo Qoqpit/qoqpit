@@ -16,6 +16,7 @@ import anyio
 from qoqpit.plugin_api import (
     LIFECYCLE_PROVIDERS,
     PLACES,
+    PROBLEMS,
     Action,
     Deletion,
     FormField,
@@ -39,9 +40,13 @@ from qoqpit.plugin_api import (
 
 if TYPE_CHECKING:
     from client import Environment, Identity, Ona, OnaCommandError
+    from keep import KEEP, LET_GO, Keeper, kernel_setting, on_ona
 else:
     client = runpy.run_path(str(Path(__file__).with_name("client.py")))
     Ona, OnaCommandError = client["Ona"], client["OnaCommandError"]
+    keeping = runpy.run_path(str(Path(__file__).with_name("keep.py")))
+    KEEP, LET_GO, Keeper = keeping["KEEP"], keeping["LET_GO"], keeping["Keeper"]
+    kernel_setting, on_ona = keeping["kernel_setting"], keeping["on_ona"]
 
 Configure = Callable[
     [Plugin], tuple[tuple[str, ...], dict[str, str], str | None, bool, int, int] | None
@@ -233,6 +238,7 @@ class Provider:
         self.failure: str | None = None
         self.monitor: asyncio.Task[None] | None = None
         self.deletion_checks: set[asyncio.Task[None]] = set()
+        self.keeper: Keeper | None = None
         self.closed = False
 
     @property
@@ -245,6 +251,10 @@ class Provider:
             reason=self.failure,
             form=FORM,
         )
+
+    def running(self) -> dict[str, str]:
+        """The names of the places' machines that run now, by environment ID."""
+        return {id: m.name for id, m in self.machines.items() if m.machine.phase == "running"}
 
     def add(self, id: str, name: str, phase: Phase, since: datetime) -> Machine:
         state = MachineState(phase=phase, since=since, protected=self.own_unknown or id == self.own)
@@ -462,9 +472,13 @@ class Provider:
 async def setup(plugin: Plugin) -> None:
     manual = plugin.setting(manual_setting)
     found = await anyio.to_thread.run_sync(configure, plugin)
+    keep, let_go = plugin.setting(KEEP), plugin.setting(LET_GO)
     if found is None or plugin.data is None:
+        plugin.setting(kernel_setting("unset" if on_ona() else "elsewhere"))
         return
     base, environment, own, unknown, running, total = found
+    where = "kept" if own else "unknown" if unknown else "elsewhere"
+    keep_kernel = plugin.setting(kernel_setting(where))
     cli = Ona(base, plugin.data, environment)
     worker = await ssh_worker()
     key = await plugin.store.machine_id()
@@ -473,6 +487,9 @@ async def setup(plugin: Plugin) -> None:
     )
     plugin.contribute(LIFECYCLE_PROVIDERS, provider)
     plugin.on_close(provider.close)
+    keeper = provider.keeper = Keeper(plugin, provider, (keep, let_go, keep_kernel))
+    plugin.contribute(PROBLEMS, keeper)
+    plugin.run(keeper.job)
     with suppress(LifecycleError):
         await provider.refresh()
     provider.monitor = asyncio.create_task(provider.watch())

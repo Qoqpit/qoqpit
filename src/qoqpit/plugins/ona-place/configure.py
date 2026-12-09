@@ -18,6 +18,7 @@ CONFIG = Setting(
     label="Ona configuration",
     description="Path to a dedicated Ona CLI config. Applies on restart.",
     section="Account",
+    order=1,
 )
 CONTEXT = Setting(
     name="context",
@@ -26,6 +27,7 @@ CONTEXT = Setting(
     label="Ona context",
     description="Context in the dedicated config. Applies on restart.",
     section="Account",
+    order=1,
 )
 HOST = Setting(
     name="kernelMachineId",
@@ -34,6 +36,7 @@ HOST = Setting(
     label="Kernel's Ona environment ID",
     description="Set this on Ona if the kernel cannot identify it. Applies on restart.",
     section="Account",
+    order=1,
 )
 MANUAL = Setting(
     name="environmentIds",
@@ -42,7 +45,7 @@ MANUAL = Setting(
     label="Additional Ona environment IDs",
     description="Environments of the account to include as places.",
     section="Environments",
-    order=1,
+    order=2,
     items=SettingList(
         item="environment",
         fields=(
@@ -64,7 +67,7 @@ RUNNING_LIMIT = Setting(
     description="Maximum running environments for this account. Zero uses Ona's reported limit.",
     minimum=0,
     section="Limits",
-    order=2,
+    order=3,
 )
 TOTAL_LIMIT = Setting(
     name="totalLimit",
@@ -75,7 +78,7 @@ TOTAL_LIMIT = Setting(
     "Zero uses Ona's reported limit.",
     minimum=0,
     section="Limits",
-    order=2,
+    order=3,
 )
 
 

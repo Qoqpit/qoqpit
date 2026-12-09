@@ -66,6 +66,17 @@ export function settlingText(place) {
   return doing ? `Waiting for ${who} to ${doing} this machine. This page updates by itself; you can stay here or go on working.` : '';
 }
 
+// What a machine that stopped under its sessions left behind, in a sentence: the sessions
+// it interrupted and how to go on; null when it interrupted none.
+export function stoppedText(place, sessions) {
+  if (place.machine?.phase !== 'stopped') return null;
+  const cut = placeSessions(place, sessions).filter((session) => session.state === 'interrupted');
+  if (cut.length === 0) return null;
+  return cut.length === 1
+    ? `${cut[0].name} was interrupted. Start the machine, then resume it.`
+    : `Its ${cut.length} sessions were interrupted. Start the machine, then resume them.`;
+}
+
 // What the place offers now: start and stop for a machine that is not the kernel's, delete
 // for a place Qoqpit made, each off while it settles.
 export function placeActions(place) {

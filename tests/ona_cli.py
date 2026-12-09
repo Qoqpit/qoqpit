@@ -72,6 +72,10 @@ def operation(folder: Path, state: dict[str, Any], args: list[str]) -> None:
             connect(folder, state, id, options)
         case [action, _, "--dont-wait"] if action in ("start", "stop", "delete"):
             transition(folder, state, action)
+        case ["keep-alive", "--environment-id", _, "-q", "--", "sleep", seconds]:
+            if refusal := state.get("keepAliveRefusal"):
+                sys.exit(refusal)
+            os.execv("/bin/sleep", ["sleep", seconds])  # noqa: S606 - the kept machine's stand-in
         case _:
             sys.exit("unsupported fake Ona operation")
 

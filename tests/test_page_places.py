@@ -177,9 +177,13 @@ def test_stop_asks_first_and_the_page_follows_the_machine_as_it_settles(
     kernel.run(lambda: machine.settle("stopped"))
     expect(row(page, "Build machine").locator(".place-state")).to_have_text("Stopped · 1")
     expect(view.locator(".place-facts")).to_contain_text("Stopped at ")
-    expect(view.locator(".place-banner")).to_have_count(0)
+    banner = view.locator(".place-banner.stopped")
+    expect(banner.locator(".place-banner-title")).to_contain_text("Stopped at ")
+    expect(banner.locator(".place-banner-text")).to_have_text(
+        "Release notes was interrupted. Start the machine, then resume it."
+    )
     expect(view.locator(".place-actions button")).to_have_text(["Start", "Delete"])
-    view.get_by_role("button", name="Start").click()
+    banner.get_by_role("button", name="Start").click()
     expect(row(page, "Build machine").locator(".place-state")).to_contain_text("Starting…")
     kernel.run(lambda: machine.settle("running"))
     expect(row(page, "Build machine").locator(".place-state")).to_contain_text("Running")
@@ -259,6 +263,8 @@ const fields = [{ key: 'name' }, { key: 'size' }, { key: 'note' }];
 const disk = { used: 38e9, free: 2e9, total: 40e9 };
 const memory = { total: 16e9, available: 9.8e9 };
 const ona = 'Ona has 3 of 3 running environments.';
+const cutOne = { id: 'x', place: 'a', state: 'interrupted', name: 'One' };
+const cutTwo = { id: 'y', place: 'a', state: 'interrupted', name: 'Two' };
 return {
   running: m.placeState(running, sessions),
   lost: m.placeState(lost, sessions),
@@ -274,6 +280,8 @@ return {
   shown: m.resources({ state: 'measured', disk, diskWarning: 'Nearly full', memory }),
   asleep: m.resources({ state: 'asleep', reason: 'its machine is stopped' }),
   icon: [m.placeIcon(running), m.placeIcon(lost)],
+  cut: [[cutOne], [cutOne, cutTwo], sessions].map((each) => m.stoppedText(stopped, each)),
+  runningCut: m.stoppedText(running, [cutOne]),
 };
 """
 
@@ -307,3 +315,9 @@ def test_the_places_words_come_from_the_place_and_its_sessions(browser: Browser)
     ]
     assert found["asleep"] == {"rows": [], "unmeasured": "its machine is stopped"}
     assert found["icon"] == ["globe", "computer"]
+    assert found["cut"] == [
+        "One was interrupted. Start the machine, then resume it.",
+        "Its 2 sessions were interrupted. Start the machine, then resume them.",
+        None,
+    ]
+    assert found["runningCut"] is None
