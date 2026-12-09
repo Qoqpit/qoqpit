@@ -9,7 +9,7 @@
 import { lengthMark } from './answer-length.js';
 import { sentFiles } from './attachments.js';
 import { lookedLine, markRemote } from './chat-images.js';
-import { clock, element, messageResult, noticeLine, separator, toolDetail, wakeLine } from './chat-elements.js';
+import { clock, element, isQuiet, messageResult, noticeLine, quietLine, separator, toolDetail } from './chat-elements.js';
 import { dayLabel, senderLabel } from './chat-model.js';
 import { stepLanguages, stepLine } from './chat-steps.js';
 import { colourText } from './code-colours.js';
@@ -59,7 +59,7 @@ export class ChatItems {
   }
 
   message(event, waiting) {
-    if (event.sender.wake) return wakeLine(event, waiting);
+    if (isQuiet(event)) return quietLine(event, waiting);
     const { kind } = event.sender;
     const node = element('article', `msg ${kind === 'kernel' ? 'agent' : kind}`);
     node.dataset.id = event.id;

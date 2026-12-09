@@ -7963,7 +7963,7 @@
           "$ref": "#/components/schemas/Note"
         }
       },
-      "summary": "Let one more session hold a note: it is listed for that session too."
+      "summary": "Let one more session hold a note: it is listed for that session too, and the session's agent is told, once."
     },
     {
       "name": "kernel.notes.create",
@@ -8055,7 +8055,7 @@
           "$ref": "#/components/schemas/Note"
         }
       },
-      "summary": "Create a note at version 1, held by the session the key names and by `session`. The person's note (`person`) is told to the agent of `session`."
+      "summary": "Create a note at version 1, held by the session the key names and by `session`. The agent of `session` is told it holds the note, unless its session created it."
     },
     {
       "name": "kernel.notes.delete",
@@ -8105,7 +8105,7 @@
           "$ref": "#/components/schemas/Note"
         }
       },
-      "summary": "Take a note from a session; the other sessions that hold it keep it."
+      "summary": "Take a note from a session, whose agent is told, once; the other sessions that hold it keep it."
     },
     {
       "name": "kernel.notes.get",

@@ -144,7 +144,10 @@ def test_a_voice_conversation_reads_the_note_asked_for_pausing_for_the_voice(
     expect(strip(page)).to_be_hidden()
     assert lit(page) is None
     assert page.evaluate("window.__voice.spoken.length") == count + 1
-    assert kernel.harness.session(id).received == []
+    # Why: the session's agent is told that the note was started for it, and nothing else.
+    received = kernel.harness.session(id).received
+    started = f'[Another client started the note "{TITLE}"'
+    assert all(text.startswith(started) for text in received), received
     shown.close()
 
 

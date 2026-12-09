@@ -138,14 +138,6 @@ def quotes(page: Page) -> Locator:
     return page.locator(f"{FIELD} .compose-quote")
 
 
-def received(page: Page, kernel: Served, id: str) -> list[str]:
-    for _ in range(50):
-        if kernel.harness.session(id).received:
-            break
-        page.wait_for_timeout(100)
-    return kernel.harness.session(id).received
-
-
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.usefixtures("report")
 def test_a_selection_in_a_note_beside_the_chat_has_the_chats_bar_in_every_part_of_it(
@@ -216,12 +208,18 @@ def test_comment_quotes_the_passage_from_the_note_in_the_message_field_of_its_se
     page.keyboard.press("Enter")
     page.keyboard.press("Enter")
     expect(quotes(page)).to_have_count(0)
-    assert received(page, kernel, session(kernel, "Planner")) == [
-        (
-            "From the note Build report:\n> 184 · 3 of 4\n\nWhich check failed?\n\n"
-            "From the note Build report:\n> Results"
-        )
-    ]
+    sent = (
+        "From the note Build report:\n> 184 · 3 of 4\n\nWhich check failed?\n\n"
+        "From the note Build report:\n> Results"
+    )
+    planner = kernel.harness.session(session(kernel, "Planner"))
+    for _ in range(50):
+        if sent in planner.received:
+            break
+        page.wait_for_timeout(100)
+    # Why: before it, the session's agent may be told that the note it holds was started.
+    assert planner.received[-1] == sent
+    assert all(text.startswith("[") for text in planner.received[:-1]), planner.received
     message = page.locator("#chat .msg.person", has_text="Which check failed?")
     expect(message.locator(".msg-quote-from")).to_have_text(
         ["From the note Build report", "From the note Build report"]

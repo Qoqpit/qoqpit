@@ -284,11 +284,11 @@ class Kernel:
         await self.start()
         await self.usage.load()
         await self.messages.load()
-        await self.notes.load()
         await self.plain_terminals.load()
         async with (
             self._plugin_lifetime(),
             self.copies.running(),
+            self.notes.running(),
             self.sessions.running(),
             self.messages.running(),
             self.changes.running(),

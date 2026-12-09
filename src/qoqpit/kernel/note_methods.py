@@ -48,7 +48,7 @@ def declare(kernel: Namespace, notes: Notes) -> None:
     @kernel.method("notes.create", finish_on_disconnect=True)
     async def create(params: NoteCreate) -> Note:
         """Create a note at version 1, held by the session the key names and by `session`.
-        The person's note (`person`) is told to the agent of `session`.
+        The agent of `session` is told it holds the note, unless its session created it.
 
         Refused when the content holds what a note may not: an element outside the safe
         subset, such as a script, an event handler, or a resource from outside the note,
@@ -62,8 +62,9 @@ def declare(kernel: Namespace, notes: Notes) -> None:
 
         Refused, and the note left as it is, when it is no longer at that version, when the
         content holds what a note may not, and when the session the key names does not
-        hold the note while one of its holders is kept. After the person's write (`person`)
-        every session that holds the note and runs is told, once, to read it again.
+        hold the note while one of its holders is kept. Every other session that holds the
+        note and is not ended is told, as the kernel's words, who wrote which version: at
+        most once a minute, with the newest version, and a sleeping one once it wakes.
         """
         return await notes.write(params)
 
@@ -74,12 +75,14 @@ def declare(kernel: Namespace, notes: Notes) -> None:
 
     @kernel.method("notes.attach", finish_on_disconnect=True)
     async def attach(params: NoteHolding) -> Note:
-        """Let one more session hold a note: it is listed for that session too."""
+        """Let one more session hold a note: it is listed for that session too, and the
+        session's agent is told, once."""
         return await notes.attach(params.id, params.session)
 
     @kernel.method("notes.detach", finish_on_disconnect=True)
     async def detach(params: NoteHolding) -> Note:
-        """Take a note from a session; the other sessions that hold it keep it."""
+        """Take a note from a session, whose agent is told, once; the other sessions that
+        hold it keep it."""
         return await notes.detach(params.id, params.session)
 
     @kernel.method("notes.delete", finish_on_disconnect=True)
@@ -112,7 +115,7 @@ def declare_versions(kernel: Namespace, notes: Notes) -> None:
 
         Refused, and the note left as it is, when it is no longer at version `base`, the
         one the person saw as current, or when the version is not kept. Every session that
-        holds the note and runs is told, once, to read it again.
+        holds the note is told, as after a write.
         """
         return await notes.restore(params.id, params.version, params.base)
 

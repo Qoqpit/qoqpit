@@ -1,10 +1,11 @@
 """The person's notes through the public API: a version the person writes, named as the
 person's, refused when the note moved on and refusing an agent's write based on an older
 one; the sessions that hold the note told once that the person changed it, an interrupted
-one once it is resumed, whether or not the kernel types to its agent; and a note the
-person starts for a session, whose agent is told it exists."""
+one once it is resumed of the newest version, whether or not the kernel types to its agent;
+and a note the person starts for a session, whose agent is told it exists."""
 
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,9 @@ import pytest
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import TerminalInputSession
+from qoqpit.kernel.note_notices import TELL_EVERY
 from qoqpit.kernel.notes import edited
+from qoqpit.kernel.session_records import now
 from qoqpit.testing import fake_harness
 from qoqpit.testing.fake_harness import Ends, FakeHarness, FakeSession, Takes
 from qoqpit.testing.places import FakePlace
@@ -24,6 +27,7 @@ pytestmark = pytest.mark.anyio
 
 PLAN = "<h1>Plan</h1><p>Read the code.</p>"
 TOLD = "[The person changed the note"
+BY_PERSON = (TOLD, "[The person started", "[The person restored")
 
 
 async def notes(kernel: Kernel, method: str, **params: Any) -> Any:
@@ -42,7 +46,12 @@ def harness() -> FakeHarness:
 
 def told(harness: FakeHarness, session: str) -> list[str]:
     """What the session's agent was given about notes the person changed or started."""
-    return [text for text in harness.session(session).received if text.startswith("[The person")]
+    return [text for text in harness.session(session).received if text.startswith(BY_PERSON)]
+
+
+def a_minute_later(kernel: Kernel) -> None:
+    """The notices' clock moves past the time in which a holder is told once."""
+    kernel.notes.notices.clock = lambda: now() + timedelta(seconds=TELL_EVERY)
 
 
 async def given(harness: FakeHarness, session: str, count: int) -> list[str]:
@@ -154,7 +163,7 @@ async def test_a_holder_at_work_is_told_once_of_saves_it_has_not_taken_yet(
         assert waiting == ["note-plan.2"]
 
 
-async def test_an_interrupted_holder_keeps_one_notice_its_resumed_agent_takes_once(
+async def test_an_interrupted_holder_keeps_one_notice_of_the_newest_version_once(
     tmp_path: Path, harness: FakeHarness, local: FakePlace
 ) -> None:
     async with running(tmp_path, harness, local) as kernel:
@@ -170,11 +179,11 @@ async def test_an_interrupted_holder_keeps_one_notice_its_resumed_agent_takes_on
         await notes(kernel, "write", id="plan", content="<p>2</p>", base=2, person=True)
 
         waiting = [(e["id"], e["sender"]["kind"]) for e in await kept(kernel, planner)]
-        assert waiting == [("note-plan.2", "kernel")]
+        assert waiting == [("note-plan.3", "kernel")]
         assert (await kernel.call("kernel.sessions.chat", {"id": ended}))["waiting"] == []
 
         await kernel.call("kernel.sessions.resume", {"id": planner})
-        notice = edited(await kernel.notes.read("plan", 2))
+        notice = edited(await kernel.notes.read("plan", 3))
         assert await given(harness, planner, 1) == [notice]
         await anyio.sleep(0.2)
         assert told(harness, planner) == [notice]
@@ -200,10 +209,10 @@ async def test_an_agent_the_kernel_does_not_type_to_is_given_the_kept_notice_onc
         await interrupted(kernel, planner)
         await notes(kernel, "write", id="plan", content="<p>1</p>", base=1, person=True)
         await notes(kernel, "write", id="plan", content="<p>2</p>", base=2, person=True)
-        assert [e["id"] for e in await kept(kernel, planner)] == ["note-plan.2"]
+        assert [e["id"] for e in await kept(kernel, planner)] == ["note-plan.3"]
 
         await kernel.call("kernel.sessions.resume", {"id": planner})
-        first = edited(await kernel.notes.read("plan", 2))
+        first = edited(await kernel.notes.read("plan", 3))
         assert await given(harness, planner, 1) == [first]
         chat = await chat_when(
             kernel, planner, lambda c: any(e["text"] == first for e in c["events"])
@@ -211,6 +220,7 @@ async def test_an_agent_the_kernel_does_not_type_to_is_given_the_kept_notice_onc
         assert not chat["waiting"]
         assert [e["text"] for e in chat["events"]].count(first) == 1
 
+        a_minute_later(kernel)
         await notes(kernel, "write", id="plan", content="<p>3</p>", base=3, person=True)
         later = edited(await kernel.notes.read("plan", 4))
         assert await given(harness, planner, 2) == [first, later]
