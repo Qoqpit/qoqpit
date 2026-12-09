@@ -274,6 +274,7 @@ PAGE_FILES = (
     "note-point.js",
     "page-moves.js",
     "voice-settings.js",
+    "page-commands.js",
 )
 
 

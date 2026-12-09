@@ -7,7 +7,7 @@ from typing import Any
 import anyio
 import pytest
 
-from qoqpit.kernel import message_envelopes, notes
+from qoqpit.kernel import message_envelopes, notes, page_command_records
 from qoqpit.kernel.agent_kind_list import OWN_FOLDER
 from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED
 from qoqpit.kernel.core import Kernel
@@ -74,7 +74,7 @@ async def test_a_session_in_a_kind_starts_with_its_instructions_and_files(tmp_pa
     }
     assert session["kind"] == "analyst"
     assert len(session["kindVersion"]) == 64
-    assert not any(path.endswith("/qoqpit-note") for path in place.files)
+    assert not any(path.endswith(("/qoqpit-note", "/qoqpit-page")) for path in place.files)
     assert any(path.endswith("/qoqpit-message") for path in place.files)
 
 
@@ -122,6 +122,8 @@ async def test_a_session_with_commands_gets_their_instructions(
     text = request.instructions
     assert text is not None
     assert notes.INSTRUCTIONS in text
+    assert page_command_records.INSTRUCTIONS in text
+    assert text.index(notes.INSTRUCTIONS) < text.index(page_command_records.INSTRUCTIONS)
     assert "You can write first" in text
     assert '`"$QOQPIT_MESSAGES/qoqpit-message" peers`' in text
     assert '`"$QOQPIT_MESSAGES/qoqpit-message" send ' in text
@@ -141,11 +143,19 @@ async def test_a_session_with_commands_gets_their_instructions(
         assert files["reference/checklist.md"] == b"1. Read the logs."
     assert any(path.endswith(f"/{notes.COMMAND}") for path in place.files)
     assert any(path.endswith(f"/{message_envelopes.COMMAND}") for path in place.files)
+    assert any(path.endswith(f"/{page_command_records.COMMAND}") for path in place.files)
 
 
 @pytest.mark.parametrize("kind", ["analyst", None])
 @pytest.mark.parametrize(
-    "commands", [("qoqpit-note", "qoqpit-message"), ("qoqpit-note",), ("qoqpit-message",), ()]
+    "commands",
+    [
+        ("qoqpit-note", "qoqpit-message", "qoqpit-page"),
+        ("qoqpit-note",),
+        ("qoqpit-message",),
+        ("qoqpit-page",),
+        (),
+    ],
 )
 async def test_resume_keeps_the_original_command_guidance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str | None, commands: tuple[str, ...]
@@ -172,7 +182,7 @@ async def test_resume_keeps_the_original_command_guidance(
     assert resumed["state"] == "idle"
     initial, later = harness.requests
     assert later.instructions == initial.instructions
-    for command in ("qoqpit-note", "qoqpit-message"):
+    for command in ("qoqpit-note", "qoqpit-message", "qoqpit-page"):
         assert (command in (later.instructions or "")) == (command in commands)
 
 

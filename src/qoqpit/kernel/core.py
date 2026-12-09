@@ -45,6 +45,9 @@ from qoqpit.kernel.model_sources import MODEL_SOURCES, OwnLogin
 from qoqpit.kernel.note_methods import declare as declare_notes
 from qoqpit.kernel.notes import COMMAND as NOTE_COMMAND
 from qoqpit.kernel.notes import Notes
+from qoqpit.kernel.page_command_records import COMMAND as PAGE_COMMAND
+from qoqpit.kernel.page_commands import PageCommands
+from qoqpit.kernel.page_commands import declare as declare_page_commands
 from qoqpit.kernel.page_methods import declare as declare_pages
 from qoqpit.kernel.pages import Pages
 from qoqpit.kernel.place_lifecycle import ManagedPlace
@@ -204,6 +207,7 @@ class Kernel:
         self.events.listen(SESSION_REMOVED, self.messages.session_removed)
         self.events.listen(CHAT_CHANGED, self.messages.chat_changed)
         self.messages.commands[NOTE_COMMAND] = "note_command.py"
+        self.messages.commands[PAGE_COMMAND] = "page_command.py"
         self.messages.relays.call = self.call
         self.notes = Notes(data, self.sessions, self.messages, self.events.publish, writer)
         self.pages = Pages(self.events)
@@ -320,6 +324,7 @@ class Kernel:
         declare_messages(kernel, self.messages, self.wakes, self.sleeps)
         declare_pages(kernel, self.pages)
         declare_notes(kernel, self.notes, self.pages)
+        declare_page_commands(kernel, PageCommands(self.notes, self.pages))
         declare_sources(self.table.namespace("kernel"), self.sources)
         declare_defaults(self.table.namespace("kernel"), self.sources)
         declare_screens(kernel, self.contributions)

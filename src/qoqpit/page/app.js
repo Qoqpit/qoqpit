@@ -36,6 +36,7 @@ import { SESSION_GROUP_TOPICS } from './session-groups-model.js';
 import { NotesView } from './notes.js';
 import { NotePoint } from './note-point.js';
 import { MOVE_TOPICS, PageMoves } from './page-moves.js';
+import { PageCommands } from './page-commands.js';
 import { PlacesPage } from './places-page.js';
 import { PluginList } from './plugin-list.js';
 import { PLACE_TOPICS, Places } from './places.js';
@@ -208,6 +209,9 @@ sidebar.plain.besideOpened = (info) => {
   terminal.select(info.beside, info.id);
   main.showTerminal(info.beside);
 };
+// What an agent's page command moves here; the person's own choice of a view ends a follow.
+new PageCommands({ kernel, moves, sidebar, main, settings, store, speaker, chosenVoices: () => voiceSettings.options().chosen });
+main.onChoose(() => moves.personMoved());
 const groups = new SessionGroups({ kernel, root: document.body, sidebar, files });
 new HeadMenu({ root: document.body, main, plain: sidebar.plain, newNote, notes, actions: (session, rename) => groups.sessionItems(session, rename), sideChat });
 new NewSessionForm({ kernel, root: document.body });

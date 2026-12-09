@@ -47,6 +47,8 @@ from qoqpit.kernel.note_records import (
     slug,
     version_of,
 )
+from qoqpit.kernel.page_command_records import COMMAND as PAGE_COMMAND
+from qoqpit.kernel.page_command_records import INSTRUCTIONS as PAGE_INSTRUCTIONS
 from qoqpit.kernel.places import Place
 from qoqpit.kernel.session_records import SessionRecord, now, refused
 from qoqpit.kernel.sessions import Sessions
@@ -169,7 +171,11 @@ class Notes:
         installed = self.messages.relays.installed(place)
         instructions = [
             text
-            for name, text in ((COMMAND, INSTRUCTIONS), (MESSAGE_COMMAND, MESSAGE_INSTRUCTIONS))
+            for name, text in (
+                (COMMAND, INSTRUCTIONS),
+                (MESSAGE_COMMAND, MESSAGE_INSTRUCTIONS),
+                (PAGE_COMMAND, PAGE_INSTRUCTIONS),
+            )
             if name in installed
         ]
         return environment, "\n\n".join(instructions) or None

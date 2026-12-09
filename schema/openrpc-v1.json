@@ -4111,6 +4111,87 @@
         "title": "PageAnswer",
         "type": "object"
       },
+      "PageCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "op": {
+            "enum": [
+              "session",
+              "view",
+              "note",
+              "settings",
+              "theme",
+              "text-size",
+              "voice",
+              "speed",
+              "terminal",
+              "rename"
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "op"
+        ],
+        "title": "PageCommand",
+        "type": "object"
+      },
+      "PageDone": {
+        "additionalProperties": false,
+        "properties": {
+          "kept": {
+            "default": false,
+            "title": "Kept",
+            "type": "boolean"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
+          "said": {
+            "title": "Said",
+            "type": "string"
+          }
+        },
+        "required": [
+          "said",
+          "pages"
+        ],
+        "title": "PageDone",
+        "type": "object"
+      },
       "PageMove": {
         "additionalProperties": false,
         "properties": {
@@ -4145,6 +4226,81 @@
           "op"
         ],
         "title": "PageMove",
+        "type": "object"
+      },
+      "PageOperation": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "title": "About",
+            "type": "string"
+          },
+          "name": {
+            "enum": [
+              "session",
+              "view",
+              "note",
+              "settings",
+              "theme",
+              "text-size",
+              "voice",
+              "speed",
+              "terminal",
+              "rename"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "usage": {
+            "title": "Usage",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "usage",
+          "about",
+          "values"
+        ],
+        "title": "PageOperation",
+        "type": "object"
+      },
+      "PageOperations": {
+        "additionalProperties": false,
+        "properties": {
+          "operations": {
+            "items": {
+              "$ref": "#/components/schemas/PageOperation"
+            },
+            "title": "Operations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "operations"
+        ],
+        "title": "PageOperations",
+        "type": "object"
+      },
+      "PageOperationsAsk": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "PageOperationsAsk",
         "type": "object"
       },
       "PageShows": {
@@ -9371,6 +9527,102 @@
         }
       },
       "summary": "Say whether this page took a move offered to it, and what it did or why not (WebSocket only); an answer to a move not offered to this page is ignored."
+    },
+    {
+      "name": "kernel.pages.command",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        {
+          "name": "op",
+          "required": true,
+          "schema": {
+            "enum": [
+              "session",
+              "view",
+              "note",
+              "settings",
+              "theme",
+              "text-size",
+              "voice",
+              "speed",
+              "terminal",
+              "rename"
+            ],
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        {
+          "name": "value",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Value"
+          }
+        },
+        {
+          "name": "session",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PageDone"
+        }
+      },
+      "summary": "Do what the agent of the session the key names was asked about the person's page: show a session, a view, a note or a Settings page, open a plain terminal beside the session, set the theme, the text size, the voice or its speed, or rename the session."
+    },
+    {
+      "name": "kernel.pages.commands",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "title": "Key",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PageOperations"
+        }
+      },
+      "summary": "The operations of the page command, each with its usage and the values it takes now for the session the key names: the sessions, its notes, the Settings pages, the themes, sizes and speeds."
     },
     {
       "name": "kernel.pages.show",

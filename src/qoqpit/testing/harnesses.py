@@ -42,6 +42,7 @@ from qoqpit.kernel.harnesses import (
 )
 from qoqpit.kernel.message_envelopes import INSTRUCTIONS as MESSAGE_INSTRUCTIONS
 from qoqpit.kernel.notes import INSTRUCTIONS as NOTE_INSTRUCTIONS
+from qoqpit.kernel.page_command_records import INSTRUCTIONS as PAGE_INSTRUCTIONS
 from qoqpit.kernel.places import Place, TerminalSpec
 from qoqpit.testing.fake_harness import (
     Asks,
@@ -173,8 +174,9 @@ class HarnessContract(
         self, harness: Harness, place: Place, drive: Drive, kind: str
     ) -> None:
         # The kernel's own guides to its commands, as a session gets them: the notes' names
-        # the moves of the person's page, `open <title>`, `point <part>` and `clear`.
-        text = f"{kind}{NOTE_INSTRUCTIONS}\n\n{MESSAGE_INSTRUCTIONS}"
+        # the moves of the person's page, `open <title>`, `point <part>` and `clear`, and the
+        # page's says that a request to show or open something is a move of the page.
+        text = f"{kind}{NOTE_INSTRUCTIONS}\n\n{MESSAGE_INSTRUCTIONS}\n\n{PAGE_INSTRUCTIONS}"
         folder = await place.prepare("kind", {"instructions.md": text.encode()}) if kind else None
         request = LaunchRequest("s1", "/work/s1", instructions=text, kind_folder=folder)
         async with self.started(harness, place, drive, request) as (_, driver):

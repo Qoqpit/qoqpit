@@ -13,6 +13,7 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES, Capabilities, Launch, LaunchRequest
 from qoqpit.kernel.message_envelopes import INSTRUCTIONS as MESSAGE_INSTRUCTIONS
 from qoqpit.kernel.notes import INSTRUCTIONS as NOTE_INSTRUCTIONS
+from qoqpit.kernel.page_command_records import INSTRUCTIONS as PAGE_INSTRUCTIONS
 from qoqpit.kernel.places import PLACES, Place
 from qoqpit.testing.fake_harness import FakeHarness
 from tests.copilot_stand_in import IDLE
@@ -38,7 +39,7 @@ class EnvironmentReader(FakeHarness):
         return Launch([sys.executable, "-c", read], request.folder)
 
 
-async def test_copilot_session_without_a_kind_gets_both_command_guides(
+async def test_copilot_session_without_a_kind_gets_every_command_guide(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     data = tmp_path / "data"
@@ -51,7 +52,7 @@ async def test_copilot_session_without_a_kind_gets_both_command_guides(
             assert started["kind"] is None
             id = started["id"]
             await kernel.call("kernel.sessions.send", {"id": id, "text": "show profile"})
-            guides = f"{NOTE_INSTRUCTIONS}\n\n{MESSAGE_INSTRUCTIONS}"
+            guides = f"{NOTE_INSTRUCTIONS}\n\n{MESSAGE_INSTRUCTIONS}\n\n{PAGE_INSTRUCTIONS}"
             assert (await chat(kernel, id, 2))[-1] == ("agent", f"Echo: {guides}")
             await kernel.call("kernel.sessions.end", {"id": id})
 

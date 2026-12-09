@@ -99,6 +99,7 @@ export class MainArea {
     this.tab = null;
     this.current = null;
     this.handlers = [];
+    this.choosers = [];
     this.room = root.querySelector('#terminal');
     this.views = [
       { id: 'terminal', label: 'Terminal', icon: 'terminal', available: (session, harnesses) => this.hasTerminal(session, harnesses), sections: [this.room] },
@@ -162,9 +163,15 @@ export class MainArea {
     if (this.tab === null && this.session !== null) this.naming.open(this.session);
   }
 
+  // `handler` is called with each view chosen, by the person or by a move of the page.
+  onChoose(handler) {
+    this.choosers.push(handler);
+  }
+
   choose(id) {
     keepView(this.storage, this.session.id, id);
     this.draw();
+    for (const handler of this.choosers) handler(id);
   }
 
   draw() {
