@@ -38,7 +38,7 @@ export class HeadMenu {
     this.menu.show({ anchor: this.button, label: `More for ${session.name}`, items });
   }
 
-  // What a telephone's head leaves out: the views, the notes and the paperclip, Focus mode.
+  // What a telephone's head leaves out: the views, the notes and Attach a note, Focus mode.
   crowded(session) {
     const views = this.main.offered(session);
     const shown = this.main.workspace.dataset.view;
@@ -50,7 +50,7 @@ export class HeadMenu {
       items.push(
         { heading: 'Notes' },
         ...tabs.map((tab) => ({ label: tab.title, icon: 'notes', current: shown === 'note' && tab.getAttribute('aria-current') === 'true', action: () => tab.click() })),
-        { label: 'Attach a note…', icon: 'paperclip', action: () => this.notes.attachButton.click() },
+        { label: 'Attach a note…', icon: 'attach-note', action: () => this.notes.attachButton.click() },
         { line: true },
       );
     }

@@ -363,7 +363,7 @@ export class NoteList {
       items: [
         ...beside,
         ...(beside.length ? [{ line: true }] : []),
-        { label: 'Attach to a session', icon: 'paperclip', items: () => this.page.attachItems(note) },
+        { label: 'Attach to a session', icon: 'attach-note', items: () => this.page.attachItems(note) },
         { label: 'Move to a group', icon: 'group', value: inGroup?.name ?? null, items: groups },
         { label: 'Rename', icon: 'rename', action: () => this.rename({ note: note.id }) },
         { line: true },

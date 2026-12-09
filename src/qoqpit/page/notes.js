@@ -59,7 +59,7 @@ export class NotesView {
     this.bar = root.querySelector('#notes');
     this.tabs = root.querySelector('#note-tabs');
     this.attachButton = root.querySelector('#attach-note');
-    this.attachButton.append(icon('paperclip'));
+    this.attachButton.append(icon('attach-note'));
     this.picker = root.querySelector('#attach-note-dialog');
     this.confirmation = root.querySelector('#delete-note-dialog');
     this.room = root.querySelector('#note');
@@ -133,7 +133,7 @@ export class NotesView {
     if (how !== 'left') this.head.edit.focus();
   }
 
-  // The Attach a note dialog, from the head's paperclip, the title's menu or an empty note.
+  // The Attach a note dialog, from the head's Attach a note, the title's menu or an empty note.
   openPicker() {
     if (this.session === null || this.picker.querySelector('form').hasAttribute('aria-busy')) return;
     this.drawPicker();

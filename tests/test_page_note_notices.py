@@ -15,6 +15,12 @@ from tests.messages import answering, key, place
 from tests.page import Opened, Served, served
 from tests.page_modules import modules, run
 
+# The drawings of the page's icons named.
+ICONS = """async (names) => {
+    const { icon } = await import('/icons.js');
+    return names.map((name) => icon(name).innerHTML);
+}"""
+
 
 @pytest.fixture
 def local() -> FakePlace:
@@ -85,6 +91,8 @@ def test_changes_attaching_and_detaching_are_quiet_lines_in_the_holders_chat(
     )
     expect(lines.locator("time")).to_have_count(3)
     expect(opened.page.locator("#chat .msg")).to_have_count(0)
+    drawn = opened.page.evaluate(ICONS, ["attach-note", "file", "detach-note"])
+    assert [line.locator("svg").inner_html() for line in lines.all()] == drawn
 
     opened.row("Build checks").locator(".row-main").click()
     expect(opened.page.locator("#title")).to_have_text("Build checks")
