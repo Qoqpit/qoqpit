@@ -4,15 +4,18 @@ with a page that is a connection of its own in the kernel."""
 
 import asyncio
 import io
+import json
 import os
 import re
 import subprocess
+import threading
+import time
 import urllib.error
 from collections.abc import Iterator
 from contextlib import redirect_stderr, redirect_stdout
 from importlib.resources import files
 from pathlib import Path
-from typing import get_args
+from typing import Any, get_args
 from unittest import mock
 
 import pytest
@@ -260,3 +263,106 @@ def test_only_a_connection_never_made_is_tried_again() -> None:
     assert command.unreached(urllib.error.URLError(ConnectionRefusedError()))
     assert not command.unreached(TimeoutError())
     assert not command.unreached(urllib.error.URLError(TimeoutError()))
+
+
+def outbox_folder(folder: Path) -> Path:
+    """A session's command folder with an outbox and answers but no address of the kernel,
+    as the kernel installs it in a place other than the local one."""
+    for name in ("outbox", "answers"):
+        (folder / name).mkdir(parents=True)
+    identity = {
+        "session": "s1",
+        "key": "k",
+        "outbox": str(folder / "outbox"),
+        "answers": str(folder / "answers"),
+    }
+    (folder / "identity.json").write_text(json.dumps(identity))
+    return folder
+
+
+def answering_requests(folder: Path, answer: dict[str, Any]) -> threading.Thread:
+    """A relay that answers the first request left in the outbox with `answer`."""
+
+    def relay() -> None:
+        outbox = folder / "outbox" / "outbox.jsonl"
+        deadline = time.monotonic() + 10
+        while not outbox.exists() or not outbox.read_text():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        id = json.loads(outbox.read_text().splitlines()[0])["id"]
+        (folder / "answers" / f"{id}.json").write_text(json.dumps(answer))
+
+    thread = threading.Thread(target=relay, daemon=True)
+    thread.start()
+    return thread
+
+
+def test_without_an_address_or_an_outbox_the_place_says_in_one_line_it_cannot_carry_it(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "identity.json").write_text('{"session": "s1", "key": "k"}')
+
+    done = run(tmp_path, "view", "terminal")
+
+    assert (done.returncode, done.stdout, done.stderr) == (
+        command.UNREACHABLE,
+        "",
+        (
+            "this place cannot carry qoqpit-page: the kernel gave this session neither its "
+            "address nor an outbox\n"
+        ),
+    )
+
+
+def test_a_move_the_places_connection_does_not_answer_is_taken_back_and_said_in_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = outbox_folder(tmp_path / "far")
+    monkeypatch.setattr(command, "WAIT", 1.0)
+
+    done = run(folder, "view", "terminal")
+
+    assert (done.returncode, done.stdout) == (command.UNREACHABLE, "")
+    assert done.stderr == (
+        "this place cannot carry qoqpit-page now: the kernel did not answer through this "
+        "machine's connection in 1s; the move may or may not have been made\n"
+    )
+    assert (folder / "outbox" / "outbox.jsonl").read_text() == ""
+
+
+def test_a_relay_that_does_not_take_the_page_command_is_said_in_one_line(tmp_path: Path) -> None:
+    folder = outbox_folder(tmp_path / "far")
+    relay = answering_requests(folder, {"error": {"code": -32601, "message": "Method not found"}})
+
+    done = run(folder, "theme", "dark")
+    relay.join()
+
+    assert (done.returncode, done.stderr) == (
+        command.UNREACHABLE,
+        (
+            "this place cannot carry qoqpit-page: the kernel does not take "
+            "kernel.pages.command from it\n"
+        ),
+    )
+
+
+def test_the_installed_program_leaves_its_request_through_the_message_command_beside_it(
+    tmp_path: Path,
+) -> None:
+    folder = outbox_folder(tmp_path / "far")
+    for name, module in (("qoqpit-message", "message_command.py"), (COMMAND, "page_command.py")):
+        script = folder / name
+        script.write_bytes(files("qoqpit.remote").joinpath(module).read_bytes())
+        script.chmod(0o700)
+    relay = answering_requests(folder, {"result": {"said": "Moved view.", "pages": 1}})
+
+    done = program(folder, "view", "terminal")
+    relay.join()
+
+    assert (done.returncode, done.stdout, done.stderr) == (0, "Moved view.\n", "")
+    request = json.loads((folder / "outbox" / "outbox.jsonl").read_text())
+    assert (request["method"], request["params"]) == (
+        "kernel.pages.command",
+        {"key": "k", "op": "view", "value": "terminal"},
+    )
+    assert not list(folder.rglob("__pycache__"))
