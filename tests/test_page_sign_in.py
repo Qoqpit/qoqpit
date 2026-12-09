@@ -15,7 +15,7 @@ from playwright.sync_api import Browser, expect
 from qoqpit.testing.fake_harness import FakeHarness, Finishes, Says, SignedOut, Step, Takes
 from tests.chat_script import usage
 from tests.kernel import free_port
-from tests.page import Opened, Served, served, show_sidebar
+from tests.page import Opened, Served, regular_answers, served, show_sidebar
 from tests.sessions import IN_A_TERMINAL
 from tests.test_page_session_changes import Scheme
 
@@ -32,6 +32,7 @@ def kernel(tmp_path: Path) -> Iterator[Served]:
     answer: list[Step] = [Says("Added the table under the summary.", usage("r2")), Finishes()]
     harness = FakeHarness("fake", "GitHub Copilot", IN_A_TERMINAL, lambda _text: answer)
     with served(tmp_path / "data", free_port(), harness) as serving:
+        regular_answers(serving)
         yield serving
 
 

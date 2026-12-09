@@ -41,6 +41,7 @@ async def replied(kernel: Kernel, machine: Machine) -> str:
         harness="claude-code",
         place="local",
         folder=str(machine.work),
+        use_defaults=False,
     )
     await call(kernel, "kernel.sessions.send", id=made["id"], text="Hello")
     await chat(kernel, made["id"], 2, messages_only=True)
@@ -71,6 +72,7 @@ async def test_on_auto_claude_code_s_own_share_shows_from_the_first_reply_until_
             harness="claude-code",
             place="local",
             folder=str(machine.work),
+            use_defaults=False,
         )
         id = made["id"]
         before = await context(kernel, id)

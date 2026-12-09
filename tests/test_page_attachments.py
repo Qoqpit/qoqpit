@@ -20,7 +20,7 @@ from qoqpit.testing.places import FakePlace
 from tests.chats import usage
 from tests.head import view_button
 from tests.kernel import free_port
-from tests.page import Opened, Served, regular_answers, served, show_sidebar
+from tests.page import Opened, Served, catch_file_choosers, regular_answers, served, show_sidebar
 from tests.places import own_tmux
 from tests.test_chat_images import CHART
 from tests.test_page_sleep import until
@@ -139,6 +139,7 @@ def test_a_dropped_file_is_removed_from_the_keyboard_and_a_file_alone_is_sent(
 ) -> None:
     page_opened = opened(browser, kernel)
     page = page_opened.page
+    catch_file_choosers(page)
     transfer(page, ".chat-view", "drop", "trace.log", b"Traceback\n")
     transfer(page, ".chat-view", "drop", "notes.txt", b"notes\n")
     expect(page.locator(".attach-chip[data-kept]")).to_have_count(2)
@@ -225,9 +226,12 @@ def test_at_390_pixels_the_chips_keep_their_height_and_remove_is_a_target(
     choose(page, "summary.md", SUMMARY.encode(), "text/markdown")
     chip = page.locator(".attach-chip[data-kept]")
     expect(chip).to_have_count(1)
-    assert chip.evaluate("(node) => node.offsetHeight") == 44
+    # Why: the chips are drawn anew as the session's state comes in, so a chip read once may
+    # already be gone; each measure is taken again on the chip shown.
+    expect(chip).to_have_js_property("offsetHeight", 44)
     remove = chip.locator(".attach-remove")
-    assert remove.evaluate("(node) => [node.offsetWidth, node.offsetHeight]") == [40, 40]
+    expect(remove).to_have_js_property("offsetWidth", 40)
+    expect(remove).to_have_js_property("offsetHeight", 40)
     page_opened.close()
 
 

@@ -8,7 +8,7 @@ picks a permission mode, a harness starts in the one in which its agent may do t
 A harness without defaults of its own takes the source and model of the settings
 `kernel.sessions.source` and `kernel.sessions.model`, which every harness shared before;
 its first change keeps them as its own. An auto-compact size the settings do not keep is
-the harness's own default (`StartChoices.compact_default`), such as Claude Code's 400k."""
+the harness's own default (`StartChoices.compact_default`), where it names one."""
 
 import json
 from collections.abc import Sequence

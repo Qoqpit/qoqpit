@@ -33,7 +33,7 @@ async def test_a_compaction_claude_code_begins_by_itself_shows_then_is_said_once
     machine = claude_machine
     kernel = Kernel(machine.data)
     async with kernel.running():
-        id = await created(kernel, machine)
+        id = await created(kernel, machine, use_defaults=False)
         await call(kernel, "kernel.sessions.send", id=id, text="compact by yourself")
         under = await work_of(kernel, id)
         await chat(kernel, id, 5)

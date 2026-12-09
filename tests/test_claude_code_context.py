@@ -39,7 +39,7 @@ async def test_claude_code_shows_its_window_once_given_one_and_compacts_when_ask
     machine = claude_machine
     kernel = Kernel(machine.data)
     async with kernel.running():
-        id = await created(kernel, machine)
+        id = await created(kernel, machine, use_defaults=False)
         await change(kernel, id, "model", f"{SONNET}[1m]")
         await call(kernel, "kernel.sessions.send", id=id, text="After")
         await chat(kernel, id, 4, messages_only=True)

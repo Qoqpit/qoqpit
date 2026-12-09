@@ -166,6 +166,16 @@ def show_sidebar(page: Page) -> None:
     expect(page.locator(".sidebar")).to_be_visible()
 
 
+def catch_file_choosers(page: Page) -> None:
+    """Have the browser hand the page's file choosers to the test from now on.
+
+    Why: `expect_file_chooser` asks for them without waiting for the answer, so under load a
+    chooser opened right after can come first and is missed; asked for at a test's start, the
+    choosers are caught long before the test opens one."""
+    page.on("filechooser", lambda _chooser: None)
+    page.evaluate("0")
+
+
 def choose_agent(dialog: Locator, harness: str) -> None:
     """Choose the card of the harness `harness`, by its id, in the New session form."""
     dialog.locator(f'input[name=harness][value="{harness}"]').check()

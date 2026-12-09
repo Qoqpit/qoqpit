@@ -37,10 +37,13 @@ async def claude_place(claude_machine: Machine) -> AsyncIterator[Place]:
         yield local
 
 
-async def created(kernel: Kernel, machine: Machine) -> str:
+async def created(kernel: Kernel, machine: Machine, **start: object) -> str:
+    """A session that has answered once, started with `start`: `use_defaults=False` leaves
+    its window to Claude Code, which a new session otherwise starts at 400k."""
     folder = str(machine.work)
     where = {"harness": "claude-code", "place": "local", "folder": folder}
-    made = await call(kernel, "kernel.sessions.create", **where, permissionMode="manual")
+    chosen = {"permissionMode": "manual"} | start
+    made = await call(kernel, "kernel.sessions.create", **where, **chosen)
     id: str = made["id"]
     await call(kernel, "kernel.sessions.send", id=id, text="Hello")
     await chat(kernel, id, 2)

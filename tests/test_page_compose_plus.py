@@ -16,7 +16,7 @@ from qoqpit.testing.fake_copying import CopyingFakeHarness
 from qoqpit.testing.fake_harness import FakeHarness
 from tests.kernel import free_port
 from tests.messages import place
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, catch_file_choosers, served
 from tests.test_chat_page import Scheme
 from tests.test_page_compose import box
 from tests.test_page_side_chat import answer, opened, start
@@ -51,6 +51,7 @@ def test_the_plus_opens_its_menu_over_it_and_leaves_the_focus_in_the_field(
     shown: Opened,
 ) -> None:
     page = shown.page
+    catch_file_choosers(page)
     field, plus = page.locator("#chat .chat-text"), page.locator("#chat .compose-attach")
     expect(plus).to_have_attribute("aria-label", "Attach a file or start a side chat")
     field.focus()

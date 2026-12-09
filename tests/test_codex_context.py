@@ -1,6 +1,7 @@
-"""How full a Codex conversation is, in the stand-in: the input of the newest request and the
-window Codex names with it, and `/compact` asked for through the public API, which waits while
-the agent works and ends with what the compaction left."""
+"""How full a Codex conversation is, in the stand-in: the input of the newest request, the
+window Codex names with it and the limit it compacts at, the 350k a new session starts with
+below nine tenths of that window, and `/compact` asked for through the public API, which waits
+while the agent works and ends with what the compaction left."""
 
 from typing import Any
 
@@ -47,7 +48,7 @@ async def test_codex_shows_its_context_and_compacts_once_idle_with_what_it_left(
         events = (await call(kernel, "kernel.sessions.chat", id=id))["events"]
 
     assert first is not None
-    assert (first["window"], first["limit"]) == (475_000, 427_500)
+    assert (first["window"], first["limit"]) == (475_000, 350_000)
     assert (waiting["outcome"], early) == ("waiting", 0)
     assert done["waiting"] == []
     assert (last["outcome"], last["before"], last["after"]) == ("applied", 60, 14)
