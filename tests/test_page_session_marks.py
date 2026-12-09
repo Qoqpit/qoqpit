@@ -233,6 +233,10 @@ def test_the_bar_shows_the_chosen_sessions_mark_beside_its_name_as_switch_agent(
     opened.row("Draft the release notes").locator(".row-main").click()
     expect(bar).to_have_accessible_name("Helpful assistant, Fake. Switch agent")
     expect(bar.locator(".session-mark")).to_have_attribute("data-icon", "assistant")
+    # The harness's logo on the corner is 11 px in the head, as the cockpit's, 10 in a row.
+    expect(bar.locator(".harness-mark")).to_have_css("height", "11px")
+    corner = opened.row("Draft the release notes").locator(".harness-mark")
+    expect(corner).to_have_css("height", "10px")
 
 
 def test_a_mark_is_worked_out_from_the_names_the_kernel_gave(browser: Browser) -> None:
