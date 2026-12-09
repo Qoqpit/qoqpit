@@ -1,33 +1,43 @@
 """A model source: an endpoint, a vendor's API or a company gateway, at an address and
-with a key. The harness is started with the address and the key in the environment
-variables its program reads them from, named in the settings; the key is a secret.
+with a key. Its kind (`kinds.py`) fills in what it implies: the address where it is fixed
+and the variables each harness's program reads the address and the key from, which the
+settings under Advanced may name instead. The harnesses and the models are ticked from
+what can use the kind and what the endpoint lists; the key is a secret.
 
 Its check validates the settings. For a local launch it also asks the address for
 an answer without the key, since the harness will reach it from the same computer.
 Remote launches depend on the place's private launch environment and the harness's
-own connection to the endpoint.
+own connection to the endpoint. Test connection reads the endpoint's list of models with
+the key and says in plain words what failed.
 """
 
+import json
 import re
 import urllib.error
 import urllib.request
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from typing import Any
 from urllib.parse import urlsplit
 
 import anyio.to_thread
 
 from qoqpit.plugin_api import (
+    CheckResult,
     Harness,
+    ItemField,
     Model,
     Plugin,
     Rates,
     Setting,
+    SettingList,
     SetupButton,
     SetupLine,
     SourceCheck,
     SourceLaunch,
 )
+
+from .kinds import KINDS, Kind, ListingError, Variables, read_models
 
 LOCAL = "local"
 TIMEOUT = 3.0
@@ -35,52 +45,79 @@ TIMEOUT = 3.0
 SERVER_ERROR = 500
 VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
+KIND = Setting(
+    name="kind",
+    value_type=str,
+    default="",
+    label="Kind of endpoint",
+    description="What answers at the address; it fills in what the harnesses need.",
+    choices=tuple(KINDS),
+    choice_labels=tuple(kind.label for kind in KINDS.values()),
+)
 ADDRESS = Setting(
     name="address",
     value_type=str,
     default="",
     label="Address",
-    description="The endpoint's address, http or https.",
+    description="The endpoint's address, http or https; empty for the kind's own, where it "
+    "has one.",
 )
 KEY = Setting(
     name="key",
     value_type=str,
     default="",
     label="Key",
-    description="The key the endpoint is reached with.",
+    description="The key the endpoint is reached with, kept as a secret.",
     secret=True,
+    checker="test",
+    checker_label="Test connection",
 )
 HARNESSES = Setting(
     name="harnesses",
     value_type=str,
     default="",
     label="Harnesses",
-    description="The ids of the harnesses that use this endpoint, separated by commas.",
-)
-ADDRESS_VARIABLE = Setting(
-    name="addressVariable",
-    value_type=str,
-    default="",
-    label="Address variable",
-    description="The environment variable the harness's program reads the address from.",
-)
-KEY_VARIABLE = Setting(
-    name="keyVariable",
-    value_type=str,
-    default="",
-    label="Key variable",
-    description="The environment variable the harness's program reads the key from.",
+    description="The agents that use this endpoint; only those its kind suits are offered.",
+    offered="harnesses",
+    items=SettingList(
+        item="harness", fields=(ItemField(name="id", label="Harness id"),), shape="strings"
+    ),
 )
 MODELS = Setting(
     name="models",
     value_type=str,
     default="",
     label="Models",
-    description="The endpoint's models, as id=name separated by commas, the id as the "
-    "harness takes it; empty for the harness's own models.",
+    description="The models offered, from the endpoint's own list; none ticked for the "
+    "harness's own models.",
+    offered="models",
+    typed=True,
+    items=SettingList(
+        item="model",
+        fields=(ItemField(name="id", label="Model id", example="model-id=Its name"),),
+        shape="strings",
+    ),
+)
+ADDRESS_VARIABLE = Setting(
+    name="addressVariable",
+    value_type=str,
+    default="",
+    label="Address variable",
+    description="The environment variable the harness's program reads the address from; "
+    "empty for the one its kind names.",
+    advanced=True,
+)
+KEY_VARIABLE = Setting(
+    name="keyVariable",
+    value_type=str,
+    default="",
+    label="Key variable",
+    description="The environment variable the harness's program reads the key from; empty "
+    "for the one its kind names.",
+    advanced=True,
 )
 
-SETTINGS = (ADDRESS, KEY, HARNESSES, ADDRESS_VARIABLE, KEY_VARIABLE, MODELS)
+SETTINGS = (KIND, ADDRESS, KEY, HARNESSES, MODELS, ADDRESS_VARIABLE, KEY_VARIABLE)
 
 
 def unreachable(address: str) -> str | None:
@@ -90,6 +127,7 @@ def unreachable(address: str) -> str | None:
             status = answer.status
     except urllib.error.HTTPError as error:
         status = error.code
+        error.close()
     except (urllib.error.URLError, OSError) as error:
         why = getattr(error, "reason", error)
         return f"the endpoint cannot be reached: {why}"
@@ -99,16 +137,42 @@ def unreachable(address: str) -> str | None:
 
 
 def listed(text: str) -> list[str]:
+    """The items of a list setting: a JSON list of strings, or the earlier form, separated by
+    commas; a value that is neither gives none."""
+    text = text.strip()
+    if text.startswith("["):
+        try:
+            items = json.loads(text)
+        except ValueError:
+            return []
+        return [item.strip() for item in items if isinstance(item, str) and item.strip()]
     return [item.strip() for item in text.split(",") if item.strip()]
+
+
+def as_rows(text: str) -> str | None:
+    """The value of the earlier form, separated by commas, as the JSON list Settings ticks;
+    None when it is already a list or empty."""
+    if not text.strip() or text.strip().startswith("["):
+        return None
+    return json.dumps(listed(text))
 
 
 class EndpointSource:
     def __init__(self, plugin: Plugin) -> None:
         self._plugin = plugin
         self._settings = {setting.name: plugin.setting(setting) for setting in SETTINGS}
+        self._names: dict[str, str] = {}
+        """The models' names, as the endpoint last listed them."""
 
     def _value(self, setting: Setting[str]) -> str:
         return self._plugin.value(self._settings[setting.name])
+
+    def stored(self, setting: Setting[str]) -> str:
+        """The value of one of its settings, as stored."""
+        return self._value(setting)
+
+    def key(self, setting: Setting[str]) -> str:
+        return self._settings[setting.name].key
 
     @property
     def id(self) -> str:
@@ -118,32 +182,85 @@ class EndpointSource:
     def name(self) -> str:
         return "An endpoint with a key"
 
+    @property
+    def kind(self) -> Kind:
+        return KINDS.get(self._value(KIND), KINDS[""])
+
+    @property
+    def address(self) -> str:
+        return self._value(ADDRESS) or self.kind.address
+
+    def usable_by(self, harness: str) -> bool:
+        """Whether the kind of endpoint can serve `harness`."""
+        return not self.kind.harnesses or harness in self.kind.harnesses
+
     def serves(self, harness: str) -> bool:
-        return harness in listed(self._value(HARNESSES))
+        return harness in listed(self._value(HARNESSES)) and self.usable_by(harness)
+
+    def variables(self, harness: str) -> Variables | None:
+        """The variables `harness` gets the address and the key in: those named under
+        Advanced, or else its kind's; None while neither names them."""
+        own = self.kind.harnesses.get(harness)
+        address = self._value(ADDRESS_VARIABLE) or (own.address if own else "")
+        key = self._value(KEY_VARIABLE) or (own.key if own else "")
+        if not (VARIABLE.fullmatch(address) and VARIABLE.fullmatch(key)):
+            return None
+        return Variables(address, key, own.suffix if own else "")
 
     async def models(self, harness: Harness) -> Sequence[Model]:
+        ticked = listed(self._value(MODELS))
+        if any("=" not in item and item not in self._names for item in ticked):
+            with suppress(ListingError):
+                await self.listing()
         given = []
-        for item in listed(self._value(MODELS)):
+        for item in ticked:
             id, _, name = item.partition("=")
-            given.append(Model(id.strip(), name.strip() or id.strip()))
+            given.append(Model(id.strip(), name.strip() or self._names.get(id, id.strip())))
         return given or harness.capabilities.models
 
-    def unset(self) -> str | None:
-        """What its settings lack, or None when they are complete."""
-        address = urlsplit(self._value(ADDRESS))
-        variables = (self._value(ADDRESS_VARIABLE), self._value(KEY_VARIABLE))
+    async def listing(self) -> list[tuple[str, str]]:
+        """The endpoint's models, read with the key, their names kept for the menus. Raises
+        ListingError with what failed."""
+        reason = self.unset(any_harness=True)
+        if reason is not None:
+            raise ListingError(f"Not ready: {reason}.", answered=False)
+        found = await anyio.to_thread.run_sync(
+            read_models, self.kind, self.address, self._value(KEY)
+        )
+        self._names.update(found)
+        return found
+
+    async def test(self) -> CheckResult:
+        """Whether the endpoint answers at its address and takes the key, in plain words."""
+        try:
+            found = await self.listing()
+        except ListingError as error:
+            return CheckResult(ok=False, text=str(error))
+        return CheckResult(
+            ok=True, text=f"Connected: the endpoint takes the key and lists {len(found)} models."
+        )
+
+    def unset(self, *, any_harness: bool = False) -> str | None:
+        """What its settings lack, or None when they are complete; the variables are asked
+        of every harness ticked, unless `any_harness`."""
+        address = urlsplit(self.address)
         if address.scheme not in ("http", "https") or not address.netloc:
             return "no http or https address is set"
         if not self._value(KEY):
             return "no key is set"
-        if not all(VARIABLE.fullmatch(variable) for variable in variables):
+        if any_harness:
+            return None
+        named = listed(self._value(HARNESSES)) or list(self.kind.harnesses) or [""]
+        if any(self.variables(harness) is None for harness in named):
             return "the variables for the address and the key are not named"
         return None
 
-    async def check(self, harness: str, place: str) -> SourceCheck:  # noqa: ARG002 - every harness it serves needs the same
+    async def check(self, harness: str, place: str) -> SourceCheck:
         reason = self.unset()
+        if reason is None and self.variables(harness) is None:
+            reason = "the variables for the address and the key are not named"
         if reason is None and place == LOCAL:
-            address = urlsplit(self._value(ADDRESS)).geturl()
+            address = urlsplit(self.address).geturl()
             reason = await anyio.to_thread.run_sync(unreachable, address)
         return SourceCheck(usable=reason is None, reason=reason, private_environment=True)
 
@@ -169,8 +286,11 @@ class EndpointSource:
         return [line.model_copy(update=update)]
 
     async def launch(self, harness: str, model: str | None) -> SourceLaunch | None:  # noqa: ARG002 - the model goes to the harness itself
-        address = {self._value(ADDRESS_VARIABLE): self._value(ADDRESS)}
-        return SourceLaunch(address, {self._value(KEY_VARIABLE): self._value(KEY)})
+        variables = self.variables(harness)
+        if variables is None:
+            return None
+        address = self.address.rstrip("/") + variables.suffix if variables.suffix else self.address
+        return SourceLaunch({variables.address: address}, {variables.key: self._value(KEY)})
 
     def prices(self, harness: str) -> Mapping[str, Rates]:  # noqa: ARG002 - an endpoint's prices are not known
         return {}

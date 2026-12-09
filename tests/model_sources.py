@@ -1,6 +1,7 @@
 """Synthetic configurations of the endpoint source, and endpoints on the loopback
 interface for its check, for tests."""
 
+import json
 import socket
 import threading
 from collections.abc import Iterator
@@ -32,6 +33,47 @@ def answering_endpoint() -> Iterator[str]:
     thread.start()
     try:
         yield f"http://127.0.0.1:{server.server_address[1]}/synthetic/v1"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+MODELS = [
+    {"id": "stand-in-large", "display_name": "Stand-in large"},
+    {"id": "stand-in-small", "display_name": "Stand-in small"},
+]
+
+
+class Listing(BaseHTTPRequestHandler):
+    """Lists `MODELS` at any path ending in /models to a request with `KEY`, as a Bearer
+    token or as x-api-key, and refuses any other with 401."""
+
+    def do_GET(self) -> None:
+        given = str(self.headers.get("x-api-key") or self.headers.get("Authorization", ""))
+        if not self.path.endswith("/models"):
+            status, body = 404, b""
+        elif given.removeprefix("Bearer ") != KEY:
+            status, body = 401, b'{"error": "invalid key"}'
+        else:
+            status, body = 200, json.dumps({"data": MODELS}).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - the name is http.server's
+        del format, args
+
+
+@contextmanager
+def listing_endpoint() -> Iterator[str]:
+    """The address of an endpoint that lists its models to the key, until the context ends."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Listing)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
     finally:
         server.shutdown()
         server.server_close()
