@@ -1,7 +1,8 @@
 """How a Claude Code session starts with its model, reasoning effort, permission mode and
 auto-compact window: `--model`, `--effort`, `--permission-mode` and `--autocompact`, which
 apply to that session only. `/model`, `/effort` and `/autocompact` typed with a value would
-save a default, so they are never used at the start."""
+save a default, so they are never used at the start. A session whose window nobody names
+starts at 400k, as the Ona cockpit's Claude Code sessions do."""
 
 import runpy
 from pathlib import Path
@@ -46,4 +47,4 @@ def options(start: Start) -> list[str]:
     return words
 
 
-START = StartChoices("claude", options, EFFORTS, MODES, COMPACT)
+START = StartChoices("claude", options, EFFORTS, MODES, COMPACT, compact_default="400k")

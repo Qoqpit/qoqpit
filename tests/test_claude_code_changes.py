@@ -179,6 +179,7 @@ async def test_without_a_choice_for_this_session_claude_code_is_left_unchanged(
 async def test_claude_code_starts_with_an_effort_mode_and_window_for_this_session_only(
     claude_machine: Machine,
 ) -> None:
+    """The window nobody names is Claude Code's default for a new session, 400k."""
     machine = claude_machine
     before = kept(machine)
     kernel = Kernel(machine.data)
@@ -191,7 +192,6 @@ async def test_claude_code_starts_with_an_effort_mode_and_window_for_this_sessio
             folder=str(machine.work),
             effort="max",
             permissionMode="acceptEdits",
-            compact="400k",
         )
         await call(kernel, "kernel.sessions.send", id=made["id"], text="Hello")
         await chat(kernel, made["id"], 2)

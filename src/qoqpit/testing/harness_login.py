@@ -57,6 +57,7 @@ class HarnessLoginContract:
                     for m in start.permission_modes
                 ],
                 "compact": list(start.compact),
+                "compactDefault": start.compact_default,
             }
         assert {
             "id": harness.id,

@@ -6774,6 +6774,18 @@
             "title": "Compact",
             "type": "array"
           },
+          "compactDefault": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Compactdefault"
+          },
           "efforts": {
             "items": {
               "type": "string"

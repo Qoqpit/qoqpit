@@ -1,7 +1,9 @@
-"""How a Codex session starts with its model, reasoning effort and permission mode: `--model`,
-`-c model_reasoning_effort=...` and the sandbox and approval options of the Codex app's
-presets, as the Ona cockpit names them. Each applies to that session only; `config.toml`
-is left as it is."""
+"""How a Codex session starts with its model, reasoning effort, permission mode and
+auto-compact limit: `--model`, `-c model_reasoning_effort=...`, the sandbox and approval
+options of the Codex app's presets, as the Ona cockpit names them, and
+`-c model_auto_compact_token_limit=...`. Each applies to that session only; `config.toml` is
+left as it is. A session whose limit nobody names starts at 350k, the Ona cockpit's. Codex
+compacts at nine tenths of its window where that comes first, so 1m is its own limit."""
 
 import runpy
 from collections.abc import Sequence
@@ -21,6 +23,7 @@ MODES = (
         "bypass", "Bypass", "Acts without asking you, with no sandbox.", unattended=True
     ),
 )
+COMPACT = (*(f"{size}k" for size in range(100, 501, 50)), "1m")
 ASKS = ("--ask-for-approval", "on-request")
 WORDS = {
     "read-only": ("--sandbox", "read-only", *ASKS),
@@ -39,10 +42,13 @@ def options(start: Start) -> list[str]:
         words += ["-c", f'model_reasoning_effort="{start.effort}"']
     if start.permission_mode is not None:
         words += WORDS[start.permission_mode]
+    if start.compact is not None:
+        tokens = int(start.compact[:-1]) * (1_000_000 if start.compact.endswith("m") else 1_000)
+        words += ["-c", f"model_auto_compact_token_limit={tokens}"]
     return words
 
 
-START = StartChoices("codex", options, EFFORTS, MODES)
+START = StartChoices("codex", options, EFFORTS, MODES, COMPACT, compact_default="350k")
 
 
 def checked(request: LaunchRequest, catalog: Sequence[Model]) -> list[str]:

@@ -54,3 +54,6 @@ class StartChoices:
     permission_modes: Sequence[PermissionMode] = ()
     compact: Sequence[str] = ()
     """The auto-compact sizes it starts with (`auto`, `200k`, `1m`)."""
+    compact_default: str | None = None
+    """The one of `compact` a new session starts with where neither the person nor the
+    settings name one; None leaves it to the program."""

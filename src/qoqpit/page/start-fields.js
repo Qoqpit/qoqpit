@@ -1,9 +1,10 @@
 // What a new session starts with besides its model: its reasoning effort, permission mode
 // and auto-compact size. Each offers only what the harness and the chosen model take, as
 // the kernel reads them from the harness (its `start` capability and each model's
-// `efforts`), with "Default" first, which leaves the choice to the harness. The New
-// session form and Settings → Default sessions both draw them; a permission mode in which
-// the agent acts without asking says so under its field.
+// `efforts`), with "Default" first, which leaves the choice to the harness, unless the
+// harness names its own default. The New session form and Settings → Default sessions both
+// draw them; a permission mode in which the agent acts without asking says so under its
+// field.
 
 import { effortName } from './model-name.js';
 
@@ -20,9 +21,11 @@ export function compactName(size) {
 
 // The choices of each field for a new session of `harness` with `model` (one a model
 // source lists, or null for the default model), each field's `defaults` value chosen
-// where it is offered.
+// where it is offered. An auto-compact size of the harness's own default (`compactDefault`,
+// Claude Code's 400k) offers no "Default": its default is chosen instead.
 export function startChoices(harness, model, defaults = {}) {
   const start = harness?.capabilities?.start ?? { efforts: [], permissionModes: [], compact: [] };
+  const own = { compact: start.compactDefault ?? null };
   const efforts = model?.efforts?.length ? model.efforts : start.efforts;
   const offered = {
     effort: efforts.map((value) => ({ value, label: effortName(value) })),
@@ -31,8 +34,9 @@ export function startChoices(harness, model, defaults = {}) {
   };
   return Object.fromEntries(FIELDS.map(({ name }) => {
     const choices = offered[name];
-    const chosen = choices.some((choice) => choice.value === defaults[name]) ? defaults[name] : '';
-    return [name, { choices: choices.length ? [DEFAULT, ...choices] : [], chosen }];
+    const fallback = choices.some((choice) => choice.value === own[name]) ? own[name] : '';
+    const chosen = choices.some((choice) => choice.value === defaults[name]) ? defaults[name] : fallback;
+    return [name, { choices: choices.length && !fallback ? [DEFAULT, ...choices] : choices, chosen }];
   }));
 }
 

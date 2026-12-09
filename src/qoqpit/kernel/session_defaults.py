@@ -5,7 +5,8 @@ that session only; nothing is written to the harness's own configuration.
 
 A harness without defaults of its own takes the source and model of the settings
 `kernel.sessions.source` and `kernel.sessions.model`, which every harness shared before;
-its first change keeps them as its own."""
+its first change keeps them as its own. An auto-compact size the settings do not keep is
+the harness's own default (`StartChoices.compact_default`), such as Claude Code's 400k."""
 
 import json
 from collections.abc import Sequence
@@ -71,6 +72,9 @@ class StartInfo(ApiModel):
     permission_modes: list[StartMode]
     compact: list[str]
     """The auto-compact sizes, such as `auto`, `200k` and `1m`; empty where it takes none."""
+    compact_default: str | None = None
+    """The size a new session starts with where nothing names one; None for the program's
+    own."""
 
 
 def start_info(choices: StartChoices | None) -> StartInfo | None:
@@ -83,6 +87,7 @@ def start_info(choices: StartChoices | None) -> StartInfo | None:
             for mode in choices.permission_modes
         ],
         compact=list(choices.compact),
+        compact_default=choices.compact_default,
     )
 
 
@@ -98,6 +103,7 @@ class HarnessDefaults(ApiModel):
     """Used when the model takes it."""
     permission_mode: str | None = None
     compact: str | None = None
+    """None for the harness's own default size (`StartChoices.compact_default`)."""
 
 
 class DefaultsList(ApiModel):
@@ -136,12 +142,15 @@ class SessionDefaults:
         stored: dict[str, dict[str, Any]] = json.loads(self.settings.value(self.setting))
         return stored
 
-    def of(self, harness: str) -> HarnessDefaults:
+    def of(self, harness: str, compact: str | None = None) -> HarnessDefaults:
+        """The defaults kept for `harness`, with `compact`, its own default size, where
+        they keep none."""
         entry = self.stored().get(harness)
         if entry is None:
             model = self.settings.value(self.model) or None
-            return HarnessDefaults(harness=harness, model=model)
-        return HarnessDefaults(harness=harness, **{name: entry.get(name) for name in FIELDS})
+            return HarnessDefaults(harness=harness, model=model, compact=compact)
+        kept = {name: entry.get(name) for name in FIELDS}
+        return HarnessDefaults(harness=harness, **kept | {"compact": kept["compact"] or compact})
 
     def starting(
         self, params: NewSession, harness: Harness, model_efforts: Sequence[str]
@@ -149,7 +158,8 @@ class SessionDefaults:
         """The start choices of a new session: those named, else the harness's defaults
         that it and the model take; refused when a named one is not offered."""
         choices = harness.capabilities.start or NOTHING
-        defaults = self.of(harness.id) if params.use_defaults else HarnessDefaults(harness="")
+        own = HarnessDefaults(harness="")
+        defaults = self.of(harness.id, choices.compact_default) if params.use_defaults else own
         modes = [mode.id for mode in choices.permission_modes]
         efforts = model_efforts or choices.efforts
         return Starting(
@@ -168,7 +178,7 @@ class SessionDefaults:
         entry = defaults.model_dump(include=set(FIELDS), by_alias=False)
         stored = {**self.stored(), harness.id: entry}
         await self.settings.write(self.setting.key, json.dumps(stored, sort_keys=True))
-        return self.of(harness.id)
+        return self.of(harness.id, choices.compact_default)
 
 
 def declare(kernel: Namespace, sources: "SessionSources") -> None:
@@ -177,8 +187,13 @@ def declare(kernel: Namespace, sources: "SessionSources") -> None:
     @kernel.method("sessionDefaults.list")
     async def list_defaults(_params: NoParams) -> DefaultsList:
         """Each harness's defaults for a new session (Settings → Default sessions)."""
-        harnesses = sorted(sources.contributions.of(HARNESSES))
-        return DefaultsList(harnesses=[defaults.of(harness) for harness in harnesses])
+        harnesses = [sources.harness(id) for id in sorted(sources.contributions.of(HARNESSES))]
+        return DefaultsList(
+            harnesses=[
+                defaults.of(harness.id, (harness.capabilities.start or NOTHING).compact_default)
+                for harness in harnesses
+            ]
+        )
 
     @kernel.method("sessionDefaults.set", finish_on_disconnect=True)
     async def set_defaults(params: HarnessDefaults) -> HarnessDefaults:
