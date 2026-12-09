@@ -4,7 +4,8 @@
 // sidebar is hidden, or its key (shortcuts.js). Both are kept in this browser
 // (`qoqpit.sidebarWidth`, `qoqpit.sidebarCollapsed`). In a narrow window the sidebar starts
 // collapsed and opens over the content, and a choice in it, Escape or a click beside it
-// closes it again; that leaves what is kept for a wider window as it was.
+// closes it again, while the Sessions and Notes tabs, which change only its list, leave it
+// open; that leaves what is kept for a wider window as it was.
 
 export const MIN_WIDTH = 200;
 export const MAX_WIDTH = 480;
@@ -12,8 +13,10 @@ export const NARROW = '(max-width: 600px)';
 export const WIDTH_KEY = 'qoqpit.sidebarWidth';
 export const COLLAPSED_KEY = 'qoqpit.sidebarCollapsed';
 const STEP = 16;
-// What closes the sidebar opened over the content: a choice that shows something else.
-const CHOICES = '.row-main, .note-row-main, .list-tab, .screen-tab, #new-session, #open-settings';
+// What closes the sidebar opened over the content: a choice that shows something else in
+// the main area. The Sessions and Notes tabs are not among them: they show their list in
+// the sidebar itself.
+const CHOICES = '.row-main, .note-row-main, .screen-tab, #new-session, #open-settings';
 
 // The width the sidebar takes, within its bounds and half of the window's.
 export function sidebarWidth(width, room) {

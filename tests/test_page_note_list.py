@@ -1,8 +1,9 @@
 """The list of every note in a browser against a kernel with the fake harness: the Notes
 entry with one line of 32 pixels for each note, a note opened by itself under its bar and then
-beside a session that holds it, a new note no session holds, the search, a row's menu, and
-groups made by dragging and from the menu, the same on two pages and in the light and the
-dark theme."""
+beside a session that holds it, on a telephone from the sidebar's drawer, which the Notes and
+Sessions tabs leave open, a new note no session holds, the search, a row's menu, and groups
+made by dragging and from the menu, the same on two pages and in the light and the dark
+theme."""
 
 import re
 from collections.abc import Iterator
@@ -10,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Browser, Locator, Page, expect
+from playwright.sync_api import Browser, Locator, Page, ViewportSize, expect
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.testing.places import FakePlace
@@ -20,6 +21,7 @@ from tests.page import Opened, Served, served
 from tests.sessions import create
 
 SECOND = 1000
+PHONE: ViewportSize = {"width": 390, "height": 844}
 
 
 @pytest.fixture
@@ -128,6 +130,34 @@ def test_the_notes_entry_lists_every_note_and_opens_one_by_itself_then_beside_it
     expect(page.locator(".note-title")).to_have_text("Review notes")
     expect(page.locator("#chat")).to_be_visible()
     expect(page.get_by_role("region", name="Every note")).to_be_hidden()
+
+
+def test_on_a_telephone_the_tabs_keep_the_drawer_open_and_a_note_chosen_closes_it(
+    browser: Browser, kernel: Served, local: FakePlace
+) -> None:
+    written(kernel, local, "Login plan", "Planner")
+    opened = Opened(browser.new_context(viewport=PHONE, color_scheme="light"), kernel.address)
+    page = opened.page
+    sidebar = page.locator(".sidebar")
+    page.get_by_role("button", name="Show the sidebar").first.click()
+    expect(sidebar).to_be_visible()
+
+    page.locator("#open-notes").click()
+    expect(page.get_by_role("region", name="Every note")).to_be_visible()
+    expect(sidebar).to_be_visible()
+    expect(page.locator(".sidebar-backdrop")).to_be_visible()
+    row(page, "Login plan").locator(".note-row-main").click()
+    expect(page.frame_locator(".note-page iframe").locator("h1")).to_have_text("Login plan")
+    expect(sidebar).to_be_hidden()
+
+    page.get_by_role("button", name="Show the sidebar").first.click()
+    page.locator("#show-sessions").click()
+    expect(page.locator("#sessions")).to_be_visible()
+    expect(sidebar).to_be_visible()
+    page.locator("#open-notes").click()
+    expect(row(page, "Login plan")).to_be_visible()
+    assert opened.console == []
+    opened.close()
 
 
 def test_the_search_filters_by_title_and_holder_as_typed_and_escape_clears_it(

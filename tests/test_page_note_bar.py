@@ -175,11 +175,9 @@ def test_on_a_telephone_history_and_pdf_are_in_more_and_the_title_keeps_its_room
         "No PDF: the browser for PDFs, /nowhere/chrome, is not on this computer"
     )
 
-    # The note's own page: Notes closes the drawer on a telephone, so it is opened again
-    # for the list.
+    # The note's own page.
     page.locator(".bar > button.icon").first.click()
     page.locator("#open-notes").click()
-    page.locator(".bar > button.icon").first.click()
     page.locator(".note-row", has_text="Login plan").locator(".note-row-main").click()
     expect(page.frame_locator(".note-page iframe").locator("h1")).to_have_text("Plan")
     names = [name for name, _, _ in tools(page, ".note-page")]
