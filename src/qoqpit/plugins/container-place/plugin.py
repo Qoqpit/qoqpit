@@ -1,6 +1,8 @@
 """Use an installed local Podman image to run sessions: the built-in container place with
-the image of its setting, and more of them, each with an image of its own, added from the
-page's New place form, which this plugin supplies, and kept in its setting."""
+the image of its setting, chosen from the images installed (`container-place.images`), and
+more of them, each with an image of its own, added from the page's New place form, which
+this plugin supplies, and kept in a setting that Settings does not draw: Places adds and
+removes them."""
 
 import json
 import re
@@ -20,11 +22,16 @@ from qoqpit.plugin_api import (
     FormField,
     LifecycleError,
     MachineDescription,
+    NoParams,
+    OfferedValue,
+    OfferedValues,
     PlaceAbout,
     PlaceForm,
+    PlaceUnreachableError,
     Plugin,
     ProviderInfo,
     Setting,
+    installed_images,
 )
 
 if TYPE_CHECKING:
@@ -167,7 +174,8 @@ def setup(plugin: Plugin) -> None:
             value_type=str,
             default=DEFAULT_IMAGE,
             label="Container image",
-            description="A locally installed Podman image for container sessions.",
+            description="The image of Container on this computer, from those installed in Podman.",
+            offered="images",
         )
     )
     setting = plugin.setting(
@@ -176,11 +184,23 @@ def setup(plugin: Plugin) -> None:
             value_type=str,
             default="[]",
             label="More container places",
-            description='JSON list of {"id", "name", "image"}, each a place of its own. '
-            "New place adds to it at once; a change made here applies on restart.",
+            description="Container places with an image of their own; Places → New place adds "
+            "one and its page removes it.",
+            listed=False,
         )
     )
     provider = Provider(plugin, setting)
+
+    @plugin.method("images")
+    async def images(_params: NoParams) -> OfferedValues:
+        """The images installed in this computer's Podman, which Container image is chosen
+        from, or why they could not be listed."""
+        try:
+            names = await installed_images()
+        except PlaceUnreachableError as error:
+            return OfferedValues(values=[], reason=str(error))
+        return OfferedValues(values=[OfferedValue(value=name, label=name) for name in names])
+
     provider.add(Container(provider, lambda: plugin.value(image), None))
     for kept in KEPT.validate_json(plugin.value(setting)):
         provider.add(Container(provider, fixed(kept.image), kept))

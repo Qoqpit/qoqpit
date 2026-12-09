@@ -64,7 +64,8 @@ export function settingTexts(setting) {
 }
 
 // The control a setting is changed with, from its description alone: a choice of up to
-// three is a segmented control, a longer one a list.
+// three is a segmented control, a longer one a list, and an offered string a list of what
+// its method finds.
 export function control(setting) {
   if (setting.secret) return { kind: 'secret', isSet: setting.isSet };
   if (setting.items) return { kind: 'list' };
@@ -77,6 +78,7 @@ export function control(setting) {
       chosen: String(setting.choices.findIndex((choice) => choice === setting.value)),
     };
   }
+  if (setting.offered) return { kind: 'offered', value: setting.value };
   if (setting.type === 'boolean') return { kind: 'switch', checked: setting.value === true };
   if (setting.type === 'integer' || setting.type === 'number') {
     return {
@@ -88,6 +90,18 @@ export function control(setting) {
     };
   }
   return { kind: 'text', value: setting.value };
+}
+
+// The entries of an offered setting's list (`offered`): the values found, the current one
+// first where it is not among them, marked so while the values are known; only the current
+// one while they are being read.
+export function offeredOptions(values, current) {
+  const found = values ?? [];
+  const missing = current !== '' && !found.some((each) => each.value === current);
+  return [
+    ...(missing ? [{ value: current, label: values === null ? current : `${current} (not found)` }] : []),
+    ...found.map(({ value, label }) => ({ value, label })),
+  ];
 }
 
 // The value to store from what the control holds: a choice by its place in the list, a

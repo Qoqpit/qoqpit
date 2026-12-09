@@ -58,3 +58,17 @@ async def require_image(image: str) -> None:
         raise PlaceUnreachableError(
             "Check local image storage with `podman --remote=false images`."
         )
+
+
+IMAGES = ("images", "--format", "{{.Repository}}:{{.Tag}}")
+
+
+async def installed_images() -> list[str]:
+    """The images installed in this computer's Podman, each once, in Podman's order; those
+    without a name are left out. Raises PlaceUnreachableError with the reason in plain words
+    when Podman cannot list them."""
+    listed = await podman_call(*IMAGES)
+    if listed.returncode != 0:
+        raise PlaceUnreachableError("Podman could not list the images installed on this computer.")
+    names = listed.stdout.decode(errors="replace").split()
+    return list(dict.fromkeys(name for name in names if "<none>" not in name))
