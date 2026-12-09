@@ -1,7 +1,8 @@
 """The length of the answers asked for in a session's typed messages, as the Ona cockpit asks.
 
 A session keeps its own choice (`SessionRecord.answer_length`), or follows the default of
-`kernel.sessions.answerLength` while it has none. A message sent with a length other than
+`kernel.sessions.answerLength`, Very short until the person chooses another, while it has
+none. A message sent with a length other than
 Regular carries the note of that length after the person's words, for the agent alone: it
 limits only the agent's final reply and tells it to do the work in full. A command (`/` or
 `!` first) goes as it was typed. The conversation shows the message without the note, with
@@ -18,7 +19,8 @@ from qoqpit.kernel.api.table import ApiModel
 from qoqpit.kernel.settings import Setting
 
 AnswerLength = Literal["regular", "medium", "short", "veryShort"]
-REGULAR: AnswerLength = "regular"
+FIRST: AnswerLength = "veryShort"
+"""What a session asks for until the person chooses another length, Mariusz's choice."""
 
 
 class Length(NamedTuple):
@@ -60,7 +62,7 @@ def _choice(length: Length) -> str:
 DEFAULT = Setting(
     name="sessions.answerLength",
     value_type=str,
-    default=REGULAR,
+    default=FIRST,
     label="Answer length",
     description=(
         "The length new sessions ask for in typed messages. Each session can change it in its"
@@ -120,8 +122,8 @@ class LengthOptions(ApiModel):
 
 
 def chosen(value: str) -> AnswerLength:
-    """The setting's value as a length; Regular for one no longer offered."""
-    return next((key for key in LENGTHS if key == value), REGULAR)
+    """The setting's value as a length; Very short for one no longer offered."""
+    return next((key for key in LENGTHS if key == value), FIRST)
 
 
 def options(default: AnswerLength) -> LengthOptions:

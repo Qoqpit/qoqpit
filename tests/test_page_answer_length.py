@@ -3,7 +3,8 @@ with Use default and the four lengths, worked from the keyboard, the choice the 
 another open page and after a reload, the default of the settings followed by a session
 without its own, a typed message asking for its length with a mark under it and a command
 going as it was typed, a spoken message carrying the voice's instruction alone, and the
-default kept in Settings → Default sessions with the note the agent receives."""
+default, Very short until changed, kept in Settings → Default sessions without the note the
+agent receives."""
 
 import re
 from collections.abc import Iterator
@@ -46,18 +47,18 @@ def test_the_menu_is_worked_from_the_keyboard_and_the_choice_is_the_session_s_ev
     opened = opened_on(browser, kernel, "Release notes", scheme)
     other = opened_on(browser, kernel, "Release notes", scheme)
     page, chip = opened.page, opened.page.locator(".compose-length")
-    expect(chip).to_have_attribute("data-length", "regular")
-    expect(chip).not_to_have_class(re.compile(r"\bon\b"))
+    expect(chip).to_have_attribute("data-length", "veryShort")
+    expect(chip).to_have_attribute("aria-label", "Answer length: Very short, up to 500 characters")
     chip.focus()
     page.keyboard.press("Enter")
     menu = page.get_by_role("menu", name="Answer length")
     expect(menu.locator(".menu-heading")).to_have_text("Answer length")
     offered = kernel.call("kernel.answerLengths.list")["options"]
     expect(menu.locator(".menu-row .menu-label")).to_have_text(
-        ["Use defaultRegular, from Settings"] + [o["label"] + o["about"] for o in offered]
+        ["Use defaultVery short, from Settings"] + [o["label"] + o["about"] for o in offered]
     )
     expect(menu.locator(".menu-text")).to_have_text(APPLIES)
-    expect(menu.get_by_role("menuitemradio")).to_have_text("Use defaultRegular, from Settings")
+    expect(menu.get_by_role("menuitemradio")).to_have_text("Use defaultVery short, from Settings")
     expect(menu.get_by_role("menuitem", name=re.compile(r"^Regular"))).to_be_focused()
     page.keyboard.press("ArrowDown")
     page.keyboard.press("ArrowDown")
@@ -79,7 +80,7 @@ def test_the_menu_is_worked_from_the_keyboard_and_the_choice_is_the_session_s_ev
     expect(menu).to_be_hidden()
     expect(chip).to_be_focused()
     opened.row("Build checks").locator(".row-main").click()
-    expect(chip).to_have_attribute("data-length", "regular")
+    expect(chip).to_have_attribute("data-length", "veryShort")
     opened.close()
     other.close()
 
@@ -88,10 +89,10 @@ def test_a_session_without_its_own_length_follows_the_default_of_the_settings(
     browser: Browser, kernel: Served, harness: FakeHarness
 ) -> None:
     id = started(kernel, harness, "Defaults")
-    kernel.call("kernel.settings.set", {"key": SETTING, "value": "veryShort"})
+    kernel.call("kernel.settings.set", {"key": SETTING, "value": "short"})
     opened = opened_on(browser, kernel, "Defaults")
     page, chip = opened.page, opened.page.locator(".compose-length")
-    expect(chip).to_have_attribute("data-length", "veryShort")
+    expect(chip).to_have_attribute("data-length", "short")
     kernel.call("kernel.settings.set", {"key": SETTING, "value": "medium"})
     expect(chip).to_have_attribute("data-length", "medium")
     chip.click()
@@ -164,7 +165,18 @@ def test_a_spoken_message_carries_the_voice_s_instruction_and_no_length(
     opened.close()
 
 
-def test_settings_keep_the_default_length_and_show_the_note_the_agent_receives(
+WHOLE = """(select) => {
+    const style = getComputedStyle(select);
+    const pen = document.createElement('canvas').getContext('2d');
+    pen.font = style.font;
+    const text = pen.measureText(select.selectedOptions[0].text).width;
+    return text + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+        <= select.clientWidth + 1;
+}"""
+"""Whether a list shows the whole of its choice."""
+
+
+def test_settings_keep_the_default_length_very_short_until_changed_and_no_note_is_shown(
     browser: Browser, kernel: Served, harness: FakeHarness
 ) -> None:
     started(kernel, harness, "Settings")
@@ -183,11 +195,17 @@ def test_settings_keep_the_default_length_and_show_the_note_the_agent_receives(
             "Very short · up to 500 characters",
         ]
     )
-    note_block = body.locator(".length-note")
-    expect(note_block).to_have_text("Nothing: the agent answers at the length it finds useful.")
+    expect(chosen.locator("option:checked")).to_have_text("Very short · up to 500 characters")
+    assert chosen.evaluate(WHOLE)
+    answers = chosen.locator("xpath=ancestor::div[contains(@class, 'set-card')][1]")
+    expect(answers.locator(".set-row")).to_have_count(2)
+    expect(answers).not_to_contain_text("What the agent receives")
+    expect(answers).not_to_contain_text("Qoqpit added this note")
+    reset = answers.locator(".set-reset")
+    expect(reset).to_be_hidden()
     chosen.select_option(label="Short · up to 800 characters")
     expect(page.locator("#settings-saved")).to_have_class("set-saved on")
-    expect(note_block).to_have_text(str(note("short")))
+    expect(reset).to_be_visible()
     assert kernel.call("kernel.settings.get", {"key": SETTING})["value"] == "short"
     page.click("#settings-close")
     expect(page.locator(".compose-length")).to_have_attribute("data-length", "short")

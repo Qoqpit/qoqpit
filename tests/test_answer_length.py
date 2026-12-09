@@ -52,7 +52,7 @@ async def test_the_lengths_are_listed_with_their_notes_and_the_default_follows_s
     notes = [o["note"] for o in listed["options"]]
     assert notes == [None, note("medium"), SHORT, note("veryShort")]
     assert "at most 500 characters" in str(note("veryShort"))
-    assert (listed["default"], changed["default"]) == ("regular", "short")
+    assert (listed["default"], changed["default"]) == ("veryShort", "short")
     assert setting["choiceLabels"] == [
         "Regular",
         "Medium · up to 1,500 characters",

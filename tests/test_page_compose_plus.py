@@ -104,17 +104,17 @@ def test_the_row_stands_in_the_cockpits_order_with_the_length_as_an_icon(
         "Attach a file or start a side chat",
         "Talk to this session",
         "Dictate",
-        "Answer length: Regular",
+        "Answer length: Very short, up to 500 characters",
     ]
     length = page.locator("#chat .compose-length")
     expect(length).to_have_text("")
-    expect(length).to_have_attribute("title", "Answer length: Regular")
-    plain = length.evaluate("(node) => getComputedStyle(node).backgroundColor")
-    length.click()
-    page.get_by_role("menuitem", name=re.compile(r"^Short")).click()
-    expect(length).to_have_attribute("data-length", "short")
-    expect(length).to_have_attribute("title", "Answer length: Short, up to 800 characters")
-    page.locator("#chat .chat-text").focus()
+    expect(length).to_have_attribute("data-length", "veryShort")
     tinted = length.evaluate("(node) => getComputedStyle(node).backgroundColor")
+    length.click()
+    page.get_by_role("menuitem", name=re.compile(r"^Regular")).click()
+    expect(length).to_have_attribute("data-length", "regular")
+    expect(length).to_have_attribute("title", "Answer length: Regular")
+    page.locator("#chat .chat-text").focus()
+    plain = length.evaluate("(node) => getComputedStyle(node).backgroundColor")
     assert tinted != plain
     shown.close()

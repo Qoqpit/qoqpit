@@ -210,7 +210,7 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         ("kernel.voiceBrief", BRIEF),
         ("kernel.voiceListening", ""),
         ("kernel.voices", "{}"),
-        ("kernel.sessions.answerLength", "regular"),
+        ("kernel.sessions.answerLength", "veryShort"),
         ("kernel.sidebarSpending", True),
         ("kernel.spendingPeriod", "day"),
         ("basic-agents.enabled", True),

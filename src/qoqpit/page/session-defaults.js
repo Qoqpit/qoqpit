@@ -16,7 +16,7 @@ export class DefaultSessions {
   constructor({ kernel, settings }) {
     this.kernel = kernel;
     this.settings = settings;
-    this.lengths = new LengthSettings({ kernel, settings, openVoice: () => settings.open(VOICE_PAGE) });
+    this.lengths = new LengthSettings({ settings, openVoice: () => settings.open(VOICE_PAGE) });
   }
 
   page() {

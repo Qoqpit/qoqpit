@@ -122,6 +122,12 @@ def served(  # noqa: PLR0913 - the kernel's data, address and stand-ins, each op
     assert not serving.failure, serving.failure
 
 
+def regular_answers(kernel: Served) -> None:
+    """Have the sessions ask for Regular answers, which add no note to a typed message, for a
+    test that reads the words the agent is given as they were typed."""
+    kernel.call("kernel.settings.set", {"key": "kernel.sessions.answerLength", "value": "regular"})
+
+
 class Opened:
     """The page in a browser context of its own, with what it requested and reported."""
 

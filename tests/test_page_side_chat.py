@@ -20,7 +20,7 @@ from tests.chats import usage
 from tests.head import head_menu
 from tests.kernel import free_port
 from tests.messages import place
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, regular_answers, served
 from tests.page_modules import modules, run
 from tests.test_chat_selection_page import SELECT, bar, centre
 from tests.test_page_session_changes import Scheme
@@ -48,6 +48,7 @@ def answer(text: str) -> list[Step]:
 def kernel(tmp_path: Path) -> Iterator[Served]:
     harness = CopyingFakeHarness(answer=answer)
     with served(tmp_path / "data", free_port(), harness, place=place()) as serving:
+        regular_answers(serving)
         yield serving
 
 
