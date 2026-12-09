@@ -17,7 +17,8 @@ const DOES = {
 // (ready while muted or between turns of Manual, listening, hearing while words come,
 // sending, thinking while the agent works on the turn, speaking); `said`, what was heard or
 // the part being read, quoted; `status`, the step in words, or what was heard and done with
-// it, so that a command taken by mistake is seen; `keys`, what a tap, Space, a spoken
+// it, so that a command taken by mistake is seen, and while a quote waits for the next
+// utterance, that it is about the quote; `keys`, what a tap, Space, a spoken
 // command and Esc do; `state`, the phase in words for a screen reader; what a press on the
 // orb does (`press`, none while it waits); and the error.
 export function talkView(talk) {
@@ -28,7 +29,9 @@ export function talkView(talk) {
   const note = talk.reading?.title ?? null;
   const queued = talk.last?.delivery === 'queued';
   const notice = talk.notice === null ? null : `Heard “${talk.notice.said}” · ${talk.notice.did}`;
-  const listening = talk.held === null ? 'Listening…' : 'Paused the note. Say “go on” or “stop”';
+  const listening = talk.held !== null
+    ? 'Paused the note. Say “go on” or “stop”'
+    : talk.quote === null ? 'Listening…' : 'Listening… speak about the quote';
   const send = manual ? 'Send your turn' : heard === '' ? 'Pause listening' : 'Send now';
   const speaking = note === null
     ? `Speaking. ${manual ? 'Press' : 'Speak or press'} a key to stop`
@@ -73,5 +76,13 @@ function keysLine(talk, view) {
   else if (does !== null) parts.push(`Tap or Space ${does}`);
   const listens = !talk.muted && (talk.mode === 'auto' || talk.open) && talk.phase !== 'speaking';
   if (listens && talk.busy && talk.heard === '') parts.push(`say ${word('add')} or ${word('stop')}`);
-  return [...parts, 'Esc ends'].join(' · ');
+  const quiet = listens && talk.mode === 'auto' && talk.quote !== null && talk.heard === '';
+  return [...parts, quiet ? 'silence or Esc sends nothing' : 'Esc ends'].join(' · ');
+}
+
+// What the orb shows once listening for a selected passage was refused (selection-talk.js):
+// grey with the microphone struck out, the reason in its bubble with Try again, which a
+// press on the orb does too; nothing listens.
+export function refusedView(name, problem) {
+  return { name, said: '', press: 'Try again', muted: false, keys: '', phase: 'ready', status: problem, state: problem, error: null, icon: 'mic-off', retry: true };
 }

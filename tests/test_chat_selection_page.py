@@ -339,7 +339,6 @@ def test_the_keyboard_reaches_the_bar_while_the_selection_stays_and_esc_goes_bac
     expect(comment).to_be_focused()
     page.keyboard.press("ArrowRight")
     expect(talk).to_be_focused()
-    expect(talk).to_have_attribute("aria-disabled", "true")
     page.keyboard.press("ArrowLeft")
     page.keyboard.press("ArrowLeft")
     expect(copy).to_be_focused()

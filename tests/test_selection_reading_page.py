@@ -200,7 +200,8 @@ def test_code_alone_is_named_and_the_action_is_offered_only_where_the_browser_sp
     kernel.call("kernel.settings.set", {"key": "kernel.voice", "value": False})
     select(answer(page), "report", "today")
     expect(bar(page)).to_be_visible()
-    expect(bar(page).get_by_role("button")).to_have_text([*BEFORE_READ, "Copy"])
+    # Why: with the voice off, Talk about it cannot listen either.
+    expect(bar(page).get_by_role("button")).to_have_text(["Comment", "Copy"])
     shown.close()
 
     silent = opened(browser, kernel, NO_SPEECH)

@@ -2,23 +2,23 @@
 // meter of the sound it hears and the time it has listened, a control on
 // each answer that reads it aloud, new answers read by themselves when the person chose
 // so, and the conversation mode with the session shown, started from the popover of
-// voice-start.js in the way of listening and the place chosen there, in the figure of
-// voice-orb.js that names it the whole time; a tap on it or Space does what its press does,
-// and Esc ends it. Reading stops when the person speaks, types or presses a key; listening
-// stops when the mode is left, the session or the view changes, or the page is hidden. The
-// logic is in voice-model.js and voice-talk.js, listening and speaking behind interfaces.
+// voice-start.js in the way of listening and the place chosen there, or by Talk about it for
+// a selected passage (selection-talk.js), in the figure of voice-orb.js that names it the
+// whole time; a tap on it or Space does what its press does, and Esc ends it. Reading stops
+// when the person speaks, types or presses a key; listening stops when the mode is left, the
+// session or the view changes, or the page is hidden. The logic is in voice-model.js and
+// voice-talk.js, listening and speaking behind interfaces; dictation is voice-dictation.js.
 
 import { pageStorage } from './api.js';
 import { icon } from './icons.js';
 import { hint } from './shortcut-keys.js';
-import { QUIET, Reader, dictated, listeningError, readVoices } from './voice-model.js';
+import { Dictation } from './voice-dictation.js';
+import { QUIET, Reader, readVoices } from './voice-model.js';
 import { VoiceOrb } from './voice-orb.js';
 import { VoiceStart, keepPlace, placeOf } from './voice-start.js';
 import { MODES, PAUSE, Talk } from './voice-talk.js';
-import { talkView } from './voice-talk-view.js';
+import { refusedView, talkView } from './voice-talk-view.js';
 
-// The meter's bars, each a share of the level it shows.
-const LEVEL = [0.35, 0.6, 0.95, 0.55, 0.8, 0.3, 0.7, 1, 0.45, 0.75];
 // Where Space and Esc are the figure's: not in a field, on a control or in a window, which
 // keep their own keys.
 const OWN_KEYS = 'input, textarea, select, button, a[href], summary, [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="dialog"], dialog, iframe';
@@ -66,15 +66,16 @@ export class VoiceView {
     this.browserLanguage = language;
     this.session = null;
     this.visible = false;
-    this.dictation = null;
-    this.ticket = 0;
     this.fresh = null;
     this.worked = false;
     this.quiet = null;
     this.auto = null;
     this.problem = null;
+    this.retry = null;
+    this.watchers = new Set();
     this.later = later ?? ((run, delay) => setTimeout(run, delay));
     this.cancel = cancel ?? ((timer) => clearTimeout(timer));
+    this.dictation = new Dictation({ listener, language: () => this.options().language, later: this.later });
     const options = () => {
       const { rate, chosen, language: listening } = this.options();
       return { rate, chosen, fallback: listening };
@@ -90,7 +91,10 @@ export class VoiceView {
       options: () => this.options(),
       later: this.later,
       cancel: this.cancel,
-      onChange: () => this.drawTalk(),
+      onChange: () => {
+        this.drawTalk();
+        for (const watcher of this.watchers) watcher(this.talk);
+      },
     });
     scope.addEventListener('keydown', (event) => this.key(event), true);
     scope.addEventListener('visibilitychange', () => scope.hidden && this.quietDown());
@@ -115,23 +119,17 @@ export class VoiceView {
     this.mic.classList.add('voice-mic');
     this.talkButton = button('talk', 'Talk to this session', () => this.offerTalk());
     this.talkButton.classList.add('voice-talk-button');
-    this.listening = element('span', 'dictation');
-    this.listening.hidden = true;
-    this.meter = element('span', 'voice-level');
-    this.meter.setAttribute('aria-hidden', 'true');
-    this.meter.append(...LEVEL.map(() => element('i', '')));
-    this.clock = element('b', 'dictation-time', '0:00');
-    this.listening.append(this.meter, this.clock, element('span', 'dictation-words', 'Listening…'));
-    tools.append(this.talkButton, this.mic, this.listening);
+    tools.append(this.talkButton, this.mic, this.dictation.node);
     this.note = element('p', 'voice-note');
     this.note.setAttribute('role', 'alert');
     foot.insertBefore(this.note, before);
     this.orb = new VoiceOrb({
       foot,
       compose: before,
-      press: () => this.talk.press(),
+      press: () => (this.refused() ? this.tryAgain() : this.talk.press()),
       mute: (muted) => this.talk.mute(muted),
-      leave: () => this.talk.leave(),
+      leave: () => (this.refused() ? this.dismiss() : this.talk.leave()),
+      retry: () => this.tryAgain(),
       moved: (spot) => this.talk.on && keepPlace(this.storage, this.talk.session.id, { spot }),
     });
     this.start = new VoiceStart({
@@ -166,6 +164,7 @@ export class VoiceView {
       this.stopDictation();
       this.talk.leave();
       this.problem = null;
+      this.retry = null;
       this.talk.error = null;
       if (id !== (this.session?.id ?? null)) {
         this.reader.stop();
@@ -285,25 +284,70 @@ export class VoiceView {
     this.stopDictation();
     this.reader.stop();
     this.problem = null;
+    this.retry = null;
     const kept = this.kept();
     this.orb?.put(kept);
     this.talk.start(this.session, kept.mode);
     return this.talk.on;
   }
 
+  // Talk about `text`, a passage the person selected (`source` naming where it comes from,
+  // or null for the chat): the conversation starts as kept when it is not on, listens at
+  // once, and its next turn carries the passage as its quote. False where it cannot listen.
+  talkAbout(text, source = null) {
+    if (!this.offers().listen || !this.canTalk()) return false;
+    if (!this.talk.on) this.startTalk();
+    this.talk.about(text, source);
+    return this.talk.on;
+  }
+
+  // Be told each step of the conversation; the answer stops it.
+  watchTalk(watcher) {
+    this.watchers.add(watcher);
+    return () => this.watchers.delete(watcher);
+  }
+
+  // Say `problem` in the figure in place of the conversation, which listens no more, with
+  // Try again, which calls `retry`; its end button or Esc puts it away.
+  say(problem, retry) {
+    this.talk.error = null;
+    this.problem = problem;
+    this.retry = { problem, run: retry };
+    this.drawTalk();
+  }
+
+  refused() {
+    return !this.talk.on && this.retry !== null && this.problem === this.retry.problem;
+  }
+
+  tryAgain() {
+    const { run } = this.retry ?? {};
+    this.dismiss();
+    run?.();
+  }
+
+  dismiss() {
+    this.problem = null;
+    this.retry = null;
+    this.drawTalk();
+  }
+
   // A key: Space and Esc on the page or the figure are the conversation's, a tap on the
-  // figure and its end; any other key stops a reading, but on the figure's own controls.
+  // figure and its end; Esc puts away a refusal the figure says the same way; any other key
+  // stops a reading, but on the figure's own controls.
   key(event) {
     const { target } = event;
     const figure = this.orb !== undefined && this.orb.group.contains(target);
-    if (this.talk.on && !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing) {
+    const refused = this.refused();
+    if ((this.talk.on || refused) && !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing) {
       const free = !(target instanceof Element) || target.closest(OWN_KEYS) === null;
       if (event.code === 'Escape' && (free || figure)) {
         event.preventDefault();
-        this.talk.leave();
+        if (refused) this.dismiss();
+        else this.talk.leave();
         return;
       }
-      if (event.code === 'Space' && free && !event.repeat) {
+      if (event.code === 'Space' && free && !event.repeat && !refused) {
         event.preventDefault();
         this.talk.press();
         return;
@@ -312,65 +356,24 @@ export class VoiceView {
     if (!figure) this.hush();
   }
 
-  // Dictate into the box: what is heard appears in it as it arrives, after what it held,
-  // and stays there for the person to send or correct. Nothing is sent by itself.
+  // Dictate into the box (voice-dictation.js), or stop dictating.
   toggleDictation() {
-    if (this.dictation !== null) {
+    if (this.dictation.on) {
       this.stopDictation();
       return;
     }
     if (this.session === null || !this.offers().listen || this.box.disabled) return;
     this.reader.stop();
-    const ticket = ++this.ticket;
-    const mine = (run) => (...args) => ticket === this.ticket && run(...args);
-    const dictation = { before: this.box.value, phrases: [], partial: '', handle: null };
-    const fill = () => {
-      this.box.value = dictated(dictation.before, dictation.phrases, dictation.partial);
-      this.box.dispatchEvent(new Event('input'));
-    };
-    this.dictation = dictation;
     this.problem = null;
-    dictation.handle = this.listener.start({
-      language: this.options().language,
-      onPartial: mine((text) => { dictation.partial = text; fill(); }),
-      onPhrase: mine((text) => { dictation.phrases.push(text); dictation.partial = ''; fill(); }),
-      onLevel: mine((level) => this.drawLevel(level)),
-      onEnd: mine((error) => {
-        this.problem = listeningError(error);
-        this.dictation = null;
-        this.ticket += 1;
-        this.draw();
-      }),
+    this.dictation.start(this.box, (problem) => {
+      this.problem = problem;
+      this.draw();
     });
-    dictation.started = Date.now();
-    this.tick(ticket);
-    this.drawLevel(0);
     this.draw();
-  }
-
-  // The time dictation has listened, told again each second while it listens.
-  tick(ticket) {
-    if (ticket !== this.ticket || this.dictation === null) return;
-    const seconds = Math.floor((Date.now() - this.dictation.started) / 1000);
-    this.clock.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-    this.later(() => this.tick(ticket), 1000);
-  }
-
-  // The meter's bars for a sound `level` from 0 (silence, a low ripple) to 1.
-  drawLevel(level) {
-    const loud = Math.min(1, Math.max(0, level));
-    [...this.meter.children].forEach((bar, at) => {
-      bar.style.height = `${Math.round(3 + LEVEL[at] * (3 + 10 * loud))}px`;
-    });
   }
 
   stopDictation() {
-    if (this.dictation === null) return;
-    const { handle } = this.dictation;
-    this.dictation = null;
-    this.ticket += 1;
-    handle?.stop();
-    this.draw();
+    if (this.dictation.stop()) this.draw();
   }
 
   // The person typed in the box: reading stops, and so does dictation, whose words would
@@ -397,10 +400,10 @@ export class VoiceView {
     const usable = listen && this.session !== null && this.session.state !== 'ended';
     this.mic.hidden = !listen || this.talk.on;
     this.mic.disabled = !usable;
-    this.mic.classList.toggle('on', this.dictation !== null);
-    this.listening.hidden = this.dictation === null;
-    this.mic.setAttribute('aria-pressed', String(this.dictation !== null));
-    label(this.mic, this.dictation === null ? 'Dictate' : 'Stop dictating', 'dictate');
+    this.mic.classList.toggle('on', this.dictation.on);
+    this.dictation.node.hidden = !this.dictation.on;
+    this.mic.setAttribute('aria-pressed', String(this.dictation.on));
+    label(this.mic, this.dictation.on ? 'Stop dictating' : 'Dictate', 'dictate');
     this.talkButton.hidden = !listen || !read;
     this.talkButton.disabled = !usable;
     for (const node of this.box.closest('.chat-view')?.querySelectorAll('.voice-read') ?? []) node.hidden = !read;
@@ -410,11 +413,12 @@ export class VoiceView {
 
   drawTalk() {
     if (this.orb === undefined) return;
-    const view = talkView(this.talk);
+    const refused = this.refused();
+    const view = refused ? refusedView(this.session?.name ?? '', this.problem) : talkView(this.talk);
     const on = this.talk.on;
-    this.orb.draw(view, on);
+    this.orb.draw(view, on || refused);
     const problem = view.error ?? this.problem;
-    this.note.hidden = problem === null;
+    this.note.hidden = problem === null || refused;
     this.note.textContent = problem ?? '';
     this.talkButton.classList.toggle('on', on);
     this.talkButton.setAttribute('aria-pressed', String(on));

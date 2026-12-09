@@ -74,6 +74,7 @@
   --voice-listening: #d4382c;
   --voice-thinking: #8250df;
   --voice-speaking: #1a7f37;
+  --voice-refused: #5f5f5f;
   --on-voice: #ffffff;
 
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -270,6 +271,7 @@
   --voice-listening: #d4382c;
   --voice-thinking: #8250df;
   --voice-speaking: #1a7f37;
+  --voice-refused: #6b6b6b;
   --danger-surface: #3c302f;
 }
 

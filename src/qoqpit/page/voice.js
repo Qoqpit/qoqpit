@@ -25,7 +25,7 @@ export class BrowserListener {
     this.available = this.reason === null;
   }
 
-  start({ language, onPartial, onPhrase, onEnd, onLevel = null }) {
+  start({ language, onPartial, onPhrase, onEnd, onLevel = null, onStart = null }) {
     const recognition = new this.Recognition();
     let meter = null;
     let error = null;
@@ -43,6 +43,7 @@ export class BrowserListener {
       }
       onPartial(partial);
     };
+    recognition.onaudiostart = () => onStart?.();
     recognition.onerror = (event) => { error = event.error; };
     recognition.onend = () => {
       meter?.stop();

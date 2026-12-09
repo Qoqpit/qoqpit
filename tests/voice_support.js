@@ -20,6 +20,7 @@ export function standInListener({ available = true, reason = null } = {}) {
     partial: (text, handle = listener.current) => handle.options.onPartial(text),
     phrase: (text, handle = listener.current) => handle.options.onPhrase(text),
     end: (error = null, handle = listener.current) => handle.options.onEnd(error),
+    opened: (handle = listener.current) => handle.options.onStart?.(),
   };
   return listener;
 }

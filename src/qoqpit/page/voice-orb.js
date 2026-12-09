@@ -1,10 +1,11 @@
 // The voice conversation as the cockpit draws it, its figure: a head with the session's
 // name, Mute and Close, the orb in the colour and shape of its phase and a bubble with what
-// was heard or said, in one of three places (voice-start.js): docked at the bottom right of
-// the chat card, floating over it where the person drags it by its head, or full, the whole
-// window with the heard words above a large orb and a round Mute and End at the bottom,
-// which a telephone always uses. The figure floats, so the chat under it keeps its height
-// and its place. Its phase is also in words for a screen reader.
+// was heard or said, or why listening was refused with Try again, in one of three places
+// (voice-start.js): docked at the bottom right of the chat card, floating over it where the
+// person drags it by its head, or full, the whole window with the heard words above a large
+// orb and a round Mute and End at the bottom, which a telephone always uses. The figure
+// floats, so the chat under it keeps its height and its place. Its phase is also in words
+// for a screen reader.
 
 import { icon } from './icons.js';
 import { hint } from './shortcut-keys.js';
@@ -22,9 +23,9 @@ const LEAP = 64;
 
 export class VoiceOrb {
   // `press()` is a press on the orb, `mute(muted)` turns the microphone off and on,
-  // `leave()` ends the conversation and `moved(spot)` keeps where the floating figure was
-  // put; the group floats in `foot` beside `compose`.
-  constructor({ foot, compose, press, mute, leave, moved = () => {} }) {
+  // `leave()` ends the conversation, `retry()` is Try again after a refusal and `moved(spot)`
+  // keeps where the floating figure was put; the group floats in `foot` beside `compose`.
+  constructor({ foot, compose, press, mute, leave, retry = () => {}, moved = () => {} }) {
     this.foot = foot;
     this.compose = compose;
     this.mute = mute;
@@ -55,7 +56,10 @@ export class VoiceOrb {
     this.said = element('span', 'voice-said');
     this.step = element('span', 'voice-step');
     this.keys = element('span', 'voice-keys');
-    this.status.append(this.said, this.step, this.keys);
+    this.retry = element('button', 'small voice-retry', 'Try again');
+    this.retry.type = 'button';
+    this.retry.addEventListener('click', retry);
+    this.status.append(this.said, this.step, this.keys, this.retry);
     this.state = element('span', 'visually-hidden voice-state');
     this.state.setAttribute('role', 'status');
     this.callMute = button('mic-off', 'voice-call-mute', () => this.mute(!this.muted));
@@ -90,7 +94,7 @@ export class VoiceOrb {
     this.name.textContent = view.name;
     this.name.title = view.name;
     this.orb.dataset.phase = view.phase;
-    this.orb.replaceChildren(icon(ICONS[view.phase]));
+    this.orb.replaceChildren(icon(view.icon ?? ICONS[view.phase]));
     label(this.orb, view.press ?? 'Waiting for the answer');
     this.orb.setAttribute('aria-disabled', String(view.press === null));
     this.group.dataset.said = String(view.said !== '');
@@ -98,6 +102,8 @@ export class VoiceOrb {
     this.said.textContent = view.said;
     this.step.textContent = view.status;
     this.drawKeys(view.keys);
+    this.retry.hidden = !view.retry;
+    this.group.classList.toggle('refused', Boolean(view.retry));
     if (this.state.textContent !== view.state) this.state.textContent = view.state;
     for (const node of [this.muteButton, this.callMute]) {
       node.classList.toggle('on', view.muted);

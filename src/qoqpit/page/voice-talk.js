@@ -1,10 +1,10 @@
 // The conversation mode's steps, which know nothing of the page: listening by itself (Auto)
-// or for a turn the person opens and sends (Manual), sending what was said, the spoken
-// commands of voice-commands.js, reading the answer, and listening again, with the listener
-// and the reader of voice-model.js; reading a note the person asks for, paused by their
-// voice and going on or stopping as they say; muting; and a tone for each step the person
-// hears. A turn's own steps are voice-turns.js's, and what the orb shows of it all
-// voice-talk-view.js's.
+// or for a turn the person opens and sends (Manual), sending what was said, with the quote
+// of a passage the person chose to talk about, the spoken commands of voice-commands.js,
+// reading the answer, and listening again, with the listener and the reader of
+// voice-model.js; reading a note the person asks for, paused by their voice and going on or
+// stopping as they say; muting; and a tone for each step the person hears. A turn's own steps
+// are voice-turns.js's, and what the orb shows of it all voice-talk-view.js's.
 
 import { commandOf } from './voice-commands.js';
 import { isEcho, listeningError } from './voice-model.js';
@@ -19,11 +19,12 @@ export const MODES = ['manual', 'auto'];
 // was heard once the person pauses or says the command to send; in Manual a tap or Space
 // opens the person's turn and the next one, or the command to send, sends it. It reads the
 // answer, and listens again. Everything it hears and sends belongs to the session it was
-// started with: once it is left, a late result or a late end of a reading is ignored.
-// `send(id, text, instruction)` sends through the chat and gives the kernel's answer,
-// `stop(id)` stops the agent and `tone(kind)` marks a step with its tone; `options()` gives
-// `{ language, instruction, mode, pause }`, the pause in seconds; `later` and `cancel` keep
-// time, and `onChange` learns of every step. `notes`, when given, are the session's notes it
+// started with: once it is left, a late result or a late end of a reading is ignored. A turn
+// may carry a quote, once, in the form of quote-draft.js (`about`). `send(id, text,
+// instruction)` sends through the chat and gives the kernel's answer, `stop(id)` stops the
+// agent and `tone(kind)` marks a step with its tone; `options()` gives `{ language,
+// instruction, mode, pause }`, the pause in seconds; `later` and `cancel` keep time, and
+// `onChange` learns of every step. `notes`, when given, are the session's notes it
 // may read: `held(session)` and `open(session)`, the notes it holds (`{ id, title }`) and the
 // id of the one open beside the chat, and `read(id)`, which gives `{ id, title, text }`, the
 // note as speech reads it.
@@ -45,6 +46,12 @@ export class Talk extends Turns {
     this.pending = null;
     this.last = null;
     this.error = null;
+    // The listening error that ended the conversation, as the browser named it.
+    this.failure = null;
+    // The passage the next turn carries as its quote, `{ text, source }`, and whether the
+    // browser has opened the microphone.
+    this.quote = null;
+    this.microphone = false;
     // What was heard last and what was done with it, for a command and a word taken for one.
     this.notice = null;
     this.state = null;
@@ -100,6 +107,7 @@ export class Talk extends Turns {
     this.ticket += 1;
     this.phase = 'off';
     this.open = false;
+    this.quote = null;
     this.cancel(this.pauseTimer);
     this.cancel(this.quietTimer);
     const handle = this.handle;
@@ -141,7 +149,36 @@ export class Talk extends Turns {
       onPartial: mine((text) => this.heardPartial(text)),
       onPhrase: mine((text) => this.heardPhrase(text)),
       onEnd: mine((error) => this.ended(error)),
+      onStart: mine(() => {
+        this.microphone = true;
+        this.tell();
+      }),
     });
+  }
+
+  // The person's next turn is about `text`, a passage they selected (`source` naming where
+  // it comes from, or null for the chat): the turn carries it as its quote, once, and
+  // listening starts now, as a press opens a turn in Manual and unmutes in Auto; a reading
+  // stops.
+  about(text, source = null) {
+    if (!this.on) return;
+    this.quote = { text, source };
+    this.error = null;
+    this.notice = null;
+    if (this.mode === 'manual' && !this.open) {
+      this.turn();
+    } else {
+      if (this.muted) this.mute(false);
+      if (this.phase === 'speaking') this.hush();
+    }
+    this.tell();
+  }
+
+  // The quote taken away before the person spoke: the next turn goes without it.
+  dropQuote() {
+    if (this.quote === null) return;
+    this.quote = null;
+    this.tell();
   }
 
   // Listening stops at the end of a turn of Manual.
@@ -173,6 +210,8 @@ export class Talk extends Turns {
       this.paused();
       return;
     }
+    // Nothing heard: nothing is sent, and the quote of the turn goes, as in the Ona cockpit.
+    this.quote = null;
     this.move(this.pending === null ? 'ready' : 'answering');
     this.tell();
     this.maybeRead();
@@ -194,7 +233,10 @@ export class Talk extends Turns {
   heardPartial(text) {
     if (this.phase === 'speaking' && !this.interrupts(text)) return;
     this.partial = text;
-    if (text.trim() !== '') this.notice = null;
+    if (text.trim() !== '') {
+      this.notice = null;
+      this.microphone = true;
+    }
     this.waitForPause();
     this.tell();
   }
@@ -212,6 +254,7 @@ export class Talk extends Turns {
     if (text.trim() !== '') {
       this.phrases.push(text);
       this.notice = null;
+      this.microphone = true;
     }
     this.waitForPause();
     this.tell();
@@ -294,6 +337,7 @@ export class Talk extends Turns {
     this.handle = null;
     if (error !== null && listeningError(error) !== null) {
       this.error = listeningError(error);
+      this.failure = error;
       this.leave();
       return;
     }

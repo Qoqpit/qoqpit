@@ -22,6 +22,9 @@
 /* A passage read aloud (selection-reading.js): highlighted while it is read, with a quiet
    line above the message field that offers Stop. */
 ::highlight(qoqpit-reading) { background-color: var(--reading); }
+/* A passage talked about (selection-talk.js): highlighted while its quote waits for the next
+   utterance. */
+::highlight(qoqpit-talk-about) { background-color: var(--reading); }
 .selection-reading { display: flex; align-items: center; gap: var(--space-3); max-width: calc(var(--chat-width) + 2 * var(--space-7)); margin: 0 auto; padding: var(--space-3) var(--space-7) 0; color: var(--text-muted); font-size: var(--text-md); }
 .selection-reading > svg { flex: none; width: var(--small-icon); height: var(--small-icon); color: var(--accent); }
 .selection-reading-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

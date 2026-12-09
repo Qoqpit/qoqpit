@@ -13,6 +13,7 @@ import { quoteBlock } from './quote-draft.js';
 import { selectionActions } from './selection-actions.js';
 import { CommandList } from './command-list.js';
 import { SelectionReading } from './selection-reading.js';
+import { SelectionTalk } from './selection-talk.js';
 import { ContextRing } from './context-ring.js';
 import { COPY_TOPICS, CopySettings } from './copy-settings.js';
 import { addCloseButtons } from './dialogs.js';
@@ -132,6 +133,7 @@ const sideChat = new SideChatPanel({
 });
 selectionActions.register('comment', commentAction({ canComment }));
 offerSideChat(selectionActions, sideChat, quoteBlock);
+selectionActions.register('talk-about', new SelectionTalk({ chat, voice }).action());
 selectionActions.register('read-aloud', new SelectionReading({ chat, voice }).action());
 selectionActions.register('copy', copyAction());
 const selection = new ChatSelection({ chat });

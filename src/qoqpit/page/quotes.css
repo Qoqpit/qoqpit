@@ -1,6 +1,8 @@
 /* Quotes (quotes.js): above the text of the message field, each quote one muted line behind
    an edge, shortened, with its remove button and its own comment line under it; in a
-   person's message, each quote whole behind the same edge, its comment under it. */
+   person's message, each quote whole behind the same edge, its comment under it. The quote
+   of Talk about it (selection-talk.js) stands at the top of the field the same way, behind
+   the accent's edge, until the next utterance carries it. */
 .compose-quotes { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5) var(--space-6) 0; }
 .compose-quote { display: flex; flex-direction: column; }
 .compose-quote-from { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); color: var(--text-muted); font-size: var(--text-xs); }
@@ -19,12 +21,21 @@
 /* A comment written makes the message sendable, even with nothing in the text below. */
 .chat-compose:has(.compose-quote-comment:not(:placeholder-shown)) button.send:not(:disabled) { background: var(--accent); color: var(--on-accent); }
 
+.talk-quote { padding: var(--space-5) var(--space-6) 0; }
+.talk-quote[hidden] { display: none; }
+.talk-quote-line { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5); border-left: var(--quote-edge) solid var(--accent); border-radius: var(--radius-sm); background: var(--surface-group); }
+.talk-quote-words { display: flex; flex: 1; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.talk-quote-label { color: var(--text-muted); font-size: var(--text-xs); }
+.talk-quote-text { overflow: hidden; color: var(--text); font-size: var(--text-md); line-height: var(--leading); text-overflow: ellipsis; white-space: nowrap; }
+.talk-quote-text::before { content: "\201C"; }
+.talk-quote-text::after { content: "\201D"; }
+
 .msg-body.quoted .msg-quote { display: block; margin: 0 0 var(--space-2); padding: 0 0 0 var(--space-5); border-left: var(--quote-edge) solid var(--line-strong); color: var(--text-muted); }
 .msg-body.quoted .msg-quote-from { display: block; font-size: var(--text-xs); }
 .msg-body.quoted .msg-said { margin: 0 0 var(--space-4); }
 .msg-body.quoted > :last-child { margin-bottom: 0; }
 
 @media (max-width: 600px) {
-  .compose-quotes { padding: var(--space-4) var(--space-4) 0; }
+  .compose-quotes, .talk-quote { padding: var(--space-4) var(--space-4) 0; }
   .compose-quote-comment { font-size: var(--text-base); }
 }

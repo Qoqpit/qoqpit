@@ -1,46 +1,51 @@
 // A turn of the conversation mode, which knows nothing of the page: what the person said
-// sent to the session, the changes of its conversation and the session's state followed
-// until the answer is there, and the answer read; and reading a note the person asks for,
-// paused by their voice and going on or stopping as they say (voice-notes.js). Talk
-// (voice-talk.js) carries these steps, with its phase and its tones, its listening and its
-// reader.
+// sent to the session, with the quote of a passage they chose to talk about, the changes of
+// its conversation and the session's state followed until the answer is there, and the
+// answer read; and reading a note the person asks for, paused by their voice and going on or
+// stopping as they say (voice-notes.js). Talk (voice-talk.js) carries these steps, with its
+// phase and its tones, its listening and its reader.
 
+import { quotedMessage } from './quote-draft.js';
 import { QUIET, pieces, spokenText } from './voice-model.js';
 import { chooseNote, followUp, noteAsked } from './voice-notes.js';
 
 // The steps of a turn, which Talk extends with listening, muting and the orb's press.
 export class Turns {
-  // The person ended their turn: what they said goes to the session, exactly as heard, with
-  // the instruction for a brief answer after it for the agent alone. Its turn starts at
-  // once, so that the conversation's changes that come before the kernel's answer are kept
-  // for it; a newer turn takes its place, and its answer is the one read.
+  // The person ended their turn: what they said goes to the session, exactly as heard, as
+  // the comment of the turn's quote when it has one, with the instruction for a brief answer
+  // after it for the agent alone. Its turn starts at once, so that the conversation's changes
+  // that come before the kernel's answer are kept for it; a newer turn takes its place, and
+  // its answer is the one read.
   async paused() {
-    const text = this.heard;
+    const said = this.heard;
     this.cancel(this.pauseTimer);
     this.phrases = [];
     this.partial = '';
     this.pauseTimer = null;
     this.pause = null;
-    if (text === '') return;
-    if (this.answeredNote(text)) return;
-    const note = this.askedNote(text);
+    if (said === '') return;
+    if (this.answeredNote(said)) return;
+    const note = this.askedNote(said);
     if (note !== null) {
       this.fetchNote(note);
       return;
     }
+    const { quote } = this;
+    this.quote = null;
+    const text = quote === null ? said : quotedMessage([{ ...quote, comment: said }]);
     const ticket = this.ticket;
     const { id } = this.session;
     const instruction = this.options().instruction?.trim() || null;
     const turn = { id: null, early: [], taken: false, answer: null, worked: false };
     this.pending = turn;
     this.move('sending');
-    this.last = { text, delivery: null };
+    this.last = { text: said, delivery: null };
     this.error = null;
     this.tell();
     try {
       const sent = await this.send(id, text, instruction);
       if (ticket !== this.ticket || this.pending !== turn) return;
-      this.last = { text, delivery: sent.delivery };
+      this.last = { text: said, delivery: sent.delivery };
       this.notice = null;
       turn.id = sent.event.id;
       for (const change of turn.early) take(turn, change);

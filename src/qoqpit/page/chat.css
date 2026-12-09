@@ -185,8 +185,9 @@ button.icon.voice-read.on { color: var(--accent); }
    above it; floating where it was dragged by its head (voice-orb.js sets left and top); full,
    the whole window, which a telephone always uses. The orb's colour and shape say the phase:
    a ring while it listens, a second one while it hears words, the ready blue with the send
-   arrow while a turn is sent. The white icon keeps 3:1 on the orb: the highlight stays off
-   the middle. */
+   arrow while a turn is sent; grey with the microphone struck out, the reason in its bubble
+   with Try again, where listening for a selected passage was refused (.refused). The white
+   icon keeps 3:1 on the orb: the highlight stays off the middle. */
 .voice { position: absolute; right: var(--voice-edge); bottom: calc(100% + var(--space-8)); z-index: 2; display: flex; flex-direction: column; align-items: center; gap: var(--space-4); width: var(--voice-width); pointer-events: none; }
 .voice.low { bottom: var(--voice-low); }
 .voice[data-place="floating"] { right: auto; bottom: auto; }
@@ -220,6 +221,10 @@ button.icon.voice-read.on { color: var(--accent); }
 .voice-said:empty { display: none; }
 .voice-keys { color: var(--text-muted); font-size: var(--text-xs); }
 .voice-keys kbd { padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-muted); font: var(--text-xs) / 1.5 var(--font-sans); }
+.voice.refused .voice-orb { --orb: var(--voice-refused); animation: none; }
+.voice.refused:not([data-place="full"]) .voice-status { align-items: flex-start; text-align: left; }
+.voice-retry { margin-top: var(--space-3); }
+.voice-retry[hidden] { display: none; }
 @keyframes voice-breathe { 50% { scale: 1.04; } }
 @keyframes voice-listen { 50% { scale: 1.06; } }
 @keyframes voice-think { 50% { scale: .95; } }

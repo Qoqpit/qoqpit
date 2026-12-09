@@ -2,9 +2,10 @@
 // so that the page's own browser implementations (voice.js) run against them. The test
 // says what is heard with `__voice.hear(text, final)` and reads what was spoken from
 // `__voice.spoken` and the tones played from `__voice.tones`; an utterance ends by itself
-// after `__voice.speakFor` milliseconds.
+// after `__voice.speakFor` milliseconds. Listening opens the microphone at once, unless the
+// test sets `__voice.refuse` to the error the browser refuses it with ('not-allowed').
 (() => {
-  const voice = { recognitions: [], spoken: [], cancels: 0, speakFor: 60, current: null, keyAt: null, cancelledAt: null };
+  const voice = { recognitions: [], spoken: [], cancels: 0, speakFor: 60, current: null, keyAt: null, cancelledAt: null, refuse: null };
   addEventListener('keydown', () => { voice.keyAt = performance.now(); }, true);
 
   class StandInRecognition {
@@ -20,6 +21,16 @@
 
     start() {
       this.started = true;
+      const refuse = voice.refuse;
+      setTimeout(() => {
+        if (this.over) return;
+        if (refuse === null) {
+          this.onaudiostart?.();
+          return;
+        }
+        this.onerror?.({ error: refuse });
+        this.end();
+      }, 0);
     }
 
     abort() {
