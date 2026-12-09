@@ -3,13 +3,20 @@
 .chat-selection { position: fixed; z-index: 20; display: flex; align-items: center; max-width: calc(100vw - 2 * var(--space-4)); padding: var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--surface-raised); box-shadow: var(--shadow-raised); font-size: var(--text-sm); }
 .chat-selection-actions { display: flex; align-items: center; gap: var(--space-1); }
 .chat-selection-action { display: inline-flex; align-items: center; gap: var(--space-3); min-height: var(--small-icon-button); padding: 0 var(--space-4); border: 0; border-radius: var(--radius); background: transparent; color: var(--text); white-space: nowrap; }
-.chat-selection-action:hover { background: var(--hover); }
+.chat-selection-action:hover:not([aria-disabled="true"]) { background: var(--hover); }
+/* An action still coming (selection-actions.js): in its place, quiet, with what is coming in its tooltip. */
+.chat-selection-action[aria-disabled="true"] { color: var(--text-muted); cursor: default; }
 .chat-selection-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .chat-selection-action svg { flex: none; width: var(--small-icon); height: var(--small-icon); color: var(--text-muted); }
 .chat-selection-status { max-width: var(--toast-width); margin: 0; padding: var(--space-1) var(--space-4); color: var(--text); line-height: var(--leading); }
 .chat-selection-status.refused { color: var(--warning); }
 /* A finger needs a larger target. */
 @media (pointer: coarse) { .chat-selection-action { min-height: var(--control-height); padding: 0 var(--space-5); } }
+/* A telephone: the actions share the bar's width, each its icon over its name, as in the Ona cockpit. */
+@media (max-width: 600px) {
+  .chat-selection-actions { display: grid; grid-auto-columns: minmax(max-content, 1fr); grid-auto-flow: column; width: 100%; }
+  .chat-selection-action { flex-direction: column; justify-content: center; gap: var(--space-1); min-width: 0; padding: var(--space-2) var(--space-1); font-size: var(--text-xs); }
+}
 /* A passage drawn apart, out of sight, only to read its text as it is shown. */
 .chat-selection-apart { position: fixed; top: 0; left: -10000px; width: var(--chat-width); opacity: 0; pointer-events: none; }
 /* A passage read aloud (selection-reading.js): highlighted while it is read, with a quiet

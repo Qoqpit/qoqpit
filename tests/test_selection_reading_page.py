@@ -49,6 +49,8 @@ FAILING = """window.__failNext = () => {
     };
 };"""
 WIDE: ViewportSize = {"width": 1100, "height": 640}
+BEFORE_READ = ["Comment", "Side chat", "Talk about it"]
+"""The bar's actions before Read aloud, in the Ona cockpit's order."""
 HIGHLIGHTED = """() => {
     const found = CSS.highlights.get('qoqpit-reading');
     return found ? [...found].map((range) => range.toString()) : [];
@@ -196,7 +198,7 @@ def test_code_alone_is_named_and_the_action_is_offered_only_where_the_browser_sp
     kernel.call("kernel.settings.set", {"key": "kernel.voice", "value": False})
     select(answer(page), "report", "today")
     expect(bar(page)).to_be_visible()
-    expect(bar(page).get_by_role("button")).to_have_text(["Copy"])
+    expect(bar(page).get_by_role("button")).to_have_text([*BEFORE_READ, "Copy"])
     shown.close()
 
     silent = opened(browser, kernel, NO_SPEECH)
@@ -204,7 +206,7 @@ def test_code_alone_is_named_and_the_action_is_offered_only_where_the_browser_sp
     kernel.call("kernel.settings.set", {"key": "kernel.voice", "value": True})
     select(answer(page), "report", "today")
     expect(bar(page)).to_be_visible()
-    expect(bar(page).get_by_role("button")).to_have_text(["Copy"])
+    expect(bar(page).get_by_role("button")).to_have_text([*BEFORE_READ, "Copy"])
     silent.close()
 
 
@@ -229,18 +231,18 @@ def test_at_a_narrow_width_stop_stays_above_the_message_field(
     shown.close()
 
 
-def test_without_a_voice_only_copy_is_offered_until_one_comes_and_then_it_reads(
+def test_without_a_voice_read_aloud_is_not_offered_until_one_comes_and_then_it_reads(
     browser: Browser, kernel: Served
 ) -> None:
     shown = opened(browser, kernel, VOICES_LATER)
     page = shown.page
     select(answer(page), "report", "today")
     expect(bar(page)).to_be_visible()
-    expect(bar(page).get_by_role("button")).to_have_text(["Copy"])
+    expect(bar(page).get_by_role("button")).to_have_text([*BEFORE_READ, "Copy"])
     assert page.evaluate("window.__voice.spoken") == []
 
     page.evaluate("window.__voicesCome()")
-    expect(bar(page).get_by_role("button")).to_have_text(["Read aloud", "Copy"])
+    expect(bar(page).get_by_role("button")).to_have_text([*BEFORE_READ, "Read aloud", "Copy"])
     assert page.evaluate("window.__voice.spoken") == []
     bar(page).get_by_role("button", name="Read aloud").click()
     expect(line(page)).to_be_visible()
@@ -259,7 +261,7 @@ def test_a_failure_while_reading_is_said_and_copy_stays(browser: Browser, kernel
     assert page.evaluate(HIGHLIGHTED) == []
 
     select(answer(page), "Then", "again")
-    expect(bar(page).get_by_role("button")).to_have_text(["Read aloud", "Copy"])
+    expect(bar(page).get_by_role("button")).to_have_text([*BEFORE_READ, "Read aloud", "Copy"])
     bar(page).get_by_role("button", name="Copy").click()
     expect(bar(page).get_by_role("status")).to_have_text("Copied")
     read(page, answer(page), "run", "again")

@@ -211,18 +211,22 @@ export class Sleeps {
   }
 
   // Tell the kernel which sessions this device's message box holds an unsent message for:
-  // every one with a draft once connected, then each change as the person types.
-  watchDrafts(drafts, device) {
+  // every one with a draft, its words or its quotes (`quotes`, quote-draft.js), once
+  // connected, then each change as the person types or quotes.
+  watchDrafts(drafts, device, quotes = null) {
     const tell = (id, draft) => {
       if (this.told.get(id) === draft) return;
       this.told.set(id, draft);
       this.kernel.call('kernel.sessions.draft', { id, device, draft }).catch(() => this.told.delete(id));
     };
-    drafts.watchers.push((id, text) => tell(id, text.trim() !== ''));
+    const unsent = (id) => drafts.get(id).trim() !== '' || Boolean(quotes?.has(id));
+    drafts.watchers.push((id) => tell(id, unsent(id)));
+    quotes?.onChange(({ session }) => tell(session, unsent(session)));
     this.kernel.onReady(() => {
       this.told.clear();
-      for (const id of new Set([...Object.keys(drafts.stored()), ...drafts.memory.keys()])) {
-        if (drafts.get(id).trim() !== '') tell(id, true);
+      const ids = [...Object.keys(drafts.stored()), ...drafts.memory.keys(), ...(quotes?.sessions() ?? [])];
+      for (const id of new Set(ids)) {
+        if (unsent(id)) tell(id, true);
       }
     });
   }

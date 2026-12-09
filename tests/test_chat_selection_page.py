@@ -80,6 +80,8 @@ GEOMETRY = """() => {
     };
 }"""
 SELECTED = "getSelection().toString()"
+ACTIONS = ["Comment", "Side chat", "Talk about it", "Read aloud", "Copy"]
+"""The bar's actions, in the Ona cockpit's order."""
 
 
 @pytest.fixture
@@ -207,7 +209,7 @@ def test_a_mouse_selection_shows_the_bar_beside_it_inside_the_chat_and_it_follow
     expect(bar(page)).to_be_visible()
     copy = bar(page).get_by_role("button", name="Copy")
     expect(copy).to_have_attribute("title", "Copy the selected text")
-    expect(bar(page).get_by_role("button")).to_have_text(["Read aloud", "Copy"])
+    expect(bar(page).get_by_role("button")).to_have_text(ACTIONS)
     shown = beside(page)
     assert shown["top"] < shown["line"]
 
@@ -330,13 +332,18 @@ def test_the_keyboard_reaches_the_bar_while_the_selection_stays_and_esc_goes_bac
     assert page.evaluate(SELECTED) == "sends the password twice"
 
     page.keyboard.press("Tab")
-    read = bar(page).get_by_role("button", name="Read aloud")
+    comment = bar(page).get_by_role("button", name="Comment")
+    side = bar(page).get_by_role("button", name="Side chat")
     copy = bar(page).get_by_role("button", name="Copy")
-    expect(read).to_be_focused()
+    expect(comment).to_be_focused()
     page.keyboard.press("ArrowRight")
+    expect(side).to_be_focused()
+    expect(side).to_have_attribute("aria-disabled", "true")
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("ArrowLeft")
     expect(copy).to_be_focused()
     page.keyboard.press("ArrowRight")
-    expect(read).to_be_focused()
+    expect(comment).to_be_focused()
     assert page.evaluate(SELECTED) == "sends the password twice"
     page.keyboard.press("Escape")
     expect(bar(page)).to_be_hidden()

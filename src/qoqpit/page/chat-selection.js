@@ -4,31 +4,21 @@
 // selection is cleared, on Esc, on a click elsewhere and when the session changes; a
 // selection in the message field, in the terminal or across the page's controls has none.
 // Tab reaches its buttons while the selection stays. An action is handed the text as the
-// person sees it, code exact, without the page's own labels (times, buttons). Copy is the
-// page's own action; the others are added with `add` as their parts come, each shown only
-// while it can work. The functions above `ChatSelection` know nothing of the page.
+// person sees it, code exact, without the page's own labels (times, buttons). The bar shows
+// the actions of selection-actions.js's register, each in its place and while it can work,
+// and those still coming, off. The functions above `ChatSelection` know nothing of the page.
 
 import { element } from './chat-elements.js';
 import { icon } from './icons.js';
+import { selectionActions } from './selection-actions.js';
 import { isMac } from './shortcut-keys.js';
 import { refusalText } from './terminal-mouse.js';
 
-// The place of each action in the bar, by its id; an id not listed goes last.
-export const ACTION_ORDER = ['comment', 'sideChat', 'talk', 'read', 'copy'];
 const GAP = 8;
 const EDGE = 8;
 const SETTLE = 150;
 const AFTER_POINTER = 30;
 const SAID = 1200;
-
-// The actions shown for a selection, in their order: those that can work now.
-export function shownActions(actions) {
-  const place = (action) => {
-    const at = ACTION_ORDER.indexOf(action.id);
-    return at < 0 ? ACTION_ORDER.length : at;
-  };
-  return actions.filter((action) => action.available?.() ?? true).sort((a, b) => place(a) - place(b));
-}
 
 // Where the bar of `width` by `height` goes for a selection drawn as `rects`: above its
 // first line seen in `area`, the part of the chat that scrolls, or below its last line
@@ -208,11 +198,11 @@ export function canCopy({ clipboard = navigator.clipboard, doc = document } = {}
   return typeof clipboard?.writeText === 'function' || doc.queryCommandSupported?.('copy') === true;
 }
 
-// The page's own Copy: the selected text into the clipboard, or why the browser refused.
+// The page's own Copy, registered as `copy`: the selected text into the clipboard, or why
+// the browser refused.
 export function copyAction({ clipboard = navigator.clipboard, mac = isMac(), doc = document } = {}) {
   const said = (made) => (made ? { said: 'Copied' } : { said: refusalText(mac), refused: true });
   return {
-    id: 'copy',
     label: 'Copy',
     icon: 'copy',
     hint: 'Copy the selected text',
@@ -225,14 +215,12 @@ export function copyAction({ clipboard = navigator.clipboard, mac = isMac(), doc
 }
 
 export class ChatSelection {
-  // `chat` is the chat's view (chat.js), whose list holds the messages; `actions` are the
-  // first actions, the page's Copy unless a test gives others. An action is { id, label,
-  // icon, hint, available(), run(passage) }: `run` gets { text, session, message, range },
-  // and may answer { said, refused } to be said in the bar before it goes.
-  constructor({ chat, actions = [copyAction()], coarse = () => matchMedia('(pointer: coarse)').matches }) {
+  // `chat` is the chat's view (chat.js), whose list holds the messages; `actions` is the
+  // register of the actions (selection-actions.js), the page's own unless a test gives one.
+  constructor({ chat, actions = selectionActions, coarse = () => matchMedia('(pointer: coarse)').matches }) {
     this.chat = chat;
     this.list = chat.list;
-    this.actions = [...actions];
+    this.actions = actions;
     this.coarse = coarse;
     this.found = null;
     this.dismissed = null;
@@ -242,6 +230,7 @@ export class ChatSelection {
     this.timer = 0;
     this.build();
     this.listen();
+    actions.onChange(() => this.refresh());
   }
 
   build() {
@@ -288,14 +277,14 @@ export class ChatSelection {
     new ResizeObserver(() => this.place()).observe(this.list);
   }
 
-  // Add an action to the bar, in its place; it shows from the next selection on.
-  add(action) {
-    this.actions.push(action);
+  // The actions shown for the selection there is now.
+  shown() {
+    return this.actions.shown(this.passage(), this.chat.session);
   }
 
   // Draw the open bar again with the actions that can work now, as when a voice arrives.
   refresh() {
-    if (this.found !== null && !this.saying && !this.bubble.hidden) this.draw(shownActions(this.actions));
+    if (this.found !== null && !this.saying && !this.bubble.hidden) this.draw(this.shown());
   }
 
   // Hide the bar, as when the session changes; a new selection shows it again.
@@ -309,6 +298,7 @@ export class ChatSelection {
     return {
       text: passageText(this.found),
       session: this.chat.session?.id ?? null,
+      source: 'message',
       message: this.found.message.dataset.id ?? null,
       range: this.found.range.cloneRange(),
     };
@@ -322,9 +312,10 @@ export class ChatSelection {
     if (range !== null && this.dismissed !== null && sameRange(range, this.dismissed)) return;
     this.dismissed = null;
     const found = this.chat.session === null ? null : selectedPassage(range, this.list);
-    const actions = shownActions(this.actions);
-    if (found === null || actions.length === 0) return this.close();
+    if (found === null) return this.close();
     this.found = { ...found, selected: range.cloneRange() };
+    const actions = this.shown();
+    if (actions.length === 0) return this.close();
     this.draw(actions);
   }
 
@@ -335,8 +326,10 @@ export class ChatSelection {
       const button = element('button', 'chat-selection-action');
       button.type = 'button';
       button.dataset.action = action.id;
-      button.title = action.hint ?? action.label;
+      button.title = action.hint;
       button.setAttribute('aria-label', action.label);
+      // An action still coming stays in the bar's order and in reach of Tab, but does nothing.
+      if (action.coming) button.setAttribute('aria-disabled', 'true');
       button.tabIndex = -1;
       button.append(icon(action.icon), element('span', 'chat-selection-label', action.label));
       button.addEventListener('click', () => this.run(action));
@@ -377,7 +370,7 @@ export class ChatSelection {
 
   async run(action) {
     const passage = this.passage();
-    if (passage === null) return;
+    if (passage === null || action.coming) return;
     const answer = await action.run(passage);
     if (this.found === null || !sameRange(this.found.range, passage.range)) return;
     if (!answer?.said) {

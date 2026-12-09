@@ -1,14 +1,17 @@
-// The message field: one card, the text on top and a row of controls under it: Attach (not
-// offered yet), the length of the answers asked for, the voice's buttons (voice-view.js puts
-// them in), and at its end the model chip (model-menu.js), Stop while the agent works and
-// Send, grey while the box is empty. Under the card, where the session works: its computer,
-// its folder and its branch. Every part keeps its size from the first drawing, so that the
-// chat above keeps following its newest message.
+// The message field: one card, the quotes the person comments on (quotes.js) above its
+// text, and a row of controls under it: Attach (not offered yet), the length of the
+// answers asked for, the voice's buttons (voice-view.js puts them in), and at its end the
+// model chip (model-menu.js), Stop while the agent works and Send, grey while the box is
+// empty. Under the card, where the session works: its computer, its folder and its branch.
+// Every part keeps its size from the first drawing, so that the chat above keeps following
+// its newest message.
 
 import { element } from './chat-elements.js';
 import { icon } from './icons.js';
 import { Menu } from './menu.js';
 import { ModelChip } from './model-menu.js';
+import { quotedMessage } from './quote-draft.js';
+import { QuoteField } from './quotes.js';
 
 const LENGTHS_KEY = 'qoqpit.lengths';
 // The note asking for an answer of at most `limit` characters, the Ona cockpit's words.
@@ -75,11 +78,12 @@ export function workplace(session, placeName) {
 
 export class Composer {
   // `placeOf(id)` gives a computer's name by its id; `chat` is the chat (chat.js), which
-  // keeps the drafts, takes the keys and sends.
+  // keeps the drafts and the quotes, takes the keys and sends.
   constructor({ kernel, storage, placeOf = () => null, chat }) {
     this.storage = storage;
     this.placeOf = placeOf;
     this.session = null;
+    this.canSend = false;
     this.compose = element('form', 'chat-compose');
     this.box = element('textarea', 'chat-text');
     this.box.rows = 1;
@@ -102,7 +106,13 @@ export class Composer {
     this.send.type = 'submit';
     const row = element('div', 'compose-row');
     row.append(this.tools, this.model.button, this.stop, this.send);
-    this.compose.append(this.box, row);
+    this.draft = chat.quotes;
+    // Quotes added or removed keep the chat at its newest message while it follows it.
+    this.quotes = new QuoteField({ draft: chat.quotes, box: this.box, changed: () => {
+      this.drawPlaceholder();
+      chat.restore();
+    } });
+    this.compose.append(this.quotes.root, this.box, row);
     this.compose.addEventListener('submit', (event) => {
       event.preventDefault();
       chat.sendMessage();
@@ -121,8 +131,10 @@ export class Composer {
   show(session, { canSend, canStop }, capabilities) {
     if (session.id !== this.session?.id) this.lengths.close(false);
     this.session = session;
+    this.canSend = canSend;
     this.box.disabled = !canSend;
-    this.box.placeholder = canSend ? `Message ${session.name}` : 'This session has ended';
+    this.quotes.show(session, canSend);
+    this.drawPlaceholder();
     this.send.disabled = !canSend;
     this.stop.hidden = !canStop;
     this.length.disabled = !canSend;
@@ -133,6 +145,19 @@ export class Composer {
     this.place.show(where.place);
     this.folder.show(where.folder, session.folder);
     this.branch.show(where.branch);
+  }
+
+  drawPlaceholder() {
+    const { session } = this;
+    if (session === null) return;
+    const quoted = this.draft.has(session.id);
+    if (!this.canSend) this.box.placeholder = 'This session has ended';
+    else this.box.placeholder = quoted ? 'Add a message, or send the comments' : `Message ${session.name}`;
+  }
+
+  // The message for session `id`: its quotes with their comments, then the words typed.
+  text(id) {
+    return quotedMessage(this.draft.get(id), this.box.value);
   }
 
   // What `kernel.sessions.send` gets for the person's `text` to the session `id`: with the

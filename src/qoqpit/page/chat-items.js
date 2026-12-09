@@ -1,14 +1,16 @@
 // What the chat draws for each block of its conversation (chat-model.js `blocks`): the
-// person's and the agents' messages, a run of tool calls as quiet one-line steps
-// (chat-steps.js), each opening to its input and result, and kernel notices and days as
-// centred separators. A block drawn once is kept while its events stay the same, and a step
-// opened stays open while the conversation changes around it.
+// person's and the agents' messages, the person's quotes as quotes (quotes.js), a run of
+// tool calls as quiet one-line steps (chat-steps.js), each opening to its input and result,
+// and kernel notices and days as centred separators. A block drawn once is kept while its
+// events stay the same, and a step opened stays open while the conversation changes around
+// it.
 
 import { clock, element, messageResult, noticeLine, separator, toolDetail, wakeLine } from './chat-elements.js';
 import { dayLabel, senderLabel } from './chat-model.js';
 import { stepLine } from './chat-steps.js';
 import { icon } from './icons.js';
 import { answer, colourCode } from './markdown.js';
+import { drawMessageText } from './quotes.js';
 
 const QUEUED = 'Queued · sends when the agent is done';
 
@@ -57,6 +59,8 @@ export class ChatItems {
     if (kind === 'agent') {
       body.classList.add('markdown');
       body.append(this.formatted(event));
+    } else if (kind === 'person') {
+      drawMessageText(body, event.text);
     } else {
       body.textContent = event.text;
     }

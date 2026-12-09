@@ -74,10 +74,9 @@ export class SelectionReading {
     voice.reader.onChange(() => this.draw());
   }
 
-  // The bar's Read aloud.
+  // The bar's Read aloud, registered as `read-aloud`.
   action() {
     return {
-      id: 'read',
       label: 'Read aloud',
       icon: 'speak',
       hint: 'Read the selected text aloud',

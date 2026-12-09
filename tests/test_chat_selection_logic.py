@@ -64,13 +64,23 @@ def test_actions_show_in_their_order_only_while_they_can_work_and_text_is_tidied
 ) -> None:
     result = page.evaluate(
         """async () => {
-            const { shownActions, tidyPassage } = await import('/chat-selection.js');
-            const actions = [
-                { id: 'copy' }, { id: 'read', available: () => false }, { id: 'other' },
-                { id: 'comment', available: () => true }, { id: 'talk' }, { id: 'sideChat' },
-            ];
+            const { shownActions } = await import('/selection-actions.js');
+            const { tidyPassage } = await import('/chat-selection.js');
+            const registered = new Map([
+                ['copy', { label: 'Copy' }],
+                ['read-aloud', { label: 'Read aloud', available: () => false }],
+                ['other', { label: 'Other', hint: 'Something else' }],
+                ['comment', {
+                    label: 'Comment',
+                    available: (selection, session) => selection.text === 'x' && session.id === 's',
+                }],
+                ['talk-about', { label: 'Talk about it' }],
+            ]);
+            const shown = (selection, session) => shownActions(registered, selection, session)
+                .map((action) => [action.id, action.hint, action.coming]);
             return {
-                shown: shownActions(actions).map((action) => action.id),
+                shown: shown({ text: 'x' }, { id: 's' }),
+                otherSession: shown({ text: 'x' }, { id: 't' }).map(([id]) => id),
                 tidy: ['\\n  \\n    indented();\\n  next();\\n\\n', 'words ', '\\t\\tcode\\n',
                        'one\\n\\ntwo'].map((text) => tidyPassage(text)),
                 code: [{ fromCode: true }, { toCode: true }, { fromCode: true, toCode: true }]
@@ -80,9 +90,46 @@ def test_actions_show_in_their_order_only_while_they_can_work_and_text_is_tidied
     )
 
     assert result == {
-        "shown": ["comment", "sideChat", "talk", "copy", "other"],
+        "shown": [
+            ["comment", "Comment", False],
+            ["side-chat", "Side chat is coming", True],
+            ["talk-about", "Talk about it", False],
+            ["copy", "Copy", False],
+            ["other", "Something else", False],
+        ],
+        "otherSession": ["side-chat", "talk-about", "copy", "other"],
         "tidy": ["    indented();\n  next();", "words", "\t\tcode", "one\n\ntwo"],
         "code": ["\n  a", "  a  \n", "\n  a  \n"],
+    }
+
+
+def test_registering_turns_a_coming_action_on_and_its_answer_takes_it_away(page: Page) -> None:
+    result = page.evaluate(
+        """async () => {
+            const { SelectionActions } = await import('/selection-actions.js');
+            const actions = new SelectionActions();
+            let told = 0;
+            actions.onChange(() => { told += 1; });
+            const ids = () => actions.shown({ text: 'x' }, null)
+                .map((action) => `${action.id}${action.coming ? ' (coming)' : ''}`);
+            const before = ids();
+            const side = { label: 'Side chat', icon: 'side-chat', run: () => {} };
+            const unregister = actions.register('side-chat', side);
+            const registered = ids();
+            const replaced = actions.register('side-chat', { ...side, available: () => false });
+            unregister();
+            const hidden = ids();
+            replaced();
+            return { before, registered, hidden, after: ids(), told };
+        }"""
+    )
+
+    assert result == {
+        "before": ["side-chat (coming)", "talk-about (coming)"],
+        "registered": ["side-chat", "talk-about (coming)"],
+        "hidden": ["talk-about (coming)"],
+        "after": ["side-chat (coming)", "talk-about (coming)"],
+        "told": 3,
     }
 
 
@@ -98,7 +145,7 @@ def test_copy_puts_the_text_in_the_clipboard_or_says_the_browser_refused(page: P
             const copy = copyAction({ clipboard: taking, mac: false });
             const withoutCopy = { queryCommandSupported: () => false };
             return {
-                named: [copy.id, copy.label, copy.icon, copy.hint],
+                named: [copy.label, copy.icon, copy.hint],
                 available: [
                     copy.available(),
                     copyAction({ clipboard: undefined }).available(),
@@ -113,7 +160,7 @@ def test_copy_puts_the_text_in_the_clipboard_or_says_the_browser_refused(page: P
     )
 
     assert result == {
-        "named": ["copy", "Copy", "copy", "Copy the selected text"],
+        "named": ["Copy", "copy", "Copy the selected text"],
         "available": [True, True, False],
         "taken": {"said": "Copied"},
         "written": ["def f():\n    pass"],

@@ -7,7 +7,9 @@ import { followAppearance } from './appearance.js';
 import { ChatView } from './chat.js';
 import { CHAT_TOPICS } from './chat-model.js';
 import { ChatCopy } from './chat-copy.js';
-import { ChatSelection } from './chat-selection.js';
+import { ChatSelection, copyAction } from './chat-selection.js';
+import { commentAction } from './quotes.js';
+import { selectionActions } from './selection-actions.js';
 import { SelectionReading } from './selection-reading.js';
 import { ContextRing } from './context-ring.js';
 import { COPY_TOPICS, CopySettings } from './copy-settings.js';
@@ -79,8 +81,11 @@ const chat = new ChatView({
   placeOf: (id) => sidebar.names.places.get(id) ?? null,
   voice,
 });
+const canComment = (passage, session) => session !== null && passage.session === session.id && !chat.box.disabled;
+selectionActions.register('comment', commentAction({ canComment }));
+selectionActions.register('read-aloud', new SelectionReading({ chat, voice }).action());
+selectionActions.register('copy', copyAction());
 const selection = new ChatSelection({ chat });
-selection.add(new SelectionReading({ chat, voice }).action());
 speaker.onVoices(() => selection.refresh());
 new ChatCopy({ chat });
 const terminal = new TerminalTabs({
@@ -94,7 +99,7 @@ const terminal = new TerminalTabs({
 });
 const sleeps = new Sleeps({ kernel, describe: errorText });
 sleeps.attachChat(chat);
-sleeps.watchDrafts(chat.drafts, device);
+sleeps.watchDrafts(chat.drafts, device, chat.quotes);
 const main = new MainArea({ kernel, root: document.body, storage, chat, terminal, sleeps });
 const files = new FilesPanel({ kernel, root: document.body, storage });
 const ring = new ContextRing({ kernel, root: document.body });

@@ -59,6 +59,7 @@ const PATHS = {
   files: ['M4 4h7v16H4z', 'M14 4h6v7h-6z', 'M14 14h6v6h-6z'],
   split: ['M4 5h16v14H4z', 'M12 5v14'],
   chat: ['M4 5h16v11H10l-6 4z'],
+  'side-chat': ['M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z', 'M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1'],
   external: ['M14 4h6v6', 'M20 4l-9 9', 'M18 14v6H4V6h6'],
   checklist: ['M10 6h10', 'M10 12h10', 'M10 18h10', 'M3.5 6l1.5 1.5L7.5 5', 'M3.5 12l1.5 1.5L7.5 11', 'M3.5 18l1.5 1.5L7.5 17'],
   length: ['M4 6h16', 'M4 12h10', 'M4 18h6'],

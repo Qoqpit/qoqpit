@@ -188,6 +188,8 @@
   --voice-orb-large: 220px;
   --voice-orb-large-icon: 48px;
   --voice-call: 60px;
+  --quote-edge: 3px;
+  --quote-remove: 26px;
 }
 
 :root[data-theme="dark"] {
@@ -279,5 +281,6 @@
     --compose-text: 48px;
     --compose-row: 48px;
     --send-button: 40px;
+    --quote-remove: 40px;
   }
 }

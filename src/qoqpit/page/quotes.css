@@ -1,0 +1,30 @@
+/* Quotes (quotes.js): above the text of the message field, each quote one muted line behind
+   an edge, shortened, with its remove button and its own comment line under it; in a
+   person's message, each quote whole behind the same edge, its comment under it. */
+.compose-quotes { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5) var(--space-6) 0; }
+.compose-quote { display: flex; flex-direction: column; }
+.compose-quote-from { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); color: var(--text-muted); font-size: var(--text-xs); }
+.compose-quote-from svg { flex: none; width: 12px; height: 12px; }
+.compose-quote-line { display: flex; align-items: center; gap: var(--space-3); }
+.compose-quote-text { flex: 1; min-width: 0; padding: var(--space-2) var(--space-5); border-left: var(--quote-edge) solid var(--line-strong); color: var(--text-muted); font-size: var(--text-md); line-height: var(--leading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compose-quote-text::before, .msg-quote-text::before { content: "\201C"; }
+.compose-quote-text::after, .msg-quote-text::after { content: "\201D"; }
+.chat-compose button.icon.compose-quote-remove { width: var(--quote-remove); height: var(--quote-remove); min-height: 0; color: var(--text-muted); }
+.chat-compose button.icon.compose-quote-remove:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.chat-compose button.icon.compose-quote-remove svg { width: var(--small-icon); height: var(--small-icon); }
+.compose-quote-comment { display: block; box-sizing: border-box; width: 100%; max-height: calc(var(--chat-box-height) / 2); field-sizing: content; resize: none; margin: 0; padding: var(--space-2) 0 var(--space-1) calc(var(--quote-edge) + var(--space-5)); border: 0; background: transparent; color: var(--text); font: var(--text-md) / var(--leading-chat) var(--font-sans); outline: none; }
+.compose-quote-comment::placeholder { color: var(--text-muted); opacity: 1; }
+.chat-compose:has(.compose-quote-comment:focus) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.compose-quote-comment:disabled { color: var(--text-muted); }
+/* A comment written makes the message sendable, even with nothing in the text below. */
+.chat-compose:has(.compose-quote-comment:not(:placeholder-shown)) button.send:not(:disabled) { background: var(--accent); color: var(--on-accent); }
+
+.msg-body.quoted .msg-quote { display: block; margin: 0 0 var(--space-2); padding: 0 0 0 var(--space-5); border-left: var(--quote-edge) solid var(--line-strong); color: var(--text-muted); }
+.msg-body.quoted .msg-quote-from { display: block; font-size: var(--text-xs); }
+.msg-body.quoted .msg-said { margin: 0 0 var(--space-4); }
+.msg-body.quoted > :last-child { margin-bottom: 0; }
+
+@media (max-width: 600px) {
+  .compose-quotes { padding: var(--space-4) var(--space-4) 0; }
+  .compose-quote-comment { font-size: var(--text-base); }
+}

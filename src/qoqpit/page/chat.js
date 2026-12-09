@@ -1,7 +1,7 @@
 // The chat of the chosen session: its conversation, read in parts through
 // `kernel.sessions.chat` and followed through `kernel.sessions.chat.changed` and drawn by
 // chat-items.js, its state at the end of it (chat-activity.js), and the message field
-// (compose.js). The logic is in chat-model.js.
+// (compose.js) with the quotes of its draft (quote-draft.js). The logic is in chat-model.js.
 
 import { Submissions, pageStorage } from './api.js';
 import { ActivityLine } from './chat-activity.js';
@@ -23,6 +23,7 @@ import {
 } from './chat-model.js';
 import { element, iconButton, sendAlert } from './chat-elements.js';
 import { Composer } from './compose.js';
+import { draftOf, quoteDraft } from './quote-draft.js';
 import { errorText } from './sidebar.js';
 
 const NEAR_TOP = 300;
@@ -31,9 +32,12 @@ const NO_SESSION = 'Choose a session on the left, or start a new one with +.';
 export class ChatView {
   // `nameOf` gives a session's name by its id, for messages from other sessions' agents;
   // `voice`, when given, is the voice's view (voice-view.js), told what the chat shows;
-  // `placeOf` gives a computer's name by its id, for the line under the message field.
-  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), nameOf = () => null, voice = null, placeOf }) {
+  // `placeOf` gives a computer's name by its id, for the line under the message field;
+  // `quotes` keeps the drafts' quotes, the page's own in `storage` unless a test gives others.
+  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), nameOf = () => null, voice = null, placeOf, quotes = quoteDraft }) {
     this.kernel = kernel;
+    this.quotes = quotes;
+    quotes.use(storage);
     this.composer = new Composer({ kernel, storage, placeOf, chat: this });
     this.submissions = submissions;
     this.voice = voice;
@@ -274,11 +278,13 @@ export class ChatView {
 
   async sendMessage() {
     const { id } = this.session ?? {};
-    const text = this.box.value;
-    if (id === undefined || text.trim() === '' || this.send.disabled) return;
+    if (id === undefined) return;
+    const text = this.composer.text(id);
+    if (text.trim() === '' || this.send.disabled) return;
     this.submissions.append(sendScope(id), this.composer.message(id, text));
     this.box.value = '';
     this.drafts.set(id, '');
+    this.quotes.clear(id);
     await this.sendNext(id);
   }
 
@@ -313,7 +319,11 @@ export class ChatView {
         pending: this.submissions.pending(scope) !== null && this.submissions.next(scope) === null,
         warn: (event, text) => this.inputWarnings.note(id, event, text, shown ? this.conversation : null),
         restore: () => {
-          const draft = restoredDraft(text, shown ? this.box.value : this.drafts.get(id));
+          // Its quotes go back above the field, the words before them into it.
+          const { quotes, typed } = draftOf(text);
+          this.quotes.restore(id, quotes);
+          const now = shown ? this.box.value : this.drafts.get(id);
+          const draft = typed === '' ? now : restoredDraft(typed, now);
           this.drafts.set(id, draft);
           if (shown) this.box.value = draft;
         },
