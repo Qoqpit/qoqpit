@@ -12,6 +12,7 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.places import PLACES, PlaceState
 from qoqpit.testing.fake_harness import FakeHarness, Takes
 from qoqpit.testing.places import FakePlace
+from tests.head import expect_view, view_menu
 from tests.kernel import free_port
 from tests.page import Opened, Served, choose_agent, served, unfold_advanced
 
@@ -66,9 +67,9 @@ def test_a_session_is_created_and_ended_from_the_sidebar_over_the_api_only(
     expect(page.locator("#chat .chat-text")).to_have_attribute(
         "placeholder", "Message Fix the login flow"
     )
-    views = page.locator("#views").get_by_role("button")
-    expect(views).to_have_count(2)
-    expect(views.nth(1)).to_have_attribute("aria-label", "Chat and note")
+    expect_view(page, "Chat")
+    expect(view_menu(page).locator(".menu-label")).to_have_text(["Chat", "Chat and note"])
+    page.keyboard.press("Escape")
     expect(page.locator("#terminal")).to_be_hidden()
 
     row.hover()

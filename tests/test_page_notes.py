@@ -23,6 +23,7 @@ from qoqpit.kernel.note_records import Note, NoteChanged, info
 from qoqpit.kernel.notes import NOTES_CHANGED
 from qoqpit.kernel.session_records import now
 from qoqpit.testing.places import FakePlace
+from tests.head import expect_view, view_button, view_menu
 from tests.kernel import free_port
 from tests.messages import answering, place
 from tests.page import Opened, Served, served
@@ -105,7 +106,7 @@ def shown(page: Page) -> FrameLocator:
 def view(page: Page, name: str) -> None:
     """Press the head's button of the view `name`, "Note" for the chat and the note."""
     label = "Chat and note" if name == "Note" else name
-    page.locator("#views").get_by_role("button", name=label, exact=True).click()
+    view_button(page, label).click()
 
 
 def more(page: Page, item: str) -> None:
@@ -130,7 +131,8 @@ def test_a_note_an_agent_creates_is_shown_beside_its_chat_within_a_second(
 ) -> None:
     page = opened.page
     choose(page, "Planner")
-    expect(page.locator("#views").get_by_role("button")).to_have_count(2)
+    expect(view_menu(page).locator(".menu-row")).to_have_count(2)
+    page.keyboard.press("Escape")
     planner = agent(local, kernel, "Planner", tmp_path / "planner")
 
     created = note(planner, "create", "Login plan", stdin=PLAN)
@@ -165,8 +167,7 @@ def test_a_note_an_agent_creates_is_shown_beside_its_chat_within_a_second(
     assert note(planner, "list") == [
         {k: v for k, v in created.items() if k != "content"},
     ]
-    pressed = page.locator("#views [aria-pressed=true]")
-    expect(pressed).to_have_attribute("aria-label", "Chat and note")
+    expect_view(page, "Chat and note")
     expect(page.locator(".note-new")).to_have_count(0)
 
     choose(page, "Reviewer")

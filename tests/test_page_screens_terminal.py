@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Browser, expect
 
-from tests.head import view_button
+from tests.head import expect_view, view_button, view_menu
 from tests.kernel import free_port
 from tests.page import Served, served
 from tests.places import own_tmux
@@ -32,10 +32,10 @@ def test_a_screen_beside_the_terminal_leaves_it_working_and_follows_the_text_siz
     session = start(kernel, tmp_path / "work")
     opened = open_terminal(browser, kernel.address)
     page = opened.page
-    views = page.locator("#views").get_by_role("button")
-    expect(views).to_have_count(5)
-    names = views.evaluate_all("(buttons) => buttons.map((button) => button.ariaLabel)")
-    assert names == ["Terminal", "Chat", "Chat and terminal", "Chat and note", "Details"]
+    expect(view_menu(page).locator(".menu-label")).to_have_text(
+        ["Terminal", "Chat", "Chat and terminal", "Chat and note", "Details"]
+    )
+    page.keyboard.press("Escape")
     page.locator("#chat .chat-text").fill("Draft beside the screens")
     before = settled_size(kernel, session["terminal"], changed_from=(80, 24))
 
@@ -52,7 +52,7 @@ def test_a_screen_beside_the_terminal_leaves_it_working_and_follows_the_text_siz
     overview = page.frame_locator("#screen iframe:visible")
     overview.get_by_role("button", name="Shell:").click()
     expect(page.locator("#title")).to_have_text("Shell")
-    expect(view_button(page, "Details")).to_have_attribute("aria-pressed", "true")
+    expect_view(page, "Details")
     assert settled_size(kernel, session["terminal"]) == before
 
     view_button(page, "Chat and terminal").click()

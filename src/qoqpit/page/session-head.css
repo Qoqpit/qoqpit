@@ -2,11 +2,11 @@
    the person works in it, and its head (`.bar`), the cockpit's pane head of 44 pixels: tinted
    while the card is lit, grey otherwise. The head holds the dot of the session's state, its
    mark, its name, its Sleep (session-sleep.js) and its context ring, then its notes (notes.js)
-   with Attach a note, Switch agent (session-switch.js), the views as the cockpit's icon
-   buttons, Files (files.js), Focus mode (focus-mode.js) and the menu (head-menu.js). The name
-   gives way to the rest in the cockpit's order. In a narrow card the notes and
+   with Attach a note, Switch agent (session-switch.js), the views as the cockpit's one button
+   with their menu, Files (files.js), Focus mode (focus-mode.js) and the menu (head-menu.js).
+   The name gives way to the rest in the cockpit's order. In a narrow card the notes and
    Files keep their icons only; on a telephone the card fills the screen, the head is 52
-   pixels, and the notes and the views move into the menu. */
+   pixels, and the notes move into the menu. */
 .main {
   position: relative;
   display: flex;
@@ -74,15 +74,15 @@
 .note-new { flex: none; width: var(--dot-small); height: var(--dot-small); border-radius: 50%; background: var(--accent); }
 
 /* The divide between the notes and the views, while both are there; the views, the
-   cockpit's group of icon buttons on a tinted track, the one shown pressed and raised; the
-   menu. */
+   cockpit's one button on a framed track, the icon of the view shown in the accent and a
+   small chevron, which opens their menu (`.view-menu`); the menu. */
 .bar-sep { flex: none; width: 1px; height: 20px; background: var(--line); }
 .note-bar[hidden] + .bar-sep, .bar-sep:has(+ .view-group[hidden]), .main:has(> .screen:not([hidden])) .bar-sep { display: none; }
-.view-group { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1); border-radius: var(--radius-group); background: var(--hover); }
-.view-group .view-button { width: var(--tb-height); height: var(--tb-height); min-height: 0; border-radius: var(--radius); color: var(--text-muted); }
-.view-group .view-button:hover:not([aria-pressed="true"]) { background: transparent; color: var(--text); }
-.view-group .view-button[aria-pressed="true"], .view-group .view-button[aria-pressed="true"]:hover { background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-chosen); }
+.view-group { flex: none; display: inline-flex; align-items: center; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--surface); }
+.view-group .view-button { display: inline-flex; align-items: center; width: auto; height: var(--tb-height); min-height: 0; gap: 1px; padding: 0 var(--space-1) 0 var(--space-2); border-radius: var(--radius); color: var(--accent); }
 .view-group .view-button svg { width: 16px; height: 16px; }
+.view-group .view-button svg:last-child { width: 11px; height: 11px; color: var(--text-muted); }
+.view-group .view-button[aria-expanded="true"] { background: var(--hover); }
 #session-menu { color: var(--text-muted); }
 
 /* A narrow card, as at 900 pixels beside the sidebar: the notes and Files keep their icons,
@@ -99,7 +99,7 @@
 }
 
 /* A telephone: the card on the whole screen, a 52 px head of 40 px buttons with the drawer's
-   button, the dot, the mark, the name, the ring, Files and the menu. */
+   button, the dot, the mark, the name, the ring, the views, Files and the menu. */
 @media (max-width: 600px) {
   .main, .main.focused { margin: 0; border: 0; border-radius: 0; }
   .main.focused > .bar { border-bottom-color: var(--line); background: var(--surface-raised); }
@@ -108,7 +108,8 @@
   .bar > button.icon:first-child { margin-left: 0; }
   .session-heading { padding-left: var(--space-2); }
   .bar h1 { font-size: var(--text-lg); }
-  .bar > .note-bar, .bar > .bar-sep, .bar > #views { display: none; }
+  .bar > .note-bar, .bar > .bar-sep { display: none; }
+  .view-group { padding: 0; }
   .context-ring { justify-content: center; min-width: var(--icon-button); height: var(--icon-button); }
   .context-ring .context-pct { display: none; }
   .bar .session-wake { min-height: var(--icon-button); }

@@ -1,5 +1,5 @@
-// The menu at the end of the session's head (`#session-menu`): on a telephone first the views
-// and the notes, which its head has no room for; then a new note (note-new.js), a terminal
+// The menu at the end of the session's head (`#session-menu`): on a telephone first the notes,
+// which its head has no room for; then a new note (note-new.js), a terminal
 // opened beside it (plain-terminals.js) and its worktree in words; then the actions of its
 // row's menu (session-groups.js), renaming in the head, with Switch agent after Rename
 // (session-switch.js). The model and effort are the message field's (model-menu.js).
@@ -26,7 +26,7 @@ export class HeadMenu {
   open() {
     const { session } = this.main;
     if (session === null || this.main.tab !== null) return;
-    const items = [...(this.narrow.matches ? this.crowded(session) : []), ...this.own(session)];
+    const items = [...(this.narrow.matches ? this.crowded() : []), ...this.own(session)];
     const actions = this.actions(session, () => this.main.rename());
     const switching = this.main.switcher?.menuItem(session, this.button) ?? null;
     if (switching !== null) actions.splice(actions.findIndex((item) => item.label === 'Rename') + 1, 0, switching);
@@ -34,22 +34,17 @@ export class HeadMenu {
     this.menu.show({ anchor: this.button, label: `More for ${session.name}`, items });
   }
 
-  // What a telephone's head leaves out: the views, then the notes and Attach a note.
-  crowded(session) {
-    const views = this.main.views.filter((view) => view.available(session, this.main.harnesses));
+  // What a telephone's head leaves out: the notes and Attach a note.
+  crowded() {
+    if (this.notes.bar.hidden) return [];
     const shown = this.main.workspace.dataset.view;
-    const items = views.length > 1
-      ? [{ heading: 'View' }, ...views.map((view) => ({ label: view.label, icon: view.icon ?? 'screen', current: view.id === shown, action: () => this.main.choose(view.id) }))]
-      : [];
-    if (this.notes.bar.hidden) return items;
     const tabs = [...this.notes.tabs.querySelectorAll('.note-tab')];
-    items.push(
+    return [
       { heading: 'Notes' },
       ...tabs.map((tab) => ({ label: tab.title, icon: 'notes', current: shown === 'note' && tab.getAttribute('aria-current') === 'true', action: () => tab.click() })),
       { label: 'Attach a note…', icon: 'attach-note', action: () => this.notes.attachButton.click() },
       { line: true },
-    );
-    return items;
+    ];
   }
 
   // The session's own: a new note, a terminal beside it, its worktree.

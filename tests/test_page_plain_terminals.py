@@ -13,7 +13,7 @@ from playwright.sync_api import Browser, expect
 
 from qoqpit.kernel.harnesses import Usage
 from qoqpit.testing.fake_harness import FakeHarness, Finishes, Says, Takes
-from tests.head import head_item, head_menu, view_button
+from tests.head import expect_view, head_item, head_menu, view_button
 from tests.kernel import free_port
 from tests.page import Opened, Served, choose_agent, served
 from tests.page_modules import modules, run
@@ -184,7 +184,7 @@ def test_a_sessions_head_opens_a_plain_terminal_in_its_place_and_folder(
     tabs = page.locator("#terminal .terminal-tabs [role='tab']")
     expect(tabs).to_have_text(["Terminal 1"])
     expect(tabs.locator("svg")).to_have_count(1)
-    expect(view_button(page, "Chat and terminal")).to_have_attribute("aria-pressed", "true")
+    expect_view(page, "Chat and terminal")
     beside = kernel.call("kernel.plainTerminals.list")["terminals"][-1]
     assert (beside["place"], beside["folder"], beside["beside"]) == ("fake", "/work/tree", "agent")
     expect(opened.row("Terminal 1").locator(".session-mark")).to_have_attribute(
