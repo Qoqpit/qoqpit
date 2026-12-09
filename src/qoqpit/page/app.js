@@ -27,6 +27,7 @@ import { Sleeps } from './session-sleep.js';
 import { NOTE_TOPICS } from './note-model.js';
 import { NoteList } from './note-list.js';
 import { NewNote } from './note-new.js';
+import { talkNotes } from './note-reading.js';
 import { GROUP_TOPICS } from './note-list-model.js';
 import { SessionGroups } from './session-groups.js';
 import { SESSION_GROUP_TOPICS } from './session-groups-model.js';
@@ -65,7 +66,7 @@ followAppearance(store, storage);
 const settings = new SettingsWindow({ store, root: document.body, opener: document.getElementById('open-settings') });
 const listener = new BrowserListener();
 const speaker = new BrowserSpeaker();
-const voice = new VoiceView({ store, listener, speaker, send: (id, text, instruction) => chat.say(id, text, instruction) });
+const voice = new VoiceView({ store, listener, speaker, storage, send: (id, text, instruction) => chat.say(id, text, instruction) });
 const voiceSettings = new VoiceSettings({ store, window: settings, listener, speaker, reader: voice.reader });
 settings.addPage(new DefaultSessions({ kernel, settings }).page());
 settings.addPage(new PlacesPage({ kernel, settings }).page());
@@ -118,6 +119,7 @@ const ring = new ContextRing({ kernel, root: document.body });
 const sessions = { get: (id) => sidebar.list.get(id), all: () => sidebar.list.ordered().filter((each) => !each.plain), names: () => sidebar.names };
 new CommandList({ kernel, chat, sessions: sessions.all, names: sessions.names });
 const notes = new NotesView({ kernel, main, root: document.body, storage, sessions, voice, newNote: () => newNote.show() });
+voice.useNotes(talkNotes(notes));
 const newNote = new NewNote({ kernel, root: document.body, notes, opener: document.getElementById('session-menu') });
 
 // What a screen may ask of the page. A message names the screen it comes from, so that no

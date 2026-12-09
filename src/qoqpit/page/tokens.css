@@ -203,6 +203,8 @@
   --attach-thumb: 34px;
   --attach-remove: 24px;
   --attach-sent: 32px;
+  --voice-start-width: 320px;
+  --voice-grip: 20px;
 }
 
 :root[data-theme="dark"] {

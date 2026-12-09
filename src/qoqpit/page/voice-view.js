@@ -1,20 +1,26 @@
 // Voice in the chat: a microphone in the message field's row that dictates into it, with a
 // meter of the sound it hears and the time it has listened, a control on
 // each answer that reads it aloud, new answers read by themselves when the person chose
-// so, and the conversation mode with the session shown, in the floating orb of
-// voice-orb.js that names it the whole time. Reading
+// so, and the conversation mode with the session shown, started from the popover of
+// voice-start.js in the place chosen there, in the figure of voice-orb.js that names it the
+// whole time; a tap on it or Space does what its press does, and Esc ends it. Reading
 // stops when the person speaks, types or presses a key; listening stops when the mode is
 // left, the session or the view changes, or the page is hidden. The logic is in
 // voice-model.js, listening and speaking behind its two interfaces.
 
+import { pageStorage } from './api.js';
 import { icon } from './icons.js';
 import { hint } from './shortcut-keys.js';
 import { QUIET, Reader, dictated, listeningError, readVoices } from './voice-model.js';
 import { VoiceOrb } from './voice-orb.js';
+import { VoiceStart, keepPlace, placeOf } from './voice-start.js';
 import { Talk, talkView } from './voice-talk.js';
 
 // The meter's bars, each a share of the level it shows.
 const LEVEL = [0.35, 0.6, 0.95, 0.55, 0.8, 0.3, 0.7, 1, 0.45, 0.75];
+// Where Space and Esc are the figure's: not in a field, on a control or in a window, which
+// keep their own keys.
+const OWN_KEYS = 'input, textarea, select, button, a[href], summary, [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="dialog"], dialog, iframe';
 const DEFAULTS = {
   'kernel.voice': true,
   'kernel.voiceReadNew': false,
@@ -40,9 +46,11 @@ export function voiceOptions(get, browserLanguage) {
 
 export class VoiceView {
   // `send(id, text, instruction)` sends a message through the chat and gives the kernel's
-  // answer; `scope` is the document whose keys and visibility the voice follows.
-  constructor({ store, listener, speaker, send, scope = document, language = navigator.language, later, cancel }) {
+  // answer; `scope` is the document whose keys and visibility the voice follows; `storage`
+  // keeps each session's place of the figure.
+  constructor({ store, listener, speaker, send, scope = document, language = navigator.language, later, cancel, storage = pageStorage() }) {
     this.store = store;
+    this.storage = storage;
     this.listener = listener;
     this.speaker = speaker;
     this.scope = scope;
@@ -73,13 +81,18 @@ export class VoiceView {
       cancel: this.cancel,
       onChange: () => this.drawTalk(),
     });
-    scope.addEventListener('keydown', () => this.hush(), true);
+    scope.addEventListener('keydown', (event) => this.key(event), true);
     scope.addEventListener('visibilitychange', () => scope.hidden && this.quietDown());
     store.onChange(() => this.settingsChanged());
   }
 
   options() {
     return voiceOptions((key) => this.store.get(key), this.browserLanguage);
+  }
+
+  // The session's notes the conversation may read (Talk's `notes`).
+  useNotes(notes) {
+    this.talk.notes = notes;
   }
 
   // Put the controls into the chat: the conversation mode and the microphone at the end of
@@ -89,7 +102,7 @@ export class VoiceView {
     this.box = box;
     this.mic = button('mic', 'Dictate', () => this.toggleDictation());
     this.mic.classList.add('voice-mic');
-    this.talkButton = button('talk', 'Talk to this session', () => this.toggleTalk());
+    this.talkButton = button('talk', 'Talk to this session', () => this.offerTalk());
     this.talkButton.classList.add('voice-talk-button');
     this.listening = element('span', 'dictation');
     this.listening.hidden = true;
@@ -108,6 +121,14 @@ export class VoiceView {
       press: () => this.talk.press(),
       mute: (muted) => this.talk.mute(muted),
       leave: () => this.talk.leave(),
+      moved: (spot) => this.talk.on && keepPlace(this.storage, this.talk.session.id, { spot }),
+    });
+    this.start = new VoiceStart({
+      anchor: this.talkButton,
+      start: (place) => {
+        if (this.session !== null) keepPlace(this.storage, this.session.id, { place });
+        if (this.startTalk()) this.orb.orb.focus({ preventScroll: true });
+      },
     });
     box.addEventListener('input', (event) => event.isTrusted && this.typed());
     this.draw();
@@ -130,6 +151,7 @@ export class VoiceView {
   show(session, visible) {
     const id = session?.id ?? null;
     if (id !== (this.session?.id ?? null) || !visible) {
+      this.start?.close(false);
       this.stopDictation();
       this.talk.leave();
       this.problem = null;
@@ -204,6 +226,7 @@ export class VoiceView {
       if (this.auto !== null && this.reader.key === this.auto) this.reader.stop();
     }
     if (!this.offers().listen) {
+      this.start?.close(false);
       this.stopDictation();
       this.talk.leave();
     }
@@ -216,16 +239,57 @@ export class VoiceView {
     else this.reader.read(event.text, { key: event.id });
   }
 
-  toggleTalk() {
+  // The talk button: it ends the conversation under way, else offers to start one with the
+  // place of its figure to choose.
+  offerTalk() {
     if (this.talk.on) {
       this.talk.leave();
       return;
     }
-    if (this.session === null || !this.visible || this.session.state === 'ended') return;
+    if (this.start.open) this.start.close();
+    else if (this.canTalk()) this.start.show(this.session.name, placeOf(this.storage, this.session.id).place);
+  }
+
+  // The talk key: it ends the conversation under way, else starts one in the place kept.
+  toggleTalk() {
+    if (this.talk.on) this.talk.leave();
+    else this.startTalk();
+  }
+
+  canTalk() {
+    return this.session !== null && this.visible && this.session.state !== 'ended';
+  }
+
+  startTalk() {
+    this.start?.close(false);
+    if (!this.canTalk()) return false;
     this.stopDictation();
     this.reader.stop();
     this.problem = null;
+    this.orb?.put(placeOf(this.storage, this.session.id));
     this.talk.start(this.session);
+    return this.talk.on;
+  }
+
+  // A key: Space and Esc on the page or the figure are the conversation's, a tap on the
+  // figure and its end; any other key stops a reading, but on the figure's own controls.
+  key(event) {
+    const { target } = event;
+    const figure = this.orb !== undefined && this.orb.group.contains(target);
+    if (this.talk.on && !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing) {
+      const free = !(target instanceof Element) || target.closest(OWN_KEYS) === null;
+      if (event.code === 'Escape' && (free || figure)) {
+        event.preventDefault();
+        this.talk.leave();
+        return;
+      }
+      if (event.code === 'Space' && free && !event.repeat) {
+        event.preventDefault();
+        this.talk.press();
+        return;
+      }
+    }
+    if (!figure) this.hush();
   }
 
   // Dictate into the box: what is heard appears in it as it arrives, after what it held,

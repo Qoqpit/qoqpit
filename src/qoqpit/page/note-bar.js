@@ -56,8 +56,9 @@ export class NoteBar {
     this.error.hidden = true;
     this.node.append(line, this.about, this.error);
     const shown = () => (view.shown?.id === view.current()?.id ? view.shown : null);
-    this.readAloud = new NoteReading({ voice: view.voice, note: shown, line: this.error });
+    this.readAloud = new NoteReading({ voice: view.voice, note: shown, line: this.error, frame: () => view.frame });
     this.edit.before(this.readAloud.button);
+    this.error.before(this.readAloud.strip);
   }
 
   // Put History's button after Edit and its strip under the line of who changed it.

@@ -192,6 +192,7 @@ def test_esc_its_end_a_passage_an_answer_and_the_conversation_stop_it_and_it_sto
 
     talk = page.locator(".voice-talk-button")
     talk.click()
+    page.get_by_role("button", name="Start talking").click()
     expect(talk).to_have_attribute("aria-pressed", "true")
     resting(read)
     read.click()

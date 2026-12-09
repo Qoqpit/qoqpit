@@ -235,8 +235,10 @@ export class Reader {
     this.speaker = speaker;
     this.options = options;
     this.key = null;
+    this.subject = null;
     this.spoken = '';
     this.piece = '';
+    this.at = 0;
     this.handle = null;
     this.ticket = 0;
     this.handlers = [];
@@ -249,26 +251,30 @@ export class Reader {
 
   // Read the answer `text` under `key`; `onEnd(done, error)` follows when it was read to its
   // end (true) or stopped (false), with the browser's error code when speech failed. A piece
-  // that fails ends the reading there.
-  read(text, { key = null, onEnd = () => {} } = {}) {
+  // that fails ends the reading there. `from` is the piece to start at, as `at` told it of an
+  // earlier reading of the same text, and `subject` says what is read, such as `{ note }`.
+  read(text, { key = null, onEnd = () => {}, from = 0, subject = null } = {}) {
     this.stop();
     const { rate, chosen, fallback } = this.options();
     const { language, spoken } = readingOf(text, { fallback });
     const voice = chooseVoice(this.speaker.voices(), language, chosen);
     const ticket = ++this.ticket;
     this.key = key;
+    this.subject = subject;
     this.spoken = spoken;
     this.onEnd = onEnd;
     const queue = pieces(spoken);
+    let at = Math.max(0, from) - 1;
     const next = () => {
       if (ticket !== this.ticket) return;
-      const piece = queue.shift();
+      const piece = queue[++at];
       if (piece === undefined) {
         this.finish(true);
         return;
       }
       const ended = (error) => (error ? this.finish(false, error) : next());
       this.piece = piece;
+      this.at = at;
       this.tell();
       this.handle = this.speaker.utter(piece, { language: voice?.language ?? language, voice, rate, onEnd: ended });
     };
@@ -293,8 +299,10 @@ export class Reader {
     this.ticket += 1;
     this.handle = null;
     this.key = null;
+    this.subject = null;
     this.spoken = '';
     this.piece = '';
+    this.at = 0;
     this.onEnd = null;
     this.tell();
     onEnd(done, error);

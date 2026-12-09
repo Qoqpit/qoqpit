@@ -180,15 +180,24 @@ button.icon.voice-read.on { color: var(--accent); }
 .msg:hover button.icon.voice-read, button.icon.voice-read:focus-visible, button.icon.voice-read.on { opacity: 1; }
 @media (hover: none) { button.icon.voice-read { opacity: 1; } }
 
-/* The conversation (cockpit .talk.floating): a group floating at the bottom right of the
-   card, as low as the cockpit's where the message field leaves room (.low), else above it;
-   on a telephone the whole screen. The white icon keeps 3:1 on the orb: the highlight stays
-   off the middle. */
+/* The conversation's figure (cockpit .talk.floating), in its place: docked at the bottom
+   right of the card, as low as the cockpit's where the message field leaves room (.low), else
+   above it; floating where it was dragged by its head (voice-orb.js sets left and top); full,
+   the whole window, which a telephone always uses. The orb's colour and shape say the phase:
+   a ring while it listens, a second one while it hears words, the ready blue with the send
+   arrow while a turn is sent. The white icon keeps 3:1 on the orb: the highlight stays off
+   the middle. */
 .voice { position: absolute; right: var(--voice-edge); bottom: calc(100% + var(--space-8)); z-index: 2; display: flex; flex-direction: column; align-items: center; gap: var(--space-4); width: var(--voice-width); pointer-events: none; }
 .voice.low { bottom: var(--voice-low); }
+.voice[data-place="floating"] { right: auto; bottom: auto; }
 .voice[hidden] { display: none; }
 .voice > * { pointer-events: auto; }
 .voice-head { display: flex; align-items: center; gap: var(--space-3); box-sizing: border-box; width: 100%; height: var(--voice-head); padding: 0 var(--space-2) 0 var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-dialog); background: var(--surface-raised); box-shadow: var(--shadow-raised); }
+.voice[data-place="floating"] .voice-head { padding-left: var(--space-2); cursor: grab; touch-action: none; user-select: none; }
+.voice.dragging .voice-head { cursor: grabbing; }
+.voice-grip { flex: none; box-sizing: border-box; width: var(--voice-grip); height: 26px; min-height: 0; padding: var(--space-2); border: 0; border-radius: var(--radius-sm); color: var(--text-muted); cursor: inherit;
+  background: radial-gradient(circle, currentColor 1.2px, transparent 1.7px) 0 0 / 6px 6px content-box; background-clip: content-box; }
+.voice-grip[hidden] { display: none; }
 .voice-name { flex: 1; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--text-md); text-overflow: ellipsis; white-space: nowrap; }
 .voice-kind, .voice-heard, .voice-buttons, .voice[data-said="true"] .voice-step { display: none; }
 .voice-orb { --orb: var(--voice-ready); position: relative; display: grid; place-items: center; width: var(--voice-orb); height: var(--voice-orb); min-height: 0; padding: 0; border: 0; border-radius: 50%; color: var(--on-voice);
@@ -198,30 +207,49 @@ button.icon.voice-read.on { color: var(--accent); }
 .voice-orb svg { width: var(--voice-orb-icon); height: var(--voice-orb-icon); }
 .voice-orb:focus-visible { outline-offset: 4px; }
 .voice-orb[aria-disabled="true"] { cursor: default; }
-.voice-orb[data-phase="listening"] { --orb: var(--voice-listening); animation: voice-listen 1.1s ease-in-out infinite; }
+.voice-orb:is([data-phase="listening"], [data-phase="hearing"]) { --orb: var(--voice-listening); animation: voice-listen 1.1s ease-in-out infinite; }
+.voice-orb[data-phase="hearing"] { animation-duration: .6s; }
+.voice-orb[data-phase="sending"] { --orb: var(--voice-ready); animation: none; }
 .voice-orb[data-phase="thinking"] { --orb: var(--voice-thinking); animation: voice-think 1.6s ease-in-out infinite; }
 .voice-orb[data-phase="speaking"] { --orb: var(--voice-speaking); animation: voice-speak .45s ease-in-out infinite alternate; }
-.voice-orb[data-phase="listening"]::before { content: ""; position: absolute; inset: -8px; border: 2px solid color-mix(in srgb, var(--orb) 45%, transparent); border-radius: 50%; }
-.voice-status { display: -webkit-box; max-width: 100%; margin: 0; padding: var(--space-3) var(--space-5); overflow: hidden; border-radius: 10px; background: var(--surface-raised); color: var(--text); font-size: var(--text-sm); text-align: center; overflow-wrap: anywhere; box-shadow: var(--shadow-latest); -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.voice-orb:is([data-phase="listening"], [data-phase="hearing"])::before,
+.voice-orb[data-phase="hearing"]::after { content: ""; position: absolute; inset: -8px; border: 2px solid color-mix(in srgb, var(--orb) 45%, transparent); border-radius: 50%; }
+.voice-orb[data-phase="hearing"]::after { inset: -16px; border-color: color-mix(in srgb, var(--orb) 25%, transparent); }
+.voice-status { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); max-width: 100%; margin: 0; padding: var(--space-3) var(--space-5); border-radius: 10px; background: var(--surface-raised); color: var(--text); font-size: var(--text-sm); text-align: center; overflow-wrap: anywhere; box-shadow: var(--shadow-latest); }
+.voice-said { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.voice-said:empty { display: none; }
+.voice-keys { color: var(--text-muted); font-size: var(--text-xs); }
+.voice-keys kbd { padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-muted); font: var(--text-xs) / 1.5 var(--font-sans); }
 @keyframes voice-breathe { 50% { scale: 1.04; } }
 @keyframes voice-listen { 50% { scale: 1.06; } }
 @keyframes voice-think { 50% { scale: .95; } }
 @keyframes voice-speak { to { scale: 1.05; } }
 @media (prefers-reduced-motion: reduce) { .voice-orb, .voice-orb[data-phase] { animation: none; } }
-@media (max-width: 600px) {
-  .voice, .voice.low { position: fixed; inset: 0; z-index: 60; justify-content: center; gap: 22px; width: auto; padding: var(--space-9); background: var(--surface); }
-  .voice-head { position: absolute; top: 0; left: 0; right: 0; height: auto; padding: max(var(--space-6), env(safe-area-inset-top)) var(--space-4) var(--space-6) var(--space-8); border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-  .voice-kind { display: inline; }
-  .voice-head .voice-mute { display: none; }
-  .voice-heard { display: block; max-width: 300px; min-height: calc(2 * var(--leading) * 1em); margin: 0; color: var(--text); font-size: var(--text-lg); text-align: center; overflow-wrap: anywhere; }
-  .voice-orb { width: var(--voice-orb-large); height: var(--voice-orb-large); }
-  .voice-orb svg { width: var(--voice-orb-large-icon); height: var(--voice-orb-large-icon); }
-  .voice-status { background: transparent; box-shadow: none; color: var(--text-muted); font-size: var(--text-md); }
-  .voice-said { display: none; }
-  .voice[data-said="true"] .voice-step { display: inline; }
-  .voice-buttons { position: absolute; bottom: calc(40px + env(safe-area-inset-bottom)); display: flex; gap: 28px; }
-  .voice-buttons button { display: grid; place-items: center; width: var(--voice-call); height: var(--voice-call); min-height: 0; padding: 0; border-color: transparent; border-radius: 50%; background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-latest); }
-  .voice-buttons button svg { width: 24px; height: 24px; }
-  .voice-buttons button.on { background: var(--selected); color: var(--accent); }
-  .voice-buttons button.end { background: var(--voice-listening); color: var(--on-voice); }
-}
+.voice[data-place="full"] { position: fixed; inset: 0; z-index: 60; justify-content: center; gap: 22px; width: auto; padding: var(--space-9); background: var(--surface); }
+.voice[data-place="full"] .voice-head { position: absolute; top: 0; left: 0; right: 0; height: auto; padding: max(var(--space-6), env(safe-area-inset-top)) var(--space-4) var(--space-6) var(--space-8); border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.voice[data-place="full"] .voice-kind { display: inline; }
+.voice[data-place="full"] .voice-head .voice-mute { display: none; }
+.voice[data-place="full"] .voice-heard { display: block; max-width: 300px; min-height: calc(2 * var(--leading) * 1em); margin: 0; color: var(--text); font-size: var(--text-lg); text-align: center; overflow-wrap: anywhere; }
+.voice[data-place="full"] .voice-orb { width: var(--voice-orb-large); height: var(--voice-orb-large); }
+.voice[data-place="full"] .voice-orb svg { width: var(--voice-orb-large-icon); height: var(--voice-orb-large-icon); }
+.voice[data-place="full"] .voice-status { background: transparent; box-shadow: none; color: var(--text-muted); font-size: var(--text-md); }
+.voice[data-place="full"] .voice-said { display: none; }
+.voice[data-place="full"][data-said="true"] .voice-step { display: inline; }
+.voice[data-place="full"] .voice-buttons { position: absolute; bottom: calc(40px + env(safe-area-inset-bottom)); display: flex; gap: 28px; }
+.voice[data-place="full"] .voice-buttons button { display: grid; place-items: center; width: var(--voice-call); height: var(--voice-call); min-height: 0; padding: 0; border-color: transparent; border-radius: 50%; background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-latest); }
+.voice[data-place="full"] .voice-buttons button svg { width: 24px; height: 24px; }
+.voice[data-place="full"] .voice-buttons button.on { background: var(--selected); color: var(--accent); }
+.voice[data-place="full"] .voice-buttons button.end { background: var(--voice-listening); color: var(--on-voice); }
+@media (max-width: 600px) { .voice-keys { display: none; } }
+
+/* Starting a conversation (voice-start.js): a popover over the talk button with the figure's
+   place and Start talking. */
+.voice-start { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: var(--space-3); box-sizing: border-box; width: var(--voice-start-width); max-width: calc(100vw - 2 * var(--space-4)); padding: var(--space-6) var(--space-6) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-dialog); background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-raised); }
+.voice-start[hidden] { display: none; }
+.voice-start-title { margin: 0 0 var(--space-2); font-size: var(--text-md); font-weight: 600; }
+.voice-start-label { margin: 0; color: var(--text-muted); font-size: var(--text-xs); }
+.voice-start-places { display: flex; }
+.voice-start-places button { flex: 1 1 0; }
+.voice-start-places button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.voice-start-note { margin: 0; color: var(--text-muted); font-size: var(--text-xs); }
+.voice-start-actions { display: flex; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-3); }

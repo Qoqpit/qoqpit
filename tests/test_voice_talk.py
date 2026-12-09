@@ -73,6 +73,7 @@ def test_three_turns_run_hands_free_with_each_message_sent_once_as_said(page: Pa
         "said": "",
         "press": "Pause listening",
         "muted": False,
+        "state": "Listening",
         "error": None,
     }
 
@@ -358,6 +359,7 @@ def test_muting_stops_listening_and_drops_what_was_heard_while_the_answer_is_sti
         "said": "",
         "press": "Talk",
         "muted": True,
+        "state": "Muted",
         "error": None,
     }
     assert result["unmuted"] == ["listening", False, True]
@@ -392,7 +394,7 @@ def test_a_press_on_the_orb_sends_what_was_heard_at_once_and_stops_a_reading(pag
     )
 
     assert result == {
-        "heard": ["“Wyślij od razu”", "Send now", "listening"],
+        "heard": ["“Wyślij od razu”", "Send now", "hearing"],
         "sent": [["Wyślij od razu"], "thinking"],
         "waiting": None,
         "after": "listening",

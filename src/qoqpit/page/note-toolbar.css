@@ -1,11 +1,11 @@
 /* A note's bar, beside the chat (note-bar.js) and on its own page (note-page.js): one line of
    44 pixels that never wraps, with the title, the holders' marks and the plus at its start and
    the icon buttons at its end, Read aloud pressed in the accent while it reads; under it who
-   changed the note last; the banner of changes made while it was read; and the place of a
-   session that holds no note. On a telephone the note takes the whole card, its buttons are
-   44 pixels, and the holders' marks and the History and PDF buttons, which step into More,
-   give the title their room. Drawn only with the tokens of
-   tokens.css. */
+   changed the note last and, while the note is read aloud, a strip with Stop; the banner of
+   changes made while it was read; and the place of a session that holds no note. On a
+   telephone the note takes the whole card, its buttons are 44 pixels, and the holders' marks
+   and the History and PDF buttons, which step into More, give the title their room. Drawn
+   only with the tokens of tokens.css. */
 
 .note { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--surface); }
 .note-head { flex: none; display: flex; flex-direction: column; min-width: 0; border-bottom: 1px solid var(--line); }
@@ -32,6 +32,14 @@ span.note-title { display: block; overflow: hidden; line-height: var(--tb-height
 .note-about > svg { flex: none; width: 13px; height: 13px; }
 .note-about .session-mark { --mark: 13px; --mark-ground: var(--surface); }
 .note-head > .error { margin: 0 var(--space-6) var(--space-4); font-size: var(--text-sm); }
+/* While the note is read aloud (note-reading.js): a quiet strip with what is read and Stop. */
+.note-reading { display: flex; align-items: center; gap: var(--space-3); margin: 0 var(--space-5) var(--space-4); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--selected); color: var(--text-muted); font-size: var(--text-sm); }
+.note-reading[hidden] { display: none; }
+.note-reading > svg { flex: none; width: var(--small-icon); height: var(--small-icon); color: var(--accent); }
+.note-reading-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-reading-text strong { color: var(--text); font-weight: 600; }
+.note-reading-stop { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); background: var(--surface-raised); }
+.note-reading-stop svg { width: var(--small-icon); height: var(--small-icon); }
 
 .note-banner { flex: none; display: flex; align-items: center; gap: var(--space-5); padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6); border-bottom: 1px solid var(--line); background: var(--state-waiting-surface); color: var(--state-waiting-text); font-size: var(--text-md); }
 .note-banner[hidden], .note-earlier-shown > .note-banner { display: none; }

@@ -1,8 +1,11 @@
 // The conversation mode's steps, which know nothing of the page: listening, sending what
 // was said once the person pauses, reading the answer, and listening again, with the
-// listener and the reader of voice-model.js; muting, and what the orb shows of it all.
+// listener and the reader of voice-model.js; reading a note the person asks for, paused
+// by their voice and going on or stopping as they say (voice-notes.js); muting, and what
+// the orb shows of it all.
 
-import { QUIET, isEcho, listeningError } from './voice-model.js';
+import { QUIET, isEcho, listeningError, pieces, spokenText } from './voice-model.js';
+import { chooseNote, followUp, noteAsked } from './voice-notes.js';
 
 export const PAUSE = 1200;
 export const RESTART = 250;
@@ -12,10 +15,13 @@ export const RESTART = 250;
 // the session it was started with: once it is left, a late result or a late end of a
 // reading is ignored. `send(id, text, instruction)` sends through the chat and gives the
 // kernel's answer; `options()` gives `{ language, instruction }`; `later` and `cancel`
-// keep time, and `onChange` learns of every step.
+// keep time, and `onChange` learns of every step. `notes`, when given, are the session's
+// notes it may read: `held(session)` and `open(session)`, the notes it holds
+// (`{ id, title }`) and the id of the one open beside the chat, and `read(id)`, which
+// gives `{ id, title, text }`, the note as speech reads it.
 export class Talk {
-  constructor({ listener, reader, send, options, later = (run, delay) => setTimeout(run, delay), cancel = (timer) => clearTimeout(timer), onChange = () => {} }) {
-    Object.assign(this, { listener, reader, send, options, later, cancel, onChange });
+  constructor({ listener, reader, send, options, notes = null, later = (run, delay) => setTimeout(run, delay), cancel = (timer) => clearTimeout(timer), onChange = () => {} }) {
+    Object.assign(this, { listener, reader, send, options, notes, later, cancel, onChange });
     this.session = null;
     this.phase = 'off';
     this.ticket = 0;
@@ -34,6 +40,9 @@ export class Talk {
     this.pauseTimer = null;
     this.quietTimer = null;
     this.muted = false;
+    // The note being read, and the one the person's voice paused, with the piece to go on at.
+    this.reading = null;
+    this.held = null;
   }
 
   get on() {
@@ -87,11 +96,12 @@ export class Talk {
   }
 
   // Words heard over an answer being read stop the reading, unless they are only the
-  // answer itself, heard back through the microphone.
+  // answer itself, heard back through the microphone; over a note they pause it.
   interrupts(text) {
     if (this.phase !== 'speaking' || text.trim() === '') return false;
     if (isEcho(text, this.reader.spoken)) return false;
-    this.hush();
+    if (this.reading !== null) this.hold();
+    else this.hush();
     return true;
   }
 
@@ -172,6 +182,12 @@ export class Talk {
     this.partial = '';
     this.pauseTimer = null;
     if (text === '') return;
+    if (this.answeredNote(text)) return;
+    const note = this.askedNote(text);
+    if (note !== null) {
+      this.fetchNote(note);
+      return;
+    }
     const ticket = this.ticket;
     const { id } = this.session;
     const instruction = this.options().instruction?.trim() || null;
@@ -188,12 +204,13 @@ export class Talk {
       turn.id = sent.event.id;
       for (const change of turn.early) take(turn, change);
       turn.early = [];
-      this.phase = 'answering';
+      // Why: a note asked for meanwhile is read first, and the answer after it.
+      if (this.phase === 'sending') this.phase = 'answering';
     } catch (error) {
       if (ticket !== this.ticket || this.pending !== turn) return;
       this.pending = null;
       this.error = `Not sent: ${error.reason ?? error.message}`;
-      this.phase = 'listening';
+      if (this.phase === 'sending') this.phase = 'listening';
     }
     this.tell();
     this.maybeRead();
@@ -252,9 +269,90 @@ export class Talk {
     this.tell();
   }
 
-  // The person pressed a key or typed: the reading stops, and listening goes on.
+  // The person pressed a key or typed: the reading stops, and listening goes on, or the
+  // turn under way is waited for.
   hush() {
     if (this.phase !== 'speaking') return;
+    this.reading = null;
+    this.held = null;
+    this.reader.stop();
+    this.rest();
+  }
+
+  // Back to the turn under way, whose answer is read once it is there, or to listening.
+  rest() {
+    this.phase = this.pending === null ? 'listening' : 'answering';
+    this.tell();
+    this.maybeRead();
+  }
+
+  // What the person said over a note their voice paused: go on reads it on from the piece
+  // it stopped in, stop ends it; anything else ends it too and is a turn of its own.
+  answeredNote(text) {
+    const { held } = this;
+    if (held === null) return false;
+    this.held = null;
+    const asked = followUp(text);
+    if (asked === 'on') this.readNote(held.note, held.at);
+    else if (asked === 'stop') this.rest();
+    else this.tell();
+    return asked !== null;
+  }
+
+  // The session's note that `text` asks to be read, by its title or as the one open beside
+  // the chat, or null.
+  askedNote(text) {
+    const asked = this.notes === null ? null : noteAsked(text);
+    if (asked === null) return null;
+    const { id } = this.session;
+    return chooseNote(this.notes.held(id), this.notes.open(id), asked.title);
+  }
+
+  // The note asked for is read as the conversation's own speech. A turn under way goes on,
+  // and its answer is read after the note.
+  async fetchNote(chosen) {
+    const ticket = this.ticket;
+    this.error = null;
+    let note;
+    try {
+      note = await this.notes.read(chosen.id);
+    } catch (error) {
+      if (ticket === this.ticket) this.error = `The note could not be read: ${error.reason ?? error.message}`;
+      this.tell();
+      return;
+    }
+    if (ticket !== this.ticket) return;
+    if (pieces(spokenText(note.text)).length === 0) {
+      this.error = `“${note.title}” has nothing to read aloud.`;
+      this.tell();
+      return;
+    }
+    this.readNote(note);
+  }
+
+  readNote(note, from = 0) {
+    const ticket = this.ticket;
+    this.reading = note;
+    this.held = null;
+    this.phase = 'speaking';
+    this.reader.read(note.text, {
+      key: this.readingKey(),
+      subject: { note: note.id },
+      from,
+      onEnd: () => {
+        if (ticket !== this.ticket || this.reading !== note) return;
+        this.reading = null;
+        if (this.phase === 'speaking') this.rest();
+      },
+    });
+    this.tell();
+  }
+
+  // The person spoke over a note: its reading stops at the piece being read, kept to go on
+  // from, and what they say is listened to.
+  hold() {
+    this.held = { note: this.reading, at: this.reader.at };
+    this.reading = null;
     this.phase = 'listening';
     this.reader.stop();
     this.tell();
@@ -273,19 +371,38 @@ function take(turn, { event, replaces }) {
 }
 
 // What the orb shows of the conversation mode: the session's name; the orb's `phase`
-// (ready while muted, listening, thinking while a turn is sent and answered, speaking);
-// `said`, what was heard or the part of the answer being read, quoted; `status`, the step
-// in words; what a press on the orb does (`press`, none while it waits); and the error.
+// (ready while muted, listening, hearing while words come, sending, thinking while the
+// agent works on the turn, speaking); `said`, what was heard or the part being read,
+// quoted; `status`, the step in words; `state`, the phase in words for a screen reader;
+// what a press on the orb does (`press`, none while it waits); and the error.
 export function talkView(talk) {
   const { phase, muted } = talk;
   const quote = (text) => (text === '' ? '' : `“${text}”`);
+  const heard = talk.heard;
+  const note = talk.reading?.title ?? null;
+  const queued = talk.last?.delivery === 'queued';
+  const listening = talk.held === null ? 'Listening…' : 'Paused the note. Say “go on” or “stop”';
   const shown = {
     listening: muted
       ? { phase: 'ready', status: 'Muted. Press the ball to talk', press: 'Talk' }
-      : { phase: 'listening', status: 'Listening…', said: quote(talk.heard), press: talk.heard === '' ? 'Pause listening' : 'Send now' },
-    sending: { phase: 'thinking', status: 'Sending…', said: quote(talk.last?.text ?? '') },
-    answering: { phase: 'thinking', status: talk.last?.delivery === 'queued' ? 'Queued until the agent is free' : 'Thinking…' },
-    speaking: { phase: 'speaking', status: 'Speaking. Speak or press a key to stop', said: quote(talk.reader.piece ?? ''), press: 'Stop reading' },
+      : { phase: heard === '' ? 'listening' : 'hearing', status: listening, said: quote(heard), press: heard === '' ? 'Pause listening' : 'Send now' },
+    sending: { phase: 'sending', status: 'Sending…', said: quote(talk.last?.text ?? '') },
+    answering: { phase: 'thinking', status: queued ? 'Queued until the agent is free' : 'Thinking…' },
+    speaking: {
+      phase: 'speaking',
+      status: note === null ? 'Speaking. Speak or press a key to stop' : `Reading “${note}”. Speak to pause it`,
+      said: quote(talk.reader.piece ?? ''),
+      press: 'Stop reading',
+    },
   }[phase] ?? { phase: 'ready', status: '' };
-  return { name: talk.session?.name ?? '', said: '', press: null, muted, ...shown, error: talk.error };
+  const states = {
+    ready: 'Muted',
+    listening: 'Listening',
+    hearing: 'Hearing you',
+    sending: 'Sending your turn',
+    thinking: queued ? 'Your turn waits until the agent is free' : 'The agent is working',
+    speaking: note === null ? 'Speaking the answer' : `Reading the note “${note}”`,
+  };
+  const state = phase === 'off' ? '' : states[shown.phase];
+  return { name: talk.session?.name ?? '', said: '', press: null, muted, ...shown, state, error: talk.error };
 }

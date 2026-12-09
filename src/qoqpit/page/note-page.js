@@ -96,8 +96,9 @@ export class NotePage {
     this.error.hidden = true;
     head.append(line, this.about, this.error);
     const shown = () => (this.shown?.id === this.id ? this.shown : null);
-    this.readAloud = new NoteReading({ voice: this.notes.voice, note: shown, line: this.error });
+    this.readAloud = new NoteReading({ voice: this.notes.voice, note: shown, line: this.error, frame: () => this.frame });
     this.edit.before(this.readAloud.button);
+    this.error.before(this.readAloud.strip);
     this.banner = new ChangeBanner(() => this.hideMarks());
     this.frame = element('iframe', 'note-page-frame');
     this.frame.setAttribute('sandbox', FRAME_SANDBOX);

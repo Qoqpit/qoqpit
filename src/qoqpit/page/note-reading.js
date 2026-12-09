@@ -6,11 +6,14 @@
 // says so; a second press or Esc stops it, as any key stops a reading. Reading a passage or an
 // answer, or a voice conversation that starts, takes the Reader from it, and reading the note
 // leaves a voice conversation. The button is shown only where the browser can speak, and a
-// failure to speak is said once in the bar's line for errors. Following the part read in the
-// note and reading a note within a voice conversation are not here (task 140).
+// failure to speak is said once in the bar's line for errors. While the note is read, by its
+// button or as a voice conversation's speech (`talkNotes`), a strip under the bar says so
+// with Stop, and the part read is highlighted in the note (note-follow.js).
 
 import { icon } from './icons.js';
-import { toolButton } from './note-toolbar.js';
+import { NoteFollow } from './note-follow.js';
+import { heldBy, openNote, readOpen } from './note-model.js';
+import { element, toolButton } from './note-toolbar.js';
 import { nodeSource } from './selection-reading.js';
 import { canSpeak } from './voice-model.js';
 
@@ -46,14 +49,43 @@ export function noteSource({ title = '', content = '' }) {
   return `# ${escaped(title.trim())}\n\n${text}`.trim();
 }
 
+// The notes a voice conversation may read (voice-talk.js), from the notes' view `view`
+// (notes.js): those a session holds, the one open beside its chat, and a note as speech
+// reads it.
+export function talkNotes(view) {
+  const held = (session) => heldBy(view.notes, { id: session });
+  return {
+    held: (session) => held(session).map(({ id, title }) => ({ id, title })),
+    open: (session) => openNote(held(session), readOpen(view.storage)[session])?.id ?? null,
+    read: async (id) => {
+      const note = await view.kernel.call('kernel.notes.get', { id });
+      return { id, title: note.title, text: noteSource(note) };
+    },
+  };
+}
+
 export class NoteReading {
   // `voice` is the page's speech (voice-view.js), `note()` the note the bar shows with its
-  // content, or null while it is read, and `line` the bar's line for errors.
-  constructor({ voice, note, line }) {
+  // content, or null while it is read, `line` the bar's line for errors and `frame()` the
+  // frame the note is drawn in.
+  constructor({ voice, note, line, frame = () => null }) {
     Object.assign(this, { voice, note, line });
     this.id = null;
     this.timer = 0;
     this.keyed = false;
+    this.follow = new NoteFollow({ reader: voice.reader, frame, reading: () => this.aloud() });
+    this.strip = element('div', 'note-reading');
+    this.strip.setAttribute('role', 'status');
+    this.strip.hidden = true;
+    const stop = element('button', 'small ghost note-reading-stop');
+    stop.type = 'button';
+    stop.title = 'Stop reading (Esc)';
+    stop.setAttribute('aria-label', 'Stop reading the note');
+    stop.append(icon('stop'), element('span', '', 'Stop'));
+    stop.addEventListener('click', () => this.voice.reader.stop());
+    const words = element('span', 'note-reading-text');
+    words.append(element('strong', '', 'Reading the note aloud'), ' · skips code and pictures');
+    this.strip.append(icon('speak'), words, stop);
     this.button = toolButton('speak', 'Read aloud', () => this.toggle());
     this.button.classList.add('note-read');
     // Why: the page's speech stops reading at any key, the Enter or Space that presses this
@@ -80,6 +112,11 @@ export class NoteReading {
 
   get reading() {
     return this.key !== null && this.voice.reader.key === this.key;
+  }
+
+  // Whether the note is read now, by its button or by a voice conversation.
+  aloud() {
+    return this.reading || (this.id !== null && this.voice.reader.subject?.note === this.id);
   }
 
   // Whether the browser can speak now: speech on and at least one voice of its own.
@@ -120,6 +157,8 @@ export class NoteReading {
 
   draw() {
     const reading = this.reading;
+    this.strip.hidden = !this.aloud();
+    this.follow.draw();
     this.button.hidden = !this.speaks();
     this.button.setAttribute('aria-pressed', String(reading));
     this.button.replaceChildren(icon(reading ? 'stop' : 'speak'));

@@ -174,6 +174,7 @@ def test_esc_its_end_another_passage_an_answer_and_the_conversation_stop_it(
     expect(line(page)).to_be_visible()
     assert spoken(page)["text"] == "Then run it again."
     page.locator(".voice-talk-button").click()
+    page.get_by_role("button", name="Start talking").click()
     expect(line(page)).to_be_hidden()
     page.locator(".voice-talk-button").click()
 

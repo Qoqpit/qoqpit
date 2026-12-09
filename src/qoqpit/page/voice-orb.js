@@ -1,64 +1,86 @@
-// The voice conversation as the cockpit draws it: on a computer a floating group at the
-// bottom right of the chat card, a head with the session's name, Mute and Close, the orb in
-// the colour of its phase and a bubble with what was heard or said; on a telephone the
-// whole screen, the heard words above a large orb and a round Mute and End at the bottom.
-// The group floats, so the chat under it keeps its height and its place.
+// The voice conversation as the cockpit draws it, its figure: a head with the session's
+// name, Mute and Close, the orb in the colour and shape of its phase and a bubble with what
+// was heard or said, in one of three places (voice-start.js): docked at the bottom right of
+// the chat card, floating over it where the person drags it by its head, or full, the whole
+// window with the heard words above a large orb and a round Mute and End at the bottom,
+// which a telephone always uses. The figure floats, so the chat under it keeps its height
+// and its place. Its phase is also in words for a screen reader.
 
 import { icon } from './icons.js';
 import { hint } from './shortcut-keys.js';
 
-const ICONS = { ready: 'mic', listening: 'mic', thinking: 'more', speaking: 'speak' };
+const ICONS = { ready: 'mic', listening: 'mic', hearing: 'talk', sending: 'send', thinking: 'more', speaking: 'speak' };
 // The room the group needs beside the message field to sit as low as the cockpit's: its
 // width, its edge to the card's side and a gap to the field, as chat.css draws them.
 const ROOM = 236 + 24 + 8;
+const EDGE = 24;
+const LOW = 96;
 const PHONE = '(max-width: 600px)';
-// The orb's icon while it hears a voice: a sound wave.
-const HEARING = 'talk';
+// How far an arrow key moves the floating figure, and with Shift.
+const STEP = 16;
+const LEAP = 64;
+// What a tap or Space does, as the bubble's line of keys says it.
+const DOES = { Talk: 'talks', 'Pause listening': 'pauses', 'Send now': 'sends', 'Stop reading': 'stops reading' };
 
 export class VoiceOrb {
-  // `press()` is a press on the orb, `mute(muted)` turns the microphone off and on and
-  // `leave()` ends the conversation; the group floats in `foot` beside `compose`.
-  constructor({ foot, compose, press, mute, leave }) {
+  // `press()` is a press on the orb, `mute(muted)` turns the microphone off and on,
+  // `leave()` ends the conversation and `moved(spot)` keeps where the floating figure was
+  // put; the group floats in `foot` beside `compose`.
+  constructor({ foot, compose, press, mute, leave, moved = () => {} }) {
     this.foot = foot;
     this.compose = compose;
     this.mute = mute;
+    this.moved = moved;
     this.muted = false;
+    this.where = { place: 'docked', spot: null };
     this.group = element('div', 'voice');
     this.group.setAttribute('role', 'group');
     this.group.hidden = true;
     this.name = element('span', 'voice-session');
     const title = element('span', 'voice-name');
     title.append(element('span', 'voice-kind', 'Voice · '), this.name);
+    this.grip = button(null, 'voice-grip', () => {});
+    label(this.grip, 'Move the conversation');
+    this.grip.addEventListener('keydown', (event) => this.nudge(event));
     this.muteButton = button('mic-off', 'icon voice-mute', () => this.mute(!this.muted));
     const close = button('close', 'icon voice-close', leave);
     label(close, 'End the conversation', 'talk');
-    const head = element('div', 'voice-head');
-    head.append(title, this.muteButton, close);
+    this.head = element('div', 'voice-head');
+    this.head.append(this.grip, title, this.muteButton, close);
+    this.head.addEventListener('pointerdown', (event) => this.drag(event));
     this.heard = element('p', 'voice-heard');
     this.orb = button(ICONS.ready, 'voice-orb', press);
-    // The bubble: what was heard or said, else the step in words; a telephone shows the
-    // words above the orb and always the step under it.
+    // The bubble: what was heard or said, else the step in words, and what a tap or Space
+    // does; a full figure shows the words above the orb and always the step under it.
     this.status = element('p', 'voice-status');
-    this.status.setAttribute('role', 'status');
     this.said = element('span', 'voice-said');
     this.step = element('span', 'voice-step');
-    this.status.append(this.said, this.step);
+    this.keys = element('span', 'voice-keys');
+    this.status.append(this.said, this.step, this.keys);
+    this.state = element('span', 'visually-hidden voice-state');
+    this.state.setAttribute('role', 'status');
     this.callMute = button('mic-off', 'voice-call-mute', () => this.mute(!this.muted));
     const end = button('end-call', 'end', leave);
     label(end, 'End the conversation');
     const calls = element('div', 'voice-buttons');
     calls.append(this.callMute, end);
-    this.group.append(head, this.heard, this.orb, this.status, calls);
-    this.group.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      leave();
-    });
+    this.group.append(this.head, this.heard, this.orb, this.status, this.state, calls);
     foot.append(this.group);
-    new ResizeObserver(() => this.place()).observe(foot);
+    const sized = new ResizeObserver(() => this.place());
+    sized.observe(foot);
+    this.phone = matchMedia(PHONE);
+    this.phone.addEventListener('change', () => this.place());
+    addEventListener('resize', () => this.place());
   }
 
-  // Draw `view`, talkView's account of the conversation, or hide the group while `on` is false.
+  // Put the figure in `where` ({ place, spot }), as kept for the session it talks with.
+  put(where) {
+    this.where = where;
+    this.place();
+  }
+
+  // Draw `view`, talkView's account of the conversation, or hide the group while `on` is
+  // false.
   draw(view, on) {
     const opened = on && this.group.hidden;
     this.group.hidden = !on;
@@ -69,29 +91,108 @@ export class VoiceOrb {
     this.name.textContent = view.name;
     this.name.title = view.name;
     this.orb.dataset.phase = view.phase;
-    this.orb.replaceChildren(icon(view.said !== '' && view.phase === 'listening' ? HEARING : ICONS[view.phase]));
+    this.orb.replaceChildren(icon(ICONS[view.phase]));
     label(this.orb, view.press ?? 'Waiting for the answer');
     this.orb.setAttribute('aria-disabled', String(view.press === null));
     this.group.dataset.said = String(view.said !== '');
     this.heard.textContent = view.said;
     this.said.textContent = view.said;
     this.step.textContent = view.status;
+    this.drawKeys(view.press);
+    if (this.state.textContent !== view.state) this.state.textContent = view.state;
     for (const node of [this.muteButton, this.callMute]) {
       node.classList.toggle('on', view.muted);
       node.setAttribute('aria-pressed', String(view.muted));
       label(node, 'Mute');
     }
     this.place();
-    // On a telephone the conversation takes the screen: the orb takes the keyboard too.
-    if (opened && matchMedia(PHONE).matches) this.orb.focus();
+    // A full figure takes the window: the orb takes the keyboard too.
+    if (opened && this.group.dataset.place === 'full') this.orb.focus();
   }
 
-  // The group sits as low as the cockpit's where the card leaves it room beside the message
-  // field, and above the field where it does not.
+  // “Tap or Space sends · Esc ends”, with the keys in caps.
+  drawKeys(press) {
+    const does = DOES[press] ?? null;
+    const cap = (text) => element('kbd', '', text);
+    const parts = does === null ? [] : ['Tap or ', cap('Space'), ` ${does} · `];
+    this.keys.replaceChildren(...parts, cap('Esc'), ' ends');
+  }
+
+  get card() {
+    return this.foot.parentElement ?? this.foot;
+  }
+
+  // Docked, the group sits as low as the cockpit's where the card leaves it room beside the
+  // message field, and above the field where it does not; floating, at its kept spot in the
+  // card, at first where docked would put it; full on a telephone whatever was chosen.
   place() {
     if (this.group.hidden) return;
+    const place = this.phone.matches ? 'full' : this.where.place;
+    this.group.dataset.place = place;
+    this.grip.hidden = place !== 'floating';
     const room = this.foot.getBoundingClientRect().right - this.compose.getBoundingClientRect().right;
     this.group.classList.toggle('low', room >= ROOM);
+    if (place === 'floating') this.float();
+    else this.group.style.left = this.group.style.top = '';
+  }
+
+  float() {
+    const card = this.card.getBoundingClientRect();
+    const foot = this.foot.getBoundingClientRect();
+    const { offsetWidth: width, offsetHeight: height } = this.group;
+    const { spot } = this.where;
+    const x = spot === null ? card.right - EDGE - width : card.left + spot.x * card.width;
+    const y = spot === null ? foot.bottom - LOW - height : card.top + spot.y * card.height;
+    const left = Math.max(card.left, Math.min(x, card.right - width));
+    const top = Math.max(card.top, Math.min(y, card.bottom - height));
+    this.group.style.left = `${left - foot.left}px`;
+    this.group.style.top = `${top - foot.top}px`;
+  }
+
+  // Put the floating figure's top left corner at (`x`, `y`) of the window, inside the card.
+  moveTo(x, y) {
+    const card = this.card.getBoundingClientRect();
+    const { offsetWidth: width, offsetHeight: height } = this.group;
+    const left = Math.max(card.left, Math.min(x, card.right - width));
+    const top = Math.max(card.top, Math.min(y, card.bottom - height));
+    const share = (value) => Math.min(1, Math.max(0, value));
+    this.where = { ...this.where, spot: { x: share((left - card.left) / card.width), y: share((top - card.top) / card.height) } };
+    this.float();
+  }
+
+  // The floating figure follows a pointer pressed on its head, but on its buttons.
+  drag(event) {
+    const { target } = event;
+    if (this.group.dataset.place !== 'floating' || event.button !== 0) return;
+    if (target.closest('button') && !target.closest('.voice-grip')) return;
+    event.preventDefault();
+    const box = this.group.getBoundingClientRect();
+    const dx = event.clientX - box.left;
+    const dy = event.clientY - box.top;
+    this.head.setPointerCapture?.(event.pointerId);
+    this.group.classList.add('dragging');
+    const move = (moving) => this.moveTo(moving.clientX - dx, moving.clientY - dy);
+    const end = () => {
+      this.head.removeEventListener('pointermove', move);
+      this.head.removeEventListener('pointerup', end);
+      this.head.removeEventListener('pointercancel', end);
+      this.group.classList.remove('dragging');
+      this.moved(this.where.spot);
+    };
+    this.head.addEventListener('pointermove', move);
+    this.head.addEventListener('pointerup', end);
+    this.head.addEventListener('pointercancel', end);
+  }
+
+  // The arrow keys on the grip move the floating figure, further with Shift.
+  nudge(event) {
+    const by = event.shiftKey ? LEAP : STEP;
+    const [dx, dy] = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] }[event.key] ?? [];
+    if (dx === undefined) return;
+    event.preventDefault();
+    const box = this.group.getBoundingClientRect();
+    this.moveTo(box.left + dx, box.top + dy);
+    this.moved(this.where.spot);
   }
 }
 
@@ -111,7 +212,7 @@ function element(tag, className, text) {
 function button(name, className, onClick) {
   const node = element('button', className);
   node.type = 'button';
-  node.append(icon(name));
+  if (name !== null) node.append(icon(name));
   node.addEventListener('click', onClick);
   return node;
 }
