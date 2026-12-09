@@ -143,6 +143,7 @@ PAGE_FILES = (
     "place-new.js",
     "side-chat.js",
     "side-chat.css",
+    "compose-plus.js",
     "side-chat-selection.js",
     "session-switch.js",
     "session-switch.css",

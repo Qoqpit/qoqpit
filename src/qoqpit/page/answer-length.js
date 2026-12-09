@@ -1,7 +1,7 @@
 // The length of the answers a session's typed messages ask for, as the Ona cockpit offers
-// it: the chip in the message field's row with its menu (Use default, Regular, Medium,
-// Short and Very short, each with its size) and the mark under a message sent with a
-// length. The choice is the session's, kept by the kernel (`kernel.sessions.setAnswerLength`)
+// it: the icon in the message field's row, tinted while it asks for a length, its name in the
+// tooltip, with its menu (Use default, Regular, Medium, Short and Very short, each with its
+// size) and the mark under a message sent with a length. The choice is the session's, kept by the kernel (`kernel.sessions.setAnswerLength`)
 // and shown alike on every page; a session without one follows the default of the settings.
 // The kernel gives the agent the length's note after the words, and leaves it out of the
 // conversation; the page only says which length to ask for.
@@ -12,10 +12,10 @@ import { Menu } from './menu.js';
 
 export const LENGTH_SETTING = 'kernel.sessions.answerLength';
 export const LENGTHS = [
-  { id: 'regular', label: 'Regular', about: 'As long as the agent finds useful', limit: null },
-  { id: 'medium', label: 'Medium', about: 'Up to 1,500 characters', limit: 1500 },
-  { id: 'short', label: 'Short', about: 'Up to 800 characters', limit: 800 },
-  { id: 'veryShort', label: 'Very short', about: 'Up to 500 characters', limit: 500 },
+  { id: 'regular', label: 'Regular', about: 'As long as the agent finds useful', limit: null, icon: 'length-regular' },
+  { id: 'medium', label: 'Medium', about: 'Up to 1,500 characters', limit: 1500, icon: 'length-medium' },
+  { id: 'short', label: 'Short', about: 'Up to 800 characters', limit: 800, icon: 'length-short' },
+  { id: 'veryShort', label: 'Very short', about: 'Up to 500 characters', limit: 500, icon: 'length-very-short' },
 ];
 export const LENGTH_APPLIES = 'For this session, in every window. Voice conversations have their own length.';
 
@@ -51,9 +51,10 @@ export class LengthChip {
     this.settings = settings;
     this.session = null;
     this.held = null;
-    this.button = element('button', 'chip chip-length');
+    this.button = element('button', 'icon compose-length');
     this.button.type = 'button';
-    this.button.append(icon('length'), element('span', 'chip-label'));
+    this.button.dataset.length = LENGTHS[0].id;
+    this.button.append(icon(LENGTHS[0].icon));
     this.button.setAttribute('aria-haspopup', 'menu');
     this.button.setAttribute('aria-expanded', 'false');
     this.button.addEventListener('click', () => this.open());
@@ -85,7 +86,8 @@ export class LengthChip {
 
   draw() {
     const length = this.length(this.session);
-    this.button.querySelector('.chip-label').textContent = length.label;
+    if (this.button.dataset.length !== length.id) this.button.replaceChildren(icon(length.icon));
+    this.button.dataset.length = length.id;
     this.button.classList.toggle('on', length.limit !== null);
     this.button.title = lengthWords(length);
     this.button.setAttribute('aria-label', lengthWords(length));

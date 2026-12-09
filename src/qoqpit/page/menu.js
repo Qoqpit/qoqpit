@@ -40,8 +40,9 @@ export class Menu {
 
   // Open `items` under `anchor`, or at `at` ({ x, y }) when given, as wide as the anchor
   // with `fit`, as a select's list is; over it with `above` and ending where it ends with
-  // `end`, as a menu of a field at the bottom is; the same anchor again closes it.
-  show({ anchor, at = null, label, items, fit = false, above = false, end = false }) {
+  // `end`, as a menu of a field at the bottom is; the focus stays where it is without
+  // `focus`, as a phone's keyboard stays up for its field; the same anchor again closes it.
+  show({ anchor, at = null, label, items, fit = false, above = false, end = false, focus = true }) {
     const again = this.open && this.anchor === anchor && at === null;
     this.close(false);
     if (again) return;
@@ -49,6 +50,7 @@ export class Menu {
     this.at = at;
     this.above = above;
     this.end = end;
+    this.focus = focus;
     this.label = label;
     this.node.hidden = false;
     this.node.style.width = fit ? `${anchor.offsetWidth}px` : '';
@@ -74,7 +76,7 @@ export class Menu {
     // Versions of a note with one version, the first row, so that Escape and the arrows
     // reach the menu.
     const first = this.node.querySelector('[role="menuitem"]:not([aria-disabled])') ?? this.node.querySelector('.menu-row');
-    first?.focus({ preventScroll: true });
+    if (this.focus || back !== null) first?.focus({ preventScroll: true });
   }
 
   // Draw the open menu again with `items`, the focus kept on the control it was on.

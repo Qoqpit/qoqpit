@@ -175,6 +175,16 @@ export class SideChatPanel {
     return items;
   }
 
+  // The message field's plus's row for `session` (compose-plus.js): Create side chat, as the
+  // cockpit offers it, while the session can have one and has none open, and not while it
+  // waits for an answer.
+  offers(session) {
+    if (session.state === 'ended' || session.state === 'waiting' || !this.harnesses.includes(session.harness)) return [];
+    const side = sideChatOf(this.sideChats, session.id);
+    if (side !== null && side.chat.state !== 'ended') return [];
+    return [{ label: 'Create side chat', icon: 'side-chat', action: () => this.open(session) }];
+  }
+
   async open(session, then = () => {}) {
     try {
       const sideChat = await this.kernel.call('kernel.sideChats.open', { id: session.id });

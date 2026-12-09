@@ -102,7 +102,7 @@ def test_the_field_is_one_card_with_the_model_chip_and_send_in_its_bottom_row(
     chip, send = card.locator(".chip-model"), card.locator("button.send")
     expect(chip).to_have_text("fake-small · Low")
     expect(chip).to_be_enabled()
-    expect(card.locator(".chip-length")).to_have_text("Regular")
+    expect(card.locator(".compose-length")).to_have_attribute("data-length", "regular")
     expect(card.locator("button.stop")).to_be_hidden()
     outer, text, model, button = (
         box(element) for element in (card, card.locator(".chat-text"), chip, send)
@@ -211,7 +211,7 @@ def test_the_answer_length_goes_to_the_agent_after_the_words_and_stays_with_the_
     other = started(kernel, harness, "Long answers")
     opened = opened_on(browser, kernel, "Short answers")
     page = opened.page
-    page.locator(".chip-length").click()
+    page.locator(".compose-length").click()
     menu = page.locator(".menu.length-menu")
     expect(menu.locator(".menu-heading")).to_have_text("Answer length")
     expect(menu.locator(".menu-row .menu-label")).to_have_text(
@@ -227,13 +227,13 @@ def test_the_answer_length_goes_to_the_agent_after_the_words_and_stays_with_the_
         "For this session, in every window. Voice conversations have their own length."
     )
     menu.get_by_role("menuitem", name=re.compile(r"^Short")).click()
-    expect(page.locator(".chip-length")).to_have_text("Short")
+    expect(page.locator(".compose-length")).to_have_attribute("data-length", "short")
     page.fill(".chat-text", "Why does it fail?")
     page.press(".chat-text", "Enter")
     expect(page.locator(".msg.person .msg-body").last).to_have_text("Why does it fail?")
 
     opened.row("Long answers").locator(".row-main").click()
-    expect(page.locator(".chip-length")).to_have_text("Regular")
+    expect(page.locator(".compose-length")).to_have_attribute("data-length", "regular")
     page.fill(".chat-text", "And here?")
     page.press(".chat-text", "Enter")
     expect(page.locator(".msg.person .msg-body").last).to_have_text("And here?")
@@ -241,7 +241,7 @@ def test_the_answer_length_goes_to_the_agent_after_the_words_and_stays_with_the_
     until(lambda: harness.session(other).received[-1:], ["And here?"])
     page.reload()
     opened.row("Short answers").locator(".row-main").click()
-    expect(page.locator(".chip-length")).to_have_text("Short")
+    expect(page.locator(".compose-length")).to_have_attribute("data-length", "short")
     opened.close()
 
 
@@ -251,7 +251,7 @@ def test_the_short_note_reaches_the_agent_and_the_chat_shows_only_the_persons_wo
     id = started(kernel, harness, "Short answers")
     opened = opened_on(browser, kernel, "Short answers")
     page = opened.page
-    page.locator(".chip-length").click()
+    page.locator(".compose-length").click()
     page.locator(".menu.length-menu").get_by_role("menuitem", name=re.compile(r"^Short")).click()
     page.fill(".chat-text", "Why does it fail?")
     page.press(".chat-text", "Enter")

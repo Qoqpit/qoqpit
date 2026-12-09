@@ -6,6 +6,7 @@ or one the computer cannot keep refused with the reason and the text kept; and a
 on the agent's terminal typed there as its path."""
 
 import base64
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -98,7 +99,11 @@ def test_a_chosen_file_and_a_pasted_picture_go_with_the_words_paths_first(
     page = page_opened.page
     attach = page.locator(".compose-attach")
     expect(attach).to_be_enabled()
-    expect(attach).to_have_attribute("title", "Attach a picture or file (up to 25 MB a file)")
+    expect(attach).to_have_attribute("title", "Attach a file or start a side chat")
+    attach.click()
+    offered = page.get_by_role("menuitem", name=re.compile("^Attach a file"))
+    expect(offered).to_have_text("Attach a fileUp to 25 MB a file")
+    page.keyboard.press("Escape")
     choose(page, "summary.md", SUMMARY.encode(), "text/markdown")
     transfer(page, ".chat-text", "paste", "checks.png", CHART)
     chips = page.locator(".attach-chip[data-kept]")
@@ -144,8 +149,10 @@ def test_a_dropped_file_is_removed_from_the_keyboard_and_a_file_alone_is_sent(
     page.keyboard.press("Enter")
     expect(page.locator(".attach-chip")).to_have_count(1)
     expect(page.get_by_role("button", name="Remove notes.txt")).to_be_focused()
+    page.locator(".compose-attach").focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("menuitem", name=re.compile("^Attach a file"))).to_be_focused()
     with page.expect_file_chooser() as chooser:
-        page.locator(".compose-attach").focus()
         page.keyboard.press("Enter")
     assert chooser.value.is_multiple()
     page.locator(".chat-compose button.send").click()
@@ -174,9 +181,10 @@ def test_a_file_over_the_limit_is_refused_with_its_reason_and_the_draft_stays(
     monkeypatch.setattr(attachments, "LIMIT", 2048)
     page_opened = opened(browser, kernel)
     page = page_opened.page
-    expect(page.locator(".compose-attach")).to_have_attribute(
-        "title", "Attach a picture or file (up to 2 KB a file)"
-    )
+    page.locator(".compose-attach").click()
+    offered = page.get_by_role("menuitem", name=re.compile("^Attach a file"))
+    expect(offered).to_have_text("Attach a fileUp to 2 KB a file")
+    page.keyboard.press("Escape")
     page.locator(".chat-text").fill("Here is the chart.")
     choose(page, "summary.md", SUMMARY.encode(), "text/markdown")
     choose(page, "checks-full.png", b"\x89PNG" + b"x" * 4096, "image/png")
