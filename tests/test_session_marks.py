@@ -1,17 +1,22 @@
 """What marks a session in the page: the mark a harness plugin gives its harness, and the
 icon a kind of agent names."""
 
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+import qoqpit.plugins
 from qoqpit.kernel.core import Kernel
 from tests.plugin_folders import manifest, write_plugin
 from tests.test_agent_kinds import kinds, write
 
 pytestmark = pytest.mark.anyio
 
+BUILT_IN = ("claude-code", "codex", "copilot")
+PLUGINS = Path(qoqpit.plugins.__file__).parent
+SVG = "http://www.w3.org/2000/svg"
 MARK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 4h16v16z"/></svg>'
 
 
@@ -53,8 +58,27 @@ async def test_a_harness_gives_its_mark_among_its_plugins_static_files(tmp_path:
     listed = await harnesses(kernel)
 
     assert listed["marked"]["mark"] == "/plugins/marked/mark.svg"
-    assert [id for id, harness in listed.items() if "mark" in harness] == ["marked"]
-    assert {"claude-code", "codex", "copilot", "missing", "styled", "outside"} <= listed.keys()
+    assert {id for id, harness in listed.items() if "mark" in harness} == {
+        "marked",
+        *BUILT_IN,
+    }
+    assert {"missing", "styled", "outside"} <= listed.keys()
+
+
+async def test_each_built_in_harness_gives_its_logo_as_one_solid_shape(tmp_path: Path) -> None:
+    kernel = Kernel(tmp_path)
+    await kernel.start()
+
+    listed = await harnesses(kernel)
+
+    for id in BUILT_IN:
+        assert listed[id]["mark"] == f"/plugins/{id}/mark.svg"
+        drawing = (PLUGINS / id / "static" / "mark.svg").read_text()
+        assert drawing.startswith(f'<svg xmlns="{SVG}" viewBox="0 0 24 24">')
+        assert drawing.count("<path ") == 1
+        # Why: the page draws the mark as a mask in the colour of the text, so the drawing
+        # gives no colour of its own.
+        assert not re.search(r"\b(fill|stroke|style)\b", drawing)
 
 
 async def test_a_kind_names_its_icon_in_its_file(tmp_path: Path) -> None:

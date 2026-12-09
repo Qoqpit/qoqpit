@@ -85,6 +85,8 @@ def test_a_session_is_created_and_ended_from_the_sidebar_over_the_api_only(
     origin = kernel.address.rstrip("/")
     api = {f"{origin}/api/v1", f"ws://{origin.removeprefix('http://')}/api/v1/ws"}
     static = {f"{origin}/{name}" for name in PAGE_FILES}
+    harnesses = kernel.call("kernel.harnesses.list")["harnesses"]
+    static |= {f"{origin}{harness['mark']}" for harness in harnesses if harness.get("mark")}
     assert set(opened.requests) <= api | static, set(opened.requests) - api - static
     assert opened.console == []
 

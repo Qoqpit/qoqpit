@@ -81,6 +81,7 @@ class Codex(api.NativeFileHistory):
     catalog: Sequence[api.Model] = ()
     id: str = "codex"
     name: str = "Codex"
+    mark = "mark.svg"
     check_setup = runpy.run_path(str(Path(__file__).with_name("setup_check.py")))["check_setup"]
     copy = runpy.run_path(str(Path(__file__).with_name("conversation_copy.py")))["copy"]
 

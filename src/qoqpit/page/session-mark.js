@@ -1,8 +1,10 @@
-// A session's mark: the icon of its kind of agent, or the plain one, with its harness's own
-// mark on the corner and a frame when it runs in PRoot. A kind names its icon from the set
-// here; a harness's mark comes from its plugin, else it is the letters of the harness's
-// name. A plain terminal (plain-terminals.js) has a mark of its own, with no harness. The
-// functions above `sessionMark` hold its logic and know nothing of the page.
+// A session's mark, as the cockpit draws it: the icon of its kind of agent with its harness's
+// own mark on the corner, or for a session whose kind names no icon its harness's mark
+// alone, and a frame around the harness's mark when it runs in PRoot. A kind names its icon
+// from the set here; a harness's mark is the drawing its plugin gives, else the letters of
+// the harness's name on the corner of the plain icon. A plain terminal (plain-terminals.js)
+// has a mark of its own, with no harness. The functions above `sessionMark` hold its logic
+// and know nothing of the page.
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -92,6 +94,14 @@ export function kindIcon(name) {
   return svg;
 }
 
+// A harness's drawing, from the address of its plugin's mark, in the colour of the text.
+export function harnessDrawing(address) {
+  const picture = document.createElement('span');
+  picture.className = 'harness-drawing';
+  picture.style.maskImage = `url(${JSON.stringify(address)})`;
+  return picture;
+}
+
 // The mark drawn: its words are its tooltip, and the page gives them to a screen reader
 // beside it, as the row's facts or the bar's label.
 export function sessionMark(mark) {
@@ -101,6 +111,11 @@ export function sessionMark(mark) {
   node.dataset.icon = mark.icon;
   node.classList.toggle('proot', mark.proot);
   node.title = markWords(mark).join('\n');
+  if (mark.icon === PLAIN && mark.drawing !== null) {
+    node.classList.add('agent-only');
+    node.append(harnessDrawing(mark.drawing));
+    return node;
+  }
   const paths = { [PLAIN]: PLAIN_PATHS, [TERMINAL]: TERMINAL_PATHS }[mark.icon] ?? KIND_ICONS[mark.icon];
   node.append(drawing(paths));
   if (mark.harness === null) return node;
@@ -110,10 +125,7 @@ export function sessionMark(mark) {
     corner.classList.add('letters');
     corner.textContent = mark.letters;
   } else {
-    const picture = document.createElement('span');
-    picture.className = 'harness-drawing';
-    picture.style.maskImage = `url(${JSON.stringify(mark.drawing)})`;
-    corner.append(picture);
+    corner.append(harnessDrawing(mark.drawing));
   }
   node.append(corner);
   return node;

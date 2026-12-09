@@ -91,6 +91,7 @@ class ClaudeCode(api.NativeFileHistory):
     timing: Timing = field(default_factory=Timing)
     id: str = "claude-code"
     name: str = "Claude Code"
+    mark = "mark.svg"
     capabilities: api.Capabilities = CAPABILITIES
     folders: dict[tuple[str, str], str] = field(default_factory=dict)
     check_setup = runpy.run_path(str(Path(__file__).with_name("setup_check.py")))["check_setup"]
