@@ -19,5 +19,5 @@ The page loads nothing from another site, so the libraries it uses are kept here
   against its published integrity
   `sha512-KvOKXODaiFmId9xaq3xc5xCL66wVLUuOngDbO9B/kewbFTqdGbn2nJxNhN3H5R1cgDTVj6R8vH0zgiNDEGjpDw==`.
   `code-colours.js` loads the core and a grammar the first time a file or a block of code
-  needs them; to add a language, copy its file from the same tarball and name it in
-  `files-model.js`.
+  needs them, and `code-colour-worker.js` loads them again in a worker for a long block;
+  to add a language, copy its file from the same tarball and name it in `files-model.js`.

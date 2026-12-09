@@ -1,7 +1,8 @@
 // The chat of the chosen session: its conversation, read in parts through
 // `kernel.sessions.chat` and followed through `kernel.sessions.chat.changed` and drawn by
 // chat-items.js, its state at the end of it (chat-activity.js), and the message field
-// (compose.js) with the quotes of its draft (quote-draft.js). The logic is in chat-model.js.
+// (compose.js) with the quotes of its draft (quote-draft.js). The logic is in chat-model.js;
+// where each session's chat was left is kept by chat-place.js.
 
 import { Submissions, pageStorage } from './api.js';
 import { ActivityLine } from './chat-activity.js';
@@ -22,11 +23,13 @@ import {
   stopSession,
 } from './chat-model.js';
 import { element, iconButton, sendAlert } from './chat-elements.js';
+import { ChatPlaces, goTo, placeBlock, placeOf } from './chat-place.js';
 import { Composer } from './compose.js';
 import { draftOf, quoteDraft } from './quote-draft.js';
 import { errorText } from './sidebar.js';
 
 const NEAR_TOP = 300;
+const REACH_PARTS = 50;
 const NO_SESSION = 'Choose a session on the left, or start a new one with +.';
 
 export class ChatView {
@@ -44,6 +47,11 @@ export class ChatView {
     this.voice = voice;
     this.root = root;
     this.drafts = new Drafts(storage);
+    this.places = new ChatPlaces(storage);
+    this.pending = null;
+    this.placed = false;
+    this.width = 0;
+    this.olderRead = null;
     this.session = null;
     this.conversation = new Conversation();
     this.ticket = 0;
@@ -85,6 +93,9 @@ export class ChatView {
     this.status = this.activity.status;
     this.list.append(this.earlier, this.items, this.status, this.queue);
     this.list.addEventListener('scroll', () => this.scrolled());
+    const sized = new ResizeObserver(() => this.resized());
+    sized.observe(this.list);
+    sized.observe(this.items);
     this.latest = iconButton('down', 'Jump to the newest', () => this.toNewest());
     this.latest.classList.add('chat-latest');
     ({ root: this.unsent, show: this.showSendAlert } =
@@ -121,11 +132,14 @@ export class ChatView {
     if (!other) this.restore();
   }
 
+  // Read the session's latest part and open it where it was left, or at its end.
   async load() {
     const ticket = ++this.ticket;
     const { id } = this.session;
     this.conversation = new Conversation();
-    this.loadingOlder = false;
+    this.olderRead = null;
+    this.pending = null;
+    this.placed = false;
     this.stalled(false);
     this.drawn.reset();
     this.items.replaceChildren(element('p', 'chat-loading', 'Loading…'));
@@ -140,7 +154,10 @@ export class ChatView {
       this.inputWarnings.reconcile(id, page.waiting);
       this.items.replaceChildren();
       this.draw();
+      this.pending = this.places.get(id);
       this.toNewest();
+      if (this.pending === null) this.placed = true;
+      else this.reach(ticket);
     } catch (error) {
       if (ticket !== this.ticket) return;
       this.synced = false;
@@ -160,33 +177,63 @@ export class ChatView {
     }
   }
 
-  // Read the part before the oldest event shown. A part that fails, or brings nothing
-  // new, stops reading by itself until the person asks again or the kernel is reached
-  // again; what is shown stays.
-  async loadOlder({ asked = false } = {}) {
+  // Read the part before the oldest event shown, and give the number of events it added,
+  // also to a caller that asks while it is read. A part that fails, or brings nothing new,
+  // stops reading by itself until the person asks again or the kernel is reached again;
+  // what is shown stays.
+  loadOlder({ asked = false } = {}) {
     const { conversation } = this;
-    if (this.loadingOlder || (this.stopped && !asked) || !conversation.more || conversation.events.length === 0) return;
-    this.loadingOlder = true;
+    if (this.olderRead !== null) return this.olderRead;
+    if ((this.stopped && !asked) || !conversation.more || conversation.events.length === 0) return Promise.resolve(0);
     this.stalled(false);
     const ticket = this.ticket;
+    this.olderRead = this.readOlder(ticket).then((added) => {
+      if (ticket !== this.ticket) return 0;
+      this.olderRead = null;
+      if (added === 0 && conversation.more) this.stalled(true);
+      else if (this.pending === null) this.fill();
+      return added;
+    });
+    return this.olderRead;
+  }
+
+  async readOlder(ticket) {
+    const { conversation } = this;
     const params = { id: this.session.id, limit: PAGE_SIZE, before: conversation.events[0].id };
-    let added = 0;
     try {
       const page = await this.kernel.call('kernel.sessions.chat', params);
-      if (ticket !== this.ticket) return;
+      if (ticket !== this.ticket) return 0;
       const { scrollHeight, scrollTop } = this.list;
-      added = conversation.older(page);
+      const added = conversation.older(page);
       this.draw();
       this.list.scrollTop = scrollTop + this.list.scrollHeight - scrollHeight;
       this.position = this.list.scrollTop;
+      return added;
     } catch {
-      // Stopped below; the conversation shown stays.
-    } finally {
-      if (ticket === this.ticket) this.loadingOlder = false;
+      return 0;
     }
-    if (ticket !== this.ticket) return;
-    if (added === 0 && conversation.more) this.stalled(true);
-    else this.fill();
+  }
+
+  // Read older parts until the block of the place the chat was left at is drawn, then go
+  // there; a place no longer in the conversation, or too far back, opens it at its end.
+  async reach(ticket) {
+    const place = this.pending;
+    for (let read = 0; placeBlock(this.items, place) === null; read += 1) {
+      const added = read < REACH_PARTS && this.conversation.more ? await this.loadOlder() : 0;
+      if (ticket !== this.ticket) return;
+      if (added === 0) {
+        this.pending = null;
+        this.placed = true;
+        this.toNewest();
+        return;
+      }
+    }
+    this.pending = null;
+    this.placed = true;
+    this.following = false;
+    this.latest.hidden = false;
+    this.restore();
+    this.fill();
   }
 
   stalled(stopped) {
@@ -369,11 +416,22 @@ export class ChatView {
   }
 
   scrolled() {
-    if (this.list.clientHeight === 0) return;
+    // At a new width the browser may have moved the list anywhere, to its end too; it is
+    // put back first (resized).
+    if (this.list.clientHeight === 0 || this.list.clientWidth !== this.width) return;
     this.following = atEnd(this.list);
     this.position = this.list.scrollTop;
     if (this.following) this.latest.hidden = true;
+    if (this.placed) this.places.keep(this.session.id, this.following ? null : placeOf(this.list, this.items));
     if (this.list.scrollTop < NEAR_TOP) this.loadOlder();
+  }
+
+  // A new width, or blocks laid out anew, move the lines: back to the kept place, unless
+  // the chat follows its end (what it does when its content grows is card 182's).
+  resized() {
+    this.width = this.list.clientWidth;
+    const place = this.session !== null && this.placed && !this.following ? this.places.get(this.session.id) : null;
+    if (place !== null && goTo(this.list, this.items, place)) this.position = this.list.scrollTop;
   }
 
   toNewest() {
@@ -384,9 +442,12 @@ export class ChatView {
     this.fill();
   }
 
-  // Shown again after being hidden: back to the newest, or to where the person was.
+  // Shown again after being hidden, or at a new width: back to the newest, or to the
+  // place the person left, by its block.
   restore() {
+    const place = this.placed ? this.places.get(this.session.id) : null;
     if (this.following) this.list.scrollTop = this.list.scrollHeight;
+    else if (place !== null && goTo(this.list, this.items, place)) this.position = this.list.scrollTop;
     else if (this.list.scrollTop !== this.position) this.list.scrollTop = this.position;
   }
 }

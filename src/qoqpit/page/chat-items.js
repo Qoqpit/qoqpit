@@ -1,14 +1,15 @@
 // What the chat draws for each block of its conversation (chat-model.js `blocks`): the
 // person's and the agents' messages, the person's quotes as quotes (quotes.js), a run of
-// tool calls as quiet one-line steps (chat-steps.js), each opening to its input and result,
-// and kernel notices and days as centred separators. A block drawn once is kept while its
-// events stay the same, and a step opened stays open while the conversation changes around
-// it.
+// tool calls as quiet one-line steps (chat-steps.js), each opening to its input and result
+// in their languages' colours, and kernel notices and days as centred separators. A block
+// drawn once is kept while its events stay the same, and a step opened stays open while
+// the conversation changes around it.
 
 import { lengthMark } from './answer-length.js';
 import { clock, element, messageResult, noticeLine, separator, toolDetail, wakeLine } from './chat-elements.js';
 import { dayLabel, senderLabel } from './chat-model.js';
-import { stepLine } from './chat-steps.js';
+import { stepLanguages, stepLine } from './chat-steps.js';
+import { colourText } from './code-colours.js';
 import { icon } from './icons.js';
 import { answer, colourCode } from './markdown.js';
 import { drawMessageText } from './quotes.js';
@@ -45,6 +46,9 @@ export class ChatItems {
     else if (block.kind === 'day') node = separator('chat-day', dayLabel(block.events[0].at));
     else if (block.kind === 'message') node = this.message(block.events[0], false);
     else node = this.steps(block.events);
+    // The chat keeps its place by the block at its top edge (chat-place.js); a day's
+    // separator is drawn only once the day before it is read, so it is never that block.
+    if (block.kind !== 'day') node.dataset.block = block.key;
     this.nodes.set(block.key, { events: block.events, node });
     return node;
   }
@@ -118,7 +122,13 @@ export class ChatItems {
 
   step(event) {
     const line = stepLine(event);
-    const node = this.foldable('tool', event.id, () => toolDetail(event));
+    const node = this.foldable('tool', event.id, () => {
+      const [input, result] = toolDetail(event);
+      const languages = stepLanguages(event);
+      colourText(input, languages.input);
+      if (result !== undefined) colourText(result, languages.result);
+      return result === undefined ? [input] : [input, result];
+    });
     node.dataset.outcome = line.outcome;
     node.summary.title = line.title;
     const chevron = element('span', 'chev');

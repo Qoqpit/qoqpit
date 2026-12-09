@@ -5,6 +5,7 @@
 // file only, from its tool's name.
 
 import { toolWords } from './chat-activity.js';
+import { languageOf } from './files-model.js';
 
 const LONGEST = 200;
 const KINDS = {
@@ -105,4 +106,19 @@ export function stepLine(event) {
     outcome: state,
     title: words ? `${tool}: ${words.slice(0, 5 * LONGEST)}` : tool,
   };
+}
+
+// The languages of a step's input and result, for their colours: an input written as JSON
+// is JSON and a patch is a diff, and what a reading gave back is in the language of the
+// file it read; null where there is none.
+export function stepLanguages(event) {
+  const shown = parsed(event.text);
+  let input = shown;
+  if (typeof input?.input === 'string' && PATCHED.test(input.input)) input = input.input;
+  let given = null;
+  if (typeof shown === 'object' && shown !== null) given = 'json';
+  else if (typeof shown === 'string' && PATCHED.test(shown)) given = 'diff';
+  const path = has(input, 'file_path', 'path') ? input.file_path ?? input.path : null;
+  const read = stepKind(event.tool, input) === 'read' && typeof path === 'string';
+  return { input: given, result: read ? languageOf(path) : null };
 }

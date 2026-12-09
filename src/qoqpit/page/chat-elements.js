@@ -16,8 +16,15 @@ export function messageResult(event) {
   return event.result == null ? [] : [element('p', `msg-result${event.error ? ' failed' : ''}`, event.result)];
 }
 
-export function clock(at) {
-  return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+// When a message or a line was written: its hour, after its date when it is not today's
+// (`Dec 7 · 17:24`), with the year when it is not this year's.
+export function clock(at, now = new Date()) {
+  const date = new Date(at);
+  const hour = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (date.toDateString() === now.toDateString()) return hour;
+  const day = { day: 'numeric', month: 'short' };
+  if (date.getFullYear() !== now.getFullYear()) day.year = 'numeric';
+  return `${date.toLocaleDateString([], day)} · ${hour}`;
 }
 
 export function element(tag, className, text) {

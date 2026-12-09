@@ -81,7 +81,10 @@
 .markdown .code-block > pre { border: 0; border-radius: 0; }
 .code-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--code-head); padding: 0 var(--space-2) 0 var(--space-6); border-bottom: 1px solid var(--line); color: var(--text-muted); font-size: var(--text-sm); user-select: none; }
 .code-language { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.code-block .hljs-section, .code-block .hljs-strong { font-weight: inherit; }
+.code-block .hljs-section, .code-block .hljs-strong, .tool-input .hljs-section, .tool-input .hljs-strong, .tool-result .hljs-section, .tool-result .hljs-strong { font-weight: inherit; }
+/* A long block's parts of whole lines (code-colours.js), one under another, each laid out
+   alone as it takes its colours, with no room added between them. */
+.code-part { display: inline-block; width: 100%; vertical-align: top; }
 @media (max-width: 600px) { .markdown table { font-size: var(--text-sm); } }
 
 /* The steps of the agent's work: quiet one-line rows, one under another, an icon, a verb and
