@@ -93,9 +93,10 @@ export class ChatView {
     this.status = this.activity.status;
     this.list.append(this.earlier, this.items, this.status, this.queue);
     this.list.addEventListener('scroll', () => this.scrolled());
+    // Content that grows after it was drawn (a picture that loads, a font that arrives, a
+    // button added to a message) keeps the list at its end, or at the reader's place.
     const sized = new ResizeObserver(() => this.resized());
-    sized.observe(this.list);
-    sized.observe(this.items);
+    for (const part of [this.list, this.items, this.status, this.queue]) sized.observe(part);
     this.latest = iconButton('down', 'Jump to the newest', () => this.toNewest());
     this.latest.classList.add('chat-latest');
     ({ root: this.unsent, show: this.showSendAlert } =
@@ -419,34 +420,44 @@ export class ChatView {
     // At a new width the browser may have moved the list anywhere, to its end too; it is
     // put back first (resized).
     if (this.list.clientHeight === 0 || this.list.clientWidth !== this.width) return;
-    this.following = atEnd(this.list);
+    // While the chat follows its end, only a move up is the reader's: the event of the page's
+    // own scroll may come after content grew, which leaves the list where the page put it.
+    if (this.following && this.list.scrollTop >= this.position - 1) this.toEnd();
+    else this.following = atEnd(this.list);
     this.position = this.list.scrollTop;
     if (this.following) this.latest.hidden = true;
     if (this.placed) this.places.keep(this.session.id, this.following ? null : placeOf(this.list, this.items));
     if (this.list.scrollTop < NEAR_TOP) this.loadOlder();
   }
 
-  // A new width, or blocks laid out anew, move the lines: back to the kept place, unless
-  // the chat follows its end (what it does when its content grows is card 182's).
+  // A new width, or content laid out anew or grown, move the lines: to the end while the
+  // chat follows it, else back to the kept place.
   resized() {
     this.width = this.list.clientWidth;
-    const place = this.session !== null && this.placed && !this.following ? this.places.get(this.session.id) : null;
+    if (this.session === null) return;
+    if (this.following) return this.toEnd();
+    const place = this.placed ? this.places.get(this.session.id) : null;
     if (place !== null && goTo(this.list, this.items, place)) this.position = this.list.scrollTop;
   }
 
   toNewest() {
     this.following = true;
     this.latest.hidden = true;
+    this.toEnd();
+    this.fill();
+  }
+
+  // The page's own scroll to the end; `position` is where it left the list.
+  toEnd() {
     this.list.scrollTop = this.list.scrollHeight;
     this.position = this.list.scrollTop;
-    this.fill();
   }
 
   // Shown again after being hidden, or at a new width: back to the newest, or to the
   // place the person left, by its block.
   restore() {
     const place = this.placed ? this.places.get(this.session.id) : null;
-    if (this.following) this.list.scrollTop = this.list.scrollHeight;
+    if (this.following) this.toEnd();
     else if (place !== null && goTo(this.list, this.items, place)) this.position = this.list.scrollTop;
     else if (this.list.scrollTop !== this.position) this.list.scrollTop = this.position;
   }
