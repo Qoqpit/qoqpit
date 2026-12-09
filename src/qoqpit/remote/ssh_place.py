@@ -291,7 +291,7 @@ class Worker:
         try:
             listing = await self.tmux("list-panes", "-a", "-F", LIST)
         except WorkerError as error:
-            if "no server running" in error.reason or "error connecting" in error.reason:
+            if error.reason in GONE or "no server running" in error.reason:
                 return []
             raise
         return [line.split("\t") for line in listing.splitlines()]
