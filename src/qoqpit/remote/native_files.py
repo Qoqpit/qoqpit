@@ -1,8 +1,10 @@
-"""Read and install only the native files named by a conversation's layout."""
+"""Read and install only the native files named by a conversation's layout, and remove a
+copy of a conversation that its harness made, with the folders that hold only it."""
 
 import base64
 import json
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -104,6 +106,18 @@ def install_history(root: Path, required: str, extra: list[str], package: Path) 
             raise HistoryError("Existing native data differs from this conversation's copy.")
 
 
+def remove_copy(root: Path, required: str, extra: list[str], folders: list[str]) -> None:
+    """Remove the copy's files of the layout, then each folder that holds only the copy."""
+    for name in own_files(root, [required, *extra]):
+        checked(root, name).unlink(missing_ok=True)
+    for pattern in folders:
+        for path in root.glob(pattern):
+            if path.is_symlink() or path.resolve() != path or root not in path.parents:
+                raise HistoryError("The copy's folder must not follow symbolic links.")
+            if path.is_dir():
+                shutil.rmtree(path)
+
+
 def main(argv: list[str]) -> int:
     mode, conversation, environment, fallback, pattern, auxiliary, argument, *private = argv
     try:
@@ -117,6 +131,9 @@ def main(argv: list[str]) -> int:
         extras = [rule.replace("{id}", conversation) for rule in json.loads(auxiliary)]
         if mode == "read":
             sys.stdout.write(json.dumps(read_history(root, required, extras, int(argument))) + "\n")
+        elif mode == "remove":
+            folders = [rule.replace("{id}", conversation) for rule in json.loads(argument)]
+            remove_copy(root, required, extras, folders)
         else:
             install_history(root, required, extras, Path(argument))
     except HistoryError as error:

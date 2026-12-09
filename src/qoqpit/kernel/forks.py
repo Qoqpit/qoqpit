@@ -6,9 +6,11 @@ its folder or in a new Git worktree, and named after it with a mark that it is a
 harness makes the copy (`copies.py`) and tells it what it is: it keeps the original's role
 and knowledge but none of its duties, wakes or waiting messages. A harness that cannot copy
 a conversation offers no fork, and one whose copy starts only in the original's folder
-(`FolderBound`) offers no worktree. The original goes on untouched. Its tokens count from
-the copy on (`Copies.copied`). A fork that fails leaves nothing behind, no session, worktree
-or branch, and says why and at which step: `worktree`, `copy` or `notice`.
+(`FolderBound`) offers no worktree. The original goes on untouched; the notes it holds are
+held by the fork too. Its tokens count from the copy on (`Copies.copied`). A fork repeated
+with its operation key is the same fork. A fork that fails leaves nothing behind, no
+session, worktree, branch or copy in its harness's files (`Copies.discard`), and says why
+and at which step: `worktree`, `copy`, `notice` or `notes`.
 """
 
 import re
@@ -22,8 +24,10 @@ from qoqpit.kernel import session_start, worktrees
 from qoqpit.kernel.api.table import ApiModel, RpcError
 from qoqpit.kernel.chat_records import Outgoing, Sender
 from qoqpit.kernel.container_place import ContainerPlace
+from qoqpit.kernel.copies import running_conversation
 from qoqpit.kernel.harness_copies import CopyingHarness, folder_bound
 from qoqpit.kernel.harnesses import Harness
+from qoqpit.kernel.operation_keys import OperationKey, fingerprint
 from qoqpit.kernel.places import Place, PlaceError
 from qoqpit.kernel.session_placement import worktree_host
 from qoqpit.kernel.session_records import (
@@ -32,6 +36,7 @@ from qoqpit.kernel.session_records import (
     Opening,
     SessionInfo,
     SessionRecord,
+    StartOperation,
     now,
     refused,
 )
@@ -55,7 +60,7 @@ NOTE = (
 TOLD = Sender(kind="kernel", fork=True)
 """The sender of the kernel's word to a fork's agent that it is a copy."""
 BOUND = "{harness} goes on from a copy only in the original's folder"
-Step = Literal["worktree", "copy", "notice"]
+Step = Literal["worktree", "copy", "notice", "notes"]
 
 
 class ForkParams(ApiModel):
@@ -73,6 +78,14 @@ class ForkParams(ApiModel):
     trust_workspace: bool = False
     """Consent to ordinary workspace trust for the fork's folder and account, as for
     `kernel.sessions.create`."""
+    operation_key: OperationKey | None = None
+    """Reuse this key to get the same fork if the result is lost."""
+
+    def operation(self) -> StartOperation | None:
+        if self.operation_key is None:
+            return None
+        asked = self.model_dump(mode="json", exclude_defaults=True, exclude={"operation_key"})
+        return StartOperation(key=self.operation_key, intent=fingerprint(asked))
 
 
 class ForkOptions(ApiModel):
@@ -97,8 +110,13 @@ def branch_name(name: str) -> str:
 
 
 def failed(reason: str, step: Step, **data: str) -> RpcError:
-    """A fork that failed at `step`; nothing of it was kept."""
+    """A fork that failed at `step`; nothing of it was kept, unless `left` says otherwise."""
     return refused(reason, step=step, **data)
+
+
+def kept(left: str) -> dict[str, str]:
+    """The refusal's mark that something of the failed fork remains, where `left` says so."""
+    return {"left": "yes"} if left else {}
 
 
 async def nowhere(_: str, __: str) -> None:
@@ -149,9 +167,24 @@ class Forks:
             return ForkOptions(folder=main.folder, worktree=False, reason=str(error))
         return ForkOptions(folder=main.folder, worktree=True, suggested=suggested, base=base)
 
+    def _repeated(self, operation: StartOperation | None) -> SessionInfo | None:
+        """The fork made earlier with the operation key, starting or started; None for none."""
+        for record in self.sessions.records.values() if operation is not None else ():
+            made = None if record.fork is None else record.fork.operation
+            if made is None or operation is None or made.key != operation.key:
+                continue
+            if made.intent != operation.intent:
+                reason = "the operation key was already used with different input"
+                raise refused(reason, id=record.id)
+            return self.sessions.info(record.id)
+        return None
+
     async def fork(self, params: ForkParams) -> SessionInfo:
         """A new session that goes on from a copy of the session's conversation as it stands."""
         sessions = self.sessions
+        operation = params.operation()
+        if previous := self._repeated(operation):
+            return previous
         main = sessions.record(params.id)
         harness, place, _ = self._offered(main)
         if params.workspace == "worktree" and folder_bound(harness):
@@ -166,6 +199,8 @@ class Forks:
         id = uuid4().hex
         worktree = await self._worktree(params, place, main, id)
         async with sessions.record_lock:
+            if previous := self._repeated(operation):
+                return previous
             record = self._record(sessions.record(main.id), id, worktree, params)
             await sessions.keep_records({**sessions.records, id: record})
             sessions.starting.add(id)
@@ -174,9 +209,12 @@ class Forks:
             await session_start.start(sessions, opening, snapshot, choice, None)
         except RpcError as error:
             step: Step = "worktree" if isinstance(error.__cause__, WorktreeError) else "copy"
-            raise failed(reason_of(error), step) from error
+            with anyio.CancelScope(shield=True):
+                left = await sessions.copies.discard(harness, record, place, None)
+            raise failed(reason_of(error) + left, step, **kept(left)) from error
         if id in sessions.copies.untold:
-            await self._tell(record)
+            await self._tell(record, harness, place)
+        await self._share(record, harness, place)
         await self.placed(id, main.id)
         return sessions.info(id)
 
@@ -226,10 +264,16 @@ class Forks:
             proot_home=main.proot_home,
             created=moment,
             active=moment,
-            fork=ForkOf(session=main.id, name=main.name, conversation=conversation, note=note),
+            fork=ForkOf(
+                session=main.id,
+                name=main.name,
+                conversation=conversation,
+                note=note,
+                operation=params.operation(),
+            ),
         )
 
-    async def _tell(self, record: SessionRecord) -> None:
+    async def _tell(self, record: SessionRecord, harness: Harness, place: Place) -> None:
         """Give the fork its note as the kernel's first message, for a harness whose launch
         does not tell it; a fork that cannot be told is ended and removed, since it would take
         the person's first message as its original's work going on."""
@@ -240,23 +284,41 @@ class Forks:
             await self.sessions.send(record.id, Outgoing(fork.note + FIRST), TOLD)
         except Exception as error:
             with anyio.CancelScope(shield=True):
-                left = await self._undo(record.id)
+                left = await self._undo(record, harness, place)
             reason = f"the fork was not told it is a copy: {reason_of(error)}{left}"
-            raise failed(reason, "notice", **({"left": "yes"} if left else {})) from error
+            raise failed(reason, "notice", **kept(left)) from error
         finally:
             self.sessions.copies.untold.discard(record.id)
 
-    async def _undo(self, id: str) -> str:
-        """End and remove a fork that started and then failed; what of it is left, in words."""
+    async def _share(self, record: SessionRecord, harness: Harness, place: Place) -> None:
+        """Let the fork hold the notes its original holds; the original keeps them."""
+        fork = record.fork
+        if fork is None:
+            return
+        try:
+            await self.sessions.copies.share_notes(fork.session, record.id)
+        except Exception as error:
+            with anyio.CancelScope(shield=True):
+                left = await self._undo(record, harness, place)
+            reason = f"the fork was not given its original's notes: {reason_of(error)}{left}"
+            raise failed(reason, "notes", **kept(left)) from error
+
+    async def _undo(self, record: SessionRecord, harness: Harness, place: Place) -> str:
+        """End and remove a fork that started and then failed, and the copy its harness made;
+        what of it is left, in words."""
+        id = record.id
+        conversation = await running_conversation(self.sessions, id)
+        current = self.sessions.records.get(id, record)
         try:
             ended = await self.sessions.end(id)
             await self.sessions.remove(id)
             await self.forget_usage(id)
         except RpcError as error:
             return f". The session was kept: {reason_of(error)}"
+        left = await self.sessions.copies.discard(harness, current, place, conversation)
         tree = ended.worktree
         if tree is not None and not tree.removed:
-            return f". The worktree remains at {tree.path}: {tree.reason}"
+            return f". The worktree remains at {tree.path}: {tree.reason}{left}"
         if tree is not None and tree.reason is not None:
-            return f". {tree.reason}"
-        return ""
+            return f". {tree.reason}{left}"
+        return left

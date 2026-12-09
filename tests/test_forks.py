@@ -1,7 +1,8 @@
 """A fork: a new session that goes on from a copy of another session's conversation, told it
 is a copy, listed right after its original, counted from the copy on, in the same folder or
-a new Git worktree; the original untouched while it works; and a failure at each step,
-which leaves nothing behind."""
+a new Git worktree, holding its original's notes, the same fork for a repeated operation
+key; the original untouched while it works; and a failure at each step, which leaves
+nothing behind, nor the copy in its harness's files."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -272,7 +273,11 @@ async def test_a_harness_whose_copy_stays_in_its_folder_offers_no_worktree(tmp_p
     assert await worktrees(repo) == before
 
 
-@pytest.mark.parametrize("step", ["folder", "branch", "copy", "notice"])
+async def no_notes(_: str, __: str) -> None:
+    raise RuntimeError("the notes could not be read")
+
+
+@pytest.mark.parametrize("step", ["folder", "branch", "copy", "notice", "notes"])
 async def test_a_failed_fork_leaves_nothing_behind_and_says_why(tmp_path: Path, step: str) -> None:
     repo, folder = await sample_repo(tmp_path), tmp_path / "sample-release"
     if step == "folder":
@@ -282,6 +287,8 @@ async def test_a_failed_fork_leaves_nothing_behind_and_says_why(tmp_path: Path, 
     agent = Failing("notice" if step == "notice" else "copy" if step == "copy" else "none")
     async with running_locally(tmp_path / "data", agent) as (kernel, _place):
         main = await main_session(kernel, place="local", folder=str(repo))
+        if step == "notes":
+            kernel.sessions.copies.share_notes = no_notes
         before = (await worktrees(repo), await branches(repo))
         params = {"id": main["id"], "workspace": "worktree", "folder": str(folder)}
         params["branch"] = "release-notes-copy"
@@ -296,6 +303,7 @@ async def test_a_failed_fork_leaves_nothing_behind_and_says_why(tmp_path: Path, 
         "branch": ("The branch release-notes-copy already exists", "worktree"),
         "copy": ("the agent did not start: the conversation could not be copied", "copy"),
         "notice": ("the fork was not told it is a copy: ", "notice"),
+        "notes": ("the fork was not given its original's notes: the notes could not", "notes"),
     }
     reason, at = reasons[step]
     assert refused.data["reason"].startswith(reason)
@@ -309,3 +317,46 @@ async def test_a_failed_fork_leaves_nothing_behind_and_says_why(tmp_path: Path, 
     assert [u["session"] for u in usage["sessions"]] == [main["id"]]
     assert after == before
     assert folder.exists() is (step == "folder")
+    discarded = [(copy.conversation, copy.folder) for copy in agent.discarded]
+    if step in {"notice", "notes"}:
+        [(conversation, at)] = discarded
+        assert (conversation.startswith("copy-"), at) == (True, str(folder))
+    else:
+        assert discarded == []
+
+
+async def test_a_fork_repeated_with_its_operation_key_is_the_same_fork() -> None:
+    agent = CopyingFakeHarness(answer=answer)
+    async with running(None, agent, FakePlace()) as kernel:
+        main = await main_session(kernel)
+        params = {"id": main["id"], "operationKey": "fork-1"}
+        first = await kernel.call("kernel.sessions.fork", params)
+        again = await kernel.call("kernel.sessions.fork", params)
+        other = await refusal(kernel, "kernel.sessions.fork", {**params, "name": "Other"})
+        sessions = [s["id"] for s in await listed(kernel)]
+
+    assert again["id"] == first["id"]
+    assert len(agent.copies) == 1
+    assert other.data["reason"] == "the operation key was already used with different input"
+    assert sessions == [main["id"], first["id"]]
+
+
+async def test_a_fork_holds_the_notes_its_original_holds_and_is_told_of_them() -> None:
+    agent = CopyingFakeHarness(answer=answer)
+    async with running(None, agent, FakePlace()) as kernel:
+        main = await main_session(kernel)
+        note = {"id": "plan", "title": "Plan", "content": "<p>Plan</p>", "session": main["id"]}
+        await kernel.call("kernel.notes.create", note)
+        await kernel.call("kernel.notes.create", {**note, "id": "other", "session": None})
+        fork = await kernel.call("kernel.sessions.fork", {"id": main["id"]})
+        await settled(kernel)
+        plan = await kernel.call("kernel.notes.get", {"id": "plan"})
+        other = await kernel.call("kernel.notes.get", {"id": "other"})
+        held = await kernel.call("kernel.notes.list", {"session": fork["id"]})
+        page = await chat(kernel, fork["id"])
+
+    assert plan["holders"] == [main["id"], fork["id"]]
+    assert other["holders"] == []
+    assert [n["id"] for n in held["notes"]] == ["plan"]
+    told = [text for sender, text in texts(page) if sender == "kernel"]
+    assert any('the note "Plan" (plan)' in text and "forked from" in text for text in told)

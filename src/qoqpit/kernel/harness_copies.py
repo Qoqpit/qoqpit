@@ -6,13 +6,16 @@ original is left as it is, its agent running or not, and no agent ever runs it f
 copy. A harness that does not follow it offers no copy, and so no side chat and no fork.
 The kernel's side chats (`side_chats.py`) and forks (`forks.py`) are made this way
 (`copies.py`). A copy starts in the folder its request names, which for a fork may be a new
-Git worktree, unless its harness is `FolderBound`.
+Git worktree, unless its harness is `FolderBound`. A side chat or fork that fails after its
+copy was made has its harness remove the copy from its own store where it can
+(`DiscardingHarness`), so that nothing of it is left.
 """
 
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from qoqpit.kernel.harnesses import Launch, LaunchRequest
+from qoqpit.kernel.native_history import NativeConversation
 from qoqpit.kernel.places import Place
 
 
@@ -45,6 +48,18 @@ class CopyingHarness(Protocol):
         `request.resume`, to resume that copy, made earlier, telling it again where the
         harness needs that. The launch names the copy's conversation when the harness
         fixes it, never the original's. `ValueError` or `HarnessError` when it cannot."""
+        ...
+
+
+@runtime_checkable
+class DiscardingHarness(Protocol):
+    """A copying harness that can remove a copy it made from its own store."""
+
+    async def discard_copy(self, copy: NativeConversation, place: Place) -> None:
+        """Remove the copy `copy.conversation`, made for the session `copy.session` in
+        `copy.folder`, from the harness's own store in `place`, with what holds only it;
+        nothing where it is not there. The original is never named. `HarnessError` or
+        `PlaceError` when it cannot."""
         ...
 
 

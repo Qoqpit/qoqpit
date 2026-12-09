@@ -3,7 +3,8 @@ with the options a new session starts with, which writes the copy to a rollout o
 and leaves the original's as it is; the plugin finds the copy's rollout as it finds a new
 session's. Codex takes the forked conversation's recorded instructions and none given with
 the fork, so the copy is told its note in its first message, which the kernel gives it and
-every later resume of the copy carries."""
+every later resume of the copy carries. The copy of a side chat or fork that fails is removed
+as its rollout (`DiscardingHarness`, through the plugin's native layout)."""
 
 from dataclasses import replace
 

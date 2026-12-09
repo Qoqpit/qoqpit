@@ -1588,6 +1588,21 @@
             "default": null,
             "title": "Name"
           },
+          "operationKey": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operationkey"
+          },
           "trustWorkspace": {
             "default": false,
             "title": "Trustworkspace",
@@ -9831,6 +9846,25 @@
             "default": false,
             "title": "Trustworkspace",
             "type": "boolean"
+          }
+        },
+        {
+          "name": "operationKey",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operationkey"
           }
         }
       ],

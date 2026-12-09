@@ -1,4 +1,5 @@
-"""The optional harness capability for keeping and reopening an owned conversation."""
+"""The optional harness capability for keeping and reopening an owned conversation, and for
+removing a copy of one that the harness made (`DiscardingHarness`)."""
 
 import base64
 import json
@@ -48,10 +49,14 @@ class NativeFileLayout:
     fallback: str
     primary: str
     auxiliary: tuple[str, ...] = ()
+    copy_folders: tuple[str, ...] = ()
+    """Folders that hold only a copy of a conversation, removed whole with its files when a
+    side chat or fork made in that copy fails."""
 
 
 class NativeFileHistory:
-    """Copy only the files matching the conversation and its harness's user settings layout."""
+    """Copy only the files matching the conversation and its harness's user settings layout;
+    remove a copy the harness made with the folders that hold only it."""
 
     native_layout: ClassVar[NativeFileLayout]
 
@@ -87,6 +92,12 @@ class NativeFileHistory:
             return {name: base64.b64decode(value, validate=True) for name, value in files.items()}
         except (ValueError, TypeError, AttributeError):
             raise HarnessError("the place returned invalid native history") from None
+
+    async def discard_copy(self, copy: NativeConversation, place: Place) -> None:
+        folders = json.dumps(self.native_layout.copy_folders)
+        result = await place.run(self._history_command("remove", copy, folders), TIME_LIMIT)
+        if result.exit_code != 0:
+            raise HarnessError("the copy of the conversation could not be removed from its place")
 
     async def import_history(
         self, conversation: NativeConversation, place: Place, files: Mapping[str, bytes]

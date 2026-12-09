@@ -36,11 +36,14 @@ def declare(
 
         Its harness makes the copy and it is told it is one: it keeps the session's role and
         knowledge but none of its duties, wakes or waiting messages; the session goes on
-        untouched, working or idle. It is an ordinary session, listed right after the
-        session, and its tokens count from the copy on. Refused for a side chat, a session
-        that ended or whose conversation has not begun, and when its harness cannot copy a
-        conversation or, for a worktree, not into another folder. A fork that fails leaves
-        no session, worktree or branch behind; the refusal names its `step` (`worktree`,
-        `copy` or `notice`), and for a folder that cannot be used, `field` and a `hint`.
+        untouched, working or idle, and keeps its notes, which the fork holds too. It is an
+        ordinary session, listed right after the session, and its tokens count from the
+        copy on. A repeated call with the same `operationKey` and input gives the same fork.
+        Refused for a side chat, a session that ended or whose conversation has not begun,
+        and when its harness cannot copy a conversation or, for a worktree, not into another
+        folder. A fork that fails leaves no session, worktree, branch or copy in its
+        harness's files behind; the refusal names its `step` (`worktree`, `copy`, `notice`
+        or `notes`), `left` where something remains, and for a folder that cannot be used,
+        `field` and a `hint`.
         """
         return await forks.fork(params)

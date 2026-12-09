@@ -100,6 +100,15 @@ def attached(note: Note) -> str:
     )
 
 
+def forked(note: Note) -> str:
+    """What a fork is told of each note its original holds, which it holds too."""
+    return (
+        f'[This session holds the note "{note.title}" ({note.id}), as the session it was '
+        f'forked from does. Show it with "${FOLDER_VARIABLE}/{COMMAND}" show {note.id} before '
+        "you write it.]"
+    )
+
+
 def detached(note: Note) -> str:
     """What the session the person detached a note from is told."""
     return (
@@ -154,6 +163,7 @@ class Notes:
         self.notices = NoteNotices(self.data, self.sessions, self.writer)
         self.messages.settings.declare("kernel", NOTE_TEXT_SIZE)
         self._pdf_browser = self.messages.settings.declare("kernel", PDF_BROWSER)
+        self.sessions.copies.share_notes = self.share
 
     async def prepare_commands(
         self, record: SessionRecord, place: Place
@@ -405,6 +415,18 @@ class Notes:
         if anew[-1]:
             await self.notices.tell(note, attached(note), [session], "attached")
         return note
+
+    async def share(self, original: str, fork: str) -> None:
+        """Let the fork hold every note its original holds, as `attach` does; the original
+        keeps them, and the fork's agent is told of each, once."""
+        self._holder(fork)
+        for id in [note.id for note in self.notes.values() if original in note.holders]:
+
+            def joined(note: Note) -> dict[str, object]:
+                return {"holders": list(dict.fromkeys([*note.holders, fork]))}
+
+            note = await self._change(id, "attached", joined, fork)
+            await self.notices.tell(note, forked(note), [fork], "attached")
 
     async def detach(self, id: str, session: str) -> Note:
         def without(note: Note) -> dict[str, object]:

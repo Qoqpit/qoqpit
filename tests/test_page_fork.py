@@ -262,6 +262,7 @@ def test_it_looks_right_in_both_themes_at_a_wide_and_a_narrow_width(
 LOGIC = """
 const fork = await import('/fork.js');
 const model = await import('/chat-model.js');
+const groups = await import('/session-groups-model.js');
 const session = {
   id: 's1', name: 'Release notes', harness: 'fake', model: 'gpt-6.2', state: 'idle',
 };
@@ -313,6 +314,13 @@ return {
     ids(model.withCopyLine(events, undefined, false)),
   ],
   text: model.withCopyLine(events, copied, false)[1].text,
+  order: [
+    [{ session: 's1' }, { session: 's2' }],
+    [{ group: { id: 'g', name: 'G', sessions: ['s2', 's1'] } }, { session: 's3' }],
+    [{ session: 's2' }],
+  ].map((units) => groups.arrange(units, [
+    { id: 's1' }, { id: 's2' }, { id: 's3' }, { id: 'f1', fork: { session: 's1' } },
+  ]).map((unit) => (unit.group ? unit.sessions.map((each) => each.id) : unit.session.id))),
 };
 """
 
@@ -350,3 +358,8 @@ def test_its_logic_names_the_copy_and_says_why_it_failed(browser: Browser) -> No
     assert found["items"] == [["Fork…"], [], []]
     assert found["lines"] == [["a", "copied:s1", "b"], ["b"], ["a", "b"]]
     assert found["text"].startswith("Conversation copied from Release notes · ")
+    assert found["order"] == [
+        ["s1", "f1", "s2", "s3"],
+        [["s2", "s1", "f1"], "s3"],
+        ["s2", "s1", "s3", "f1"],
+    ]

@@ -6,7 +6,8 @@ read and given the person's messages through `kernel.sessions.chat`, `send` and 
 its id. It is no session of the list: `kernel.sessions.list`, the session groups, the
 agents' messaging and the idle sleep leave it out, and its changes go out as
 `kernel.sideChats.changed`. Its harness makes the copy (`copies.py`) and tells it what it
-is; a harness that cannot offers none. Send back has the side chat's agent write a summary and
+is; a harness that cannot offers none, and one that fails after the copy was made has its
+harness remove the copy (`Copies.discard`). Send back has the side chat's agent write a summary and
 gives it to the session's agent through its waiting queue, in order with the person's
 messages, once per press. A session has one side chat open at a time; closing ends its
 agent and keeps its conversation, until the session is removed.
@@ -24,6 +25,7 @@ from qoqpit.kernel import session_start
 from qoqpit.kernel.api.table import ApiModel, RpcError
 from qoqpit.kernel.chat_records import AGENT, Outgoing, Sender
 from qoqpit.kernel.container_place import ContainerPlace
+from qoqpit.kernel.copies import running_conversation
 from qoqpit.kernel.harness_copies import CopyingHarness
 from qoqpit.kernel.harnesses import HARNESSES, Harness
 from qoqpit.kernel.places import Place
@@ -196,9 +198,17 @@ class SideChats:
             await sessions.keep_records({**sessions.records, record.id: record})
             sessions.starting.add(record.id)
         self.changed(record)
-        await session_start.start(sessions, Opening(record, harness, place), snapshot, choice, None)
+        opening = Opening(record, harness, place)
+        try:
+            await session_start.start(sessions, opening, snapshot, choice, None)
+        except RpcError as error:
+            with anyio.CancelScope(shield=True):
+                left = await sessions.copies.discard(harness, record, place, None)
+            if not left:
+                raise
+            raise refused(reason_of(error) + left) from error
         if record.id in sessions.copies.untold:
-            await self._tell(record)
+            await self._tell(record, harness, place)
         return self.info(sessions.record(record.id))
 
     def _record(self, main: SessionRecord, conversation: str) -> SessionRecord:
@@ -226,10 +236,11 @@ class SideChats:
             side=SideOf(session=main.id, conversation=conversation, note=NOTE.format(name=name)),
         )
 
-    async def _tell(self, record: SessionRecord) -> None:
+    async def _tell(self, record: SessionRecord, harness: Harness, place: Place) -> None:
         """Give the copy its note as the kernel's first message, for a harness whose launch
         does not tell it; a copy that cannot be told is closed, since it would take the
-        person's first message as its session's work going on."""
+        person's first message as its session's work going on, and its harness's copy is
+        removed."""
         side = record.side
         if side is None:
             return
@@ -237,8 +248,12 @@ class SideChats:
             await self.sessions.send(record.id, Outgoing(side.note + FIRST), ASKS)
         except Exception as error:
             with anyio.CancelScope(shield=True):
+                conversation = await running_conversation(self.sessions, record.id)
+                current = self.sessions.records.get(record.id, record)
                 await self.sessions.end(record.id)
-            raise refused(f"the side chat was not told it is a copy: {reason_of(error)}") from error
+                left = await self.sessions.copies.discard(harness, current, place, conversation)
+            reason = f"the side chat was not told it is a copy: {reason_of(error)}{left}"
+            raise refused(reason) from error
         finally:
             self.sessions.copies.untold.discard(record.id)
 

@@ -111,6 +111,12 @@ class SideOf(ApiModel):
     needs that."""
 
 
+class StartOperation(ApiModel):
+    key: OperationKey
+    intent: str
+    finished: bool = False
+
+
 class ForkOf(ApiModel):
     """What makes a session a fork (`forks.py`): a session of its own that went on from a
     copy of another session's conversation."""
@@ -124,6 +130,8 @@ class ForkOf(ApiModel):
     note: str
     """What its agent was told of being a copy, again on every launch where its harness
     needs that."""
+    operation: StartOperation | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The key it was forked with, which a repeated fork finds it by."""
 
 
 class Forked(ApiModel):
@@ -133,12 +141,6 @@ class Forked(ApiModel):
     session: str
     name: str
     at: datetime
-
-
-class StartOperation(ApiModel):
-    key: OperationKey
-    intent: str
-    finished: bool = False
 
 
 class TerminalProcess(ApiModel):

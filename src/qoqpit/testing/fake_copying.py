@@ -6,7 +6,8 @@ the original goes on as it was.
 With `told`, the copy is told its note in its instructions, as a harness that carries
 instructions on every launch tells it; without, the kernel tells it in its first message.
 With `in_folder`, its copy starts only in the original's folder (`FolderBound`). `copies`
-holds what each copy was asked, in order.
+holds what each copy was asked, in order, and `discarded` each copy removed after its side
+chat or fork failed (`DiscardingHarness`).
 """
 
 from collections.abc import AsyncIterator
@@ -16,6 +17,7 @@ from typing import Any
 
 from qoqpit.kernel.harness_copies import ConversationCopy, CopyLaunch
 from qoqpit.kernel.harnesses import LaunchRequest, Running
+from qoqpit.kernel.native_history import NativeConversation
 from qoqpit.kernel.places import Place
 from qoqpit.testing.fake_harness import FakeHarness, FakeSession
 
@@ -30,6 +32,7 @@ class CopyingFakeHarness(FakeHarness):
         self.told = told
         self.copies_in_original_folder = in_folder
         self.copies: list[tuple[LaunchRequest, ConversationCopy]] = []
+        self.discarded: list[NativeConversation] = []
 
     async def copy(
         self, request: LaunchRequest, copy: ConversationCopy, place: Place
@@ -47,6 +50,10 @@ class CopyingFakeHarness(FakeHarness):
                 launch, command=command, environment=environment, conversation=conversation
             )
         return CopyLaunch(launch, told=self.told)
+
+    async def discard_copy(self, copy: NativeConversation, place: Place) -> None:
+        del place  # the fake keeps its copies in memory
+        self.discarded.append(copy)
 
     @asynccontextmanager
     async def open(self, running: Running, place: Place) -> AsyncIterator[FakeSession]:

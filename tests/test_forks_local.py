@@ -2,22 +2,31 @@
 the stand-ins for Claude Code, Codex and GitHub Copilot and a home of the test's own: the
 copy in its own conversation, told what it is, knowing the earlier conversation, in the
 original's folder for Claude Code and in a new worktree for the others, right after the
-original, which goes on working, and kept across a restart of the kernel."""
+original, which goes on working, and kept across a restart of the kernel; and a fork that
+fails after its copy was made, whose copy its harness removes from its own files."""
 
 import os
 import sys
 from pathlib import Path
 from typing import Any
 
+import anyio
 import pytest
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.side_chats import FIRST
 from tests.places import own_tmux
-from tests.sessions import listed, stored_command
+from tests.sessions import listed, refusal, stored_command
 from tests.test_codex_local import call, state
 from tests.test_session_worktrees import git, sample_repo
 from tests.test_side_chats_local import ASKED, HOMES, WORK, idle, messages, quick, told
+
+STORES = {
+    "claude-code": (".claude/projects", "*/*.jsonl"),
+    "codex": (".codex/sessions", "*/*/*/*.jsonl"),
+    "copilot": (".copilot/session-state", "*"),
+}
+"""Where each harness keeps its conversations in the home, and what one of them is there."""
 
 pytestmark = [
     pytest.mark.anyio,
@@ -107,3 +116,50 @@ async def test_a_fork_on_the_stand_ins(
     assert (options["worktree"], fork["folder"], on) == (
         (False, str(work), None) if harness == "claude-code" else (True, str(copy), "release-copy")
     )
+
+
+def stored(home: Path, harness: str) -> set[str]:
+    """The conversations the harness keeps in the home."""
+    folder, pattern = STORES[harness]
+    return {path.name for path in (home / folder).glob(pattern)}
+
+
+@pytest.mark.parametrize("harness", ["claude-code", "codex", "copilot"])
+async def test_a_fork_that_fails_after_its_copy_leaves_no_copy_in_the_harness_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harness: str
+) -> None:
+    home, programs, data = (tmp_path / name for name in ("home", "bin", "data"))
+    for folder in (home, programs):
+        folder.mkdir()
+    work = await sample_repo(tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", f"{programs}{os.pathsep}{os.environ['PATH']}")
+    HOMES[harness](home, programs, work, monkeypatch)
+    copies: list[set[str]] = []
+
+    async def no_notes(_: str, __: str) -> None:
+        with anyio.move_on_after(10):
+            while stored(home, harness) == before:  # noqa: ASYNC110 - the files are polled
+                await anyio.sleep(0.1)
+        copies.append(stored(home, harness) - before)
+        raise RuntimeError("the notes could not be read")
+
+    with own_tmux(data):
+        kernel = Kernel(data)
+        async with kernel.running():
+            quick(kernel)
+            main = await working(kernel, harness, work)
+            before = stored(home, harness)
+            kernel.sessions.copies.share_notes = no_notes
+            params = {"id": main["id"], **where(harness, tmp_path / "sample-release")}
+            refused = await refusal(kernel, "kernel.sessions.fork", params)
+            after = stored(home, harness)
+            sessions = [s["id"] for s in await listed(kernel)]
+            await call(kernel, "kernel.sessions.end", id=main["id"])
+
+    assert refused.data["step"] == "notes"
+    assert "left" not in refused.data
+    [copy] = copies
+    assert len(copy) == 1
+    assert after == before
+    assert sessions == [main["id"]]

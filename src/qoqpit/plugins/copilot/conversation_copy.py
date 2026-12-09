@@ -4,7 +4,9 @@ terminal it is typed in to the copy), so the copy is made as `/fork` makes it: t
 conversation's folder under a new id, which the wrapper (`launch.py`) makes in the terminal
 before Copilot resumes it, so that it is made in the account Copilot runs in; the original's
 folder is only read. Copilot has no system prompt option either, so the note goes into the
-session's instructions, which every launch of the copy loads again."""
+session's instructions, which every launch of the copy loads again. The copy of a side chat
+or fork that fails is removed with its folder, and a folder the wrapper was making
+(`DiscardingHarness`, through the plugin's native layout)."""
 
 from dataclasses import replace
 from uuid import UUID, uuid4

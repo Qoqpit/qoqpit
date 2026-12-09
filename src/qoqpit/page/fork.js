@@ -5,6 +5,7 @@
 // list. A fork that failed says why in the form, at the field it concerns, and that nothing
 // was made.
 
+import { randomId } from './api.js';
 import { element } from './chat-elements.js';
 import { homeShort } from './compose.js';
 import { icon } from './icons.js';
@@ -89,7 +90,7 @@ export class ForkForm {
 
   async open(session) {
     const opening = ++this.opening;
-    Object.assign(this, { session, options: null, busy: false });
+    Object.assign(this, { session, options: null, busy: false, key: randomId() });
     const { workspace, folder, name } = this.form.elements;
     workspace.value = 'folder';
     folder.value = '';
@@ -133,7 +134,7 @@ export class ForkForm {
     if (this.busy || this.session === null || this.button.disabled) return;
     const { workspace, folder, name } = this.form.elements;
     const named = name.value.trim() || copyName(this.session.name);
-    const params = { id: this.session.id, name: named };
+    const params = { id: this.session.id, name: named, operationKey: this.key };
     if (workspace.value === 'worktree') {
       Object.assign(params, { workspace: 'worktree', branch: branchName(named) });
       if (this.trusts(this.session)) params.trustWorkspace = true;

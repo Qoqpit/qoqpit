@@ -1,7 +1,9 @@
 """A side chat: a second conversation beside a session, begun as a copy of its conversation,
 told it is a copy, kept out of the list and the agents' messaging, sending back one summary,
-and closed with its conversation kept."""
+and closed with its conversation kept; one that fails leaves no copy in its harness's files."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -10,10 +12,12 @@ import pytest
 
 from qoqpit.kernel.api.events import Connection
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.harnesses import HarnessError, Running
+from qoqpit.kernel.places import Place
 from qoqpit.kernel.side_chats import CHANGED as SIDE_CHANGED
 from qoqpit.kernel.side_chats import FIRST, SENT_BACK, SUMMARY
 from qoqpit.testing.fake_copying import CopyingFakeHarness
-from qoqpit.testing.fake_harness import FakeHarness, Finishes, Says, Step, Takes
+from qoqpit.testing.fake_harness import Ends, FakeHarness, FakeSession, Finishes, Says, Step, Takes
 from qoqpit.testing.places import FakePlace
 from tests.chats import chat, usage
 from tests.messages import key
@@ -250,3 +254,37 @@ async def test_the_side_chat_writes_the_sessions_notes_and_sends_no_messages() -
     assert (note["writer"], note["holders"]) == (main["id"], [main["id"]])
     assert "a side chat sends no messages" in sending.data["reason"]
     assert to_side.data["reason"] == f"there is no session {side['id']}"
+
+
+class Failing(CopyingFakeHarness):
+    """Copies whose agent fails once the copy is made: at `start`, it does not open; at
+    `notice`, it ends before the kernel tells it what it is."""
+
+    def __init__(self, at: str) -> None:
+        super().__init__(answer=answer, told=at != "notice")
+        self.at = at
+
+    @asynccontextmanager
+    async def open(self, running: Running, place: Place) -> AsyncIterator[FakeSession]:
+        copied = running.launch.conversation == f"copy-{running.session}"
+        if self.at == "start" and copied:
+            raise HarnessError("the copy did not open")
+        async with super().open(running, place) as session:
+            if self.at == "notice" and copied and not session.ended:
+                session.play(Ends())
+            yield session
+
+
+@pytest.mark.parametrize("at", ["start", "notice"])
+async def test_a_side_chat_that_fails_leaves_no_copy_in_its_harness_files(at: str) -> None:
+    agent = Failing(at)
+    async with running(None, agent, place()) as kernel:
+        main = await main_session(kernel)
+        refused = await refusal(kernel, "kernel.sideChats.open", {"id": main["id"]})
+
+    assert refused.data["reason"].startswith(
+        "the agent did not start" if at == "start" else "the side chat was not told it is a copy"
+    )
+    [(_, copy)] = agent.copies
+    [discarded] = agent.discarded
+    assert discarded.conversation == f"copy-{discarded.session}" != copy.conversation
