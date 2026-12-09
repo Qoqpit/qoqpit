@@ -4,7 +4,8 @@
 // `efforts`), with "Default" first, which leaves the choice to the harness, unless the
 // harness names its own default. The New session form and Settings → Default sessions both
 // draw them; a permission mode in which the agent acts without asking says so under its
-// field.
+// field. In the form they sit under Advanced, whose summary names what the session starts
+// with.
 
 import { effortName } from './model-name.js';
 
@@ -48,15 +49,19 @@ export function modeNote(choices, value) {
   return { text: mode.note, unattended: mode.unattended };
 }
 
-// The quiet line before Start: what the session will start as, `model` being the chosen
-// model's name, or null for the default model.
-export function startsAs({ harness, model, effort, permissionMode, compact }, choices) {
-  const label = (name, value) => choices[name].choices.find((choice) => choice.value === value)?.label;
-  const parts = [model ?? `${harness?.name ?? 'The harness'}'s default model`];
+// What Advanced's summary names: the chosen model's name (`model`, null for the default
+// model), the effort, a permission mode and auto-compact size other than the default, the
+// place and, when chosen, a worktree and PRoot.
+export function startSummary({ model, effort, permissionMode, compact, place, worktree, proot }, choices) {
+  const label = (name, value) => choices?.[name]?.choices.find((choice) => choice.value === value)?.label;
+  const parts = [model ?? 'Default model'];
   if (effort) parts.push(`${label('effort', effort) ?? effort} effort`);
   if (permissionMode) parts.push(label('permissionMode', permissionMode) ?? permissionMode);
   if (compact) parts.push(`auto-compact ${label('compact', compact) ?? compact}`);
-  return `Starts as ${parts.join(' · ')}`;
+  if (place) parts.push(place);
+  if (worktree) parts.push('worktree');
+  if (proot) parts.push('PRoot');
+  return parts.join(' · ');
 }
 
 // Fill each field of `root` (a select named after it, in a `[data-start]` wrapper) with
@@ -89,7 +94,7 @@ export class StartFields {
     this.model = model;
     this.defaults = defaults;
     this.note = form.querySelector('.mode-note');
-    this.line = form.querySelector('.starts-as');
+    this.line = form.querySelector('.advanced-summary');
     this.drawn = null;
     this.drawing = 0;
     form.elements.model.addEventListener('change', () => this.draw());
@@ -118,11 +123,19 @@ export class StartFields {
     return this.harnesses()?.find(({ id }) => id === this.form.elements.harness.value) ?? null;
   }
 
+  // Say under the permission mode what it lets the agent do, and in Advanced's summary
+  // what the session starts with; a plain terminal names only its place.
   show() {
-    if (!this.choices) return;
+    const { place, workspace, runInProot } = this.form.elements;
+    const where = place.selectedOptions[0]?.textContent ?? null;
+    if (this.form.classList.contains('plain-terminal') || !this.choices) {
+      this.line.textContent = where ?? '';
+      return;
+    }
     const values = Object.fromEntries(FIELDS.map(({ name }) => [name, this.form.elements[name].value]));
     showModeNote(this.note, this.choices, values.permissionMode);
     const model = this.model()?.name ?? null;
-    this.line.textContent = startsAs({ harness: this.chosenHarness(), model, ...values }, this.choices);
+    const worktree = workspace.value === 'worktree';
+    this.line.textContent = startSummary({ model, ...values, place: where, worktree, proot: runInProot.checked }, this.choices);
   }
 }

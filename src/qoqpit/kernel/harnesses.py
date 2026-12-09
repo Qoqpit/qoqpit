@@ -104,8 +104,8 @@ class ModelReader:
     in PRoot with the settings a new isolated session starts with. It must call no model,
     ask nothing, and leave no default model, trust decision or conversation behind. It
     exits 0 with output that `models` turns into the models, in the harness's own order,
-    raising ValueError with a reason safe to show the person when it cannot; on another
-    exit status the last line of its error output is the reason.
+    raising ValueError with a reason safe to show the person when it cannot; 127 says its
+    program is not installed there, and on another exit status its last error line is why.
     """
 
     command: Sequence[str]

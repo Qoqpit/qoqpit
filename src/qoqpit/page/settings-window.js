@@ -13,6 +13,15 @@ import { SettingRow, element, problemRow } from './setting-row.js';
 import { KERNEL_PAGE, errorText, found, settingTexts } from './settings-store.js';
 
 const SAVED_FOR = 1600;
+const OWN_GROUP = 'Qoqpit';
+
+// A drawn mark, such as a harness's logo, in the colour of an icon.
+function markIcon(url) {
+  const mark = element('span', 'set-mark');
+  mark.setAttribute('aria-hidden', 'true');
+  mark.style.maskImage = `url(${JSON.stringify(url)})`;
+  return mark;
+}
 
 export class SettingsWindow {
   constructor({ store, root, opener }) {
@@ -64,11 +73,21 @@ export class SettingsWindow {
     return box;
   }
 
-  // A page drawn by its owner, listed above the plugins' pages: `render(container)` is
-  // called with the emptied page body each time the page is shown or refreshed. A search
-  // finds it by its label and by the settings `keys` it shows.
-  addPage({ id, label, icon: iconName, render, keys = [] }) {
-    this.own.push({ id, label, icon: iconName, render, keys });
+  // A page drawn by its owner, listed above the plugins' pages in its `group` (Qoqpit's
+  // own, unless named), with its icon or a drawn `mark`, such as a harness's logo:
+  // `render(container)` is called with the emptied page body each time the page is shown or
+  // refreshed. A search finds it by its label and by the settings `keys` it shows.
+  addPage({ id, label, icon: iconName, mark = null, group = OWN_GROUP, render, keys = [] }) {
+    this.own.push({ id, label, icon: iconName, mark, group, render, keys });
+    if (this.dialog.open) this.draw();
+  }
+
+  // Put `pages` in place of the pages of `group`, where its first one was.
+  replacePages(group, pages) {
+    const at = this.own.findIndex((page) => (page.group ?? OWN_GROUP) === group);
+    const others = this.own.filter((page) => (page.group ?? OWN_GROUP) !== group);
+    const kept = at < 0 ? others.length : this.own.slice(0, at).filter((page) => page.group !== group).length;
+    this.own = [...others.slice(0, kept), ...pages.map((page) => ({ group, mark: null, keys: [], ...page })), ...others.slice(kept)];
     if (this.dialog.open) this.draw();
   }
 
@@ -123,8 +142,11 @@ export class SettingsWindow {
     const pages = this.store.pages();
     const kernel = pages.filter((page) => page.id === KERNEL_PAGE);
     const plugins = pages.filter((page) => page.id !== KERNEL_PAGE);
+    const own = (label) => this.own.filter((page) => (page.group ?? OWN_GROUP) === label);
+    const others = [...new Set(this.own.map((page) => page.group ?? OWN_GROUP))].filter((label) => label !== OWN_GROUP);
     return [
-      { label: 'Qoqpit', items: [...kernel.map((page) => ({ ...page, icon: 'settings' })), ...this.own] },
+      { label: OWN_GROUP, items: [...kernel.map((page) => ({ ...page, icon: 'settings' })), ...own(OWN_GROUP)] },
+      ...others.map((label) => ({ label, items: own(label) })),
       { label: 'Plugins', items: plugins.map((page) => ({ ...page, icon: kindIcon(page.kinds) })) },
     ].filter((group) => group.items.length > 0);
   }
@@ -171,7 +193,7 @@ export class SettingsWindow {
     button.type = 'button';
     button.dataset.page = item.id;
     if (item.id === this.shown) button.setAttribute('aria-current', 'page');
-    button.append(icon(item.icon), element('span', '', item.label));
+    button.append(item.mark ? markIcon(item.mark) : icon(item.icon), element('span', '', item.label));
     if (this.marked(item.id)) {
       const warn = element('span', 'warn');
       warn.append(icon('warning'));

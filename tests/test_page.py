@@ -47,6 +47,7 @@ def test_a_session_is_created_and_ended_from_the_sidebar_over_the_api_only(
 
     empty.get_by_role("button", name="New session").click()
     choose_agent(page.locator("#create-dialog"), "fake")
+    unfold_advanced(page.locator("#create-dialog"))
     page.select_option("#create-dialog select[name=place]", "fake")
     model = page.locator("#create-dialog select[name=model]")
     expect(model).to_have_value('{"source":"own"}')
@@ -110,7 +111,7 @@ def test_proot_is_opt_in_and_the_form_explains_when_it_cannot_start(opened: Open
     expect(option).to_be_checked()
     dialog.get_by_role("button", name="Cancel").click()
     page.click("#new-session")
-    expect(option).not_to_be_checked()
+    expect(dialog.locator("[name=runInProot]")).not_to_be_checked()
 
 
 PAGE_FILES = (
@@ -124,6 +125,7 @@ PAGE_FILES = (
     "sidebar.js",
     "start-fields.js",
     "session-defaults.js",
+    "session-create.js",
     "model-field.js",
     "folder-picker.js",
     "session-preparation.js",
@@ -282,6 +284,7 @@ PAGE_FILES = (
 def test_a_refused_creation_says_why_in_the_dialog(opened: Opened) -> None:
     page = opened.page
     page.click("#new-session")
+    unfold_advanced(page.locator("#create-dialog"))
     place = page.locator("#create-dialog select[name=place]")
     expect(place).not_to_have_attribute("aria-busy", "true")
     place.evaluate("(select) => select.add(new Option('Gone', 'gone'))")

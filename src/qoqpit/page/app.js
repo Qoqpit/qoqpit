@@ -37,7 +37,7 @@ import { NotesView } from './notes.js';
 import { PlacesPage } from './places-page.js';
 import { PluginList } from './plugin-list.js';
 import { PLACE_TOPICS, Places } from './places.js';
-import { DefaultSessions } from './session-defaults.js';
+import { DEFAULT_SESSIONS, DefaultSessions } from './session-defaults.js';
 import { LIMITS, ScreenHost, refusalError } from './screen-host.js';
 import { SCREEN_TOPICS, Screens } from './screens.js';
 import { ScreenKeyboard } from './screen-keyboard.js';
@@ -74,7 +74,7 @@ const listener = new BrowserListener();
 const speaker = new BrowserSpeaker();
 const voice = new VoiceView({ store, listener, speaker, storage, send: (id, text, instruction) => chat.say(id, text, instruction) });
 const voiceSettings = new VoiceSettings({ store, window: settings, listener, speaker, reader: voice.reader });
-settings.addPage(new DefaultSessions({ kernel, settings }).page());
+new DefaultSessions({ kernel, settings, sessions: () => sidebar.list.sessions.values() }).addPages();
 settings.addPage(new PlacesPage({ kernel, settings }).page());
 settings.addPage(voiceSettings.page());
 settings.addPage(shortcutPage());
@@ -172,6 +172,8 @@ const sidebar = new Sidebar({
   root: document.body,
   storage,
   sleeps,
+  settings: store,
+  openSettings: () => settings.open(DEFAULT_SESSIONS),
   onChoose: (chosen) => {
     // A plain terminal is shown alone, with none of a session's agent, notes or screens.
     const session = chosen?.plain ? null : chosen;

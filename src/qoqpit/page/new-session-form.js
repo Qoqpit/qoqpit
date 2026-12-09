@@ -10,7 +10,7 @@ import { icon } from './icons.js';
 import { Menu } from './menu.js';
 import { kindIcon } from './session-mark.js';
 
-export const NO_KIND = { id: '', name: 'None', description: "The agent with no kind's instructions" };
+export const NO_KIND = { id: '', name: 'None', description: 'No role instructions' };
 
 // The kinds offered: none first, then each kind ready to start, `chosen` (a kind's id, or
 // '' for none) checked.

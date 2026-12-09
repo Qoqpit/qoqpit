@@ -1,8 +1,8 @@
-"""The New session form's Effort and Permission mode beside its Model, and Settings → Default
-sessions: each offers only what the harness and the chosen model take, opens with the
-harness's defaults, Claude Code's and Codex's auto-compact sizes the Ona cockpit's, names a
-mode in which the agent acts without asking, and says in one quiet line what the session
-will start as."""
+"""The New session form's Effort and Permission mode beside its Model under Advanced, and
+Settings → Default sessions, one page per harness: each offers only what the harness and the
+chosen model take, opens with the harness's defaults, Claude Code's and Codex's auto-compact
+sizes the Ona cockpit's, names a mode in which the agent acts without asking, and Advanced's
+summary says what the session will start with."""
 
 import json
 from collections.abc import Iterator
@@ -52,17 +52,25 @@ def opened_form(page: Page) -> Locator:
     page.click("#new-session")
     dialog = page.get_by_role("dialog", name="New session")
     choose_agent(dialog, "fake")
-    dialog.get_by_label("Place").select_option("fake")
+    unfold_advanced(dialog).get_by_label("Place").select_option("fake")
     return dialog
+
+
+def harness_page(page: Page, name: str) -> Locator:
+    """Show the Default sessions page of the harness `name` and give its card back."""
+    if not page.locator("#settings").is_visible():
+        page.click("#open-settings")
+    page.locator(".set-item", has_text=name).click()
+    expect(page.locator("#settings-page-title")).to_have_text(name)
+    return page.get_by_role("region", name=name)
 
 
 def test_the_form_offers_what_the_harness_and_model_take_and_starts_the_session_with_it(
     page: Page, kernel: Served
 ) -> None:
     dialog = opened_form(page)
-    unfold_advanced(dialog)
     effort, mode = dialog.get_by_label("Effort"), dialog.get_by_label("Permission mode")
-    line = dialog.locator(".starts-as")
+    line = dialog.locator(".advanced-summary")
 
     expect(effort.locator("option")).to_have_text(["Default", "Low", "Medium", "High"])
     expect(effort).to_have_value("")
@@ -70,7 +78,7 @@ def test_the_form_offers_what_the_harness_and_model_take_and_starts_the_session_
     expect(dialog.get_by_label("Auto-compact").locator("option")).to_have_text(
         ["Default", "Auto", "200k"]
     )
-    expect(line).to_have_text("Starts as Fake's default model")
+    expect(line).to_have_text("Default model · Fake place")
     dialog.get_by_label("Model").select_option(label="Fake small")
     expect(effort.locator("option")).to_have_text(["Default", "Low", "High"])
     effort.select_option("high")
@@ -78,7 +86,7 @@ def test_the_form_offers_what_the_harness_and_model_take_and_starts_the_session_
     expect(dialog.locator("#mode-note")).to_have_text("Acts without asking.")
     expect(dialog.locator("#mode-note")).to_have_class("note-text mode-note attention")
     expect(mode).to_have_accessible_description("Acts without asking.")
-    expect(line).to_have_text("Starts as Fake small · High effort · Auto")
+    expect(line).to_have_text("Fake small · High effort · Auto · Fake place")
     dialog.get_by_role("textbox", name="Folder").fill("/work")
     dialog.get_by_role("button", name="Start").click()
     expect(dialog).to_be_hidden()
@@ -119,9 +127,7 @@ def test_the_form_opens_with_the_harness_s_defaults_and_default_leaves_the_harne
 
 
 def test_settings_keep_each_harness_s_defaults(page: Page, kernel: Served) -> None:
-    page.click("#open-settings")
-    page.locator(".set-item", has_text="Default sessions").click()
-    card = page.get_by_role("region", name="Fake")
+    card = harness_page(page, "Fake")
     effort = card.get_by_label("Effort")
 
     expect(effort.locator("option")).to_have_text(["Default", "Low", "Medium", "High"])
@@ -140,13 +146,11 @@ def test_settings_keep_each_harness_s_defaults(page: Page, kernel: Served) -> No
 def test_claude_code_and_codex_start_at_the_ona_cockpit_s_auto_compact_sizes(
     page: Page,
 ) -> None:
-    page.click("#open-settings")
-    page.locator(".set-item", has_text="Default sessions").click()
     for name, size in (("Claude Code", "400k"), ("Codex", "350k")):
-        compact = page.get_by_role("region", name=name).get_by_label("Auto-compact")
+        compact = harness_page(page, name).get_by_label("Auto-compact")
         expect(compact).to_have_value(size)
         expect(compact.locator("option").first).not_to_have_text("Default")
-    copilot = page.get_by_role("region", name="GitHub Copilot")
+    copilot = harness_page(page, "GitHub Copilot")
     expect(copilot.get_by_label("Effort")).to_be_attached()
     expect(copilot.get_by_label("Auto-compact")).to_be_hidden()
     page.click("#settings-close")
@@ -174,8 +178,8 @@ def test_the_choices_and_the_line_are_drawn_from_the_harness_and_the_model(
             const choices = start.startChoices(harness, null, { effort: 'xhigh', compact: '1m' });
             const small = { id: 'm', efforts: ['low'] };
             const model = start.startChoices(harness, small, { effort: 'xhigh' });
-            const values = {
-                harness, model: 'm', effort: 'xhigh', permissionMode: 'yes', compact: '' };
+            const values = { model: 'm', effort: 'xhigh', permissionMode: 'yes', compact: '',
+                place: 'Build box', worktree: true, proot: false };
             const sized = { capabilities: { start: { efforts: [], permissionModes: [],
                 compact: ['auto', '400k', '1m'], compactDefault: '400k' } } };
             return {
@@ -185,7 +189,7 @@ def test_the_choices_and_the_line_are_drawn_from_the_harness_and_the_model(
                 model: model.effort,
                 none: start.startChoices({ capabilities: {} }, null).effort,
                 note: start.modeNote(choices, 'yes'),
-                line: start.startsAs(values, choices),
+                line: start.startSummary(values, choices),
                 session: sidebar.newSession({ harness: 'h', place: 'p', folder: '/w', name: '',
                     model: '{"source":"own"}', effort: 'low', permissionMode: '', compact: '' }),
             };
@@ -213,7 +217,7 @@ def test_the_choices_and_the_line_are_drawn_from_the_harness_and_the_model(
     assert result["model"]["chosen"] == ""
     assert result["none"] == {"choices": [], "chosen": ""}
     assert result["note"] == {"text": "Acts alone.", "unattended": True}
-    assert result["line"] == "Starts as m · Extra high effort · Yes"
+    assert result["line"] == "m · Extra high effort · Yes · Build box · worktree"
     assert result["session"] == {
         "harness": "h",
         "place": "p",

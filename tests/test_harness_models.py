@@ -134,6 +134,11 @@ async def test_readings_asked_for_together_share_one() -> None:
             "The picker did not open",
             id="picker-does-not-open",
         ),
+        pytest.param(
+            {"exit_code": 127, "stderr": b"sh: 1: list-models: not found\n"},
+            "list-models is not installed there, which reading the models needs",
+            id="program-missing",
+        ),
         pytest.param({"answer": b"<unknown layout>"}, UNREADABLE, id="unknown-layout"),
         pytest.param({"hangs": True}, "Fake did not list its models in 30 seconds", id="silent"),
     ],

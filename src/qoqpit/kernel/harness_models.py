@@ -19,6 +19,8 @@ AGE = 3600.0
 RETRY = 60.0
 """Seconds before a failed reading is tried again without being asked for."""
 REASON_LENGTH = 200
+NOT_FOUND = 127
+"""The exit status of a shell that did not find the program it was asked to run."""
 
 Key = tuple[str, str, bool]
 
@@ -78,6 +80,8 @@ async def read(reader: ModelReader, harness: Harness, place: Place, *, proot: bo
         return failed(str(error) or type(error).__name__)
     if result.timed_out:
         return failed(f"{harness.name} did not list its models in {reader.time_limit:g} seconds")
+    if result.exit_code == NOT_FOUND:
+        return failed(f"{reader.command[0]} is not installed there, which reading the models needs")
     if result.exit_code != 0:
         lines = result.stderr.decode(errors="replace").strip().splitlines()
         return failed(lines[-1] if lines else f"{harness.name} ended with {result.exit_code}")

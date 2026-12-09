@@ -84,7 +84,7 @@ def test_a_kind_chooses_its_agent_and_the_session_starts_with_the_first_message_
     dialog = new_session(page)
     choose_agent(dialog, "fake")
     kind = dialog.get_by_role("button", name="Kind of agent")
-    expect(kind).to_have_text("NoneThe agent with no kind's instructions")
+    expect(kind).to_have_text("NoneNo role instructions")
     message = dialog.get_by_role("textbox", name="First message")
     expect(message).to_have_value("")
     expect(message).to_have_attribute("placeholder", "Sent to the agent once it is ready")
@@ -196,15 +196,7 @@ def test_the_form_keeps_the_order_a_person_fills_it_and_start_in_sight(
                 return walker.nextNode().textContent.trim();
             })"""
         )
-        assert order == [
-            "Agent",
-            "Kind of agent",
-            "Folder",
-            "Model",
-            "Place",
-            "First message",
-            "Advanced: permissions, auto-compact, worktree, PRoot",
-        ]
+        assert order == ["Agent", "Folder", "Kind of agent", "First message", "Advanced"]
         unfold_advanced(dialog).get_by_role("checkbox", name="Run in PRoot").check()
         dialog.get_by_role("button", name="Start session", exact=True).click()
         expect(dialog.get_by_role("alert")).to_contain_text("cannot use PRoot")

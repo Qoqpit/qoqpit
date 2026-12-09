@@ -35,7 +35,8 @@
 .set-item { display: flex; align-items: center; gap: var(--space-5); width: 100%; min-height: var(--row-height); padding: 0 var(--space-5); border: 0; border-radius: var(--radius-group); background: transparent; color: var(--text); font-size: var(--text-md); text-align: left; }
 .set-item + .set-item { margin-top: 1px; }
 .set-item svg { width: 16px; height: 16px; flex: none; color: var(--text-muted); }
-.set-item > span:not(.warn) { min-width: 0; }
+.set-item > span:not(.warn, .set-mark) { min-width: 0; }
+.set-mark { flex: none; width: 16px; height: 16px; background-color: var(--text-muted); mask-size: contain; mask-repeat: no-repeat; mask-position: center; }
 .set-item:hover { background: var(--hover); }
 .set-item[aria-current="page"] { background: var(--selected); }
 .set-item .warn { display: flex; margin-left: auto; }
@@ -53,7 +54,7 @@
 .set-empty { margin: 0; color: var(--text-muted); }
 .set-about { margin: 0 0 var(--space-6); color: var(--text-muted); font-size: var(--text-md); }
 .set-section { margin: 28px 0 var(--space-5); font-size: var(--text-lg); font-weight: 600; }
-#settings-body > .set-section:first-child, #settings-body > .set-about + .set-section, .default-session:first-child > .set-section, .shortcut-group:first-of-type > .set-section { margin-top: 0; }
+#settings-body > .set-section:first-child, #settings-body > .set-about + .set-section, .shortcut-group:first-of-type > .set-section { margin-top: 0; }
 .set-section-about { margin: -4px 0 var(--space-5); color: var(--text-muted); font-size: var(--text-md); }
 #settings-body > .set-card + .set-card { margin-top: var(--space-8); }
 #settings-body > .set-problem { margin-bottom: var(--space-6); border-radius: var(--radius-dialog); }
@@ -133,8 +134,8 @@
 .set-confirm-text { font-size: var(--text-md); }
 
 .set-card + .copy-status { margin-top: var(--space-7); }
-.default-session + .default-session { margin-top: 28px; }
 .default-session .set-row[hidden] { display: none; }
+.window-defaults .set-secret-form { flex: 1 1 100%; }
 .default-session .mode-note { flex: 0 0 100%; margin: 0; color: var(--text-muted); }
 .default-session .mode-note.attention { color: var(--warning); }
 .copy-status .set-text { overflow-wrap: anywhere; }

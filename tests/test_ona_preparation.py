@@ -304,10 +304,9 @@ def test_the_new_session_dialog_shows_ona_preparation_until_the_worker_is_ready(
         try:
             page.click("#new-session")
             dialog = page.locator("#create-dialog")
-            dialog.locator("[name=place]").select_option(place)
+            unfold_advanced(dialog).locator("[name=place]").select_option(place)
             choose_agent(dialog, "fake")
             if choose_folder:
-                unfold_advanced(dialog)
                 dialog.locator("[name=workspace]").select_option("folder")
             dialog.locator("[name=folder]").fill(str(home))
             dialog.locator("[name=name]").fill("Prepared session")

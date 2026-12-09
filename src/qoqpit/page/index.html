@@ -113,7 +113,7 @@
 <dialog class="dialog new-session" id="create-dialog" aria-labelledby="create-title" aria-describedby="create-lead">
   <form method="dialog" id="create-form" novalidate>
     <h2 id="create-title">New session</h2>
-    <p class="lead" id="create-lead">Starts an agent in a folder on the computer you choose.</p>
+    <p class="lead" id="create-lead">Starts an agent in a folder, with your defaults from Settings.</p>
     <div class="error start-error" role="alert" hidden><strong class="error-head" hidden></strong><p class="error-text"></p></div>
     <p class="note-text start-group" hidden></p>
     <input type="hidden" name="group">
@@ -121,19 +121,16 @@
       <legend>Agent</legend>
       <div class="agent-cards"></div>
     </fieldset>
-    <div class="field agent-only">
-      <span id="kind-label">Kind of agent</span>
-      <button type="button" class="select kind-select" id="kind-select" aria-labelledby="kind-label kind-select" aria-haspopup="menu" aria-expanded="false"></button>
-      <input type="hidden" name="kind">
-    </div>
     <div class="field">
       <label for="session-folder">Folder</label>
       <div class="folder-row">
-        <input id="session-folder" name="folder" aria-describedby="folder-error folder-help" required autofocus autocomplete="off" spellcheck="false" placeholder="/path/to/the/work">
+        <div class="folder-field">
+          <input id="session-folder" name="folder" aria-describedby="folder-error" required autofocus autocomplete="off" spellcheck="false" placeholder="/path/to/the/work">
+          <button type="button" class="icon folder-recent" aria-label="Recent folders" title="Recent folders" aria-haspopup="menu"></button>
+        </div>
         <button type="button" class="folder-browse" aria-label="Browse folders" aria-controls="session-folders" aria-expanded="false">Browse</button>
       </div>
       <p class="field-error error" id="folder-error" hidden></p>
-      <span class="field-help" id="folder-help">Enter a path on the selected computer. “This computer” is where Qoqpit runs.</span>
     </div>
     <section class="folder-picker" id="session-folders" aria-label="Choose a folder" hidden>
       <h3></h3>
@@ -147,44 +144,49 @@
         <button type="button" class="primary folder-use" disabled>Use this folder</button>
       </div>
     </section>
-    <div class="field-row agent-only">
-      <div class="field">
-        <label for="new-session-model">Model</label>
-        <div class="model-row">
-          <select id="new-session-model" name="model" aria-describedby="model-status"></select>
-          <button type="button" class="icon model-again" aria-label="Read the list again" title="Read the list again" hidden></button>
-        </div>
-        <span class="model-status" id="model-status" role="status" hidden></span>
-      </div>
-      <label class="field" data-start="effort" hidden>Effort <select name="effort"></select></label>
-    </div>
-    <div class="field-row">
-      <label class="field">Place <select name="place" required></select></label>
-      <label class="field">Name <input name="name" autocomplete="off" placeholder="Optional"></label>
+    <div class="field agent-only">
+      <span id="kind-label">Kind of agent</span>
+      <button type="button" class="select kind-select" id="kind-select" aria-labelledby="kind-label kind-select" aria-haspopup="menu" aria-expanded="false"></button>
+      <input type="hidden" name="kind">
     </div>
     <label class="field first-message agent-only"><span>First message <span class="field-optional">· optional</span></span>
       <textarea name="message" rows="2" placeholder="Sent to the agent once it is ready"></textarea></label>
-    <details class="advanced agent-only">
-      <summary class="disclosure">Advanced: permissions, auto-compact, worktree, PRoot</summary>
+    <details class="advanced">
+      <summary class="disclosure"><span class="advanced-title">Advanced</span><span class="advanced-summary" aria-live="polite"></span></summary>
       <div class="advanced-body">
+        <p class="note-text advanced-note">For this session only. Your defaults are in <button type="button" class="link open-defaults">Settings → Default sessions</button>.</p>
+        <div class="field-row agent-only">
+          <div class="field">
+            <label for="new-session-model">Model</label>
+            <div class="model-row">
+              <select id="new-session-model" name="model" aria-describedby="model-status"></select>
+              <button type="button" class="icon model-again" aria-label="Read the list again" title="Read the list again" hidden></button>
+            </div>
+            <span class="model-status" id="model-status" role="status" hidden></span>
+          </div>
+          <label class="field" data-start="effort" hidden>Effort <select name="effort"></select></label>
+        </div>
         <div class="field-row">
+          <label class="field">Place <select name="place" required></select></label>
+          <label class="field">Name <input name="name" autocomplete="off" placeholder="Optional"></label>
+        </div>
+        <div class="field-row agent-only">
           <label class="field" data-start="permissionMode" hidden>Permission mode <select name="permissionMode" aria-describedby="mode-note"></select></label>
           <label class="field" data-start="compact" hidden>Auto-compact <select name="compact"></select></label>
         </div>
         <p class="note-text mode-note" id="mode-note" hidden></p>
-        <label class="field">Work in <select name="workspace">
+        <label class="field agent-only">Work in <select name="workspace">
           <option value="folder">This folder</option>
           <option value="worktree">A separate Git worktree</option>
         </select></label>
-        <div class="proot-option">
+        <div class="proot-option agent-only">
           <label><input type="checkbox" name="runInProot" aria-describedby="proot-help"> Run in PRoot</label>
           <p class="note-text" id="proot-help">Use separate user settings for this session. With the harness's own login, sign in there.</p>
         </div>
+        <p class="note-text workspace-trust agent-only" id="workspace-trust" hidden>Start lets the agent trust this folder.</p>
       </div>
     </details>
     <p class="note-text creation-progress" role="status" hidden></p>
-    <p class="note-text workspace-trust agent-only" id="workspace-trust" hidden>Start lets the harness trust this folder on the selected computer and account, with its project settings and, inside a repository, the whole repository. It also lets the harness trust the hooks it asks to review.</p>
-    <p class="note-text starts-as agent-only" aria-live="polite"></p>
     <p class="note-text plain-note plain-only">Opens the place's shell in this folder, with no agent.</p>
     <div class="actions">
       <button type="button" value="cancel" class="cancel">Cancel</button>

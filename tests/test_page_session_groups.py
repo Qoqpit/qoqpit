@@ -18,7 +18,7 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.testing.places import FakePlace
 from tests.kernel import free_port
 from tests.messages import answering, place
-from tests.page import Opened, Served, choose_agent, served
+from tests.page import Opened, Served, choose_agent, served, unfold_advanced
 from tests.sessions import create
 
 SECOND = 1000
@@ -386,7 +386,7 @@ def test_a_group_folds_to_its_most_urgent_state_is_renamed_starts_a_session_and_
     form = page.locator("#create-dialog")
     expect(form.locator(".start-group")).to_have_text("The session will join “Done”.")
     choose_agent(form, "fake")
-    form.locator("select[name=place]").select_option("local")
+    unfold_advanced(form).locator("select[name=place]").select_option("local")
     form.locator("input[name=folder]").fill(str(tmp_path))
     form.locator("input[name=name]").fill("Helper")
     form.get_by_role("button", name="Start session", exact=True).click()
@@ -436,7 +436,7 @@ def test_a_plain_terminal_is_ordered_grouped_and_started_in_a_group_like_a_sessi
     page.get_by_role("button", name="New session in Work").click()
     form = page.locator("#create-dialog")
     form.get_by_role("radio", name="Plain terminal").check()
-    form.locator("select[name=place]").select_option("local")
+    unfold_advanced(form).locator("select[name=place]").select_option("local")
     form.locator("input[name=folder]").fill(str(tmp_path))
     form.locator("input[name=name]").fill("Shell")
     form.get_by_role("button", name="Start session", exact=True).click()
