@@ -91,8 +91,8 @@ class SideChatView extends ChatView {
 
 export class SideChatPanel {
   // `nameOf` gives a session's name by its id, `capabilitiesOf` its harness's capabilities;
-  // the rest are the chat's (chat.js).
-  constructor({ kernel, root, storage, submissions, nameOf, placeOf, capabilitiesOf = () => ({}) }) {
+  // the rest are the chat's (chat.js), `settings` among them for the default answer length.
+  constructor({ kernel, root, storage, submissions, nameOf, placeOf, settings = null, capabilitiesOf = () => ({}) }) {
     Object.assign(this, { kernel, storage, nameOf, capabilitiesOf });
     this.sideChats = [];
     this.harnesses = [];
@@ -103,7 +103,7 @@ export class SideChatPanel {
     // Its chat is made once a side chat is first shown, so that a page without one has one
     // chat only.
     this.chat = null;
-    this.makeChat = () => new SideChatView({ kernel, root: this.body, storage, submissions, nameOf, placeOf });
+    this.makeChat = () => new SideChatView({ kernel, root: this.body, storage, submissions, nameOf, placeOf, settings });
     kernel.on('kernel.sideChats.changed', (sideChat) => this.changed(sideChat));
     kernel.onReady(({ reload }) => reload && this.load());
     this.full.addEventListener('change', () => this.draw());

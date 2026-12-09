@@ -1,8 +1,10 @@
 // The length of the answers a session's typed messages ask for, as the Ona cockpit offers
 // it: the icon in the message field's row, tinted while it asks for a length, its name in the
 // tooltip, with its menu (Use default, Regular, Medium, Short and Very short, each with its
-// size) and the mark under a message sent with a length. The choice is the session's, kept by the kernel (`kernel.sessions.setAnswerLength`)
-// and shown alike on every page; a session without one follows the default of the settings.
+// size) and the mark under a message sent with a length. The choice is the session's, kept
+// by the kernel (`kernel.sessions.setAnswerLength`) and shown alike on every page; a session
+// without one follows the default of the settings, Very short until the person chooses
+// another.
 // The kernel gives the agent the length's note after the words, and leaves it out of the
 // conversation; the page only says which length to ask for.
 
@@ -17,13 +19,15 @@ export const LENGTHS = [
   { id: 'short', label: 'Short', about: 'Up to 800 characters', limit: 800, icon: 'length-short' },
   { id: 'veryShort', label: 'Very short', about: 'Up to 500 characters', limit: 500, icon: 'length-very-short' },
 ];
+// The default length while the settings name none, as the kernel's `answer_lengths.FIRST`.
+export const FIRST = 'veryShort';
 export const LENGTH_APPLIES = 'For this session, in every window. Voice conversations have their own length.';
 
 export const lengthOf = (id) => LENGTHS.find((length) => length.id === id) ?? null;
 
 // The length a session's messages ask for: its own, else the default.
 export function sessionLength(session, fallback) {
-  return lengthOf(session?.answerLength) ?? lengthOf(fallback) ?? LENGTHS[0];
+  return lengthOf(session?.answerLength) ?? lengthOf(fallback) ?? lengthOf(FIRST);
 }
 
 // What a length says in words, as its tooltip and to a screen reader.
@@ -64,7 +68,7 @@ export class LengthChip {
   }
 
   get fallback() {
-    return this.settings?.get(LENGTH_SETTING)?.value ?? 'regular';
+    return this.settings?.get(LENGTH_SETTING)?.value ?? FIRST;
   }
 
   // The session's own choice, or the one just made while the kernel has yet to say so.
@@ -135,45 +139,20 @@ export class LengthChip {
 }
 
 // The Answers section of Settings → Default sessions: the length sessions without their own
-// ask for (`kernel.sessions.answerLength`), the note the agent receives with it, word for
-// word as the kernel gives it (`kernel.answerLengths.list`), and where the voice
-// conversation's own length is set.
+// ask for (`kernel.sessions.answerLength`), as the Ona cockpit's setting, its name, what it
+// is, the choice and Reset, and where the voice conversation's own length is set. The note
+// the kernel gives the agent is not shown.
 export class LengthSettings {
   // `settings` is the settings window (settings-window.js); `openVoice` shows the Voice page.
-  constructor({ kernel, settings, openVoice }) {
-    this.kernel = kernel;
+  constructor({ settings, openVoice }) {
     this.settings = settings;
     this.openVoice = openVoice;
-    this.options = null;
-    this.note = null;
-    settings.store.onChange((key) => (key === null || key === LENGTH_SETTING) && this.drawNote());
   }
 
   nodes() {
     const card = this.settings.settingRows([LENGTH_SETTING]);
-    this.note = element('p', 'length-note');
-    card.append(
-      row('What the agent receives', 'Added after each message you type, never shown in the chat:', this.note),
-      row('Voice conversations', 'Have their own answer length, in Voice.', textButton('Open Voice', this.openVoice)),
-    );
-    this.drawNote();
-    if (this.options === null) {
-      this.kernel.call('kernel.answerLengths.list').then(({ options }) => {
-        this.options = options;
-        this.drawNote();
-      }, () => {});
-    }
+    card.append(row('Voice conversations', 'Have their own answer length, in Voice.', textButton('Open Voice', this.openVoice)));
     return [element('h4', 'set-section', 'Answers'), card];
-  }
-
-  drawNote() {
-    if (this.note === null) return;
-    const chosen = this.settings.store.get(LENGTH_SETTING)?.value ?? 'regular';
-    const option = this.options?.find((each) => each.id === chosen);
-    this.note.classList.toggle('none', !option?.note);
-    this.note.textContent = option === undefined
-      ? 'Loading…'
-      : option.note ?? 'Nothing: the agent answers at the length it finds useful.';
   }
 }
 

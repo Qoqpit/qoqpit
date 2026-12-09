@@ -17,7 +17,7 @@ from qoqpit.kernel.places import InputUncertainError
 from qoqpit.testing.fake_harness import AsksPermission, FakeHarness, Says, Takes
 from tests import chat_script
 from tests.kernel import free_port
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, regular_answers, served
 from tests.test_page import PAGE_FILES, SECOND
 
 Scheme = Literal["light", "dark"]
@@ -34,6 +34,7 @@ def harness() -> FakeHarness:
 @pytest.fixture
 def kernel(tmp_path: Path, harness: FakeHarness) -> Iterator[Served]:
     with served(tmp_path / "data", free_port(), harness) as serving:
+        regular_answers(serving)
         yield serving
 
 

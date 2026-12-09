@@ -15,7 +15,7 @@ from qoqpit.kernel.harness_commands import Command
 from qoqpit.kernel.harnesses import Usage
 from qoqpit.testing.fake_harness import CHANGING, FakeHarness, Finishes, Says
 from tests.kernel import free_port
-from tests.page import Served, served
+from tests.page import Served, regular_answers, served
 from tests.test_page_compose import opened_at
 from tests.test_page_session_changes import Scheme, opened_on, started
 from tests.test_page_sleep import until
@@ -41,6 +41,7 @@ def harness() -> FakeHarness:
 @pytest.fixture
 def kernel(tmp_path: Path, harness: FakeHarness) -> Iterator[Served]:
     with served(tmp_path / "data", free_port(), harness) as serving:
+        regular_answers(serving)
         yield serving
 
 

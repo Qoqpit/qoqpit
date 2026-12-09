@@ -84,6 +84,9 @@
   font-size: var(--text-md);
 }
 .set-ctl select { padding-right: 30px; }
+/* A list grows to show its whole choice, such as Very short · up to 500 characters. */
+.set-ctl:has(> select) { width: auto; min-width: min(var(--settings-control-width), 100%); }
+.set-ctl select { field-sizing: content; }
 .set-ctl input.num { flex: none; width: 88px; }
 .set-ctl select:focus-visible, .set-ctl input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
 .set-ctl .segmented button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -134,9 +137,6 @@
 .default-session .set-row[hidden] { display: none; }
 .default-session .mode-note { flex: 0 0 100%; margin: 0; color: var(--text-muted); }
 .default-session .mode-note.attention { color: var(--warning); }
-/* The note the answer length gives the agent, under its row, as the agent receives it. */
-.length-note { flex: 1 1 100%; margin: 0; padding: var(--space-5) var(--space-6); border-radius: var(--radius-control); background: var(--surface-code); color: var(--text); font-size: var(--text-md); overflow-wrap: anywhere; }
-.length-note.none { padding: 0; background: none; color: var(--text-muted); }
 .copy-status .set-text { overflow-wrap: anywhere; }
 .copy-status .set-problem + .set-row, .copy-status .set-row + .set-problem { border-top: 1px solid var(--line); }
 .copy-omitted { margin: 0; padding-inline-start: var(--space-6); color: var(--text-muted); font-size: var(--text-sm); }
@@ -168,7 +168,7 @@
   .settings-window .set-back { display: grid; margin-left: calc(-1 * var(--space-3)); }
   .settings-window > .close { top: var(--space-5); right: var(--space-5); }
   .set-row { padding: var(--space-6) var(--space-7); }
-  .set-ctl { width: 100%; justify-content: flex-start; }
+  .set-ctl, .set-ctl:has(> select) { width: 100%; justify-content: flex-start; }
   .set-ctl select, .set-ctl input:not([type="checkbox"]), .set-editor .field input { min-height: var(--control-height); }
   .set-ctl:has(> .switch), .set-ctl:has(> .notice-reason), .plugin .set-ctl, .set-list-head .set-ctl { width: auto; }
   /* A switch's whole row works it, through its label, for a finger. */

@@ -16,7 +16,7 @@ from qoqpit.testing.fake_harness import FakeHarness, Finishes, Says, Takes
 from tests import chat_script
 from tests.chats import usage
 from tests.kernel import free_port
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, regular_answers, served
 from tests.test_chat_page import at_end, create, play
 from tests.test_chat_selection_page import SELECT, Scheme, bar, centre
 
@@ -35,6 +35,7 @@ FIELD = "#chat .chat-compose"
 @pytest.fixture
 def kernel(tmp_path: Path) -> Iterator[Served]:
     with served(tmp_path / "data", free_port(), FakeHarness()) as serving:
+        regular_answers(serving)
         yield serving
 
 

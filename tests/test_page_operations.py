@@ -9,14 +9,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Browser, WebSocketRoute, expect
+from playwright.sync_api import Browser, Locator, WebSocketRoute, expect
 
 from qoqpit.kernel.harnesses import Delivery, Usage
 from qoqpit.kernel.input_confirmation import FileBoundary, WaitingInput
 from qoqpit.kernel.places import InputUncertainError
 from qoqpit.testing.fake_harness import FakeHarness, Finishes, Says
 from tests.kernel import free_port
-from tests.page import Opened, choose_agent, served, unfold_advanced
+from tests.page import Opened, choose_agent, regular_answers, served, unfold_advanced
 from tests.places import own_tmux
 
 START = "kernel.sessions.create"
@@ -101,6 +101,15 @@ class LostReplies:
         kernel.on_message(reply)
 
 
+def fill_start(form: Locator, folder: Path, name: str) -> None:
+    """Fill the new session form for the fake agent on the fake place in `folder`."""
+    choose_agent(form, "fake")
+    form.locator("select[name=place]").select_option("fake")
+    expect(form.locator("select[name=model]")).to_have_value('{"source":"own"}')
+    form.locator("input[name=folder]").fill(str(folder))
+    form.locator("input[name=name]").fill(name)
+
+
 def test_the_page_retries_a_start_and_send_then_allows_a_deliberate_repeat(
     browser: Browser, tmp_path: Path
 ) -> None:
@@ -109,6 +118,7 @@ def test_the_page_retries_a_start_and_send_then_allows_a_deliberate_repeat(
     )
     losses = LostReplies()
     with served(tmp_path / "data", free_port(), harness) as kernel:
+        regular_answers(kernel)
         context = browser.new_context()
         context.route_web_socket("**/api/v1/ws", losses.route)
         opened = Opened(context, kernel.address)
@@ -116,11 +126,7 @@ def test_the_page_retries_a_start_and_send_then_allows_a_deliberate_repeat(
             page = opened.page
             page.click("#new-session")
             form = page.locator("#create-dialog")
-            choose_agent(form, "fake")
-            form.locator("select[name=place]").select_option("fake")
-            expect(form.locator("select[name=model]")).to_have_value('{"source":"own"}')
-            form.locator("input[name=folder]").fill(str(tmp_path))
-            form.locator("input[name=name]").fill("Retry fixture")
+            fill_start(form, tmp_path, "Retry fixture")
             form.get_by_role("button", name="Start session", exact=True).click()
             expect(form.get_by_role("button", name="Retry start")).to_be_visible()
             (original,) = kernel.call("kernel.sessions.list")["sessions"]
@@ -373,6 +379,7 @@ def test_sending_again_before_a_reply_keeps_both_messages_in_order(
         return "queued"
 
     with served(tmp_path / "data", free_port(), harness) as kernel:
+        regular_answers(kernel)
         id = kernel.call(
             START, {"harness": "fake", "place": "fake", "folder": "/work", "name": "Receiver"}
         )["id"]

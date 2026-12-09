@@ -6,20 +6,30 @@ plus, voice conversation, dictation and answer length, in that order."""
 
 import re
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import Browser, Locator, Page, expect
 
-from tests.page import Opened, Served
+from qoqpit.testing.fake_copying import CopyingFakeHarness
+from tests.kernel import free_port
+from tests.messages import place
+from tests.page import Opened, Served, served
 from tests.test_chat_page import Scheme
 from tests.test_page_compose import box
-from tests.test_page_side_chat import kernel, opened, start
+from tests.test_page_side_chat import answer, opened, start
 from tests.test_voice_page import STAND_INS
-
-__all__ = ["kernel"]
 
 NAME = "Release notes"
 ATTACH = re.compile(r"^Attach a fileUp to ")
+
+
+@pytest.fixture
+def kernel(tmp_path: Path) -> Iterator[Served]:
+    """A kernel whose sessions ask for the default length, Very short."""
+    harness = CopyingFakeHarness(answer=answer)
+    with served(tmp_path / "data", free_port(), harness, place=place()) as serving:
+        yield serving
 
 
 @pytest.fixture
@@ -104,17 +114,17 @@ def test_the_row_stands_in_the_cockpits_order_with_the_length_as_an_icon(
         "Attach a file or start a side chat",
         "Talk to this session",
         "Dictate",
-        "Answer length: Regular",
+        "Answer length: Very short, up to 500 characters",
     ]
     length = page.locator("#chat .compose-length")
     expect(length).to_have_text("")
-    expect(length).to_have_attribute("title", "Answer length: Regular")
-    plain = length.evaluate("(node) => getComputedStyle(node).backgroundColor")
-    length.click()
-    page.get_by_role("menuitem", name=re.compile(r"^Short")).click()
-    expect(length).to_have_attribute("data-length", "short")
-    expect(length).to_have_attribute("title", "Answer length: Short, up to 800 characters")
-    page.locator("#chat .chat-text").focus()
+    expect(length).to_have_attribute("data-length", "veryShort")
     tinted = length.evaluate("(node) => getComputedStyle(node).backgroundColor")
+    length.click()
+    page.get_by_role("menuitem", name=re.compile(r"^Regular")).click()
+    expect(length).to_have_attribute("data-length", "regular")
+    expect(length).to_have_attribute("title", "Answer length: Regular")
+    page.locator("#chat .chat-text").focus()
+    plain = length.evaluate("(node) => getComputedStyle(node).backgroundColor")
     assert tinted != plain
     shown.close()

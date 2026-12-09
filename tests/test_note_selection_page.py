@@ -14,7 +14,7 @@ from playwright.sync_api import Browser, Locator, Page, ViewportSize, expect
 
 from qoqpit.testing.places import FakePlace
 from tests.messages import key
-from tests.page import Opened, Served, show_sidebar
+from tests.page import Opened, Served, show_sidebar, regular_answers
 from tests.test_chat_selection_page import ACTIONS, SPEECH, Scheme, bar
 from tests.test_page_notes import choose, kernel, local, session, view
 
@@ -188,6 +188,7 @@ def test_a_selection_in_a_note_beside_the_chat_has_the_chats_bar_in_every_part_o
 def test_comment_quotes_the_passage_from_the_note_in_the_message_field_of_its_session(
     browser: Browser, kernel: Served
 ) -> None:
+    regular_answers(kernel)
     shown = opened(browser, kernel)
     page = shown.page
     beside(page)

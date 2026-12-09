@@ -20,7 +20,7 @@ from qoqpit.testing.places import FakePlace
 from tests.chats import usage
 from tests.head import view_button
 from tests.kernel import free_port
-from tests.page import Opened, Served, served, show_sidebar
+from tests.page import Opened, Served, regular_answers, served, show_sidebar
 from tests.places import own_tmux
 from tests.test_chat_images import CHART
 from tests.test_page_sleep import until
@@ -43,6 +43,7 @@ def harness() -> FakeHarness:
 @pytest.fixture
 def kernel(tmp_path: Path, harness: FakeHarness, place: FakePlace) -> Iterator[Served]:
     with served(tmp_path / "data", free_port(), harness, place=place) as serving:
+        regular_answers(serving)
         yield serving
 
 
