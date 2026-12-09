@@ -199,6 +199,10 @@
   --danger-surface: #faf0ef;
   --first-message-min: 56px;
   --first-message-max: 180px;
+  --attach-chip: 44px;
+  --attach-thumb: 34px;
+  --attach-remove: 24px;
+  --attach-sent: 32px;
 }
 
 :root[data-theme="dark"] {
@@ -292,5 +296,6 @@
     --compose-row: 48px;
     --send-button: 40px;
     --quote-remove: 40px;
+    --attach-remove: 40px;
   }
 }

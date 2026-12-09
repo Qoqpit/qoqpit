@@ -10,6 +10,12 @@ from qoqpit.testing.harness_events import take, until
 from qoqpit.testing.harnesses import Drive, HarnessContract, usage
 
 LOOK = "What is wrong in this screenshot?"
+ATTACHED = (
+    "/home/ann/.qoqpit-place/launches/s1-file-a1/checks.png "
+    "/home/ann/.qoqpit-place/launches/s1-file-b2/summary.md Put both under the 4.2 heading."
+)
+"""A message with two attached files, as the kernel gives it: each path and a space, then
+the words (`chat_files.given_words`)."""
 SENT = EventImage("image/png", b"\x89PNG\r\n\x1a\n" + b"sent" * 8)
 SEEN = EventImage("image/jpeg", b"\xff\xd8\xff\xe0" + b"seen" * 8)
 
@@ -47,4 +53,20 @@ class BuiltInHarnessContract(HarnessContract):
             ("tool-call", ()),
             ("tool-result", (SEEN,)),
             ("assistant", ()),
+        ]
+
+    @pytest.mark.anyio
+    async def test_a_message_with_attached_files_is_typed_whole_in_one_message(
+        self, harness: Harness, place: Place, drive: Drive
+    ) -> None:
+        async with self.started(harness, place, drive) as (session, driver):
+            events = session.events()
+            assert await session.send(ATTACHED) == "delivered"
+            await driver.play(Takes(ATTACHED), Says("Done.", usage("r1")), Finishes())
+            got = await take(events, 2)
+            assert await driver.received() == [ATTACHED]
+
+        assert [(event.kind, event.text) for event in got] == [
+            ("person", ATTACHED),
+            ("assistant", "Done."),
         ]

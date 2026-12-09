@@ -1,6 +1,6 @@
 """Keep a conversation's events, active rows and completed receipts."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -10,6 +10,7 @@ import anyio.to_thread
 
 from qoqpit.kernel import chat_images, chat_records
 from qoqpit.kernel.api.table import ApiModel
+from qoqpit.kernel.chat_files import ChatFile
 from qoqpit.kernel.chat_records import (
     BOX_HAS_TEXT,
     AbandonedInput,
@@ -24,6 +25,7 @@ from qoqpit.kernel.chat_records import (
 )
 from qoqpit.kernel.chat_state import Chat
 from qoqpit.kernel.data import DataWriter, KeptFiles
+from qoqpit.kernel.event_images import EventImage
 from qoqpit.kernel.harnesses import ConversationEvent, HarnessError
 from qoqpit.kernel.input_confirmation import LocalResult, WaitingInput
 from qoqpit.kernel.message_records import CHAT_EVENT, attempt_of
@@ -81,7 +83,7 @@ class ChatStore:
                 phase[waiting.id] = "held"
             operations = dict(kept.send_operations)
             if outgoing.operation_key is not None:
-                intent = fingerprint((outgoing.text, outgoing.instruction))
+                intent = fingerprint(outgoing.intent)
                 operations[outgoing.operation_key] = SendOperation(intent=intent, event=waiting.id)
             update = {
                 "waiting": sorted([*kept.waiting, waiting], key=lambda event: event.at),
@@ -218,7 +220,17 @@ class ChatStore:
 
     async def keep_images(self, id: str, event: ConversationEvent) -> None:
         """Keep the pictures of an event, before the event that names them."""
-        if not (images := chat_images.kept(event.images)):
+        await self.keep_pictures(id, event.images)
+
+    async def attach(self, id: str, chat: Chat, file: ChatFile) -> None:
+        """Keep a file attached to the session, for its messages to name by its id."""
+        async with chat.lock:
+            attachments = {**chat.kept.attachments, file.id: file}
+            await self.keep(id, chat, chat.kept.model_copy(update={"attachments": attachments}))
+
+    async def keep_pictures(self, id: str, pictures: Iterable[EventImage]) -> None:
+        """Keep pictures of the conversation by their digest, each once."""
+        if not (images := chat_images.kept(pictures)):
             return
         if self.data is None:
             self.images.setdefault(id, {}).update(images)

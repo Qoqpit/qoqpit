@@ -1,11 +1,13 @@
 // What the chat draws for each block of its conversation (chat-model.js `blocks`): the
-// person's and the agents' messages, the person's quotes as quotes (quotes.js), a run of
-// tool calls as quiet one-line steps (chat-steps.js), each opening to its input and result
-// in their languages' colours, and kernel notices and days as centred separators. A block
+// person's and the agents' messages, the person's quotes as quotes (quotes.js) and the files
+// a message carried (attachments.js), a run of tool calls as quiet one-line steps
+// (chat-steps.js), each opening to its input and result in their languages' colours, and
+// kernel notices and days as centred separators. A block
 // drawn once is kept while its events stay the same, and a step opened stays open while
 // the conversation changes around it.
 
 import { lengthMark } from './answer-length.js';
+import { sentFiles } from './attachments.js';
 import { lookedLine, markRemote } from './chat-images.js';
 import { clock, element, messageResult, noticeLine, separator, toolDetail, wakeLine } from './chat-elements.js';
 import { dayLabel, senderLabel } from './chat-model.js';
@@ -72,7 +74,7 @@ export class ChatItems {
     } else {
       body.textContent = event.text;
     }
-    node.append(body, ...this.messagePictures(event, kind), ...messageResult(event));
+    node.append(body, ...this.messagePictures(event, kind), ...sentFiles(event), ...messageResult(event));
     const queued = waiting && !event.result;
     const foot = element('div', queued ? 'msg-foot queued-tag' : 'msg-foot');
     const time = element('time', 'msg-time', clock(event.at));

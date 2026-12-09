@@ -44,7 +44,7 @@ export class ChatView {
     this.kernel = kernel;
     this.quotes = quotes;
     quotes.use(storage);
-    this.composer = new Composer({ kernel, settings, placeOf, chat: this });
+    this.composer = new Composer({ kernel, settings, placeOf, chat: this, storage });
     this.submissions = submissions;
     this.voice = voice;
     this.root = root;
@@ -108,6 +108,7 @@ export class ChatView {
     const foot = element('div', 'chat-foot');
     foot.append(this.latest, this.unsent, this.compose, this.composer.context);
     this.voice?.attach({ tools: this.composer.tools, box: this.box, foot, before: this.compose });
+    this.composer.attachments.dropOn(this.view);
     this.view.append(this.list, foot);
     this.empty = element('p', 'placeholder', NO_SESSION);
   }
@@ -332,11 +333,17 @@ export class ChatView {
     const { id } = this.session ?? {};
     if (id === undefined) return;
     const text = this.composer.text(id);
-    if (text.trim() === '' || this.send.disabled) return;
+    const files = this.composer.attachments.ready(id);
+    if ((text.trim() === '' && files?.length === 0) || this.send.disabled) return;
+    if (files === null) {
+      this.errors.set(id, 'Wait until the files are sent.');
+      return this.drawError();
+    }
     this.submissions.append(sendScope(id), this.composer.message(id, text));
     this.box.value = '';
     this.drafts.set(id, '');
     this.quotes.clear(id);
+    this.composer.attachments.take(id);
     await this.sendNext(id);
   }
 
@@ -376,6 +383,7 @@ export class ChatView {
           // Its quotes go back above the field, the words before them into it.
           const { quotes, typed } = draftOf(text);
           this.quotes.restore(id, quotes);
+          this.composer.attachments.restore(id, params.files);
           const now = shown ? this.box.value : this.drafts.get(id);
           const draft = typed === '' ? now : restoredDraft(typed, now);
           this.drafts.set(id, draft);

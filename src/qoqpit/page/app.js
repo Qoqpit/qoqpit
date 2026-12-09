@@ -44,6 +44,7 @@ import { Sidebar, TOPICS, errorText } from './sidebar.js';
 import { SidebarFrame } from './sidebar-frame.js';
 import { STATUS_TOPICS, SidebarStatus } from './sidebar-status.js';
 import { TERMINAL_TOPICS } from './terminal.js';
+import { TerminalFiles } from './terminal-files.js';
 import { TerminalTabs } from './terminal-tabs.js';
 import { COPY_SETTING } from './terminal-mouse.js';
 import { showToast } from './toast.js';
@@ -107,6 +108,7 @@ const terminal = new TerminalTabs({
   copyOnDrag: () => store.get(COPY_SETTING)?.value !== false,
   plain: { opened: (info) => sidebar.plain.opened(info, true), say: (text) => sidebar.plain.say(text), askToEnd: (entry, why) => sidebar.plain.askToEnd(entry, why) },
 });
+new TerminalFiles({ kernel, tabs: terminal });
 const sleeps = new Sleeps({ kernel, describe: errorText });
 sleeps.attachChat(chat);
 sleeps.watchDrafts(chat.drafts, device, chat.quotes);

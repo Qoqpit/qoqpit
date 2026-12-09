@@ -2,6 +2,8 @@
 
 from qoqpit.kernel import answer_lengths
 from qoqpit.kernel.api.table import Namespace
+from qoqpit.kernel.attachments import declare as declare_attachments
+from qoqpit.kernel.attachments import given_files
 from qoqpit.kernel.chat_pictures import ChatImageRead, ChatPicture, picture
 from qoqpit.kernel.chat_records import (
     ChatChanged,
@@ -20,6 +22,7 @@ from qoqpit.kernel.sessions import Sessions
 
 
 def declare(kernel: Namespace, sessions: Sessions, sleeps: Sleeps) -> None:
+    declare_attachments(kernel, sessions)
     kernel.topic(
         "sessions.chat.changed",
         ChatChanged,
@@ -50,16 +53,19 @@ def declare(kernel: Namespace, sessions: Sessions, sleeps: Sleeps) -> None:
         """Give a session's agent a message from the person.
 
         It is shown at once, waiting until the agent takes it. A sleeping session is woken
-        first. Another session's agent sends through `kernel.messages.send`. An instruction,
-        such as to answer briefly, or the note of the answer length asked for follows the
-        message for the agent only; the conversation shows the message without it.
+        first. The files it names (`kernel.sessions.attach`) reach the agent before the words,
+        each as its path and a space, as one message; the conversation shows them apart.
+        Another session's agent sends through `kernel.messages.send`. An instruction, such as
+        to answer briefly, or the note of the answer length asked for follows the message for
+        the agent only; the conversation shows the message without it.
         """
+        text = params.text if params.text.strip() else ""
+        files = await given_files(sessions, params.id, text, params.files)
         await sleeps.woken(params.id)
-        note = answer_lengths.instruction(params.text, params.answer_length)
+        note = answer_lengths.instruction(text, params.answer_length)
         instruction = params.instruction if note is None else note
-        return await sessions.send(
-            params.id, Outgoing(params.text, instruction, operation_key=params.operation_key)
-        )
+        outgoing = Outgoing(text, instruction, operation_key=params.operation_key, files=files)
+        return await sessions.send(params.id, outgoing)
 
     @kernel.method("sessions.removeWaiting", finish_on_disconnect=True)
     async def remove_waiting(params: RemoveWaiting) -> WaitingRemoved:

@@ -73,6 +73,8 @@ async def picture(sessions: "Sessions", params: ChatImageRead) -> ChatPicture:
     chat = await sessions.chats.open(params.id)
     if params.path is None:
         event = chat.events[at] if (at := chat.index.get(params.event or "")) is not None else None
+        # A waiting message shows the pictures attached to it before the agent takes it.
+        event = event or next((w for w in chat.kept.waiting if w.id == params.event), None)
         if event is None or params.index >= len(event.images):
             raise refused("the conversation holds no such picture", id=params.id)
         image = event.images[params.index]

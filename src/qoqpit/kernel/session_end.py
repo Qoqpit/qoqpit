@@ -7,6 +7,7 @@ from contextlib import suppress
 import anyio
 
 from qoqpit.kernel.api.table import RpcError
+from qoqpit.kernel.attachments import attachment_launch
 from qoqpit.kernel.container_worker import ContainerWorker
 from qoqpit.kernel.harnesses import Harness, HarnessSession, Running, SourceLaunch
 from qoqpit.kernel.message_records import message_launch
@@ -101,9 +102,11 @@ async def end_workspace(
 
 
 async def discard(place: Place, record: SessionRecord) -> None:
-    """Remove the session's launch folders and any isolated settings."""
+    """Remove the session's launch folders, its attached files' among them, and any isolated
+    settings."""
     id = record.id
     folders = [id, kind_launch(id), launch_folder(id), message_launch(id), login_folder(id)]
+    folders.extend(attachment_launch(id, file) for file in record.attachments)
     if record.start_operation is not None and not isinstance(place, ContainerWorker):
         folders.append(witness_folder(id))
     if record.run_in_proot:

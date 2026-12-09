@@ -1,12 +1,13 @@
-// The message field: one card, the quotes the person comments on (quotes.js) above its
-// text, and a row of controls under it: Attach (not offered yet), the length of the
-// answers asked for (answer-length.js), the voice's buttons (voice-view.js puts them in),
-// and at its end the model chip (model-menu.js), Stop while the agent works and Send, grey
-// while the box is empty. Under the card, where the session works: its computer, its folder
-// and its branch. Every part keeps its size from the first drawing, so that the chat above
-// keeps following its newest message.
+// The message field: one card, the quotes the person comments on (quotes.js) and the files
+// attached (attachments.js) above its text, and a row of controls under it: Attach, the
+// length of the answers asked for (answer-length.js), the voice's buttons (voice-view.js
+// puts them in), and at its end the model chip (model-menu.js), Stop while the agent works
+// and Send, grey while the box is empty. Under the card, where the session works: its
+// computer, its folder and its branch. Every part keeps its size from the first drawing, so
+// that the chat above keeps following its newest message.
 
 import { LengthChip } from './answer-length.js';
+import { AttachmentField } from './attachments.js';
 import { element } from './chat-elements.js';
 import { icon } from './icons.js';
 import { ModelChip } from './model-menu.js';
@@ -31,8 +32,8 @@ export function workplace(session, placeName) {
 export class Composer {
   // `placeOf(id)` gives a computer's name by its id; `chat` is the chat (chat.js), which
   // keeps the drafts and the quotes, takes the keys and sends; `settings` gives the default
-  // answer length.
-  constructor({ kernel, settings = null, placeOf = () => null, chat }) {
+  // answer length; `storage` keeps the files attached.
+  constructor({ kernel, settings = null, placeOf = () => null, chat, storage = null }) {
     this.placeOf = placeOf;
     this.session = null;
     this.canSend = false;
@@ -42,11 +43,13 @@ export class Composer {
     this.box.setAttribute('aria-label', 'Message');
     this.box.addEventListener('input', () => chat.session && chat.drafts.set(chat.session.id, this.box.value));
     this.box.addEventListener('keydown', (event) => chat.key(event));
-    const attach = button('icon compose-attach', 'Attaching files is not offered yet', icon('plus'));
-    attach.disabled = true;
+    this.attachments = new AttachmentField({ kernel, storage, box: this.box, changed: () => {
+      this.drawPlaceholder();
+      if (chat.session) chat.restore();
+    } });
     this.length = new LengthChip({ kernel, settings });
     this.tools = element('div', 'compose-tools');
-    this.tools.append(attach, this.length.button);
+    this.tools.append(this.attachments.button, this.length.button);
     this.model = new ModelChip({ kernel });
     this.stop = button('stop', 'Stop the agent', icon('stop'));
     this.stop.title = 'Stop the agent (Esc)';
@@ -61,7 +64,7 @@ export class Composer {
       this.drawPlaceholder();
       chat.restore();
     } });
-    this.compose.append(this.quotes.root, this.box, row);
+    this.compose.append(this.quotes.root, this.attachments.root, this.box, row);
     this.compose.addEventListener('submit', (event) => {
       event.preventDefault();
       chat.sendMessage();
@@ -80,6 +83,7 @@ export class Composer {
     this.canSend = canSend;
     this.box.disabled = !canSend;
     this.quotes.show(session, canSend);
+    this.attachments.show(session, canSend);
     this.drawPlaceholder();
     this.send.disabled = !canSend;
     this.stop.hidden = !canStop;
@@ -95,7 +99,9 @@ export class Composer {
     const { session } = this;
     if (session === null) return;
     const quoted = this.draft.has(session.id);
+    const files = this.attachments?.hasWaiting(session.id);
     if (!this.canSend) this.box.placeholder = 'This session has ended';
+    else if (files) this.box.placeholder = 'Add a message, or send the files';
     else this.box.placeholder = quoted ? 'Add a message, or send the comments' : `Message ${session.name}`;
   }
 
@@ -105,9 +111,11 @@ export class Composer {
   }
 
   // What `kernel.sessions.send` gets for the person's `text` to the session `id`: with the
-  // answer length chosen for it, when that asks for one.
+  // answer length chosen for it, when that asks for one, and the files attached.
   message(id, text) {
-    return this.length.message(id, text);
+    const files = this.attachments.ready(id) ?? [];
+    const message = this.length.message(id, text);
+    return files.length > 0 ? { ...message, files } : message;
   }
 }
 

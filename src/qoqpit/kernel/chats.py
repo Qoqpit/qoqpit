@@ -35,7 +35,6 @@ from qoqpit.kernel.chat_records import (
     WaitingRemoved,
     line_endings,
     taken,
-    without,
 )
 from qoqpit.kernel.chat_state import Chat, observed_position
 from qoqpit.kernel.chat_store import CHAT_CHANGED, Change, ChatStore
@@ -278,12 +277,10 @@ class Chats:
             kind="message",
             at=event.at,
             sender=sender or PERSON,
-            text=without(event.text, chat.kept.instructions.get(event.id)),
-            answer_length=chat.kept.asked(event.id),
             uncertain=uncertain,
             result=event.result,
             error=event.error,
-            images=chat_images.shown(event.images),
+            **chat_records.message_parts(chat.kept, event),
         )
         return [*changes, (shown, replaces)]
 
@@ -450,6 +447,7 @@ class Chats:
                     text=line_endings(chat.kept.given(waiting)).strip(),
                     boundary=boundary,
                     instruction=chat.kept.instructions.get(event),
+                    files=waiting.files,
                 )
             )
         status = pending.state if pending is not None else "waiting"

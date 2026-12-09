@@ -38,7 +38,7 @@ class Chat:
         key = outgoing.operation_key
         if key is None or (previous := self.kept.send_operations.get(key)) is None:
             return None
-        if previous.intent != fingerprint((outgoing.text, outgoing.instruction)):
+        if previous.intent != fingerprint(outgoing.intent):
             raise refused("the operation key was already used with different input", id=id)
         if waiting := next((row for row in self.kept.waiting if row.id == previous.event), None):
             return Sent(delivery="queued", event=waiting)

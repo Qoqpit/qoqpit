@@ -10,12 +10,14 @@ import json
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Literal, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import Field, StringConstraints, ValidationError, model_validator
 
+from qoqpit.kernel import chat_images
 from qoqpit.kernel.answer_lengths import AnswerLength, asked
 from qoqpit.kernel.api.table import ApiModel
+from qoqpit.kernel.chat_files import ChatFile, given_words, pictures, without_files
 from qoqpit.kernel.chat_images import ChatImage
 from qoqpit.kernel.data import KeptFiles, read_object, stored_fields
 from qoqpit.kernel.harnesses import ConversationEvent, Delivery
@@ -28,20 +30,31 @@ CHATS_FOLDER = "chats"
 EVENTS = ".jsonl"
 IMAGES = ".images"
 DRAFT_MAY_REMAIN = "Your message may still be in the agent's input box."
+FILES_PER_MESSAGE = 20
 BOX_HAS_TEXT = "The agent's input box holds text."
 
 
 class Outgoing(NamedTuple):
-    """Text to show, a private instruction, and the original send time when known."""
+    """Text to show, a private instruction, the original send time when known, and the
+    files given with it, whose paths the agent is given before the text."""
 
     text: str
     instruction: str | None = None
     at: datetime | None = None
     operation_key: OperationKey | None = None
+    files: tuple[ChatFile, ...] = ()
 
     @property
     def given(self) -> str:
-        return self.text if self.instruction is None else f"{self.text}\n\n{self.instruction}"
+        words = given_words(self.text, self.files)
+        return words if self.instruction is None else f"{words}\n\n{self.instruction}"
+
+    @property
+    def intent(self) -> object:
+        """What a repeated send with the same operation key must repeat."""
+        if not self.files:
+            return (self.text, self.instruction)
+        return (self.text, self.instruction, [file.id for file in self.files])
 
 
 SenderKind = Literal["person", "agent", "session", "kernel"]
@@ -103,6 +116,9 @@ class ChatEvent(ApiModel):
     images: list[ChatImage] = Field(default_factory=list, exclude_if=lambda value: not value)
     """For the person's message, the pictures sent with it; for a tool call, those its
     result gave the agent."""
+    files: list[ChatFile] = Field(default_factory=list, exclude_if=lambda value: not value)
+    """For the person's message, the files given with it (`kernel.sessions.attach`), whose
+    paths the agent was given before the text; the text leaves them out."""
 
 
 class ChatPage(ApiModel):
@@ -137,7 +153,11 @@ class NewMessage(ApiModel):
     `kernel.messages.send`, where the kernel establishes who sends it."""
 
     id: str
-    text: Text
+    text: str = ""
+    """The words; empty only for a message of files alone."""
+    files: list[str] = Field(default_factory=list, max_length=FILES_PER_MESSAGE)
+    """Files attached to the session (`kernel.sessions.attach`), by id, to give the agent
+    before the words, each as its path followed by a space, in this order."""
     instruction: Text | None = None
     """Words for the agent only, given after the message, such as to answer briefly; the
     conversation shows the message as written, without them."""
@@ -153,6 +173,8 @@ class NewMessage(ApiModel):
     def _one_note(self) -> "NewMessage":
         if self.instruction is not None and self.answer_length not in (None, "regular"):
             raise ValueError("a message carries an instruction or an answer length, not both")
+        if not self.text.strip() and not self.files:
+            raise ValueError("a message has words or files")
         return self
 
 
@@ -178,6 +200,7 @@ class AbandonedInput(ApiModel):
     text: str
     boundary: FileBoundary
     instruction: str | None = None
+    files: list[ChatFile] = Field(default_factory=list)
 
 
 class SendOperation(ApiModel):
@@ -199,6 +222,12 @@ class Kept(ApiModel):
     instructions: dict[str, str] = Field(default_factory=dict)
     """By a waiting message's id, and once the agent took it by the harness's event id:
     the instruction the agent was given after it."""
+    files: dict[str, list[ChatFile]] = Field(default_factory=dict)
+    """By the harness's event id of a message the agent took: the files given with it,
+    which a waiting message holds itself."""
+    attachments: dict[str, ChatFile] = Field(default_factory=dict)
+    """By their ids: the files attached to the session (`kernel.sessions.attach`), for its
+    messages to name."""
     checking: dict[str, FileBoundary] = Field(default_factory=dict)
     """By waiting id: a transcript boundary that still leaves its receipt uncertain."""
     input_phase: dict[str, Literal["held"] | FileBoundary] = Field(default_factory=dict)
@@ -211,8 +240,10 @@ class Kept(ApiModel):
     """Messages removed while a turn from them could still arrive, one turn each."""
 
     def given(self, message: ChatEvent) -> str:
-        """The text the agent was given for a message: as shown, then its instruction."""
-        return Outgoing(message.text, self.instructions.get(message.id)).given
+        """The text the agent was given for a message: its files' paths, its text as shown,
+        then its instruction."""
+        files = tuple(message.files)
+        return Outgoing(message.text, self.instructions.get(message.id), files=files).given
 
     def asked(self, id: str) -> AnswerLength | None:
         """The answer length a message asked for, read from the note it was given."""
@@ -292,6 +323,8 @@ def waiting(id: str, outgoing: Outgoing, sender: Sender) -> ChatEvent:
         text=outgoing.text,
         waiting=True,
         answer_length=asked(outgoing.instruction),
+        images=pictures(outgoing.files),
+        files=list(outgoing.files),
     )
 
 
@@ -367,12 +400,14 @@ def taken(kept: Kept, waiting: ChatEvent, event: str) -> Kept:
     instructions = {k: v for k, v in kept.instructions.items() if k != waiting.id}
     if waiting.id in kept.instructions:
         instructions[event] = kept.instructions[waiting.id]
+    files = {**kept.files, event: waiting.files} if waiting.files else kept.files
     update = {
         "waiting": [w for w in kept.waiting if w is not waiting],
         "expected": [w for w in kept.expected if w is not waiting],
         "senders": {**kept.senders, event: waiting.sender},
         "taken": {**kept.taken, waiting.id: event},
         "instructions": instructions,
+        "files": files,
         "checking": {k: v for k, v in kept.checking.items() if k != waiting.id},
         "input_phase": {k: v for k, v in kept.input_phase.items() if k != waiting.id},
         "native_queue": {k: v for k, v in kept.native_queue.items() if k != waiting.id},
@@ -399,14 +434,29 @@ def consume(kept: Kept, event: ConversationEvent, text: str) -> Kept | None:
         instructions = dict(kept.instructions)
         if item.instruction is not None:
             instructions[event.id] = item.instruction
+        files = {**kept.files, event.id: item.files} if item.files else kept.files
         return kept.model_copy(
             update={
                 "abandoned": [*kept.abandoned[:index], *kept.abandoned[index + 1 :]],
                 "instructions": instructions,
+                "files": files,
                 "senders": {**kept.senders, event.id: PERSON},
             }
         )
     return None
+
+
+def message_parts(kept: Kept, event: ConversationEvent) -> dict[str, Any]:
+    """What the conversation shows of a message the agent took: its words without the files'
+    paths before them and the instruction after them, the answer length it asked for, the
+    files given with it, and its pictures, the harness's own or else those among its files."""
+    files = kept.files.get(event.id, [])
+    return {
+        "text": without_files(without(event.text, kept.instructions.get(event.id)), files),
+        "answer_length": kept.asked(event.id),
+        "files": files,
+        "images": chat_images.shown(event.images) or pictures(files),
+    }
 
 
 def line_endings(text: str) -> str:

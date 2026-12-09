@@ -260,6 +260,101 @@
         "title": "AgentKindList",
         "type": "object"
       },
+      "AttachLimits": {
+        "additionalProperties": false,
+        "properties": {
+          "part": {
+            "title": "Part",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "size",
+          "part"
+        ],
+        "title": "AttachLimits",
+        "type": "object"
+      },
+      "AttachPart": {
+        "additionalProperties": false,
+        "description": "A part of a file to attach to a session's next message.",
+        "properties": {
+          "data": {
+            "title": "Data",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mime": {
+            "default": "",
+            "maxLength": 127,
+            "title": "Mime",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "offset": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "size": {
+            "minimum": 1,
+            "title": "Size",
+            "type": "integer"
+          },
+          "upload": {
+            "pattern": "^[A-Za-z0-9_-]{8,64}$",
+            "title": "Upload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "upload",
+          "name",
+          "size",
+          "data"
+        ],
+        "title": "AttachPart",
+        "type": "object"
+      },
+      "Attached": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatFile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "received": {
+            "title": "Received",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "received"
+        ],
+        "title": "Attached",
+        "type": "object"
+      },
       "BrowseFolders": {
         "additionalProperties": false,
         "properties": {
@@ -839,6 +934,13 @@
             "title": "Error",
             "type": "boolean"
           },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ChatFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -945,6 +1047,52 @@
           "sender"
         ],
         "title": "ChatEvent",
+        "type": "object"
+      },
+      "ChatFile": {
+        "additionalProperties": false,
+        "description": "A file given to the agent with a message, kept on the session's place\n(`kernel.sessions.attach`) until the session ends.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatImage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "mime": {
+            "title": "Mime",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "mime",
+          "size",
+          "path"
+        ],
+        "title": "ChatFile",
         "type": "object"
       },
       "ChatImage": {
@@ -2763,6 +2911,14 @@
             "default": null,
             "title": "Answerlength"
           },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Files",
+            "type": "array"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -2797,15 +2953,13 @@
             "title": "Operationkey"
           },
           "text": {
-            "minLength": 1,
-            "pattern": "\\S",
+            "default": "",
             "title": "Text",
             "type": "string"
           }
         },
         "required": [
-          "id",
-          "text"
+          "id"
         ],
         "title": "NewMessage",
         "type": "object"
@@ -9191,6 +9345,95 @@
       "summary": "Move a session or plain terminal to another place in the list: into a group, out of it, or before another session or group."
     },
     {
+      "name": "kernel.sessions.attach",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "upload",
+          "required": true,
+          "schema": {
+            "pattern": "^[A-Za-z0-9_-]{8,64}$",
+            "title": "Upload",
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        {
+          "name": "mime",
+          "required": false,
+          "schema": {
+            "default": "",
+            "maxLength": 127,
+            "title": "Mime",
+            "type": "string"
+          }
+        },
+        {
+          "name": "size",
+          "required": true,
+          "schema": {
+            "minimum": 1,
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "offset",
+          "required": false,
+          "schema": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Offset",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "title": "Data",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Attached"
+        }
+      },
+      "summary": "Attach a file to a session's next message, sent in parts of at most `part` bytes in order, each with the same `upload` key (WebSocket only, so the page alone sends files). Once whole, it is kept in a folder of the session on its place, outside the session's folder, until the session ends, and named in the answer; a picture is also kept beside the conversation. A file over the limit, or one that could not be stored, is refused with the reason."
+    },
+    {
+      "name": "kernel.sessions.attachLimits",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/AttachLimits"
+        }
+      },
+      "summary": "The largest file `kernel.sessions.attach` takes and the largest part of one."
+    },
+    {
       "name": "kernel.sessions.change",
       "paramStructure": "by-name",
       "params": [
@@ -9992,12 +10235,23 @@
         },
         {
           "name": "text",
-          "required": true,
+          "required": false,
           "schema": {
-            "minLength": 1,
-            "pattern": "\\S",
+            "default": "",
             "title": "Text",
             "type": "string"
+          }
+        },
+        {
+          "name": "files",
+          "required": false,
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Files",
+            "type": "array"
           }
         },
         {

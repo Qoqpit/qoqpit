@@ -176,6 +176,9 @@ class SessionRecord(Record):
     """Its sleep, asked for or begun; None while it is awake with none asked for."""
     answer_length: AnswerLength | None = None
     """The length its typed messages ask for (`answer_lengths.py`); None for the default."""
+    attachments: list[str] = Field(default_factory=list)
+    """The files attached to its messages, each in a launch folder of its own on its place
+    (`attachments.py`), removed when it ends."""
 
 
 def repeated_start(

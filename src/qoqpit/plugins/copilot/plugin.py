@@ -23,6 +23,9 @@ START: api.StartChoices = runpy.run_path(str(Path(__file__).with_name("start.py"
 TRUST = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))["DIALOG"]
 SKILLS = runpy.run_path(str(Path(__file__).with_name("commands.py")))["Skills"]
 COMPACT_PASTE = re.compile(r"\[Paste #\d+ - (\d+) lines\]")
+COMMAND = re.compile(r"\s*(?:!|/[^/\s]*(?:\s|$))")
+"""A shell line or a slash command; a message that starts with an attached file's path is
+neither."""
 ROW_MARGIN = 5
 """Copilot's input rows hold the terminal's width less five columns."""
 STOP, CANCEL = b"\x03", b"\x1b"
@@ -386,7 +389,7 @@ class Session:
 
     def check_chat_input(self, text: str) -> str:
         text = api.typed_text(text)
-        if not text.strip() or text.lstrip().startswith(("/", "!")) or text.strip() == "$":
+        if not text.strip() or COMMAND.match(text) or text.strip() == "$":
             raise api.HarnessError("Use the Copilot terminal for commands.")
         return text
 
