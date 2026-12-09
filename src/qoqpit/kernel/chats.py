@@ -275,6 +275,7 @@ class Chats:
             at=event.at,
             sender=sender or PERSON,
             text=without(event.text, chat.kept.instructions.get(event.id)),
+            answer_length=chat.kept.asked(event.id),
             uncertain=uncertain,
             result=event.result,
             error=event.error,
@@ -306,14 +307,7 @@ class Chats:
     ) -> Sent:
         outgoing = Outgoing(message) if isinstance(message, str) else message
         chat = await self.open(id)
-        waiting = ChatEvent(
-            id=event or f"sent-{uuid4().hex}",
-            kind="message",
-            at=outgoing.at or now(),
-            sender=sender,
-            text=outgoing.text,
-            waiting=True,
-        )
+        waiting = chat_records.waiting(event or f"sent-{uuid4().hex}", outgoing, sender)
         managed = isinstance(session, TerminalInputSession)
         try:
             if managed and isinstance(session, InputValidationSession):

@@ -3,10 +3,12 @@ an accent edge while its text is focused, the model chip in its bottom row openi
 that changes the model and the effort (a change made at once, one that waits while the agent
 works and is withdrawn), Send grey while the box is empty and Stop while the agent works, the
 answer length's note given to the agent after the person's words and kept out of the chat,
-live, after a reload and in older parts, the line of where the session works, round and
-square buttons at 390 pixels, a height that stays put, dictation's meter and time, and the
-auto-compact size changed from the context ring's panel."""
+live, after a reload and in older parts, where a mark says which length was asked for, the
+line of where the session works, round and square buttons at 390 pixels, a height that stays
+put, dictation's meter and time, and the auto-compact size changed from the context ring's
+panel."""
 
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -100,7 +102,7 @@ def test_the_field_is_one_card_with_the_model_chip_and_send_in_its_bottom_row(
     chip, send = card.locator(".chip-model"), card.locator("button.send")
     expect(chip).to_have_text("fake-small · Low")
     expect(chip).to_be_enabled()
-    expect(card.locator(".chip-length")).to_have_text("Normal")
+    expect(card.locator(".chip-length")).to_have_text("Regular")
     expect(card.locator("button.stop")).to_be_hidden()
     outer, text, model, button = (
         box(element) for element in (card, card.locator(".chat-text"), chip, send)
@@ -213,16 +215,25 @@ def test_the_answer_length_goes_to_the_agent_after_the_words_and_stays_with_the_
     menu = page.locator(".menu.length-menu")
     expect(menu.locator(".menu-heading")).to_have_text("Answer length")
     expect(menu.locator(".menu-row .menu-label")).to_have_text(
-        ["NormalAs long as the agent finds useful", "ShortA few sentences; details on request"]
+        [
+            "Use defaultRegular, from Settings",
+            "RegularAs long as the agent finds useful",
+            "MediumUp to 1,500 characters",
+            "ShortUp to 800 characters",
+            "Very shortUp to 500 characters",
+        ]
     )
-    menu.get_by_role("menuitem", name="Short").click()
+    expect(menu.locator(".menu-text")).to_have_text(
+        "For this session, in every window. Voice conversations have their own length."
+    )
+    menu.get_by_role("menuitem", name=re.compile(r"^Short")).click()
     expect(page.locator(".chip-length")).to_have_text("Short")
     page.fill(".chat-text", "Why does it fail?")
     page.press(".chat-text", "Enter")
     expect(page.locator(".msg.person .msg-body").last).to_have_text("Why does it fail?")
 
     opened.row("Long answers").locator(".row-main").click()
-    expect(page.locator(".chip-length")).to_have_text("Normal")
+    expect(page.locator(".chip-length")).to_have_text("Regular")
     page.fill(".chat-text", "And here?")
     page.press(".chat-text", "Enter")
     expect(page.locator(".msg.person .msg-body").last).to_have_text("And here?")
@@ -241,19 +252,22 @@ def test_the_short_note_reaches_the_agent_and_the_chat_shows_only_the_persons_wo
     opened = opened_on(browser, kernel, "Short answers")
     page = opened.page
     page.locator(".chip-length").click()
-    page.locator(".menu.length-menu").get_by_role("menuitem", name="Short").click()
+    page.locator(".menu.length-menu").get_by_role("menuitem", name=re.compile(r"^Short")).click()
     page.fill(".chat-text", "Why does it fail?")
     page.press(".chat-text", "Enter")
     given = f"Why does it fail?\n\n{SHORT}"
     until(lambda: harness.session(id).received, [given])
     play(kernel, harness, id, Takes(given), Says("A missing key.", usage("r2")), Finishes())
     words = page.locator(".msg.person .msg-body")
+    marks = page.locator(".msg.person .msg-foot .msg-length")
     expect(page.locator(".msg.agent .msg-body").last).to_have_text("A missing key.")
     expect(words).to_have_text(["Hi", "Why does it fail?"])
+    expect(marks).to_have_text(["Short"])
 
     page.reload()
     opened.row("Short answers").locator(".row-main").click()
     expect(words).to_have_text(["Hi", "Why does it fail?"])
+    expect(marks).to_have_text(["Short"])
 
     play(kernel, harness, id, *long_steps(40))
     latest = {"id": id, "limit": 1}

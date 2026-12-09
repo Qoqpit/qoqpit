@@ -80,6 +80,7 @@ const chat = new ChatView({
   nameOf: (id) => sidebar.list.get(id)?.name ?? null,
   placeOf: (id) => sidebar.names.places.get(id) ?? null,
   voice,
+  settings: store,
 });
 const canComment = (passage, session) => session !== null && passage.session === session.id && !chat.box.disabled;
 selectionActions.register('comment', commentAction({ canComment }));

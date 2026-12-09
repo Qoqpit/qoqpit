@@ -12,6 +12,7 @@ import anyio
 from pydantic import ConfigDict, Field, StringConstraints
 
 from qoqpit.kernel import worktrees
+from qoqpit.kernel.answer_lengths import AnswerLength
 from qoqpit.kernel.api.table import REFUSED, ApiModel, RpcError
 from qoqpit.kernel.data import KeptFiles
 from qoqpit.kernel.harness_context import ContextSize
@@ -173,6 +174,8 @@ class SessionRecord(Record):
     """The wake its agent set (`wakes.py`), for the conversation it names."""
     sleep: Sleep | None = None
     """Its sleep, asked for or begun; None while it is awake with none asked for."""
+    answer_length: AnswerLength | None = None
+    """The length its typed messages ask for (`answer_lengths.py`); None for the default."""
 
 
 def repeated_start(
@@ -279,6 +282,9 @@ class SessionInfo(ApiModel):
     sleep: Sleep | None = Field(default=None, exclude_if=lambda value: value is None)
     """Its sleep (`kernel.sessions.sleep`), pending until its agent's work has ended, or
     begun; absent while it is awake with none asked for."""
+    answer_length: AnswerLength | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The length of answers its typed messages ask for (`kernel.sessions.setAnswerLength`);
+    absent while it follows the default, `kernel.sessions.answerLength`."""
 
 
 DATED = r"(?:-\d{8}|-\d{4}-\d{2}-\d{2})?"

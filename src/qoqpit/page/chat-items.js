@@ -5,6 +5,7 @@
 // events stay the same, and a step opened stays open while the conversation changes around
 // it.
 
+import { lengthMark } from './answer-length.js';
 import { clock, element, messageResult, noticeLine, separator, toolDetail, wakeLine } from './chat-elements.js';
 import { dayLabel, senderLabel } from './chat-model.js';
 import { stepLine } from './chat-steps.js';
@@ -69,6 +70,8 @@ export class ChatItems {
     const foot = element('div', queued ? 'msg-foot queued-tag' : 'msg-foot');
     const time = element('time', 'msg-time', clock(event.at));
     time.dateTime = event.at;
+    const length = lengthMark(event);
+    if (length !== null) foot.append(length);
     foot.append(time);
     if (queued) foot.append(icon('history'), element('span', 'msg-mark', event.uncertain ? 'Receipt uncertain' : QUEUED));
     if (kind === 'agent') this.voice?.decorate(foot, event);

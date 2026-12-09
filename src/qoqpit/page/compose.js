@@ -1,65 +1,17 @@
 // The message field: one card, the quotes the person comments on (quotes.js) above its
 // text, and a row of controls under it: Attach (not offered yet), the length of the
-// answers asked for, the voice's buttons (voice-view.js puts them in), and at its end the
-// model chip (model-menu.js), Stop while the agent works and Send, grey while the box is
-// empty. Under the card, where the session works: its computer, its folder and its branch.
-// Every part keeps its size from the first drawing, so that the chat above keeps following
-// its newest message.
+// answers asked for (answer-length.js), the voice's buttons (voice-view.js puts them in),
+// and at its end the model chip (model-menu.js), Stop while the agent works and Send, grey
+// while the box is empty. Under the card, where the session works: its computer, its folder
+// and its branch. Every part keeps its size from the first drawing, so that the chat above
+// keeps following its newest message.
 
+import { LengthChip } from './answer-length.js';
 import { element } from './chat-elements.js';
 import { icon } from './icons.js';
-import { Menu } from './menu.js';
 import { ModelChip } from './model-menu.js';
 import { quotedMessage } from './quote-draft.js';
 import { QuoteField } from './quotes.js';
-
-const LENGTHS_KEY = 'qoqpit.lengths';
-// The note asking for an answer of at most `limit` characters, the Ona cockpit's words.
-const lengthNote = (label, limit) =>
-  `[Answer length: ${label} (${limit} characters). Qoqpit added this note; the person did not type it. ` +
-  `It limits only the text of your final reply to the message above: at most ${limit} characters, ` +
-  'counting spaces. Do the work itself in full (investigate, edit, run commands, write files) as the ' +
-  'task needs; code and file contents you write are never shortened to fit. Write the reply in the ' +
-  'language of the conversation, in plain words: short sentences, everyday words, no preamble, ' +
-  'filler or hedging. Do not point to line numbers, step or record IDs or file:line as if the reader ' +
-  'remembered them; say what the thing is. Spell out an acronym the first time, or leave it out. ' +
-  'Name a file only when needed, and say what it is for. Keep the conclusion, the key facts and any ' +
-  'decision the person still has to make; cut repetition, background and caveats that do not change ' +
-  'the answer. If it truly cannot fit, keep the essential part and end with a short clause on what ' +
-  'was left out. Give just the reply, with no remark about this limit.]';
-// The answer lengths offered; a length other than Normal goes to the agent as the note after
-// the person's words (`kernel.sessions.send`'s `instruction`), which the chat never shows.
-export const LENGTHS = {
-  normal: { label: 'Normal', about: 'As long as the agent finds useful', instruction: null },
-  short: { label: 'Short', about: 'A few sentences; details on request', instruction: lengthNote('Short', 800) },
-};
-export const LENGTH_APPLIES = 'Applies to your next messages in this session.';
-
-// The answer length chosen for each session in this browser, by the session's id.
-export function readLengths(storage) {
-  try {
-    const lengths = JSON.parse(storage.getItem(LENGTHS_KEY) ?? '{}');
-    return lengths !== null && typeof lengths === 'object' && !Array.isArray(lengths) ? lengths : {};
-  } catch {
-    return {};
-  }
-}
-
-export function lengthOf(storage, id) {
-  const length = readLengths(storage)[id];
-  return Object.hasOwn(LENGTHS, length) ? length : 'normal';
-}
-
-export function keepLength(storage, id, length) {
-  const lengths = readLengths(storage);
-  if (length === 'normal') delete lengths[id];
-  else lengths[id] = length;
-  try {
-    storage.setItem(LENGTHS_KEY, JSON.stringify(lengths));
-  } catch {
-    // Kept for this drawing only; the next message asks for the length shown.
-  }
-}
 
 // A folder as people read it: the home folder as `~`.
 export function homeShort(folder) {
@@ -78,9 +30,9 @@ export function workplace(session, placeName) {
 
 export class Composer {
   // `placeOf(id)` gives a computer's name by its id; `chat` is the chat (chat.js), which
-  // keeps the drafts and the quotes, takes the keys and sends.
-  constructor({ kernel, storage, placeOf = () => null, chat }) {
-    this.storage = storage;
+  // keeps the drafts and the quotes, takes the keys and sends; `settings` gives the default
+  // answer length.
+  constructor({ kernel, settings = null, placeOf = () => null, chat }) {
     this.placeOf = placeOf;
     this.session = null;
     this.canSend = false;
@@ -92,12 +44,9 @@ export class Composer {
     this.box.addEventListener('keydown', (event) => chat.key(event));
     const attach = button('icon compose-attach', 'Attaching files is not offered yet', icon('plus'));
     attach.disabled = true;
-    this.length = button('chip chip-length', 'Answer length', icon('length'), element('span', 'chip-label'));
-    this.length.setAttribute('aria-haspopup', 'menu');
-    this.length.setAttribute('aria-expanded', 'false');
-    this.length.addEventListener('click', () => this.openLengths());
+    this.length = new LengthChip({ kernel, settings });
     this.tools = element('div', 'compose-tools');
-    this.tools.append(attach, this.length);
+    this.tools.append(attach, this.length.button);
     this.model = new ModelChip({ kernel });
     this.stop = button('stop', 'Stop the agent', icon('stop'));
     this.stop.title = 'Stop the agent (Esc)';
@@ -122,14 +71,11 @@ export class Composer {
     this.folder = fact('folder');
     this.branch = fact('branch');
     this.context.append(this.place.root, this.folder.root, this.branch.root);
-    this.lengths = new Menu();
-    this.lengths.node.classList.add('length-menu');
   }
 
   // The session shown, with what its state allows (chat-model.js's `stateLine`) and its
   // harness's capabilities.
   show(session, { canSend, canStop }, capabilities) {
-    if (session.id !== this.session?.id) this.lengths.close(false);
     this.session = session;
     this.canSend = canSend;
     this.box.disabled = !canSend;
@@ -137,9 +83,7 @@ export class Composer {
     this.drawPlaceholder();
     this.send.disabled = !canSend;
     this.stop.hidden = !canStop;
-    this.length.disabled = !canSend;
-    if (!canSend) this.lengths.close(false);
-    this.drawLength();
+    this.length.show(session, canSend);
     this.model.show(session, capabilities);
     const where = workplace(session, this.placeOf(session.place));
     this.place.show(where.place);
@@ -161,30 +105,9 @@ export class Composer {
   }
 
   // What `kernel.sessions.send` gets for the person's `text` to the session `id`: with the
-  // instruction of the answer length chosen for it, when that has one.
+  // answer length chosen for it, when that asks for one.
   message(id, text) {
-    const { instruction } = LENGTHS[lengthOf(this.storage, id)];
-    return instruction === null ? { id, text } : { id, text, instruction };
-  }
-
-  drawLength() {
-    const { label } = LENGTHS[lengthOf(this.storage, this.session.id)];
-    this.length.querySelector('.chip-label').textContent = label;
-    this.length.setAttribute('aria-label', `Answer length: ${label}`);
-  }
-
-  openLengths() {
-    const { id } = this.session;
-    const chosen = lengthOf(this.storage, id);
-    const choose = (length) => {
-      keepLength(this.storage, id, length);
-      if (id === this.session?.id) this.drawLength();
-    };
-    const rows = Object.entries(LENGTHS).map(([length, { label, about }]) => (
-      { label, description: about, current: length === chosen, action: () => choose(length) }
-    ));
-    const items = [{ heading: 'Answer length' }, ...rows, { text: LENGTH_APPLIES }];
-    this.lengths.show({ anchor: this.length, label: 'Answer length', items, above: true });
+    return this.length.message(id, text);
   }
 }
 

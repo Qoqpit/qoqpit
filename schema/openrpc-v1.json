@@ -799,6 +799,24 @@
         "additionalProperties": false,
         "description": "One event of a conversation.\n\n`message`: words, in `text`, from the person, another session's agent or this\nsession's agent. `tool`: the agent calls `tool` with its input in `text`, as JSON;\n`result` is its output once it returns. `notice`: the kernel's words, in `text`.",
         "properties": {
+          "answerLength": {
+            "anyOf": [
+              {
+                "enum": [
+                  "regular",
+                  "medium",
+                  "short",
+                  "veryShort"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Answerlength"
+          },
           "at": {
             "format": "date-time",
             "title": "At",
@@ -1923,6 +1941,88 @@
         "title": "KernelInfo",
         "type": "object"
       },
+      "LengthOption": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "title": "About",
+            "type": "string"
+          },
+          "id": {
+            "enum": [
+              "regular",
+              "medium",
+              "short",
+              "veryShort"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "about",
+          "limit",
+          "note"
+        ],
+        "title": "LengthOption",
+        "type": "object"
+      },
+      "LengthOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "enum": [
+              "regular",
+              "medium",
+              "short",
+              "veryShort"
+            ],
+            "title": "Default",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/LengthOption"
+            },
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "options",
+          "default"
+        ],
+        "title": "LengthOptions",
+        "type": "object"
+      },
       "ListTasks": {
         "additionalProperties": false,
         "properties": {
@@ -2420,6 +2520,24 @@
         "additionalProperties": false,
         "description": "A message from the person; another session's agent sends one through\n`kernel.messages.send`, where the kernel establishes who sends it.",
         "properties": {
+          "answerLength": {
+            "anyOf": [
+              {
+                "enum": [
+                  "regular",
+                  "medium",
+                  "short",
+                  "veryShort"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Answerlength"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -4594,6 +4712,24 @@
             "title": "Active",
             "type": "string"
           },
+          "answerLength": {
+            "anyOf": [
+              {
+                "enum": [
+                  "regular",
+                  "medium",
+                  "short",
+                  "veryShort"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Answerlength"
+          },
           "answered": {
             "anyOf": [
               {
@@ -4954,6 +5090,38 @@
           "id"
         ],
         "title": "SessionKey",
+        "type": "object"
+      },
+      "SessionLength": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "length": {
+            "anyOf": [
+              {
+                "enum": [
+                  "regular",
+                  "medium",
+                  "short",
+                  "veryShort"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length"
+          }
+        },
+        "required": [
+          "id",
+          "length"
+        ],
+        "title": "SessionLength",
         "type": "object"
       },
       "SessionList": {
@@ -6826,6 +6994,18 @@
         }
       },
       "summary": "Every kind of agent, the plugins' and the person's own, failed ones with why."
+    },
+    {
+      "name": "kernel.answerLengths.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/LengthOptions"
+        }
+      },
+      "summary": "The answer lengths a typed message may ask for, each with the note it gives the agent after the message, and the default of a session without its own choice."
     },
     {
       "name": "kernel.copies.status",
@@ -9516,6 +9696,28 @@
           }
         },
         {
+          "name": "answerLength",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "enum": [
+                  "regular",
+                  "medium",
+                  "short",
+                  "veryShort"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Answerlength"
+          }
+        },
+        {
           "name": "operationKey",
           "required": false,
           "schema": {
@@ -9542,6 +9744,48 @@
         }
       },
       "summary": "Give a session's agent a message from the person."
+    },
+    {
+      "name": "kernel.sessions.setAnswerLength",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "length",
+          "required": true,
+          "schema": {
+            "anyOf": [
+              {
+                "enum": [
+                  "regular",
+                  "medium",
+                  "short",
+                  "veryShort"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionInfo"
+        }
+      },
+      "summary": "Choose the length of answers a session's typed messages ask for, the same on every page and after a restart; null follows the default again. A client asks for it with each message (`kernel.sessions.send`'s `answerLength`)."
     },
     {
       "name": "kernel.sessions.sleep",

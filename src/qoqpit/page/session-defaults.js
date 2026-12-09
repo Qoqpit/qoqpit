@@ -3,25 +3,29 @@
 // permission mode and, where the harness takes one, auto-compact size. They are Qoqpit's
 // own settings (`kernel.sessionDefaults`), which the New session form opens with and the
 // kernel gives the harness through its start options; the harness's own configuration is
-// left as it is. The models are those of the first computer that can be reached.
+// left as it is. The models are those of the first computer that can be reached. Under the
+// harnesses, the answer length new sessions ask for (answer-length.js).
 
+import { LENGTH_SETTING, LengthSettings } from './answer-length.js';
 import { placeChoices } from './session-preparation.js';
 import { errorText } from './settings-store.js';
 import { FIELDS, showModeNote, startChoices } from './start-fields.js';
+import { VOICE_PAGE } from './voice-settings.js';
 
 export class DefaultSessions {
   constructor({ kernel, settings }) {
     this.kernel = kernel;
     this.settings = settings;
+    this.lengths = new LengthSettings({ kernel, settings, openVoice: () => settings.open(VOICE_PAGE) });
   }
 
   page() {
-    return { id: 'default-sessions', label: 'Default sessions', icon: 'plus', render: (body) => this.render(body) };
+    return { id: 'default-sessions', label: 'Default sessions', icon: 'plus', render: (body) => this.render(body), keys: [LENGTH_SETTING] };
   }
 
   async render(body) {
     const loading = element('p', 'set-empty', 'Loading…');
-    body.append(loading);
+    body.append(loading, ...this.lengths.nodes());
     try {
       const [{ harnesses }, { harnesses: defaults }, { places }] = await Promise.all([
         this.kernel.call('kernel.harnesses.list'),

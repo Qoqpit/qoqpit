@@ -190,6 +190,7 @@
   --voice-call: 60px;
   --quote-edge: 3px;
   --quote-remove: 26px;
+  --length-tag: 18px;
 }
 
 :root[data-theme="dark"] {

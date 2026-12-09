@@ -1,5 +1,6 @@
 """The public API of conversations: reading, sending and stopping, and their event."""
 
+from qoqpit.kernel import answer_lengths
 from qoqpit.kernel.api.table import Namespace
 from qoqpit.kernel.chat_records import (
     ChatChanged,
@@ -40,12 +41,14 @@ def declare(kernel: Namespace, sessions: Sessions, sleeps: Sleeps) -> None:
 
         It is shown at once, waiting until the agent takes it. A sleeping session is woken
         first. Another session's agent sends through `kernel.messages.send`. An instruction,
-        such as to answer briefly, follows the message for the agent only; the conversation
-        shows the message without it.
+        such as to answer briefly, or the note of the answer length asked for follows the
+        message for the agent only; the conversation shows the message without it.
         """
         await sleeps.woken(params.id)
+        note = answer_lengths.instruction(params.text, params.answer_length)
+        instruction = params.instruction if note is None else note
         return await sessions.send(
-            params.id, Outgoing(params.text, params.instruction, operation_key=params.operation_key)
+            params.id, Outgoing(params.text, instruction, operation_key=params.operation_key)
         )
 
     @kernel.method("sessions.removeWaiting", finish_on_disconnect=True)

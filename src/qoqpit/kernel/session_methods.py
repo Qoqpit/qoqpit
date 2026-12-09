@@ -2,7 +2,8 @@
 
 from functools import partial
 
-from qoqpit.kernel import worktrees
+from qoqpit.kernel import answer_lengths, worktrees
+from qoqpit.kernel.answer_lengths import AnswerLength, LengthOptions
 from qoqpit.kernel.api.table import ApiModel, Namespace, NoParams
 from qoqpit.kernel.plain_terminals import PlainTerminals
 from qoqpit.kernel.session_groups import SessionGroupStore, declare_groups
@@ -41,6 +42,12 @@ class SessionList(ApiModel):
     sessions: list[SessionInfo]
 
 
+class SessionLength(ApiModel):
+    id: str
+    length: AnswerLength | None
+    """None to follow the default, `kernel.sessions.answerLength`, again."""
+
+
 def declare_workspace(kernel: Namespace, sessions: Sessions) -> None:
     @kernel.method("sessions.workspaceOptions")
     async def workspace_options(params: SessionFolder) -> WorkspaceOptions:
@@ -52,11 +59,34 @@ def declare_workspace(kernel: Namespace, sessions: Sessions) -> None:
         )
 
 
+def declare_lengths(kernel: Namespace, sessions: Sessions) -> None:
+    """Declare the answer length of typed messages: the default and each session's own."""
+    settings = sessions.sources.settings
+    default = settings.declare("kernel", answer_lengths.DEFAULT)
+
+    @kernel.method("answerLengths.list")
+    async def list_lengths(_params: NoParams) -> LengthOptions:
+        """The answer lengths a typed message may ask for, each with the note it gives the
+        agent after the message, and the default of a session without its own choice."""
+        return answer_lengths.options(answer_lengths.chosen(settings.value(default)))
+
+    @kernel.method("sessions.setAnswerLength", finish_on_disconnect=True)
+    async def set_length(params: SessionLength) -> SessionInfo:
+        """Choose the length of answers a session's typed messages ask for, the same on
+        every page and after a restart; null follows the default again. A client asks for
+        it with each message (`kernel.sessions.send`'s `answerLength`)."""
+        sessions.record(params.id)
+        await sessions.update(params.id, answer_length=params.length)
+        sessions.changed(params.id)
+        return sessions.info(params.id)
+
+
 def declare(
     kernel: Namespace, sessions: Sessions, usage: UsageBook, terminals: PlainTerminals
 ) -> SessionGroupStore:
     """Declare `kernel.sessions.*`, and `kernel.sessionGroups.*`, whose store it returns."""
     declare_workspace(kernel, sessions)
+    declare_lengths(kernel, sessions)
     groups = declare_groups(kernel, sessions, terminals)
     kernel.topic(
         "sessions.changed",

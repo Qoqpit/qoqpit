@@ -139,6 +139,7 @@ PAGE_FILES = (
     "chat.js",
     "compose.css",
     "compose.js",
+    "answer-length.js",
     "model-menu.js",
     "chat-activity.js",
     "chat-elements.js",

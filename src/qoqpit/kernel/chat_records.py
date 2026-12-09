@@ -8,12 +8,13 @@ sent each message given through the API, and the messages still waiting for the 
 
 import json
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal, NamedTuple
 
-from pydantic import Field, StringConstraints, ValidationError
+from pydantic import Field, StringConstraints, ValidationError, model_validator
 
+from qoqpit.kernel.answer_lengths import AnswerLength, asked
 from qoqpit.kernel.api.table import ApiModel
 from qoqpit.kernel.data import KeptFiles, read_object, stored_fields
 from qoqpit.kernel.harnesses import ConversationEvent, Delivery
@@ -94,6 +95,9 @@ class ChatEvent(ApiModel):
     """Why the kernel still waits for the terminal or the person."""
     not_delivered_reason: str | None = Field(default=None, exclude_if=lambda value: value is None)
     """For a retained message the kernel cannot safely send after a restart."""
+    answer_length: AnswerLength | None = Field(default=None, exclude_if=lambda value: value is None)
+    """For a message: the length of answer it asked for (`kernel.sessions.send`'s
+    `answerLength`), whose note the agent was given after it and the text leaves out."""
 
 
 class ChatPage(ApiModel):
@@ -132,8 +136,19 @@ class NewMessage(ApiModel):
     instruction: Text | None = None
     """Words for the agent only, given after the message, such as to answer briefly; the
     conversation shows the message as written, without them."""
+    answer_length: AnswerLength | None = None
+    """The length of answer to ask for: the kernel gives the agent that length's note after
+    the message (`kernel.answerLengths.list`), unless it is Regular or the message is a
+    command (`/` or `!` first), and the conversation shows the message as written, marked
+    with the length. Without it, nothing is asked. Not together with `instruction`."""
     operation_key: OperationKey | None = None
     """Reuse this key within this session to recover the same send if the result is lost."""
+
+    @model_validator(mode="after")
+    def _one_note(self) -> "NewMessage":
+        if self.instruction is not None and self.answer_length not in (None, "regular"):
+            raise ValueError("a message carries an instruction or an answer length, not both")
+        return self
 
 
 class Sent(ApiModel):
@@ -193,6 +208,10 @@ class Kept(ApiModel):
     def given(self, message: ChatEvent) -> str:
         """The text the agent was given for a message: as shown, then its instruction."""
         return Outgoing(message.text, self.instructions.get(message.id)).given
+
+    def asked(self, id: str) -> AnswerLength | None:
+        """The answer length a message asked for, read from the note it was given."""
+        return asked(self.instructions.get(id))
 
     def boundary(self, id: str) -> FileBoundary | None:
         phase = self.input_phase.get(id)
@@ -256,6 +275,19 @@ class Kept(ApiModel):
             boundary.identity is not None and boundary.after_paste(position)
             for boundary in boundaries
         )
+
+
+def waiting(id: str, outgoing: Outgoing, sender: Sender) -> ChatEvent:
+    """A message given to the agent, shown as it was written and waiting until it is taken."""
+    return ChatEvent(
+        id=id,
+        kind="message",
+        at=outgoing.at or datetime.now(UTC),
+        sender=sender,
+        text=outgoing.text,
+        waiting=True,
+        answer_length=asked(outgoing.instruction),
+    )
 
 
 def path(data: Path, session: str, suffix: str = ".json") -> Path:

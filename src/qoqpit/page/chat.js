@@ -33,12 +33,13 @@ export class ChatView {
   // `nameOf` gives a session's name by its id, for messages from other sessions' agents;
   // `voice`, when given, is the voice's view (voice-view.js), told what the chat shows;
   // `placeOf` gives a computer's name by its id, for the line under the message field;
+  // `settings`, the settings as the kernel told them, give the default answer length;
   // `quotes` keeps the drafts' quotes, the page's own in `storage` unless a test gives others.
-  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), nameOf = () => null, voice = null, placeOf, quotes = quoteDraft }) {
+  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), nameOf = () => null, voice = null, placeOf, settings = null, quotes = quoteDraft }) {
     this.kernel = kernel;
     this.quotes = quotes;
     quotes.use(storage);
-    this.composer = new Composer({ kernel, storage, placeOf, chat: this });
+    this.composer = new Composer({ kernel, settings, placeOf, chat: this });
     this.submissions = submissions;
     this.voice = voice;
     this.root = root;
@@ -290,14 +291,14 @@ export class ChatView {
 
   async sendNext(id) {
     const next = this.submissions.next(sendScope(id));
-    if (next !== null) await this.submitMessage(id, next.text, next.instruction);
+    if (next !== null) await this.submitMessage(id, next);
   }
 
   async retryMessage() {
     const { id } = this.session;
     const pending = this.submissions.pending(sendScope(id));
     if (pending && !this.submissions.active(sendScope(id))) {
-      await this.submitMessage(id, pending.text, pending.instruction);
+      await this.submitMessage(id, pending);
     }
   }
 
@@ -308,11 +309,13 @@ export class ChatView {
     this.sendNext(id);
   }
 
-  async submitMessage(id, text, instruction) {
+  // `params` are what `kernel.sessions.send` gets, as the submission keeps them.
+  async submitMessage(id, params) {
     const scope = sendScope(id);
+    const { text } = params;
     this.errors.delete(id);
     try {
-      await this.sendToSession(id, text, instruction);
+      await this.post(id, params);
     } catch (failure) {
       const shown = id === this.session?.id;
       const error = applySendFailure(failure, {
@@ -335,16 +338,16 @@ export class ChatView {
     this.sendNext(id);
   }
 
+  // A spoken message: its own instruction, never an answer length.
   async say(id, text, instruction) {
     try {
-      return await this.sendToSession(id, text, instruction);
+      return await this.post(id, instruction === null ? { id, text } : { id, text, instruction });
     } finally {
       this.sendNext(id);
     }
   }
 
-  async sendToSession(id, text, instruction = null) {
-    const params = instruction === null ? { id, text } : { id, text, instruction };
+  async post(id, params) {
     const reply = this.submissions.run(sendScope(id), SEND, params);
     if (id === this.session?.id) {
       this.following = true;
