@@ -1,6 +1,6 @@
 # qoqpit
 
-Qoqpit is a minimal kernel for building agent-based applications. It runs agent sessions here and over SSH, lets agents message each other, and lets you define specialised agents by their instructions. The kernel provides the page, settings and voice. Plugins add features such as **Tasks**, which starts and queues agent sessions from assigned GitHub issues. The [task board](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki) tracks ongoing work.
+Qoqpit is a minimal kernel for building agent-based applications. It runs agent sessions here and over SSH, lets agents message each other wherever they run, and lets you define specialised agents by their instructions. The kernel provides the page, settings and voice. Plugins add features such as **Tasks**, which starts and queues agent sessions from assigned GitHub issues. The [task board](https://github.com/mariusz-sieraczkiewicz/qoqpit/wiki) tracks ongoing work.
 
 ## Run it
 

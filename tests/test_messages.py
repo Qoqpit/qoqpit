@@ -9,7 +9,6 @@ from qoqpit.kernel.api.table import REFUSED
 from qoqpit.kernel.chat_records import PERSON, Sender, Sent
 from qoqpit.kernel.chats import Outgoing
 from qoqpit.kernel.message_envelopes import FOLDER_VARIABLE
-from qoqpit.kernel.message_records import message_launch
 from qoqpit.kernel.places import PLACES, InputUncertainError
 from qoqpit.testing.fake_harness import Ends, FakeHarness, Finishes, Takes
 from qoqpit.testing.places import FakePlace
@@ -389,12 +388,36 @@ async def test_peers_are_the_sessions_not_ended_but_the_one_asking() -> None:
     assert peers[0]["canReply"] is True
 
 
-async def test_a_remote_agent_receives_a_message_without_a_reply_command() -> None:
+async def test_a_remote_agent_receives_a_message_with_its_reply_command() -> None:
     harness, local = answering(), place()
     async with running(None, harness, local) as kernel:
         kernel.contributions.add(PLACES, "test", FakePlace("ssh-test", "Remote through SSH"))
         sender = await create(kernel, place="local", name="Planner")
         worker = await create(kernel, place="ssh-test", name="Remote Worker")
+
+        sent = await message(
+            kernel, "send", key=key(local, sender["id"]), to=worker["id"], text="Run the tests."
+        )
+        (peer,) = (await message(kernel, "peers", session=sender["id"]))["peers"]
+        (event,) = (await chat(kernel, worker["id"]))["events"]
+
+    head, body = event["text"].split("\n", 1)
+    assert f'"${FOLDER_VARIABLE}/qoqpit-message" reply {sent["id"]}' in head
+    assert body == "Run the tests."
+    assert event["sender"] == {"kind": "session", "session": sender["id"]}
+    assert peer["id"] == worker["id"]
+    assert peer["canReply"] is True
+
+
+async def test_an_agent_started_without_the_command_is_told_it_cannot_reply() -> None:
+    harness, local = answering(), place()
+    async with running(None, harness, local) as kernel:
+        sender = await create(kernel, place="local", name="Planner")
+        worker = await create(kernel, place="local", name="Older Worker")
+        record = kernel.sessions.records[worker["id"]]
+        assert record.launch is not None
+        launch = record.launch.model_copy(update={"environment": {}})
+        await kernel.sessions.update(worker["id"], launch=launch)
 
         await message(
             kernel, "send", key=key(local, sender["id"]), to=worker["id"], text="Run the tests."
@@ -402,12 +425,8 @@ async def test_a_remote_agent_receives_a_message_without_a_reply_command() -> No
         (peer,) = (await message(kernel, "peers", session=sender["id"]))["peers"]
         (event,) = (await chat(kernel, worker["id"]))["events"]
 
-    head, body = event["text"].split("\n", 1)
-    assert "You cannot reply from this machine." in head
-    assert "qoqpit-message" not in head
-    assert body == "Run the tests."
-    assert event["sender"] == {"kind": "session", "session": sender["id"]}
-    assert peer["id"] == worker["id"]
+    assert "You cannot reply from this machine." in event["text"].split("\n")[0]
+    assert "qoqpit-message" not in event["text"]
     assert peer["canReply"] is False
 
 
@@ -425,17 +444,6 @@ async def test_a_message_text_is_cleaned_as_a_terminal_gives_it_back_and_searche
     assert sent["text"] == "a\nb\tc"
     assert [m["id"] for m in found] == [sent["id"]]
     assert missing == []
-
-
-async def test_only_a_session_in_the_local_place_gets_a_message_command() -> None:
-    elsewhere = FakePlace()
-    async with running(None, answering(), elsewhere) as kernel:
-        session = await create(kernel)
-
-    record = kernel.sessions.records[session["id"]]
-    assert record.launch is not None
-    assert FOLDER_VARIABLE not in record.launch.environment
-    assert not any(message_launch(session["id"]) in path for path in elsewhere.files)
 
 
 async def test_the_message_methods_and_event_are_in_the_schema() -> None:

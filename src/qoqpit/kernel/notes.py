@@ -162,10 +162,11 @@ class Notes:
         environment = await self.messages.install(record, place)
         if not environment:
             return environment, None
+        installed = self.messages.relays.installed(place)
         instructions = [
             text
             for name, text in ((COMMAND, INSTRUCTIONS), (MESSAGE_COMMAND, MESSAGE_INSTRUCTIONS))
-            if name in self.messages.commands
+            if name in installed
         ]
         return environment, "\n\n".join(instructions) or None
 

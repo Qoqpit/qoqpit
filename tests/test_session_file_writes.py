@@ -187,7 +187,9 @@ async def test_a_session_on_another_computer_writes_there(
         session = await create(kernel, folder=str(project))
         await check_all(kernel, session["id"], project, remote, monkeypatch)
         assert place.prepared
-        assert not list((tmp_path / "launches").iterdir())
+        # Only the session's message folders stay there while it runs (message_relay.py).
+        left = {path.name for path in (tmp_path / "launches").iterdir()}
+        assert left == {f"{session['id']}-{part}" for part in ("messages", "outbox", "answers")}
         base = await modified(kernel, session["id"], "README.md")
         place.reachable = PlaceState(reachable=False, reason="the machine is stopped")
         params = {"id": session["id"], "path": "README.md", "text": "x", "base": base}
