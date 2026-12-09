@@ -161,7 +161,7 @@ addCloseButtons(document.body);
 sidebar.resumes.attachChat(chat.status);
 new MessageHistory(chat);
 const frame = new SidebarFrame({ root: document.body, storage });
-new Shortcuts({ root: document.body, sidebar, frame, main, chat, voice, settings });
+new Shortcuts({ root: document.body, sidebar, frame, main, chat, files, voice, settings });
 const local = () => voiceProblems(setup.voiceLine());
 new SidebarStatus({ kernel, root: document.body, settings, store, chat, submissions, voice, frame, local });
 

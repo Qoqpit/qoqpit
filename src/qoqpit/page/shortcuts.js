@@ -1,7 +1,8 @@
 // The keyboard shortcuts at work: the keys of shortcut-keys.js acting on the page's parts,
 // the places shown by the session names while their key is held, the session alone
-// without the sidebar, the terminal alone, and the Keyboard shortcuts page of the settings,
-// which lists every key as the keyboard in use shows it.
+// without the sidebar, the terminal alone, Open a file… of the Files panel, and the
+// Keyboard shortcuts page of the settings, which lists every key as the keyboard in use
+// shows it.
 
 import { icon } from './icons.js';
 import { keepView } from './main-area.js';
@@ -26,9 +27,10 @@ const MODIFIERS = ['Alt', 'Control', 'Meta', 'Shift'];
 
 export class Shortcuts {
   // The parts the keys act on: the sidebar, the main area with its chat and terminal, the
-  // voice and the settings window.
-  constructor({ root, sidebar, frame, main, chat, voice, settings }) {
+  // Files panel, the voice and the settings window.
+  constructor({ root, sidebar, frame, main, chat, files, voice, settings }) {
     this.root = root;
+    this.files = files;
     this.frame = frame;
     this.sidebar = sidebar;
     this.main = main;
@@ -79,6 +81,7 @@ export class Shortcuts {
     this.label();
     this.sidebar.draw();
     this.main.draw();
+    this.files.search.label();
     this.voice.draw();
   }
 
@@ -117,6 +120,7 @@ export class Shortcuts {
     else if (VIEWS.includes(id)) this.view(id);
     else if (id === 'next') this.view(nextView(this.views(), this.main.workspace.dataset.view));
     else if (id === 'box') this.toBox();
+    else if (id === 'files') this.findFile();
     else if (id === 'alone') this.toggleAlone();
     else if (id === 'full') this.toggleFull();
     else if (id === 'create') this.root.querySelector('#new-session').click();
@@ -164,6 +168,12 @@ export class Shortcuts {
 
   toBox() {
     if (this.withChat()) this.chat.box.focus();
+  }
+
+  findFile() {
+    if (!this.shown()) return;
+    this.leaveFull();
+    this.files.find();
   }
 
   // The sidebar collapsed or back, kept for this browser (sidebar-frame.js).

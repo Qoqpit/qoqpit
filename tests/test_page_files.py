@@ -4,7 +4,8 @@ a changed file marked and read again; a file the agent adds appearing; the width
 everything kept across a reload; a path in the agent's answer opening its file; and the
 panel taking the whole room at a narrow width. The place runs the kernel's program for files
 as a process, on a synthetic folder of the test's own; beside the terminal, the agent is a
-shell in the local place, on the test's own tmux."""
+shell in the local place, on the test's own tmux. Its head, Open a file… and the panel in a
+window of its own are in test_page_files_head.py."""
 
 import re
 import shutil

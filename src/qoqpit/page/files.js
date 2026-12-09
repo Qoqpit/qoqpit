@@ -6,11 +6,16 @@
 // the folder, or to nothing, is listed and not opened. While the panel is shown, the folders
 // unfolded are read again every few seconds in one call, so that the files the agent adds
 // appear, and the open file is marked once it changed. Its left edge drags its width; below
-// the page's narrow width it takes the whole room, with a way back. Whether it is open, its
-// width, the open file and the folders unfolded are kept per session in this browser
-// (`qoqpit.files`). A path in the agent's answer (`code` in `.msg.agent`) that names a file
-// under the folder opens it here. The panel reads only; the logic is in files-model.js.
+// the page's narrow width it takes the whole room, with a way back. Its head is the
+// cockpit's, 44 pixels: Files and the folder's name, Refresh, Open in a window and Close;
+// under it Open a file… (files-search.js). Open in a window opens a window of the page that
+// shows this panel alone (`?session=<id>&files=window`), where Close closes the window.
+// Whether it is open, its width, the open file and the folders unfolded are kept per
+// session in this browser (`qoqpit.files`). A path in the agent's answer (`code` in
+// `.msg.agent`) that names a file under the folder opens it here. The panel reads only; the
+// logic is in files-model.js.
 
+import { FileSearch } from './files-search.js';
 import { FileView } from './file-view.js';
 import {
   FOLDER_ERRORS,
@@ -58,6 +63,16 @@ function sentence(error) {
   return `${why.charAt(0).toUpperCase()}${why.slice(1)}${/[.!?]$/.test(why) ? '' : '.'}`;
 }
 
+// The address of a window that shows the Files panel of the session `id` alone.
+export function filesWindowAddress(id) {
+  return `${location.pathname}?session=${encodeURIComponent(id)}&files=window`;
+}
+
+// Whether this window shows the Files panel alone.
+export function filesAlone(address) {
+  return new URL(address).searchParams.get('files') === 'window';
+}
+
 export class FilesPanel {
   constructor({ kernel, root, storage }) {
     this.kernel = kernel;
@@ -67,6 +82,8 @@ export class FilesPanel {
     this.button.addEventListener('click', () => this.toggle());
     this.aside = root.querySelector('#files');
     this.workspace = root.querySelector('#workspace');
+    this.alone = filesAlone(location.href);
+    document.body.classList.toggle('files-window', this.alone);
     this.session = null;
     this.root = null;
     this.state = keptOf(storage, '');
@@ -96,10 +113,21 @@ export class FilesPanel {
     this.edge.addEventListener('keydown', (event) => this.edgeKey(event));
     const head = element('header', 'files-head');
     const back = iconButton('files-back', 'back', 'Back to the session');
-    const close = iconButton('files-close', 'close', 'Close the files panel');
-    for (const button of [back, close]) button.addEventListener('click', () => this.toggle(false));
+    const reload = iconButton('files-refresh', 'refresh', 'Refresh');
+    reload.addEventListener('click', () => this.reload());
+    const apart = iconButton('files-apart', 'external', 'Open in a window');
+    apart.addEventListener('click', () => this.openApart());
+    const close = iconButton('files-close', 'close', this.alone ? 'Close the window' : 'Close the files panel');
+    back.addEventListener('click', () => this.toggle(false));
+    close.addEventListener('click', () => (this.alone ? window.close() : this.toggle(false)));
     this.folder = element('span', 'files-root');
-    head.append(back, element('h2', 'files-heading', 'Files'), this.folder, close);
+    head.append(back, element('h2', 'files-heading', 'Files'), this.folder, reload, apart, close);
+    this.search = new FileSearch({
+      kernel: this.kernel,
+      session: () => this.session,
+      open: (path) => this.open(path),
+      describe: sentence,
+    });
     this.errorLine = element('p', 'files-error');
     this.errorLine.setAttribute('role', 'alert');
     this.errorLine.hidden = true;
@@ -114,7 +142,7 @@ export class FilesPanel {
     const list = element('div', 'files-list');
     list.append(this.errorLine, this.tree);
     body.append(list, this.fileRoom);
-    this.aside.append(this.edge, head, body);
+    this.aside.append(this.edge, head, this.search.node, body);
   }
 
   // Show the panel of `session`, or none for null or a plain terminal; called on every
@@ -141,8 +169,9 @@ export class FilesPanel {
     this.state = keptOf(this.storage, this.session?.id ?? '');
     this.unfolded = new Set(this.state.folders);
     this.view.empty();
+    this.search.reset();
     this.scan();
-    if (this.session !== null && this.state.open) this.load();
+    if (this.shown) this.load();
   }
 
   load() {
@@ -156,11 +185,11 @@ export class FilesPanel {
   }
 
   get shown() {
-    return this.session !== null && this.state.open;
+    return this.session !== null && (this.state.open || this.alone);
   }
 
   toggle(open = !this.state.open) {
-    if (this.session === null || open === this.state.open) return;
+    if (this.session === null || this.alone || open === this.state.open) return;
     const inside = this.aside.contains(document.activeElement);
     this.state.open = open;
     this.keepState();
@@ -178,6 +207,27 @@ export class FilesPanel {
     this.folder.textContent = this.root === null ? '' : nameOf(this.root.replace(/\/+$/, '')) || this.root;
     this.folder.title = this.root ?? '';
     this.drawTree();
+  }
+
+  // Refresh: the folders shown, the open file and the files Open a file… finds, read again.
+  reload() {
+    this.search.reset();
+    this.refresh();
+    if (this.state.file !== null) this.read();
+  }
+
+  // Open in a window: the page in a window of its own, showing this panel alone.
+  openApart() {
+    if (this.session === null) return;
+    const width = Math.max(Math.round(this.aside.getBoundingClientRect().width), 720);
+    window.open(filesWindowAddress(this.session.id), '_blank', `noopener,popup,width=${width},height=${window.outerHeight}`);
+  }
+
+  // Open a file…: the panel opened, and the keyboard in its field.
+  find() {
+    if (this.session === null) return;
+    this.toggle(true);
+    this.search.focus();
   }
 
   tick() {
@@ -240,7 +290,7 @@ export class FilesPanel {
   open(path) {
     if (this.session === null) return;
     for (const folder of ancestorsOf(path)) if (folder !== '') this.unfolded.add(folder);
-    this.state = { ...this.state, open: true, file: path };
+    this.state = { ...this.state, open: this.alone ? this.state.open : true, file: path };
     this.content = null;
     this.changed = false;
     this.keepState();
@@ -285,8 +335,9 @@ export class FilesPanel {
   }
 
   rowOf(row) {
+    if (row.kind === 'empty' && row.depth === 0) return this.emptyFolder();
     if (row.kind !== 'entry') {
-      const words = { loading: 'Reading…', truncated: 'Not every entry is listed', error: FOLDER_ERRORS[row.error] ?? 'Cannot be read' }[row.kind];
+      const words = { loading: 'Reading…', truncated: 'Not every entry is listed', empty: 'Empty folder', error: FOLDER_ERRORS[row.error] ?? 'Cannot be read' }[row.kind];
       const note = element('div', `files-note ${row.kind}`, words);
       note.style.setProperty('--depth', row.depth);
       return note;
@@ -320,6 +371,14 @@ export class FilesPanel {
     }
     item.title = titles.join('\n');
     return item;
+  }
+
+  // The session's folder with nothing in it: what will show here.
+  emptyFolder() {
+    const box = element('div', 'files-blank');
+    box.append(icon('folder'), element('p', 'files-blank-title', 'This folder is empty'));
+    box.append(element('p', 'files-blank-about', `Files the agent creates in ${this.folder.textContent} show up here.`));
+    return box;
   }
 
   activate(item) {

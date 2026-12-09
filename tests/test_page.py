@@ -210,6 +210,7 @@ PAGE_FILES = (
     "picture-viewer.css",
     "files.css",
     "files.js",
+    "files-search.js",
     "file-view.js",
     "code-colours.js",
     "files-model.js",

@@ -1,7 +1,7 @@
 """The logic of the Files panel, run as modules in a browser: the path an agent's answer
 names under the session's folder, what is kept per session, the tree from the listings,
-the folders read again, a file's kind, size and language in words, whether the file shown
-changed, and the panel's width."""
+the folders read again, every file read for Open a file… and what it finds, a file's kind,
+size and language in words, whether the file shown changed, and the panel's width."""
 
 from collections.abc import Iterator
 from typing import Any
@@ -140,6 +140,76 @@ def test_the_tree_lists_unfolded_folders_under_their_rows_with_what_is_not_read(
         ["entry", "c", 0, True],
         ["error", "c", 1, "missing"],
         ["entry", "x.txt", 0, False],
+    ]
+
+
+def test_an_empty_folder_says_so_where_it_is_unfolded(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const empty = new Map([['', listing('', [])]]);
+        const listings = new Map([
+          ['', listing('', [folder('a'), folder('b')])],
+          ['a', listing('a', [])],
+          ['b', listing('b', [], { truncated: true })],
+        ]);
+        return [empty, listings].map((each) => model.treeRows(each, new Set(['a', 'b']))
+          .map((row) => [row.kind, row.entry?.path ?? row.path, row.depth]));
+        """,
+    )
+    assert result == [
+        [["empty", "", 0]],
+        [["entry", "a", 0], ["empty", "a", 1], ["entry", "b", 0], ["truncated", "b", 1]],
+    ]
+
+
+def test_open_a_file_reads_every_folder_but_the_ignored_and_ranks_names_first(
+    page: Page,
+) -> None:
+    result = run(
+        page,
+        """
+        const tree = {
+          '': [folder('src'), folder('build'), file('README.md'), file('login.log')],
+          src: [folder('src/auth'), file('src/main.ts')],
+          'src/auth': [file('src/auth/login.ts'), file('src/auth/session.ts')],
+        };
+        tree[''][1].ignored = true;
+        tree[''][3].ignored = true;
+        const calls = [];
+        const list = async (folders) => {
+          calls.push(folders);
+          return { folders: folders.map((path) => listing(path, tree[path] ?? [])) };
+        };
+        const all = await model.allFiles(list);
+        const wide = { '': Array.from({ length: 600 }, (_, index) => folder(`f${index}`)) };
+        let wideCalls = 0;
+        const partial = await model.allFiles(async (folders) => {
+          wideCalls += 1;
+          const entries = (path) => wide[path] ?? [file(`${path}/x.py`)];
+          return { folders: folders.map((path) => listing(path, entries(path))) };
+        });
+        const files = [
+          'src/auth/login.ts', 'tests/auth/test_login.py', 'docs/login/plan.md', 'logo.png',
+        ];
+        return {
+          all, calls, partial: [partial.partial, partial.files.length, wideCalls],
+          found: [model.foundFiles(files, 'log'), model.foundFiles(files, 'auth login'),
+            model.foundFiles(files, 'LOGIN plan'), model.foundFiles(files, '  ')],
+        };
+        """,
+    )
+    assert result["all"] == {
+        "files": ["README.md", "src/main.ts", "src/auth/login.ts", "src/auth/session.ts"],
+        "partial": False,
+    }
+    assert result["calls"] == [[""], ["src"], ["src/auth"]]
+    assert result["partial"] == [True, 448, 8]
+    assert result["found"] == [
+        ["logo.png", "src/auth/login.ts", "tests/auth/test_login.py", "docs/login/plan.md"],
+        ["src/auth/login.ts", "tests/auth/test_login.py"],
+        ["docs/login/plan.md"],
+        [],
     ]
 
 

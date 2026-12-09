@@ -312,7 +312,7 @@ def test_the_shortcuts_page_lists_every_key_and_every_control_names_its_own(
         ["Anywhere", "Voice", "Message field", "Selected text in the chat", "Terminal"]
     )
     rows = page.locator(".shortcut-row")
-    expect(rows).to_have_count(25)
+    expect(rows).to_have_count(26)
     link = rows.filter(has_text="Open the link under the pointer")
     expect(link.locator("kbd")).to_have_text("Ctrl+click")
     select = rows.filter(has_text="Select where the program")

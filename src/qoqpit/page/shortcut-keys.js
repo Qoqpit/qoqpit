@@ -23,6 +23,7 @@ export const SHORTCUTS = [
       { id: 'note', label: 'Chat and note view', keys: [{ mods: 'alt', code: 'KeyM' }] },
       { id: 'tab', label: 'Go to the terminal tab at that place', keys: [{ mods: 'alt', code: 'Digit1', last: 'Digit9' }], note: 'While the terminal view shows a session\'s terminals as tabs.' },
       { id: 'box', label: 'Go to the message field', keys: [{ mods: 'alt', code: 'KeyK' }] },
+      { id: 'files', label: 'Open a file of the session\'s folder', keys: [{ mods: 'alt', code: 'KeyQ' }], note: 'Opens Files with the keyboard in its Open a file… field.' },
       { id: 'alone', label: 'Show the session alone, without the sidebar, or the sidebar again', keys: [{ mods: 'alt', code: 'Backslash' }] },
       { id: 'full', label: 'Show the terminal alone, full, or everything again', keys: [{ mods: 'alt', code: 'Digit0' }] },
       { id: 'create', label: 'New session', keys: [{ mods: 'alt', code: 'Equal' }] },

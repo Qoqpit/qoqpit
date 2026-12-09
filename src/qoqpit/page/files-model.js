@@ -87,8 +87,9 @@ export function polledFolders(unfolded, file) {
 }
 
 // The rows of the tree, in order: { kind: 'entry', entry, depth, open } for an entry,
-// { kind: 'loading' | 'truncated' | 'error', path, depth, error } under a folder not yet
-// read, listed in part or not read. `listings` are the kernel's by folder.
+// { kind: 'loading' | 'truncated' | 'error' | 'empty', path, depth, error } under a folder
+// not yet read, listed in part, not read or with nothing in it. `listings` are the
+// kernel's by folder.
 export function treeRows(listings, unfolded) {
   const rows = [];
   const add = (folder, depth) => {
@@ -101,6 +102,7 @@ export function treeRows(listings, unfolded) {
       rows.push({ kind: 'error', path: folder, depth, error: listing.error });
       return;
     }
+    if (listing.entries.length === 0 && !listing.truncated) rows.push({ kind: 'empty', path: folder, depth });
     for (const entry of listing.entries) {
       const open = entry.kind === 'folder' && unfolded.has(entry.path);
       rows.push({ kind: 'entry', entry, depth, open });
@@ -110,6 +112,61 @@ export function treeRows(listings, unfolded) {
   };
   add('', 0);
   return rows;
+}
+
+// Every file under the session's folder for Open a file…, read a level at a time through
+// `list(folders)` (`kernel.sessions.files.list`), at most `FOLDER_LIMIT` folders a call:
+// { files, partial }, the paths in the order found, without what the repository ignores,
+// links and the folders under them; `partial` once a folder was listed in part, or the
+// reading stopped after `SEARCH_CALLS` calls or `SEARCH_FILES` files.
+export const SEARCH_CALLS = 8;
+export const SEARCH_FILES = 5000;
+
+export async function allFiles(list) {
+  const files = [];
+  let waiting = [''];
+  let calls = 0;
+  let partial = false;
+  while (waiting.length > 0) {
+    if (calls === SEARCH_CALLS || files.length >= SEARCH_FILES) {
+      partial = true;
+      break;
+    }
+    const folders = waiting.slice(0, FOLDER_LIMIT);
+    waiting = waiting.slice(FOLDER_LIMIT);
+    calls += 1;
+    for (const listing of (await list(folders)).folders) {
+      if (listing.error) continue;
+      partial ||= listing.truncated;
+      for (const entry of listing.entries) {
+        if (entry.ignored) continue;
+        if (entry.kind === 'file') files.push(entry.path);
+        else if (entry.kind === 'folder') waiting.push(entry.path);
+      }
+    }
+  }
+  return { files: files.slice(0, SEARCH_FILES), partial };
+}
+
+// The most files Open a file… lists for what is typed.
+export const FOUND_LIMIT = 50;
+
+// The files whose path holds every word typed, as the cockpit ranks them: a name holding
+// them all before a path holding them across its folders, a name that starts with the
+// first word before one that does not, then the shorter name and path.
+export function foundFiles(files, typed) {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const scored = [];
+  for (const path of files) {
+    const lower = path.toLowerCase();
+    if (!words.every((word) => lower.includes(word))) continue;
+    const name = nameOf(lower);
+    const score = (words.every((word) => name.includes(word)) ? 0 : 2) + (name.startsWith(words[0]) ? 0 : 1);
+    scored.push([score, name.length, path.length, path]);
+  }
+  scored.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3].localeCompare(b[3]));
+  return scored.slice(0, FOUND_LIMIT).map((each) => each[3]);
 }
 
 // The words of a folder that could not be read, by the kernel's reason.
