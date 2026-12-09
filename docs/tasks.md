@@ -16,7 +16,7 @@ path on the place you will select. **Add repository** saves the row; each
 row has **Edit** and **Remove**.
 
 For your first task, keep **Default agent kind** and **Default place** as
-they are and leave **Fallback harness** on **First enabled**, which names
+they are and leave **Agent for tasks without a kind** on **First enabled**, which names
 that harness. Pick an agent kind and a place by name in the start dialog.
 Each of the three settings is a list of the agent kinds, places and enabled
 harnesses by name; choose another to change what the start dialog offers

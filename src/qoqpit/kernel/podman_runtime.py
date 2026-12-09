@@ -69,6 +69,9 @@ async def installed_images() -> list[str]:
     when Podman cannot list them."""
     listed = await podman_call(*IMAGES)
     if listed.returncode != 0:
-        raise PlaceUnreachableError("Podman could not list the images installed on this computer.")
+        raise PlaceUnreachableError(
+            "Podman could not list the images installed on this computer. Run "
+            "`podman --remote=false images` in a terminal to see why, then open this page again."
+        )
     names = listed.stdout.decode(errors="replace").split()
     return list(dict.fromkeys(name for name in names if "<none>" not in name))

@@ -13559,7 +13559,7 @@
           "$ref": "#/components/schemas/OfferedValues"
         }
       },
-      "summary": "The harnesses enabled now, which Fallback harness is chosen from; first the empty value, which stands for the first enabled harness and names it."
+      "summary": "The harnesses enabled now, which Agent for tasks without a kind is chosen from; first the empty value, which stands for the first enabled harness and names it."
     },
     {
       "name": "tasks.kinds",
