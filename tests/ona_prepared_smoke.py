@@ -50,6 +50,7 @@ printf '%s\n' QOQPIT_PREREQUISITES_READY
 """
 )
 MESSAGE = "Synthetic conversation before the Ona stop."
+AUTO_RESUME = "kernel.sessions.autoResume"
 
 
 async def native_ssh(
@@ -148,6 +149,9 @@ async def saved_chat(kernel: Kernel, trial: Trial) -> bool:
 
 
 async def begin_trial(kernel: Kernel, place: Place, folder: str) -> Trial:
+    # The trial resumes its session itself once the machine runs again. The kernel's own
+    # resume of a session that ran when its machine stopped would race it for the terminal.
+    await kernel.call("kernel.settings.set", {"key": AUTO_RESUME, "value": False})
     harness = FakeHarness(capabilities=IN_A_TERMINAL)
     harness.program = ("/bin/sh", "-c", "exec sleep 900", "qoqpit-smoke")
     kernel.contributions.add(HARNESSES, "ona-smoke", harness)
