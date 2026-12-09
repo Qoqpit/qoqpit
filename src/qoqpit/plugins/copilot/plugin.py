@@ -21,6 +21,7 @@ NATIVE = runpy.run_path(str(Path(__file__).with_name("native.py")))
 CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
 START: api.StartChoices = runpy.run_path(str(Path(__file__).with_name("start.py")))["START"]
 TRUST = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))["DIALOG"]
+SKILLS = runpy.run_path(str(Path(__file__).with_name("commands.py")))["Skills"]
 COMPACT_PASTE = re.compile(r"\[Paste #\d+ - (\d+) lines\]")
 ROW_MARGIN = 5
 """Copilot's input rows hold the terminal's width less five columns."""
@@ -149,6 +150,7 @@ class Copilot(api.NativeFileHistory):
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(session.follow)
             tasks.start_soon(session.watch)
+            tasks.start_soon(session.skills.keep)
             try:
                 yield session
             finally:
@@ -170,6 +172,8 @@ class Session:
         self.reader = api.JsonlReader(place)
         self.log = Log(self.add)
         self.context = self.log.context
+        self.skills = SKILLS(place, launch.folder, lambda: self.path)
+        self.commands = self.skills.commands
         self.screen = Screen()
         self.screen_ready = self.composed = False
         self.trust = api.WorkspaceTrust(running, place, TRUST) if running.trust_workspace else None

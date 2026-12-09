@@ -1,0 +1,26 @@
+[
+  {
+    "name": "release-notes",
+    "description": "Write release notes from the merged pull requests",
+    "source": "project",
+    "path": "/work/.github/skills/release-notes/SKILL.md",
+    "enabled": true
+  },
+  {
+    "name": "deploy",
+    "description": "Deploy the shop",
+    "source": "plugin",
+    "path": "/home/person/.copilot/installed-plugins/acme-market/acme/skills/deploy/SKILL.md",
+    "enabled": true
+  },
+  {
+    "name": "old-habit",
+    "description": "Switched off",
+    "source": "personal",
+    "path": "/home/person/.copilot/skills/old-habit/SKILL.md",
+    "enabled": false
+  },
+  {
+    "description": "An entry without a name"
+  }
+]

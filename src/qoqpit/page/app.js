@@ -10,6 +10,7 @@ import { ChatCopy } from './chat-copy.js';
 import { ChatSelection, copyAction } from './chat-selection.js';
 import { commentAction } from './quotes.js';
 import { selectionActions } from './selection-actions.js';
+import { CommandList } from './command-list.js';
 import { SelectionReading } from './selection-reading.js';
 import { ContextRing } from './context-ring.js';
 import { COPY_TOPICS, CopySettings } from './copy-settings.js';
@@ -108,6 +109,7 @@ const main = new MainArea({ kernel, root: document.body, storage, chat, terminal
 const files = new FilesPanel({ kernel, root: document.body, storage });
 const ring = new ContextRing({ kernel, root: document.body });
 const sessions = { get: (id) => sidebar.list.get(id), all: () => sidebar.list.ordered().filter((each) => !each.plain), names: () => sidebar.names };
+new CommandList({ kernel, chat, sessions: sessions.all, names: sessions.names });
 const notes = new NotesView({ kernel, main, root: document.body, storage, sessions, voice, newNote: () => newNote.show() });
 const newNote = new NewNote({ kernel, root: document.body, notes, opener: document.getElementById('session-menu') });
 

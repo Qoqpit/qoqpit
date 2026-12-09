@@ -36,6 +36,7 @@ ModelChoice = PICKER["ModelChoice"]
 MODEL_COMMAND: str = PICKER["COMMAND"]
 PICKER_POLL: float = PICKER["POLL"]
 ROLLOUT = runpy.run_path(str(Path(__file__).with_name("rollout.py")))
+COMMANDS = runpy.run_path(str(Path(__file__).with_name("commands.py")))
 FIND: str = ROLLOUT["FIND"]
 input_source: Callable[
     [Place, int | None, str | None, float], Awaitable[tuple[api.FileBoundary, bool, int] | None]
@@ -129,8 +130,7 @@ class CodexSession:
         self.place, self.terminal, self.timing = place, running.terminal, timing
         self.conversation_id = running.launch.conversation
         self.rollout: str | None = None
-        self.rollout_opened = False
-        self.old_bytes = 0
+        self.rollout_opened, self.old_bytes = False, 0
         self.replies = Replies(command)
         self.pending: list[ConversationEvent] = []
         self.failed: set[object] = set()
@@ -141,9 +141,8 @@ class CodexSession:
         self.screen_reason: str | None = None
         self.starting = running.trust_workspace
         self.trust = api.WorkspaceTrust(running, place, *DIALOGS) if self.starting else None
-        self.started = self.ended = self.draining = False
+        self.started = self.ended = self.draining = self.drafted = False
         self.heard = self.searched = datetime.min.replace(tzinfo=UTC)
-        self.drafted = False
         self.input = api.InputConfirmation()
         self.model_choice = ModelChoice(place, self.terminal, lines_of, timing.read_timeout)
         self.terminal_typing = api.TerminalTyping(
@@ -156,6 +155,7 @@ class CodexSession:
         )
         self.pid: int | None = None
         self.context = self.replies.context
+        self.read_skills, self.commands = COMMANDS["listing"]()
         self.typing = anyio.Lock()
         self.following = anyio.CancelScope()
         self._publish(datetime.now(UTC))
@@ -263,7 +263,8 @@ class CodexSession:
         name = PurePosixPath(path).stem[-36:]
         self.input.read(path, line.data, offset=line.offset)
         activity: Activity = "idle" if self.input.offsets[path] <= self.old_bytes else "working"
-        self._entry(f"{name}:{index}", parse(line.data), activity)
+        self.read_skills(entry := parse(line.data))
+        self._entry(f"{name}:{index}", entry, activity)
         self.heard = datetime.now(UTC)
         self.history.wake()
 

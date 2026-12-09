@@ -1003,6 +1003,89 @@
         "title": "ChatRead",
         "type": "object"
       },
+      "CommandInfo": {
+        "additionalProperties": false,
+        "description": "A command or skill as the page lists it.",
+        "properties": {
+          "builtIn": {
+            "title": "Builtin",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "command",
+              "skill"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "menu": {
+            "title": "Menu",
+            "type": "boolean"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "plugin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Plugin"
+          },
+          "sign": {
+            "enum": [
+              "/",
+              "$"
+            ],
+            "title": "Sign",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "kind",
+          "sign",
+          "builtIn",
+          "menu"
+        ],
+        "title": "CommandInfo",
+        "type": "object"
+      },
+      "CommandList": {
+        "additionalProperties": false,
+        "properties": {
+          "commands": {
+            "items": {
+              "$ref": "#/components/schemas/CommandInfo"
+            },
+            "title": "Commands",
+            "type": "array"
+          },
+          "known": {
+            "title": "Known",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "commands",
+          "known"
+        ],
+        "title": "CommandList",
+        "type": "object"
+      },
       "CommandOutcome": {
         "additionalProperties": false,
         "properties": {
@@ -4517,6 +4600,20 @@
           "event"
         ],
         "title": "Sent",
+        "type": "object"
+      },
+      "SessionCommands": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SessionCommands",
         "type": "object"
       },
       "SessionDraft": {
@@ -9062,6 +9159,27 @@
         }
       },
       "summary": "The latest events of a session's conversation, or those before an event."
+    },
+    {
+      "name": "kernel.sessions.commands",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/CommandList"
+        }
+      },
+      "summary": "The commands and skills the session's agent takes in its message box."
     },
     {
       "name": "kernel.sessions.create",

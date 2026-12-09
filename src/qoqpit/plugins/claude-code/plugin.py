@@ -37,6 +37,7 @@ START: api.StartChoices = runpy.run_path(str(Path(__file__).with_name("start.py"
 ONE_SHOT = runpy.run_path(str(Path(__file__).with_name("one_shot.py")))["ONE_SHOT"]
 CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
 CONTEXT = runpy.run_path(str(Path(__file__).with_name("context.py")))
+COMMANDS = runpy.run_path(str(Path(__file__).with_name("commands.py")))
 TEXT = runpy.run_path(str(Path(__file__).with_name("text.py")))
 person_text: Callable[[str], str] = TEXT["person_text"]
 question_on: Callable[[bytes], WaitingFor | None] = TEXT["question_on"]
@@ -48,9 +49,8 @@ followed: Callable[[bytes], bytes] = TEXT["followed"]
 parse: Callable[[bytes], dict[str, Any]] = TEXT["parse"]
 moment: Callable[[object], datetime] = TEXT["moment"]
 blocks: Callable[[object], list[dict[str, Any]]] = TEXT["blocks"]
-user_content: Callable[[object], tuple[list[dict[str, Any]], list[str], bool]] = TEXT[
-    "user_content"
-]
+Parts = tuple[list[dict[str, Any]], list[str], bool]
+user_content: Callable[[object], Parts] = TEXT["user_content"]
 user_notice: Callable[[dict[str, Any]], str | None] = TEXT["user_notice"]
 queued_prompt: Callable[[object], tuple[list[str], str | None]] = TEXT["queued_prompt"]
 prompt_text: Callable[[list[str]], str] = TEXT["prompt_text"]
@@ -169,6 +169,7 @@ class ClaudeSession:
         self.change = lambda change: CHOICES["change"](self, change)
         self.measure = CONTEXT["Measure"](place, running.terminal, str(launched))
         self.context = lambda: self.measure.context(self.replies)
+        self.read_skills, self.commands = COMMANDS["listing"]()
 
     async def begin(self, tasks: TaskGroup) -> None:
         self.tasks = tasks
@@ -239,6 +240,7 @@ class ClaudeSession:
         self.input.read(path, line.data, offset=line.offset)
         entry = parse(line.data)
         self.measure.take(entry, moment(entry.get("timestamp")))
+        self.read_skills(entry)
         if self._flush_rejection(entry):
             return
         if outcome := command_rejection(entry, self.conversation_id, self.input.record):
@@ -343,10 +345,8 @@ class ClaudeSession:
         return None
 
     def _rejection_ready(self) -> bool:
-        return (
-            self.rejection is not None
-            and anyio.current_time() - self.rejection_since >= ARGUMENT_WAIT
-        )
+        waited = anyio.current_time() - self.rejection_since >= ARGUMENT_WAIT
+        return self.rejection is not None and waited
 
     async def _check(self) -> None:
         while not self.ended:

@@ -191,6 +191,7 @@
   --quote-edge: 3px;
   --quote-remove: 26px;
   --length-tag: 18px;
+  --suggest-height: 320px;
 }
 
 :root[data-theme="dark"] {

@@ -1,0 +1,30 @@
+/* The list over the message field (command-list.js): a raised card above the field, over the
+   chat, with section heads, each row a mono name, a muted description and a tag at its end,
+   or a session's dot, mark, name and line; the keys under it. It floats, so that nothing
+   in the chat changes its height. */
+.suggest { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 10; max-height: var(--suggest-height); overflow-y: auto; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--surface-raised); box-shadow: var(--shadow-raised); }
+.suggest[hidden] { display: none; }
+.suggest-head { padding: var(--space-3) var(--space-4) var(--space-2); color: var(--text-muted); font-size: var(--text-xs); font-weight: 600; }
+.suggest-row { display: flex; align-items: center; gap: var(--space-5); min-height: var(--menu-row); padding: 0 var(--space-4); border-radius: var(--radius); color: var(--text); font-size: var(--text-md); cursor: pointer; }
+.suggest-row:hover { background: var(--hover); }
+.suggest-row[aria-selected="true"] { background: var(--selected); }
+.suggest-row .cmd { flex: none; font: var(--text-md) var(--font-mono); color: var(--text); white-space: nowrap; }
+.suggest-row .name { flex: none; max-width: 50%; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+.suggest-row .desc { flex: 1; min-width: 0; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.suggest-row .tag { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); padding: 0 var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-pill); color: var(--text-muted); font-size: var(--text-xs); line-height: 18px; white-space: nowrap; }
+.suggest-row .tag svg { width: var(--tag-icon); height: var(--tag-icon); }
+.suggest-row .session-mark { color: var(--text); --mark-ground: var(--surface-raised); }
+.suggest-row:hover .session-mark { --mark-tint: var(--hover); }
+.suggest-row[aria-selected="true"] .session-mark { --mark-tint: var(--selected); }
+.suggest-row .dot { margin-right: -2px; }
+.suggest-keys { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-2); border-top: 1px solid var(--line); color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; }
+.suggest-keys kbd { min-width: 12px; padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-muted); font: var(--text-xs) / 1.5 var(--font-sans); text-align: center; }
+
+@media (max-width: 600px) {
+  .suggest { max-height: 60vh; }
+  .suggest-row { flex-wrap: wrap; column-gap: var(--space-4); row-gap: 0; padding-top: var(--space-3); padding-bottom: var(--space-3); }
+  .suggest-row .tag { margin-left: auto; }
+  .suggest-row .desc { flex: 1 0 100%; order: 3; white-space: normal; font-size: var(--text-sm); }
+  .suggest-row .name { max-width: none; flex: 1 1 auto; }
+  .suggest-keys { display: none; }
+}

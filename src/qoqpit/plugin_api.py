@@ -15,6 +15,7 @@ from qoqpit.kernel.copy_destinations import (
     CopySnapshot,
 )
 from qoqpit.kernel.file_lines import FileLine, LineBuffer, line_bytes
+from qoqpit.kernel.harness_commands import Command, CommandSession
 from qoqpit.kernel.harness_context import Context, ContextSession, ShareOf
 from qoqpit.kernel.harness_logs import HarnessHistory, JsonlReader
 from qoqpit.kernel.harness_marks import MarkedHarness
@@ -167,7 +168,9 @@ __all__ = [
     "Changes",
     "ChangingSession",
     "CheckedHarness",
+    "Command",
     "CommandResult",
+    "CommandSession",
     "ContainerPlace",
     "Context",
     "ContextSession",

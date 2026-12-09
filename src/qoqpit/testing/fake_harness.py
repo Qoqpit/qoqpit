@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 
 import anyio
 
+from qoqpit.kernel.harness_commands import Command
 from qoqpit.kernel.harness_context import Context
 from qoqpit.kernel.harness_setup import HarnessSetup
 from qoqpit.kernel.harnesses import (
@@ -213,7 +214,8 @@ class FakeSession:
     native queue, and `stops` counts the times it was told to stop while working;
     `conversation_id` is the conversation it reports. `changed` holds every change it
     was given, and `outcomes` the outcomes it gives them in turn, `applied` after them; while
-    `holding` is set, a change waits for it. `measured` is the context it reports."""
+    `holding` is set, a change waits for it. `measured` is the context it reports, and
+    `offered` the commands and skills."""
 
     def __init__(
         self,
@@ -230,6 +232,7 @@ class FakeSession:
         self.outcomes: list[ChangeOutcome] = []
         self.holding: anyio.Event | None = None
         self.measured: Context | None = None
+        self.offered: list[Command] = []
         self.conversation_id = conversation
         self._answer = answer
         self._events: Log[ConversationEvent] = Log()
@@ -394,6 +397,9 @@ class FakeSession:
 
     async def context(self) -> Context | None:
         return self.measured
+
+    async def commands(self) -> list[Command]:
+        return self.offered
 
     async def change(self, change: Change) -> ChangeOutcome:
         self.changed.append(change)
