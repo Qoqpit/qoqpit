@@ -43,6 +43,7 @@ AUTO_RESUME = Setting(
     description="After Qoqpit or a session's computer starts again, start the sessions "
     "that were running there again, each once, in their own conversations.",
     order=23,
+    section="Sessions",
 )
 
 Refusal = tuple[str, dict[str, str]]

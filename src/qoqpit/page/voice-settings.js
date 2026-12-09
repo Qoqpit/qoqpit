@@ -1,12 +1,13 @@
-// The Voice page of the settings: the shared choices and the listening language, drawn from
-// their descriptions; whether this browser listens and where the sound of the person's
-// voice goes; and the voice this device reads each language with.
+// The Voice page of the settings: the shared choices, drawn from their descriptions; then
+// Listening, whether this browser listens and where the sound of the person's voice goes,
+// with the listening language; then Voices, the voice this device reads each language with.
 
 import { voiceOptions } from './voice-view.js';
 import { base, chooseVoice, keepVoice, listeningNote, makerOf, voiceLanguages, voiceNote } from './voice-model.js';
 
 export const VOICE_PAGE = 'voice';
-const KEYS = ['kernel.voice', 'kernel.voiceReadNew', 'kernel.voiceRate', 'kernel.voiceBrief', 'kernel.voiceListening'];
+const KEYS = ['kernel.voice', 'kernel.voiceReadNew', 'kernel.voiceRate', 'kernel.voiceBrief'];
+const LISTENING = 'kernel.voiceListening';
 const SAMPLES = {
   pl: 'Tak brzmi głos, który czyta odpowiedzi po polsku.',
   en: 'This is the voice that reads answers in English.',
@@ -39,7 +40,7 @@ export class VoiceSettings {
   }
 
   page() {
-    return { id: VOICE_PAGE, label: 'Voice', icon: 'mic', render: (body) => this.render(body) };
+    return { id: VOICE_PAGE, label: 'Voice', icon: 'mic', render: (body) => this.render(body), keys: [...KEYS, LISTENING] };
   }
 
   options() {
@@ -47,15 +48,16 @@ export class VoiceSettings {
   }
 
   render(body) {
-    body.append(this.settings.settingRows(KEYS), this.listening(), this.voices());
+    body.append(this.settings.settingRows(KEYS), ...this.listening(), element('h4', 'set-section', 'Voices'), this.voices());
   }
 
+  // The Listening section: where the sound goes, said above its card, and the language.
   listening() {
-    const card = element('div', 'set-card voice-listening');
     const { reason, available } = this.listener;
     const text = listeningNote({ available, reason, maker: this.maker });
-    card.append(row('Listening', null, null, element('p', 'voice-where', text)));
-    return card;
+    const card = this.settings.settingRows([LISTENING]);
+    card.classList.add('voice-listening');
+    return [element('h4', 'set-section', 'Listening'), element('p', 'set-section-about voice-where', text), card];
   }
 
   voices() {
@@ -104,9 +106,11 @@ export class VoiceSettings {
 function row(label, control, scope = null, description = null) {
   const node = element('div', 'set-row');
   const text = element('div', 'set-text');
-  text.append(element('span', 'set-label', label));
+  const line = element('div', 'set-label-line');
+  line.append(element('span', 'set-label', label));
+  if (scope !== null) line.append(element('span', 'set-scope', scope));
+  text.append(line);
   if (description !== null) text.append(description);
-  if (scope !== null) text.append(element('span', 'set-scope', scope));
   node.append(text);
   if (control !== null) node.append(control);
   return node;

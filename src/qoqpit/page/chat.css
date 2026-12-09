@@ -178,5 +178,3 @@ button.icon.voice-read:hover:not(:disabled) { background: var(--hover); color: v
 button.icon.voice-read.on { color: var(--accent); }
 .msg:hover button.icon.voice-read, button.icon.voice-read:focus-visible, button.icon.voice-read.on { opacity: 1; }
 @media (hover: none) { button.icon.voice-read { opacity: 1; } }
-#settings-body > .set-card + .set-card { margin-top: var(--space-8); }
-.voice-voices > .voice-where { margin: 0; padding: var(--space-6) var(--space-8); color: var(--text-muted); font-size: var(--text-sm); }

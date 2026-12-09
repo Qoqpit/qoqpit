@@ -2,6 +2,7 @@
 setting of every type: each changed from the page, refused, reset, kept over a reload and a
 restart, followed live from other clients, and the theme and text size applied."""
 
+import json
 import shutil
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -112,7 +113,7 @@ def test_a_plugin_gets_a_page_with_a_working_control_for_every_type(
 
     row(page, "every-setting.notify").get_by_role("switch").check()
     expect(page.locator("#settings-saved")).to_have_text("Saved")
-    row(page, "every-setting.tone").get_by_role("combobox").select_option("Brisk")
+    row(page, "every-setting.tone").get_by_role("radio", name="Brisk").click()
     row(page, "every-setting.retries").get_by_role("spinbutton").fill("7")
     row(page, "every-setting.retries").get_by_role("spinbutton").press("Enter")
     row(page, "every-setting.volume").get_by_role("spinbutton").fill("0.25")
@@ -141,7 +142,7 @@ def test_a_plugin_gets_a_page_with_a_working_control_for_every_type(
 
     page.reload()
     show(page, "Every setting")
-    expect(row(page, "every-setting.tone").get_by_role("combobox")).to_have_value("1")
+    expect(row(page, "every-setting.tone").get_by_role("radio", name="Brisk")).to_be_checked()
     expect(row(page, "every-setting.retries").get_by_role("spinbutton")).to_have_value("7")
     expect(row(page, "every-setting.compact").get_by_role("switch")).to_be_checked()
     expect(row(page, "every-setting.serviceKey").locator(".set-secret")).to_have_text("Set")
@@ -214,7 +215,7 @@ def test_the_theme_changes_every_open_window_at_once(browser: Browser, kernel: S
         expect(opened.page.locator("html")).to_have_attribute("data-theme", "light")
     show(first.page, "General")
 
-    row(first.page, "kernel.theme").get_by_role("combobox").select_option("Dark")
+    row(first.page, "kernel.theme").get_by_role("radio", name="Dark").click()
 
     for opened in (first, second):
         expect(opened.page.locator("html")).to_have_attribute("data-theme", "dark", timeout=SECOND)
@@ -223,7 +224,7 @@ def test_the_theme_changes_every_open_window_at_once(browser: Browser, kernel: S
     )
     second.page.reload()
     expect(second.page.locator("html")).to_have_attribute("data-theme", "dark")
-    row(first.page, "kernel.theme").get_by_role("combobox").select_option("As the system")
+    row(first.page, "kernel.theme").get_by_role("radio", name="As the system").click()
     expect(second.page.locator("html")).to_have_attribute("data-theme", "light", timeout=SECOND)
     first.close()
     second.close()
@@ -253,14 +254,14 @@ def test_a_change_survives_a_restart_of_the_kernel(browser: Browser, tmp_path: P
         opened = open_page(browser, first.address)
         page = opened.page
         show(page, "Every setting")
-        row(page, "every-setting.tone").get_by_role("combobox").select_option("Plain")
+        row(page, "every-setting.tone").get_by_role("radio", name="Plain").click()
         expect(page.locator("#settings-saved")).to_have_text("Saved")
 
     with served(data, port, FakeHarness()):
         expect(page.locator("#connection")).to_be_hidden(timeout=5 * SECOND)
         page.reload()
         show(page, "Every setting")
-        expect(row(page, "every-setting.tone").get_by_role("combobox")).to_have_value("2")
+        expect(row(page, "every-setting.tone").get_by_role("radio", name="Plain")).to_be_checked()
     opened.close()
 
 
@@ -285,7 +286,7 @@ def test_without_browser_storage_the_page_connects_and_follows_its_settings(
     page = opened.page
     show(page, "General")
 
-    row(page, "kernel.theme").get_by_role("combobox").select_option("Dark")
+    row(page, "kernel.theme").get_by_role("radio", name="Dark").click()
     row(page, "kernel.textSize").get_by_role("combobox").select_option("18 px")
 
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
@@ -347,4 +348,67 @@ def test_a_theme_the_kernel_already_has_wins_over_one_chosen_before(
     expect(page.locator("html")).to_have_attribute("data-theme", "light", timeout=SECOND)
     assert stored(kernel, "kernel.theme") == "light"
     page.wait_for_function("localStorage.getItem('qoqpit.theme') === null")
+    opened.close()
+
+
+def test_the_search_finds_pages_by_their_settings_and_shows_only_those_rows(
+    browser: Browser, kernel: Served
+) -> None:
+    opened = open_page(browser, kernel.address)
+    page = opened.page
+    page.click("#open-settings")
+    search = page.get_by_role("searchbox", name="Search settings")
+
+    search.fill("retries")
+    expect(page.locator(".set-item")).to_have_text(["Every setting"])
+    expect(page.locator("#settings-page-title")).to_have_text("Every setting")
+    expect(page.locator(".set-row .set-label")).to_have_text(["Retries"])
+    search.fill("no such setting")
+    expect(page.locator(".set-no-match")).to_have_text("No settings match.")
+    search.press("Escape")
+    expect(search).to_have_value("")
+    show(page, "General")
+    sections = ["Appearance", "Sessions", "Spending", "Other"]
+    expect(page.locator(".set-section")).to_have_text(sections)
+    expect(row(page, "kernel.theme").get_by_role("radio", name="As the system")).to_be_checked()
+    opened.close()
+
+
+def test_a_list_setting_is_edited_as_rows_and_stored_as_its_json(
+    browser: Browser, kernel: Served
+) -> None:
+    opened = open_page(browser, kernel.address)
+    page = opened.page
+    show(page, "General")
+    prices = page.locator('.set-list[data-key="kernel.prices"]')
+    expect(prices.locator(".set-list-empty")).to_have_text("No models yet.")
+
+    prices.get_by_role("button", name="Add a model").click()
+    editor = prices.locator(".set-editor")
+    for name, value in [("model", "gpt-test"), ("freshInput", "-1"), ("cacheWrite", "2.5")]:
+        editor.locator(f'input[name="{name}"]').fill(value)
+    editor.get_by_role("button", name="Add model").click()
+    expect(editor.locator(".set-error")).to_have_text("Cache read is needed.")
+    editor.locator('input[name="cacheRead"]').fill("0.2")
+    editor.locator('input[name="output"]').fill("10")
+    editor.get_by_role("button", name="Add model").click()
+    expect(editor.locator(".set-error")).to_contain_text("greater than or equal to 0")
+    editor.locator('input[name="freshInput"]').fill("2")
+    editor.get_by_role("button", name="Add model").click()
+
+    entry = prices.locator(".set-entry")
+    expect(entry.locator(".set-label")).to_have_text("gpt-test")
+    expect(entry.locator("p")).to_have_text(
+        "Fresh input 2 · Cache write 2.5 · Cache read 0.2 · Output 10"
+    )
+    rates = {"freshInput": 2, "cacheWrite": 2.5, "cacheRead": 0.2, "output": 10}
+    assert json.loads(str(stored(kernel, "kernel.prices"))) == {"gpt-test": rates}
+    entry.get_by_role("button", name="Edit gpt-test").click()
+    editor.locator('input[name="output"]').fill("12")
+    editor.get_by_role("button", name="Save").click()
+    expect(entry.locator("p")).to_contain_text("Output 12")
+    assert json.loads(str(stored(kernel, "kernel.prices")))["gpt-test"]["output"] == 12
+    entry.get_by_role("button", name="Remove gpt-test").click()
+    expect(prices.locator(".set-list-empty")).to_have_text("No models yet.")
+    assert json.loads(str(stored(kernel, "kernel.prices"))) == {}
     opened.close()

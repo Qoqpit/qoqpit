@@ -1,6 +1,8 @@
 # SSH places
 
-Set **SSH places** in Settings (`ssh-place.hosts` in the API) to a JSON list:
+Add each computer in Settings → SSH places, or in Settings → Places with Add a place: a
+row with its name, ID, SSH alias and optional folder. In the API, `ssh-place.hosts` holds
+them as a JSON list:
 
 ```json
 [{"id": "work", "name": "Work computer", "host": "work-linux", "folder": "~/projects"}]

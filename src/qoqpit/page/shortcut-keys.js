@@ -167,6 +167,13 @@ export function keyLabel(spec) {
   return sign + name;
 }
 
+// The keys of a shortcut one by one, each in its own key cap: ⌥ and H, or Alt and H.
+export function keyParts(spec) {
+  const sign = spec.mods ? SIGNS[mac ? 'mac' : 'other'][spec.mods].replace(/\+$/, '') : '';
+  const name = spec.last === undefined ? keyName(spec.code) : `${keyName(spec.code)}…${keyName(spec.last)}`;
+  return sign ? [sign, name] : [name];
+}
+
 // The keys of a shortcut, as the table gives them.
 export function keysOf(id) {
   return ENTRIES.find((entry) => entry.id === id)?.keys ?? [];

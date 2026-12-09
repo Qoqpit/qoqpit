@@ -304,7 +304,7 @@ def test_theme_text_size_views_and_sessions_change_with_the_terminal_open(
     light, before = page.evaluate(LOOKS), settled_size(kernel, first, changed_from=(80, 24))
 
     show(page, "General")
-    row(page, "kernel.theme").get_by_role("combobox").select_option("Dark")
+    row(page, "kernel.theme").get_by_role("radio", name="Dark").click()
     row(page, "kernel.textSize").get_by_role("combobox").select_option("18 px")
     expect(page.locator("html")).to_have_attribute("data-text-size", "18")
     page.keyboard.press("Escape")

@@ -89,6 +89,7 @@ PDF_BROWSER = Setting(
         "sandbox; where there is none, the printer built into Qoqpit makes the PDF."
     ),
     order=26,
+    section="Other",
 )
 
 

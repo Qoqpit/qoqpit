@@ -1,5 +1,5 @@
 // Settings → Default sessions: what a new session of each harness starts with when the
-// person names nothing else, one card per harness: its model source, model, effort,
+// person names nothing else, one titled card per harness: its model source, model, effort,
 // permission mode and, where the harness takes one, auto-compact size. They are Qoqpit's
 // own settings (`kernel.sessionDefaults`), which the New session form opens with and the
 // kernel gives the harness through its start options; the harness's own configuration is
@@ -48,10 +48,11 @@ class HarnessCard {
     this.place = place;
     this.kept = kept;
     this.list = null;
-    this.node = element('section', 'set-card default-session');
+    this.node = element('section', 'default-session');
     this.node.dataset.harness = harness.id;
     this.node.setAttribute('aria-label', harness.name);
-    this.node.append(element('h4', 'set-card-title', harness.name));
+    this.card = element('div', 'set-card');
+    this.node.append(element('h4', 'set-section', harness.name), this.card);
     this.source = this.row('source', 'Model source', 'Where its model comes from.');
     this.model = this.row('model', 'Model', 'Used where its source gives it.');
     this.fields = Object.fromEntries(FIELDS.map(({ name, label }) => [name, this.row(name, label, NOTES[name])]));
@@ -75,7 +76,7 @@ class HarnessCard {
     select.name = name;
     control.append(select);
     row.append(text, control);
-    this.node.append(row);
+    this.card.append(row);
     return select;
   }
 

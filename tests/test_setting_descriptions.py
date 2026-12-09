@@ -1,5 +1,6 @@
 """What a setting's description gives a client to draw its control with: the labels of its
-choices, a number's range, its order on the page and whether the page lists it."""
+choices, a number's range, its order and section on the page, the fields of a list and
+whether the page lists it."""
 
 from dataclasses import replace
 
@@ -7,6 +8,7 @@ import pytest
 
 from qoqpit.kernel.api.table import RpcError
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.setting_lists import ItemField, SettingList
 from qoqpit.kernel.settings import Setting
 
 RETRIES = Setting(
@@ -64,3 +66,54 @@ async def test_a_described_range_and_choice_labels_reach_the_client_and_bound_a_
     await kernel.start()
     plugin_switch = await kernel.call("kernel.settings.get", {"key": "local-place.enabled"})
     assert plugin_switch["listed"] is False
+
+
+HOSTS = SettingList(
+    item="computer",
+    fields=(
+        ItemField(name="id", label="ID", example="box"),
+        ItemField(name="folder", label="Folder", optional=True),
+    ),
+    place="box-{id}",
+)
+
+
+def test_a_list_is_checked_when_declared() -> None:
+    settings = Kernel().settings
+    with pytest.raises(TypeError, match="only a string that is not a secret"):
+        settings.declare("example", replace(RETRIES, items=HOSTS))
+    with pytest.raises(TypeError, match="a list of strings has exactly one field"):
+        settings.declare("example", replace(NAME, items=replace(HOSTS, shape="strings")))
+    keyed = replace(HOSTS, shape="keyed", fields=(HOSTS.fields[1], HOSTS.fields[0]))
+    with pytest.raises(TypeError, match="a keyed list has a key field that is not optional"):
+        settings.declare("example", replace(NAME, items=keyed))
+    twice = replace(HOSTS, fields=HOSTS.fields[:1] * 2)
+    with pytest.raises(TypeError, match="the fields of a list have different names"):
+        settings.declare("example", replace(NAME, items=twice))
+
+
+@pytest.mark.anyio
+async def test_a_section_and_the_fields_of_a_list_reach_the_client() -> None:
+    kernel = Kernel()
+    kernel.settings.declare("example", replace(NAME, default="[]", section="Hosts", items=HOSTS))
+    shown = await kernel.call("kernel.settings.get", {"key": "example.name"})
+    assert shown["section"] == "Hosts"
+    assert shown["items"] == {
+        "item": "computer",
+        "fields": [
+            {"name": "id", "label": "ID", "number": False, "optional": False, "example": "box"},
+            {
+                "name": "folder",
+                "label": "Folder",
+                "number": False,
+                "optional": True,
+                "example": "",
+            },
+        ],
+        "shape": "objects",
+        "place": "box-{id}",
+    }
+    theme = await kernel.call("kernel.settings.get", {"key": "kernel.theme"})
+    assert (theme["section"], theme["items"]) == ("Appearance", None)
+    prices = await kernel.call("kernel.settings.get", {"key": "kernel.prices"})
+    assert (prices["items"]["shape"], prices["items"]["place"]) == ("keyed", None)

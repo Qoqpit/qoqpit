@@ -52,6 +52,7 @@ CARRY_CREDENTIALS = Setting(
     description="Allow remote sessions to use this computer's model keys or supported "
     "harness logins over a private connection.",
     order=22,
+    section="Other",
 )
 
 

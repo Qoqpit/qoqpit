@@ -8,7 +8,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
-from qoqpit.plugin_api import LifecycleError, Plugin, Setting
+from qoqpit.plugin_api import ItemField, LifecycleError, Plugin, Setting, SettingList
 
 ID = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
 CONFIG = Setting(
@@ -17,6 +17,7 @@ CONFIG = Setting(
     default="",
     label="Ona configuration",
     description="Path to a dedicated Ona CLI config. Applies on restart.",
+    section="Account",
 )
 CONTEXT = Setting(
     name="context",
@@ -24,6 +25,7 @@ CONTEXT = Setting(
     default="",
     label="Ona context",
     description="Context in the dedicated config. Applies on restart.",
+    section="Account",
 )
 HOST = Setting(
     name="kernelMachineId",
@@ -31,13 +33,28 @@ HOST = Setting(
     default="",
     label="Kernel's Ona environment ID",
     description="Set this on Ona if the kernel cannot identify it. Applies on restart.",
+    section="Account",
 )
 MANUAL = Setting(
     name="environmentIds",
     value_type=str,
     default="[]",
     label="Additional Ona environment IDs",
-    description="A JSON list of environment IDs to include as places.",
+    description="Environments of the account to include as places.",
+    section="Environments",
+    order=1,
+    items=SettingList(
+        item="environment",
+        fields=(
+            ItemField(
+                name="id",
+                label="Environment ID",
+                example="0190c2a4-7b1e-7c3d-9f00-1a2b3c4d5e6f",
+            ),
+        ),
+        shape="strings",
+        place="ona-{id}",
+    ),
 )
 RUNNING_LIMIT = Setting(
     name="runningLimit",
@@ -46,6 +63,8 @@ RUNNING_LIMIT = Setting(
     label="Ona running limit",
     description="Maximum running environments for this account. Zero uses Ona's reported limit.",
     minimum=0,
+    section="Limits",
+    order=2,
 )
 TOTAL_LIMIT = Setting(
     name="totalLimit",
@@ -55,6 +74,8 @@ TOTAL_LIMIT = Setting(
     description="Maximum environments for this account, including stopped ones. "
     "Zero uses Ona's reported limit.",
     minimum=0,
+    section="Limits",
+    order=2,
 )
 
 

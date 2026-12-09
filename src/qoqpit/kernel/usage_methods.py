@@ -5,6 +5,7 @@ from qoqpit.kernel.api.table import ApiModel, Namespace, NoParams
 from qoqpit.kernel.prices import OwnPrices, Prices, own_prices_problem, shipped
 from qoqpit.kernel.session_sources import SessionSources
 from qoqpit.kernel.sessions import Sessions
+from qoqpit.kernel.setting_lists import ItemField, SettingList
 from qoqpit.kernel.settings import Setting, Settings
 from qoqpit.kernel.usage import PriceInfo, SessionUsage, UsageBook
 
@@ -13,12 +14,29 @@ PRICES = Setting(
     value_type=str,
     default="",
     label="Model prices",
-    description="Your own list prices in US dollars per million tokens, as JSON: "
-    '{"gpt-6-sol": {"freshInput": 2, "cacheWrite": 2.5, "cacheRead": 0.2, "output": 10}}. '
-    "An optional cacheWrite1h gives the rate for one-hour cache writes. "
+    description="Your own list prices in US dollars per million tokens. "
     "A model named here takes these prices instead of the shipped table's.",
     valid=own_prices_problem,
+    items=SettingList(
+        item="model",
+        fields=(
+            ItemField(name="model", label="Model", example="gpt-6-sol"),
+            ItemField(name="freshInput", label="Fresh input", number=True, example="2"),
+            ItemField(name="cacheWrite", label="Cache write", number=True, example="2.5"),
+            ItemField(
+                name="cacheWrite1h",
+                label="One-hour cache write",
+                number=True,
+                optional=True,
+                example="4",
+            ),
+            ItemField(name="cacheRead", label="Cache read", number=True, example="0.2"),
+            ItemField(name="output", label="Output", number=True, example="10"),
+        ),
+        shape="keyed",
+    ),
     order=10,
+    section="Other",
 )
 
 

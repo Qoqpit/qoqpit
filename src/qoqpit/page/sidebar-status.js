@@ -98,6 +98,7 @@ export class SidebarStatus {
     } catch {
       return;
     }
+    this.settings.showProblems(this.problems);
     const lines = problemLines(this.problems);
     const count = this.problems.length === 1 ? '1 problem' : `${this.problems.length} problems`;
     this.sign.hidden = this.problems.length === 0;

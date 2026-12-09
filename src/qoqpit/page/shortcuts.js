@@ -11,7 +11,7 @@ import {
   actsIn,
   hint,
   isMac,
-  keyLabel,
+  keyParts,
   lastAnswer,
   nextView,
   placeHeld,
@@ -252,11 +252,11 @@ export function shortcutPage() {
 // The Keyboard shortcuts page: only a list, drawn from the table the keys act by.
 function render(body) {
   const system = isMac() ? 'a Mac' : 'Windows and Linux';
-  body.append(element('p', 'shortcut-intro', `The keys of ${system}, as this keyboard shows them. They cannot be changed.`));
+  body.append(element('p', 'set-about shortcut-intro', `The keys of ${system}, as this keyboard shows them. They cannot be changed.`));
   for (const group of SHORTCUTS) {
     const section = element('section', 'shortcut-group');
-    section.append(element('h4', 'shortcut-title', group.title));
-    if (group.note) section.append(element('p', 'shortcut-note', group.note));
+    section.append(element('h4', 'set-section shortcut-title', group.title));
+    if (group.note) section.append(element('p', 'set-section-about shortcut-note', group.note));
     const card = element('div', 'set-card');
     card.append(...group.entries.map((entry) => row(entry)));
     section.append(card);
@@ -269,10 +269,10 @@ function row(entry) {
   const text = element('div', 'set-text');
   text.append(element('span', 'set-label', entry.label));
   if (entry.note) text.append(element('p', '', entry.note));
-  const keys = element('div', 'shortcut-keys');
+  const keys = element('div', 'shortcut-keys set-keys');
   entry.keys.forEach((spec, index) => {
     if (index > 0) keys.append(element('span', 'shortcut-or', 'or'));
-    keys.append(element('kbd', '', keyLabel(spec)));
+    keys.append(...keyParts(spec).map((part) => element('kbd', '', part)));
   });
   line.append(text, keys);
   return line;

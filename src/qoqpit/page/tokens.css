@@ -31,6 +31,7 @@
 
   --switch-on: #1a7f37;
   --switch-off: #8f8f8f;
+  --switch-knob: #fff;
 
   --state-working: #0b41cd;
   --state-idle: #1a7f37;
@@ -204,6 +205,7 @@
 
   --switch-on: #4ac26b;
   --switch-off: #707070;
+  --switch-knob: #fff;
 
   --state-working: #8fb0ff;
   --state-idle: #4ac26b;

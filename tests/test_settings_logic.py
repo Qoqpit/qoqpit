@@ -1,5 +1,6 @@
 """The settings page's logic, run as modules in a browser: the control drawn from each
-description, the pages, the store kept by the kernel's events, and the appearance."""
+description, the pages and their sections, the search, a list's items, the store kept by
+the kernel's events, and the appearance."""
 
 from collections.abc import Iterator
 from typing import Any
@@ -28,6 +29,7 @@ def run(page: Page, body: str) -> Any:
         f"""async () => {{
             const api = await import('/api.js');
             const store = await import('/settings-store.js');
+            const items = await import('/setting-items.js');
             const appearance = await import('/appearance.js');
             const {{ fakeKernel, settle }} = await import('/support.js');
             const memory = () => {{
@@ -60,10 +62,12 @@ def test_each_type_of_setting_gets_its_control_from_its_description(page: Page) 
                 type: 'string', choices: ['a', 'b'], choiceLabels: ['A', 'B'], value: 'b',
             }),
             described({ type: 'integer', choices: [12, 14], value: 14 }),
+            described({ type: 'integer', choices: [1, 2, 3, 4], value: 4 }),
             described({ type: 'integer', minimum: 0, maximum: 10, value: 3 }),
             described({ type: 'number', minimum: 0.5, value: 0.75 }),
             described({ type: 'string', value: 'Hello' }),
             described({ secret: true, value: null, isSet: true }),
+            described({ value: '[]', items: { item: 'place', fields: [], shape: 'objects' } }),
         ].map(store.control);
         """,
     )
@@ -72,19 +76,115 @@ def test_each_type_of_setting_gets_its_control_from_its_description(page: Page) 
         {"kind": "switch", "checked": True},
         {
             "kind": "choice",
+            "segmented": True,
             "options": [{"index": "0", "label": "A"}, {"index": "1", "label": "B"}],
             "chosen": "1",
         },
         {
             "kind": "choice",
+            "segmented": True,
             "options": [{"index": "0", "label": "12"}, {"index": "1", "label": "14"}],
             "chosen": "1",
+        },
+        {
+            "kind": "choice",
+            "segmented": False,
+            "options": [{"index": str(i), "label": str(i + 1)} for i in range(4)],
+            "chosen": "3",
         },
         {"kind": "number", "min": 0, "max": 10, "step": "1", "value": "3"},
         {"kind": "number", "min": 0.5, "max": None, "step": "any", "value": "0.75"},
         {"kind": "text", "value": "Hello"},
         {"kind": "secret", "isSet": True},
+        {"kind": "list"},
     ]
+
+
+def test_sections_follow_their_first_setting_and_a_search_finds_every_word(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const listed = [
+            described({ key: 'a', section: '' }),
+            described({ key: 'b', section: 'Limits', label: 'Running limit' }),
+            described({ key: 'c', section: 'Account' }),
+            described({ key: 'd', section: 'Limits' }),
+            described({ key: 'e', section: '' }),
+        ];
+        return {
+            sections: store.sectioned(listed)
+                .map((each) => [each.title, each.settings.map((s) => s.key)]),
+            found: [
+                store.found('limit RUN', store.settingTexts(listed[1])),
+                store.found('limit total', store.settingTexts(listed[1])),
+                store.found('limits', store.settingTexts(listed[3])),
+                store.found('', []),
+            ],
+        };
+        """,
+    )
+
+    assert result["sections"] == [["", ["a", "e"]], ["Limits", ["b", "d"]], ["Account", ["c"]]]
+    assert result["found"] == [True, False, True, True]
+
+
+def test_a_list_is_read_written_and_checked_by_its_shape(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const field = (name, more = {}) => ({ name, label: name.toUpperCase(), number: false,
+            optional: false, example: '', ...more });
+        const hosts = described({ value: '[{"id":"a","name":"A","host":"h"}]', items: {
+            item: 'place', shape: 'objects', place: 'ssh-{id}',
+            fields: [
+                field('name'), field('id'), field('host'), field('folder', { optional: true }),
+            ],
+        } });
+        const ids = described({ key: 'ona.ids', value: '["x1","x2"]', items: {
+            item: 'environment', shape: 'strings', place: 'ona-{id}', fields: [field('id')],
+        } });
+        const prices = described({ value: '', items: { item: 'model', shape: 'keyed', place: null,
+            fields: [field('model'), field('output', { number: true })] } });
+        const read = items.readItems(hosts).items;
+        const added = [...read, { name: 'B', id: 'b', host: 'g', folder: '~/w' }];
+        return {
+            read,
+            hosts: items.writeItems(hosts, added),
+            ids: items.writeItems(ids, items.readItems(ids).items.slice(1)),
+            prices: [
+                items.readItems(prices),
+                items.writeItems(prices, [{ model: 'm', output: '10' }]),
+            ],
+            broken: items.readItems({ ...hosts, value: '{"id": 1}' }).error,
+            notJson: items.readItems({ ...hosts, value: '[' }).error,
+            problems: [
+                items.itemProblem(hosts.items, { name: 'C', id: 'a', host: 'h' }, read),
+                items.itemProblem(hosts.items, { name: '', id: 'c', host: 'h' }, read),
+                items.itemProblem(prices.items, { model: 'm', output: 'ten' }, []),
+                items.itemProblem(hosts.items, { name: 'C', id: 'c', host: 'h', folder: '' }, read),
+            ],
+            summary: items.itemSummary(hosts.items, added[1]),
+            places: [...items.placeItems([hosts, ids, prices]).keys()],
+        };
+        """,
+    )
+
+    assert result["read"] == [{"name": "A", "id": "a", "host": "h", "folder": ""}]
+    assert result["hosts"] == (
+        '[{"name":"A","id":"a","host":"h"},{"name":"B","id":"b","host":"g","folder":"~/w"}]'
+    )
+    assert result["ids"] == '["x2"]'
+    assert result["prices"] == [{"items": [], "error": None}, '{"m":{"output":10}}']
+    assert result["broken"] == "The stored value is not a list of places."
+    assert result["notJson"] == "The stored value is not JSON."
+    assert result["problems"] == [
+        "Another place has the ID a.",
+        "NAME is needed.",
+        "OUTPUT should be a number.",
+        None,
+    ]
+    assert result["summary"] == {"title": "B", "detail": "ID b · HOST g · FOLDER ~/w"}
+    assert result["places"] == ["ssh-a", "ona-x1", "ona-x2"]
 
 
 def test_a_control_gives_the_value_to_store_as_held_so_the_kernel_judges_it(page: Page) -> None:

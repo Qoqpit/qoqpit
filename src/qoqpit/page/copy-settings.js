@@ -1,3 +1,5 @@
+import { problemRow } from './setting-row.js';
+
 export const COPY_TOPICS = ['kernel.copies.changed'];
 const REPOSITORY = 'git-copy.repository';
 const DATE = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -14,7 +16,7 @@ export class CopySettings {
   }
 
   page() {
-    return { id: 'backups', label: 'Backups', icon: 'save', render: (body) => this.render(body) };
+    return { id: 'backups', label: 'Backups', icon: 'save', render: (body) => this.render(body), keys: [REPOSITORY] };
   }
 
   render(body) {
@@ -44,13 +46,13 @@ export class CopySettings {
 
 function draw(target, state) {
   const rows = [];
-  if (!state.configured) rows.push(row('Backup destination not set'));
+  if (!state.configured) rows.push(problemRow({ title: 'Backup destination not set', reason: 'Qoqpit\'s data lives only on this computer until you set one.' }));
   else if (state.lastSuccess === null) rows.push(row('Waiting for the first successful copy'));
   else {
     rows.push(row('Last successful copy', DATE.format(new Date(state.lastSuccess))));
     rows.push(row('Secrets', state.secretsIncluded ? 'Encrypted in the last copy' : 'Omitted from the last copy'));
   }
-  if (state.lastFailure !== null) rows.push(row('Backup failed', state.lastFailure, 'copy-failure'));
+  if (state.lastFailure !== null) rows.push(problemRow({ title: 'Backup failed', reason: state.lastFailure }, 'copy-failure'));
   if (state.omitted.length) {
     const omitted = row('Omitted files');
     const files = element('ul', 'copy-omitted');

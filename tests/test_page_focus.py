@@ -116,7 +116,7 @@ def test_focus_mode_shows_the_session_alone_and_is_left_by_its_button_key_escape
 
     page.keyboard.press("Alt+Slash")
     row = page.locator(".shortcut-row", has_text="Focus mode")
-    expect(row.locator("kbd")).to_have_text(["Alt+F", "Alt+'"])
+    expect(row.locator("kbd")).to_have_text(["Alt", "F", "Alt", "'"])
     expect(row).to_contain_text("The first key not in the terminal, where it is the agent's.")
     opened.close()
 

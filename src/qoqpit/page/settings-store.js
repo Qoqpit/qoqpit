@@ -5,10 +5,12 @@
 export const SETTINGS_TOPICS = ['kernel.settings.changed', 'kernel.plugins.changed'];
 export const KERNEL_PAGE = 'kernel';
 const KERNEL_LABEL = 'General';
+const SEGMENTS = 3;
 
 // The pages of the generated settings: the kernel's own first, then one for each plugin
 // with settings to draw, named after the plugin, in the order the kernel lists plugins.
-// A page holds its listed settings, the smaller `order` first, then in the order declared.
+// A page holds its listed settings, the smaller `order` first, then in the order declared,
+// and the same settings in their sections, each section where its first setting is.
 export function settingPages(settings, plugins) {
   const owners = new Map();
   for (const setting of settings) {
@@ -16,27 +18,61 @@ export function settingPages(settings, plugins) {
     if (!owners.has(setting.owner)) owners.set(setting.owner, []);
     owners.get(setting.owner).push(setting);
   }
-  const names = new Map(plugins.map((plugin) => [plugin.id, plugin.name]));
+  const known = new Map(plugins.map((plugin) => [plugin.id, plugin]));
   const order = [KERNEL_PAGE, ...plugins.map((plugin) => plugin.id)];
   const rank = (owner) => (order.includes(owner) ? order.indexOf(owner) : order.length);
   return [...owners.keys()]
     .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
-    .map((owner) => ({
-      id: owner,
-      label: owner === KERNEL_PAGE ? KERNEL_LABEL : names.get(owner) ?? owner,
-      settings: owners.get(owner).map((setting, index) => [setting, index])
+    .map((owner) => {
+      const listed = owners.get(owner).map((setting, index) => [setting, index])
         .sort(([a, i], [b, j]) => a.order - b.order || i - j)
-        .map(([setting]) => setting),
-    }));
+        .map(([setting]) => setting);
+      return {
+        id: owner,
+        label: owner === KERNEL_PAGE ? KERNEL_LABEL : known.get(owner)?.name ?? owner,
+        about: owner === KERNEL_PAGE ? '' : known.get(owner)?.description ?? '',
+        kinds: known.get(owner)?.kinds ?? [],
+        settings: listed,
+        sections: sectioned(listed),
+      };
+    });
 }
 
-// The control a setting is changed with, from its description alone.
+// The settings in their sections: the untitled one first, then each titled one in the order
+// of its first setting.
+export function sectioned(settings) {
+  const sections = new Map([['', []]]);
+  for (const setting of settings) {
+    const title = setting.section ?? '';
+    if (!sections.has(title)) sections.set(title, []);
+    sections.get(title).push(setting);
+  }
+  return [...sections].filter(([, each]) => each.length > 0).map(([title, each]) => ({ title, settings: each }));
+}
+
+// Whether a search for `query` finds `texts`: every word of it in one of them, in any case.
+export function found(query, texts) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const haystack = texts.filter(Boolean).join(' ').toLowerCase();
+  return words.every((word) => haystack.includes(word));
+}
+
+// What a search looks in for a setting: its label, description and section, and the labels
+// of a list's fields.
+export function settingTexts(setting) {
+  return [setting.label, setting.description, setting.section, ...(setting.items?.fields ?? []).map((field) => field.label)];
+}
+
+// The control a setting is changed with, from its description alone: a choice of up to
+// three is a segmented control, a longer one a list.
 export function control(setting) {
   if (setting.secret) return { kind: 'secret', isSet: setting.isSet };
+  if (setting.items) return { kind: 'list' };
   if (setting.choices !== null) {
     const labels = setting.choiceLabels ?? setting.choices.map(String);
     return {
       kind: 'choice',
+      segmented: setting.choices.length <= SEGMENTS,
       options: setting.choices.map((value, index) => ({ index: String(index), label: labels[index] })),
       chosen: String(setting.choices.findIndex((choice) => choice === setting.value)),
     };

@@ -8,8 +8,10 @@ from qoqpit.plugin_api import (
     PLACES,
     SSH_OPTIONS,
     ApiModel,
+    ItemField,
     Plugin,
     Setting,
+    SettingList,
     SshEndpoint,
     SshPlace,
     ssh_worker,
@@ -20,8 +22,17 @@ HOSTS = Setting(
     value_type=str,
     default="[]",
     label="SSH places",
-    description='JSON list of {"id", "name", "host", optional "folder"}. Applies on restart '
-    "or after disabling and enabling SSH places.",
+    description="Applies on restart or after disabling and enabling SSH places.",
+    items=SettingList(
+        item="place",
+        fields=(
+            ItemField(name="name", label="Name", example="Build box"),
+            ItemField(name="id", label="ID", example="build-box"),
+            ItemField(name="host", label="SSH alias", example="build-box"),
+            ItemField(name="folder", label="Folder", optional=True, example="~/work"),
+        ),
+        place="ssh-{id}",
+    ),
 )
 
 

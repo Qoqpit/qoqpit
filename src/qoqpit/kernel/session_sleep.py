@@ -60,6 +60,7 @@ IDLE_SLEEP = Setting(
     choices=(0, 15, 30, 60, 120),
     choice_labels=("Off", "15 minutes", "30 minutes", "60 minutes", "2 hours"),
     order=23,
+    section="Sessions",
 )
 LOOK_EVERY = 30.0
 """Seconds between looks at the sessions for idleness and for sleeps that can begin."""

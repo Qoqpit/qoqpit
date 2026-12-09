@@ -1810,6 +1810,40 @@
         "title": "Instructions",
         "type": "object"
       },
+      "ItemFieldInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "example": {
+            "title": "Example",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "boolean"
+          },
+          "optional": {
+            "title": "Optional",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "number",
+          "optional",
+          "example"
+        ],
+        "title": "ItemFieldInfo",
+        "type": "object"
+      },
       "JsonValue": {},
       "KernelInfo": {
         "additionalProperties": false,
@@ -5123,6 +5157,16 @@
             "title": "Isset",
             "type": "boolean"
           },
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SettingListInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "key": {
             "title": "Key",
             "type": "string"
@@ -5157,6 +5201,10 @@
             "title": "Secret",
             "type": "boolean"
           },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
           "type": {
             "title": "Type",
             "type": "string"
@@ -5178,6 +5226,8 @@
           "minimum",
           "maximum",
           "order",
+          "section",
+          "items",
           "listed",
           "default",
           "value",
@@ -5228,6 +5278,51 @@
           "settings"
         ],
         "title": "SettingList",
+        "type": "object"
+      },
+      "SettingListInfo": {
+        "additionalProperties": false,
+        "description": "A string setting's value as a list of items, each with its fields.",
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ItemFieldInfo"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          },
+          "shape": {
+            "enum": [
+              "strings",
+              "objects",
+              "keyed"
+            ],
+            "title": "Shape",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "fields",
+          "shape",
+          "place"
+        ],
+        "title": "SettingListInfo",
         "type": "object"
       },
       "SettingWrite": {

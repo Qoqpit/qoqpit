@@ -113,6 +113,8 @@ async def test_a_declared_setting_is_listed_with_its_description_and_value() -> 
         "minimum": None,
         "maximum": None,
         "order": 0,
+        "section": "",
+        "items": None,
         "listed": True,
         "default": 3,
         "value": 3,

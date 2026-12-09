@@ -111,6 +111,7 @@ from qoqpit.kernel.podman_runtime import DEFAULT_IMAGE
 from qoqpit.kernel.prices import Rates
 from qoqpit.kernel.problems import PROBLEMS, Problem, ProblemSource
 from qoqpit.kernel.screens import SCREENS, Screen
+from qoqpit.kernel.setting_lists import ItemField, SettingList
 from qoqpit.kernel.settings import Setting
 from qoqpit.kernel.setup_lines import SETUP, SetupButton, SetupLine, SetupSource
 from qoqpit.kernel.ssh_bootstrap import SshPreparation
@@ -193,6 +194,7 @@ __all__ = [
     "InputEventsSession",
     "InputPosition",
     "InputUncertainError",
+    "ItemField",
     "JoinedScreen",
     "JsonlReader",
     "Launch",
@@ -237,6 +239,7 @@ __all__ = [
     "SecretPlace",
     "SessionEndedError",
     "Setting",
+    "SettingList",
     "SetupButton",
     "SetupLine",
     "SetupSource",

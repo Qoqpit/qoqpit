@@ -40,6 +40,7 @@ AUTO_NAME = Setting(
     "once for a short name: one short paid model call per session. A name you gave is "
     "never replaced.",
     order=24,
+    section="Sessions",
 )
 WORDS, LENGTH = 3, 30
 """The most words and characters of a name from the conversation."""

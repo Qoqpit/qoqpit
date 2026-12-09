@@ -136,7 +136,12 @@ def switch_plugin(page: Page, name: str) -> None:
 
 def choose_setting(page: Page, key: str, option: str) -> None:
     open_settings(page, "General")
-    page.locator(f'.set-row[data-key="{key}"]').get_by_role("combobox").select_option(option)
+    row = page.locator(f'.set-row[data-key="{key}"]')
+    segment = row.get_by_role("radio", name=option, exact=True)
+    if segment.count() > 0:
+        segment.click()
+    else:
+        row.get_by_role("combobox").select_option(option)
     page.click("#settings-close")
 
 

@@ -50,7 +50,6 @@ select:not([multiple]), button.select {
   background-size: 5px 5px;
   background-repeat: no-repeat;
 }
-.set-ctl input:not([type="checkbox"]) { border-color: var(--line-strong); }
 /* A select the page draws, as the New session form's Role: its icon, its name and a muted
    line on what it does. */
 button.select { display: flex; align-items: center; gap: var(--space-4); width: 100%; text-align: left; }

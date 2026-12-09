@@ -12,6 +12,7 @@ from pydantic import ConfigDict, JsonValue, StringConstraints, TypeAdapter, Vali
 
 from qoqpit.kernel.api.table import INVALID_PARAMS, NAMESPACE, SHORT_NAME, ApiModel, RpcError
 from qoqpit.kernel.data import DataWriter, KeptFiles, keep_unreadable, read_json
+from qoqpit.kernel.setting_lists import SettingList, SettingListInfo, list_info
 
 log = logging.getLogger(__name__)
 
@@ -49,6 +50,12 @@ class SettingInfo(ApiModel):
     """A number's range, each end null when open."""
     order: int
     """Its place on its owner's page: the smaller first, then in the order declared."""
+    section: str
+    """The title of the section of its owner's page it is drawn in; empty for the
+    untitled first section."""
+    items: SettingListInfo | None
+    """For a string that holds a JSON list: its items and their fields, which a client
+    edits as rows; null otherwise."""
     listed: bool
     """Whether the settings page draws it; false for one with a screen of its own."""
     default: JsonValue
@@ -88,6 +95,11 @@ class Setting[T: (bool, int, float, str)]:
     """The range of an integer or a number."""
     order: int = 0
     """Its place on its owner's settings page: the smaller first, then in the order declared."""
+    section: str = ""
+    """The title of the section of its owner's page it is drawn in, the sections in the order
+    of their first setting; empty for the untitled first section."""
+    items: SettingList | None = None
+    """For a string that holds a JSON list: its items and their fields, edited as rows."""
     listed: bool = True
     """Whether the settings page draws it; false for one with a screen of its own, such as a
     plugin's `enabled`, which the plugin screen switches."""
@@ -239,6 +251,8 @@ class Settings:
             minimum=setting.minimum,
             maximum=setting.maximum,
             order=setting.order,
+            section=setting.section,
+            items=list_info(setting.items),
             listed=setting.listed,
             default=None if setting.secret else setting.default,
             value=None if setting.secret else self.value(setting, device),
@@ -293,6 +307,17 @@ class Settings:
 
 
 def _declaration_problem(setting: Setting[Any]) -> str | None:
+    problem = _shape_problem(setting)
+    if problem is not None:
+        return problem
+    try:
+        setting.check(setting.default)
+    except RpcError as error:
+        return f"the default does not fit: {error.data['reason']}"
+    return None
+
+
+def _shape_problem(setting: Setting[Any]) -> str | None:
     if setting.value_type not in TYPES:
         return "a setting is a boolean, integer, number or string"
     if setting.secret and (
@@ -307,11 +332,15 @@ def _declaration_problem(setting: Setting[Any]) -> str | None:
         setting.value_type not in (int, float)
     ):
         return "only an integer or a number has a range"
-    try:
-        setting.check(setting.default)
-    except RpcError as error:
-        return f"the default does not fit: {error.data['reason']}"
+    if setting.items is not None:
+        return _list_problem(setting, setting.items)
     return None
+
+
+def _list_problem(setting: Setting[Any], items: SettingList) -> str | None:
+    if setting.value_type is not str or setting.secret or setting.choices:
+        return "only a string that is not a secret and has no choices holds a list"
+    return items.problem()
 
 
 def _load(data: Path) -> Stored:

@@ -1,11 +1,16 @@
-// The settings window: pages on the left, the chosen page on the right. The kernel's page
-// and each plugin's are drawn from the settings' descriptions (settings-store.js); other
-// parts add pages of their own with `addPage`. Every change is stored at once: a quiet
-// "Saved" shows by the title, and a refused value keeps the stored one and says why under
-// its row.
+// The settings window: a search and the pages on the left, the chosen page on the right. The
+// kernel's page and each plugin's are drawn from the settings' descriptions
+// (settings-store.js), in titled sections of cards; other parts add pages of their own with
+// `addPage`. Every change is stored at once: a quiet "Saved" shows by the title, and a
+// refused value keeps the stored one and says why under its row. A page that a problem of
+// `kernel.problems.list` names is marked in the list, and its problems head the page. Below
+// 600 pixels the window fills the screen and shows the list or one page, with Back.
 
 import { icon } from './icons.js';
-import { KERNEL_PAGE, control, entered, errorText, scopeNote } from './settings-store.js';
+import { kindIcon } from './plugin-list.js';
+import { SettingList } from './setting-list.js';
+import { SettingRow, element, problemRow } from './setting-row.js';
+import { KERNEL_PAGE, errorText, found, settingTexts } from './settings-store.js';
 
 const SAVED_FOR = 1600;
 
@@ -20,7 +25,17 @@ export class SettingsWindow {
     this.own = [];
     this.shown = KERNEL_PAGE;
     this.rows = new Map();
+    this.problems = [];
+    this.places = [];
     this.savedTimer = 0;
+    this.search = this.searchField();
+    this.nav.before(this.search);
+    const back = element('button', 'icon set-back');
+    back.type = 'button';
+    back.setAttribute('aria-label', 'Back to the list of settings');
+    back.append(icon('back'));
+    back.addEventListener('click', () => { this.dialog.dataset.view = 'nav'; });
+    this.title.before(back);
     const close = this.dialog.querySelector('#settings-close');
     close.append(icon('close'));
     close.addEventListener('click', () => this.dialog.close());
@@ -29,10 +44,31 @@ export class SettingsWindow {
     store.onChange((key) => this.changed(key));
   }
 
+  searchField() {
+    const box = element('label', 'set-search');
+    const input = document.createElement('input');
+    input.type = 'search';
+    input.placeholder = 'Search settings';
+    input.setAttribute('aria-label', 'Search settings');
+    input.autocomplete = 'off';
+    input.addEventListener('input', () => this.draw());
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && input.value !== '') {
+        event.preventDefault();
+        input.value = '';
+        this.draw();
+      }
+    });
+    box.append(icon('search'), input);
+    this.query = input;
+    return box;
+  }
+
   // A page drawn by its owner, listed above the plugins' pages: `render(container)` is
-  // called with the emptied page body each time the page is shown or refreshed.
-  addPage({ id, label, icon: iconName, render }) {
-    this.own.push({ id, label, icon: iconName, render });
+  // called with the emptied page body each time the page is shown or refreshed. A search
+  // finds it by its label and by the settings `keys` it shows.
+  addPage({ id, label, icon: iconName, render, keys = [] }) {
+    this.own.push({ id, label, icon: iconName, render, keys });
     if (this.dialog.open) this.draw();
   }
 
@@ -45,15 +81,35 @@ export class SettingsWindow {
     return this.pageIds().includes(id);
   }
 
-  open(id = this.shown) {
-    this.shown = id;
+  // Show the page `id`; without one, the page shown last, and on a phone the list.
+  open(id) {
+    this.dialog.dataset.view = id === undefined ? 'nav' : 'page';
+    this.shown = id ?? this.shown;
     if (!this.dialog.open) this.dialog.showModal();
     this.draw();
+  }
+
+  // Show the page of a setting that holds a list, with the fields of a new item open.
+  openList(key) {
+    const setting = this.store.get(key);
+    if (setting === null) return;
+    this.query.value = '';
+    this.open(setting.owner);
+    this.rows.get(key)?.startAdding();
   }
 
   // Draw the page `id` again, when it is the one shown.
   refresh(id) {
     if (this.dialog.open && this.shown === id) this.drawPage();
+  }
+
+  // The problems the sign by Settings lists, each naming the page that shows it.
+  showProblems(problems) {
+    const same = JSON.stringify(problems) === JSON.stringify(this.problems);
+    this.problems = problems;
+    if (same || !this.dialog.open) return;
+    this.drawNav();
+    if (this.shown === 'plugins' || this.problems.some((problem) => problem.page === this.shown)) this.drawPage();
   }
 
   changed(key) {
@@ -69,22 +125,45 @@ export class SettingsWindow {
     const plugins = pages.filter((page) => page.id !== KERNEL_PAGE);
     return [
       { label: 'Qoqpit', items: [...kernel.map((page) => ({ ...page, icon: 'settings' })), ...this.own] },
-      { label: 'Plugins', items: plugins.map((page) => ({ ...page, icon: 'plugin' })) },
+      { label: 'Plugins', items: plugins.map((page) => ({ ...page, icon: kindIcon(page.kinds) })) },
     ].filter((group) => group.items.length > 0);
   }
 
+  // Whether the search finds the page: by its label, or by a setting it shows.
+  finds(item) {
+    const query = this.query.value.trim();
+    if (query === '' || found(query, [item.label])) return true;
+    const settings = item.settings ?? (item.keys ?? []).map((key) => this.store.get(key)).filter(Boolean);
+    return settings.some((setting) => found(query, settingTexts(setting)));
+  }
+
+  // Whether a page or a plugin of the Plugins page has a problem to show.
+  marked(id) {
+    const plugins = new Set(this.store.pages().map((page) => page.id).filter((page) => page !== KERNEL_PAGE));
+    return this.problems.some((problem) => problem.page === id || (id === 'plugins' && plugins.has(problem.page)));
+  }
+
   draw() {
-    const groups = this.groups();
-    const items = groups.flatMap((group) => group.items);
-    if (!items.some((item) => item.id === this.shown) && this.store.loaded) {
-      this.shown = items[0]?.id ?? KERNEL_PAGE;
+    const items = this.groups().flatMap((group) => group.items).filter((item) => this.finds(item));
+    if (!items.some((item) => item.id === this.shown) && (this.store.loaded || this.query.value.trim())) {
+      this.shown = items[0]?.id ?? this.shown;
+    }
+    this.drawNav();
+    this.drawPage();
+  }
+
+  drawNav() {
+    const groups = this.groups().map((group) => ({ ...group, items: group.items.filter((item) => this.finds(item)) }))
+      .filter((group) => group.items.length > 0);
+    if (groups.length === 0) {
+      this.nav.replaceChildren(element('p', 'set-empty set-no-match', 'No settings match.'));
+      return;
     }
     this.nav.replaceChildren(...groups.map((group) => {
       const box = element('div', 'set-group');
       box.append(element('div', 'set-group-label', group.label), ...group.items.map((item) => this.navItem(item)));
       return box;
     }));
-    this.drawPage();
   }
 
   navItem(item) {
@@ -93,6 +172,12 @@ export class SettingsWindow {
     button.dataset.page = item.id;
     if (item.id === this.shown) button.setAttribute('aria-current', 'page');
     button.append(icon(item.icon), element('span', '', item.label));
+    if (this.marked(item.id)) {
+      const warn = element('span', 'warn');
+      warn.append(icon('warning'));
+      button.append(warn);
+      button.setAttribute('aria-description', 'Has a problem');
+    }
     button.addEventListener('click', () => this.open(item.id));
     return button;
   }
@@ -112,25 +197,51 @@ export class SettingsWindow {
       this.body.append(element('p', 'set-empty', this.store.loaded ? 'Nothing to set here.' : 'Loading…'));
       return;
     }
+    if (page.about) this.body.append(element('p', 'set-about', page.about));
+    this.body.append(...this.problemRows(page.id));
+    const query = this.query.value.trim();
+    for (const section of page.sections) {
+      const settings = section.settings.filter((setting) => query === '' || found(query, [page.label]) || found(query, settingTexts(setting)));
+      if (settings.length === 0) continue;
+      if (section.title) this.body.append(element('h4', 'set-section', section.title));
+      this.body.append(this.card(settings));
+    }
+    if (this.rows.size === 0) this.body.append(element('p', 'set-empty', 'No settings match.'));
+    if (page.settings.some((setting) => setting.items?.place)) this.readPlaces();
+  }
+
+  // A card of the rows of `settings`, drawn from their descriptions.
+  card(settings) {
     const card = element('div', 'set-card');
-    for (const setting of page.settings) {
-      const row = new SettingRow(setting, this);
+    for (const setting of settings) {
+      const row = setting.items ? new SettingList(setting, this, () => this.places) : new SettingRow(setting, this);
       this.rows.set(setting.key, row);
       card.append(row.node);
     }
-    this.body.append(card);
+    return card;
+  }
+
+  // The problems a page shows at its head, each saying what is wrong and why.
+  problemRows(id) {
+    return this.problems.filter((problem) => problem.page === id).map((problem) => problemRow(problem));
+  }
+
+  // The places the kernel lists, to name the place each item of a list gives.
+  async readPlaces() {
+    const shown = this.shown;
+    try {
+      ({ places: this.places } = await this.store.kernel.call('kernel.terminals.list'));
+    } catch {
+      return;
+    }
+    if (this.shown !== shown) return;
+    for (const row of this.rows.values()) if (row instanceof SettingList && row.editing === null) row.draw(this.store.get(row.key));
   }
 
   // A card of the rows of the settings `keys`, drawn from their descriptions as on the
   // generated pages, for a page added with `addPage` to hold; a key not declared is left out.
   settingRows(keys) {
-    const card = element('div', 'set-card');
-    for (const setting of keys.map((key) => this.store.get(key)).filter((setting) => setting !== null)) {
-      const row = new SettingRow(setting, this);
-      this.rows.set(setting.key, row);
-      card.append(row.node);
-    }
-    return card;
+    return this.card(keys.map((key) => this.store.get(key)).filter((setting) => setting !== null));
   }
 
   saved() {
@@ -159,129 +270,4 @@ export class SettingsWindow {
   reset(row) {
     return this.keep(row, () => this.store.reset(row.key));
   }
-}
-
-// One setting's row: its label, description and scope, its control, and its reset.
-class SettingRow {
-  constructor(setting, window) {
-    this.key = setting.key;
-    this.window = window;
-    this.node = element('div', 'set-row');
-    this.node.dataset.key = setting.key;
-    const id = `setting-${setting.key.replace(/[^A-Za-z0-9_-]/g, '-')}`;
-    const text = element('div', 'set-text');
-    const label = element('label', 'set-label', setting.label);
-    label.htmlFor = id;
-    text.append(label);
-    if (setting.description) text.append(element('p', '', setting.description));
-    const scope = scopeNote(setting);
-    if (scope !== null) text.append(element('span', 'set-scope', scope));
-    this.ctl = element('div', 'set-ctl');
-    this.kind = control(setting).kind;
-    this.input = this.makeInput(setting, id);
-    this.resetButton = element('button', 'small ghost set-reset', this.kind === 'secret' ? 'Clear' : 'Reset');
-    this.resetButton.type = 'button';
-    this.resetButton.title = this.kind === 'secret' ? `Clear ${setting.label}` : `Reset ${setting.label} to its default`;
-    this.resetButton.addEventListener('click', () => this.window.reset(this));
-    this.ctl.append(this.resetButton);
-    this.node.append(text, this.ctl);
-    this.update(setting);
-  }
-
-  makeInput(setting, id) {
-    if (this.kind === 'secret') return this.makeSecret(setting, id);
-    const shown = control(setting);
-    let input;
-    if (shown.kind === 'choice') {
-      input = document.createElement('select');
-      input.append(...shown.options.map((option) => new Option(option.label, option.index)));
-    } else {
-      input = document.createElement('input');
-      input.type = { switch: 'checkbox', number: 'number', text: 'text' }[shown.kind];
-      input.autocomplete = 'off';
-    }
-    if (shown.kind === 'switch') {
-      input.className = 'switch';
-      input.setAttribute('role', 'switch');
-    }
-    if (shown.kind === 'number') {
-      if (shown.min !== null) input.min = String(shown.min);
-      if (shown.max !== null) input.max = String(shown.max);
-      input.step = shown.step;
-    }
-    input.id = id;
-    input.addEventListener('change', () => {
-      const held = input.type === 'checkbox' ? input.checked : input.value;
-      this.window.write(this, entered(this.window.store.get(this.key), held));
-    });
-    this.ctl.append(input);
-    return input;
-  }
-
-  // A secret shows only whether it is set; a new value is typed in a field shown on
-  // demand, and the field is emptied as soon as it is sent.
-  makeSecret(setting, id) {
-    this.state = element('span', 'set-secret');
-    this.replace = element('button', 'small ghost', 'Replace');
-    this.replace.type = 'button';
-    const form = element('form', 'set-secret-form');
-    form.hidden = true;
-    const input = document.createElement('input');
-    input.type = 'password';
-    input.id = id;
-    input.autocomplete = 'new-password';
-    input.setAttribute('aria-label', `New ${setting.label}`);
-    const save = element('button', 'small primary', 'Save');
-    save.type = 'submit';
-    const cancel = element('button', 'small ghost', 'Cancel');
-    cancel.type = 'button';
-    form.append(input, save, cancel);
-    const close = () => { input.value = ''; form.hidden = true; this.replace.hidden = false; };
-    this.replace.addEventListener('click', () => { form.hidden = false; this.replace.hidden = true; input.focus(); });
-    cancel.addEventListener('click', close);
-    form.addEventListener('submit', (event) => {
-      event.preventDefault();
-      const value = input.value;
-      close();
-      this.window.write(this, value);
-    });
-    this.ctl.append(this.state, this.replace, form);
-    return input;
-  }
-
-  update(setting) {
-    const shown = control(setting);
-    this.resetButton.hidden = !setting.isSet;
-    if (shown.kind === 'secret') {
-      this.state.textContent = setting.isSet ? 'Set' : 'Not set';
-      this.replace.textContent = setting.isSet ? 'Replace' : 'Set';
-    } else if (shown.kind === 'switch') {
-      this.input.checked = shown.checked;
-    } else if (shown.kind === 'choice') {
-      this.input.value = shown.chosen;
-    } else {
-      this.input.value = shown.value;
-    }
-  }
-
-  showError(text) {
-    let note = this.node.querySelector(':scope > .set-error');
-    if (text === null) {
-      note?.remove();
-      return;
-    }
-    if (note === null) {
-      note = element('p', 'set-error');
-      note.setAttribute('role', 'alert');
-      this.node.append(note);
-    }
-    note.textContent = text;
-  }
-}
-
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
 }

@@ -65,6 +65,7 @@ const PATHS = {
   pdf: ['M6 3h8l4 4v14H6z', 'M14 3v4h4', 'M12 11v6', 'M9.5 14.5L12 17l2.5-2.5'],
   pen: ['M12 20h8', 'M16 4.5a2.1 2.1 0 0 1 3 3L8 18.5l-4 1 1-4z'],
   user: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4 21a8 8 0 0 1 16 0'],
+  grid: ['M4 4h6v6H4z', 'M14 4h6v6h-6z', 'M4 14h6v6H4z', 'M14 14h6v6h-6z'],
 };
 
 export function icon(name) {

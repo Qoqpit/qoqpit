@@ -62,6 +62,7 @@ SHOW_SPENDING = Setting(
     label="Spending in the sidebar",
     description="Show above Settings what the sessions have cost, at list prices.",
     order=4,
+    section="Spending",
 )
 SPENDING_PERIOD = Setting(
     name="spendingPeriod",
@@ -72,6 +73,7 @@ SPENDING_PERIOD = Setting(
     choices=PERIODS,
     choice_labels=("Today", "The last 7 days", "The last 30 days", "Since the first session"),
     order=4,
+    section="Spending",
 )
 LABELS = {"day": "Today", "week": "7 days", "month": "30 days", "all": "In all"}
 
