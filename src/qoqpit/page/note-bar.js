@@ -2,7 +2,7 @@
 // title, which picks another of the session's notes or starts or attaches one; the marks of
 // the sessions that hold it and the plus that attaches it to another; then Read aloud
 // (note-reading.js), Edit, History, PDF, More (Rename, Detach, Delete) and Close as icon
-// buttons (note-toolbar.js). Under it,
+// buttons (note-toolbar.js); on a telephone History and PDF are in More. Under it,
 // who changed the note last and when, and a line that says why an action failed. Renaming
 // turns the title into a field in place.
 
@@ -11,7 +11,7 @@ import { Menu, nameField } from './menu.js';
 import { heldBy } from './note-model.js';
 import { pdfButton } from './note-pdf.js';
 import { NoteReading } from './note-reading.js';
-import { agoWords, attachItems, drawAbout, drawHolders, element, holderMark, toolButton } from './note-toolbar.js';
+import { agoWords, attachItems, drawAbout, drawHolders, element, holderMark, phoneTools, toolButton, wideOnly } from './note-toolbar.js';
 import { errorText } from './sidebar.js';
 
 function problemOf(error) {
@@ -65,6 +65,7 @@ export class NoteBar {
     this.history = history;
     this.edit.after(history.button);
     this.about.after(history.node);
+    wideOnly(history.button, this.pdf);
   }
 
   draw(note) {
@@ -130,6 +131,7 @@ export class NoteBar {
       end: true,
       label: 'More for this note',
       items: [
+        ...phoneTools({ history: this.history, pdf: this.pdf, anchor }),
         { label: 'Rename', icon: 'rename', action: () => this.startRename() },
         { label: 'Detach from this session', icon: 'paperclip', action: () => this.detach() },
         { line: true },

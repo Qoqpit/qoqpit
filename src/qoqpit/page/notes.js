@@ -29,7 +29,7 @@ import { NoteBar } from './note-bar.js';
 import { NoteSelection } from './note-selection.js';
 import { icon } from './icons.js';
 import { noteTheme } from './note-theme.js';
-import { ChangeBanner, element, noteEmpty } from './note-toolbar.js';
+import { ChangeBanner, PHONE, element, noteEmpty } from './note-toolbar.js';
 import { PictureViewer } from './picture-viewer.js';
 import { errorText } from './sidebar.js';
 
@@ -38,8 +38,6 @@ export const NOTE_VIEW = 'note';
 export const NOTES_DRAWN = 'qoqpit:notes';
 const FRAME_SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sandbox';
 const MINUTE = 60000;
-// A telephone, where the note takes the whole card in place of the chat.
-const PHONE = '(max-width: 600px)';
 
 function showError(line, text = '') {
   line.textContent = text;

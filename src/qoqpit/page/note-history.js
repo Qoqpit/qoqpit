@@ -93,7 +93,8 @@ export class NoteHistory {
     });
   }
 
-  async list() {
+  // The Versions popover, under History's button or, on a telephone, under More.
+  async list(anchor = this.button) {
     const note = this.current();
     if (note === null) return;
     const ticket = ++this.ticket;
@@ -107,7 +108,7 @@ export class NoteHistory {
     if (ticket !== this.ticket || this.current()?.id !== note.id) return;
     const choose = (version) => (version === note.version ? this.leave() : this.show(note, version));
     const items = historyRows(versions, this.nameOf, choose, (version) => writerMark(version, this.sessions));
-    this.menu.show({ anchor: this.button, label: `Versions of “${note.title}”`, items, end: true });
+    this.menu.show({ anchor, label: `Versions of “${note.title}”`, items, end: true });
   }
 
   // Show the version `version` of `seen`, the note as it was shown when its history was

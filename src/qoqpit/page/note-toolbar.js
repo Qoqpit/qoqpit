@@ -3,13 +3,16 @@
 // marks of the sessions that hold it and the plus that attaches it to another, then its tools
 // as icon buttons; under it who changed it last and when; and the banner that says who
 // changed the note while it was read, with Hide marks. Read aloud (note-reading.js) has its
-// place before Edit.
+// place before Edit. On a telephone History and PDF step into More, so that the title keeps
+// its room.
 
 import { icon } from './icons.js';
 import { writerName } from './note-list-model.js';
 import { markOf, markWords, sessionMark } from './session-mark.js';
 
 const MOST_MARKS = 3;
+// A telephone, where the note takes the whole card in place of the chat.
+export const PHONE = '(max-width: 600px)';
 
 export function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -67,8 +70,23 @@ export function drawAbout(line, note, sessions) {
   const who = writerWords(note, nameOf);
   const mark = writerMark(note, sessions);
   const at = note.written ?? note.updated;
-  line.replaceChildren('Changed by', ...(mark ? [mark] : []), `${who} · ${agoWords(at)}`);
+  line.replaceChildren('Changed by ', ...(mark ? [mark] : []), `${who} · ${agoWords(at)}`);
   line.title = `Version ${note.version} · written by ${writerName(note, nameOf)} · ${new Date(at).toLocaleString()}`;
+}
+
+// The rows that History and PDF of the bar add at the top of More on a telephone, where
+// their buttons step aside; none while they wait. History opens its popover under `anchor`.
+export function phoneTools({ history, pdf, anchor }) {
+  if (!matchMedia(PHONE).matches) return [];
+  const rows = [];
+  if (!history.button.disabled) rows.push({ label: 'History', icon: 'history', action: () => history.list(anchor) });
+  if (!pdf.disabled) rows.push({ label: 'Save as PDF', icon: 'pdf', action: () => pdf.click() });
+  return rows.length ? [...rows, { line: true }] : [];
+}
+
+// The History and PDF buttons, which on a telephone step into More.
+export function wideOnly(...controls) {
+  for (const control of controls) control.classList.add('note-wide-tool');
 }
 
 // The marks of the sessions that hold the note, at most three and the number of the rest;

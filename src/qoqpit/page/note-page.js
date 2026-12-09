@@ -2,9 +2,10 @@
 // (note-list.js) without choosing a session, under the same bar of one line as beside the
 // chat (note-toolbar.js): its title, the marks of the sessions that hold it and the plus that
 // attaches it to another, then opening it beside a session that holds it, Read aloud
-// (note-reading.js), Edit (note-editor.js), History, PDF and More (Rename, Delete); under it
-// who changed it last and when, and the note in a frame that runs no script, with what
-// changed since the person last had it open marked and the banner that says who changed it.
+// (note-reading.js), Edit (note-editor.js), History, PDF and More (Rename, Delete), History
+// and PDF in More on a telephone; under it who changed it last and when, and the note in a
+// frame that runs no script, with what changed since the person last had it open marked and
+// the banner that says who changed it.
 // Text selected in it has the chat's bar of actions (note-selection.js), without Comment, as
 // no session is shown. It is shown as the main area's tab, in the room of the plugins'
 // screens, and goes when another tab or a session takes its place.
@@ -18,7 +19,18 @@ import { keepSeen, markBase, readSeen, unseen } from './note-model.js';
 import { pdfButton } from './note-pdf.js';
 import { NoteReading } from './note-reading.js';
 import { noteTheme } from './note-theme.js';
-import { ChangeBanner, attachItems, drawAbout, drawHolders, element, holderMark, liveHolders, toolButton } from './note-toolbar.js';
+import {
+  ChangeBanner,
+  attachItems,
+  drawAbout,
+  drawHolders,
+  element,
+  holderMark,
+  liveHolders,
+  phoneTools,
+  toolButton,
+  wideOnly,
+} from './note-toolbar.js';
 import { PictureViewer } from './picture-viewer.js';
 import { NOTES_DRAWN } from './notes.js';
 import { errorText } from './sidebar.js';
@@ -103,6 +115,7 @@ export class NotePage {
     this.history = new NoteHistory({ kernel: this.kernel, container: this.node, frame: this.frame, sessions: this.sessions, current: () => this.shown, back: () => this.shown && this.render() });
     this.edit.after(this.history.button);
     this.about.after(this.history.node);
+    wideOnly(this.history.button, this.pdf);
   }
 
   // Edit the note shown; Edit, History and PDF wait meanwhile.
@@ -131,6 +144,7 @@ export class NotePage {
       end: true,
       label: 'More for this note',
       items: [
+        ...phoneTools({ history: this.history, pdf: this.pdf, anchor }),
         { label: 'Rename', icon: 'rename', action: () => this.startRename(this.notes.notes.get(id)) },
         { line: true },
         { label: 'Delete…', icon: 'remove', danger: true, action: () => this.notes.askToDelete(id, null) },
