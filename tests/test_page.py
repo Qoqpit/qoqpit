@@ -230,6 +230,7 @@ PAGE_FILES = (
     "voice-model.js",
     "voice-talk.js",
     "voice-view.js",
+    "voice-orb.js",
     "voice-settings.js",
 )
 

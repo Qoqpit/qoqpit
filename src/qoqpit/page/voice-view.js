@@ -1,7 +1,8 @@
 // Voice in the chat: a microphone in the message field's row that dictates into it, with a
 // meter of the sound it hears and the time it has listened, a control on
 // each answer that reads it aloud, new answers read by themselves when the person chose
-// so, and the conversation mode with the session shown, named the whole time. Reading
+// so, and the conversation mode with the session shown, in the floating orb of
+// voice-orb.js that names it the whole time. Reading
 // stops when the person speaks, types or presses a key; listening stops when the mode is
 // left, the session or the view changes, or the page is hidden. The logic is in
 // voice-model.js, listening and speaking behind its two interfaces.
@@ -9,7 +10,8 @@
 import { icon } from './icons.js';
 import { hint } from './shortcut-keys.js';
 import { QUIET, Reader, dictated, listeningError, readVoices } from './voice-model.js';
-import { Talk, talkLine } from './voice-talk.js';
+import { VoiceOrb } from './voice-orb.js';
+import { Talk, talkView } from './voice-talk.js';
 
 // The meter's bars, each a share of the level it shows.
 const LEVEL = [0.35, 0.6, 0.95, 0.55, 0.8, 0.3, 0.7, 1, 0.45, 0.75];
@@ -61,7 +63,7 @@ export class VoiceView {
       return { rate, chosen, fallback: listening };
     };
     this.reader = new Reader({ speaker, options });
-    this.reader.onChange(() => this.drawReading());
+    this.reader.onChange(() => { this.drawReading(); this.drawTalk(); });
     this.talk = new Talk({
       listener,
       reader: this.reader,
@@ -81,7 +83,8 @@ export class VoiceView {
   }
 
   // Put the controls into the chat: the conversation mode and the microphone at the end of
-  // the message field's `tools`, and the mode's line in `foot` before the field.
+  // the message field's `tools`, a problem's note in `foot` before the field, and the
+  // mode's orb floating in `foot`.
   attach({ tools, box, foot, before }) {
     this.box = box;
     this.mic = button('mic', 'Dictate', () => this.toggleDictation());
@@ -96,19 +99,16 @@ export class VoiceView {
     this.clock = element('b', 'dictation-time', '0:00');
     this.listening.append(this.meter, this.clock, element('span', 'dictation-words', 'Listening…'));
     tools.append(this.talkButton, this.mic, this.listening);
-    this.line = element('div', 'voice-line');
-    this.line.setAttribute('role', 'status');
-    this.lineTitle = element('strong', 'voice-title');
-    this.lineStep = element('span', 'voice-step');
-    this.leaveButton = element('button', 'small ghost voice-leave', 'Stop talking');
-    this.leaveButton.type = 'button';
-    this.leaveButton.addEventListener('click', () => this.talk.leave());
-    hint(this.leaveButton, 'Stop talking', 'talk');
-    this.line.append(this.lineTitle, this.lineStep, this.leaveButton);
     this.note = element('p', 'voice-note');
     this.note.setAttribute('role', 'alert');
     foot.insertBefore(this.note, before);
-    foot.insertBefore(this.line, before);
+    this.orb = new VoiceOrb({
+      foot,
+      compose: before,
+      press: () => this.talk.press(),
+      mute: (muted) => this.talk.mute(muted),
+      leave: () => this.talk.leave(),
+    });
     box.addEventListener('input', (event) => event.isTrusted && this.typed());
     this.draw();
   }
@@ -325,14 +325,11 @@ export class VoiceView {
   }
 
   drawTalk() {
-    if (this.line === undefined) return;
-    const line = talkLine(this.talk);
+    if (this.orb === undefined) return;
+    const view = talkView(this.talk);
     const on = this.talk.on;
-    this.line.hidden = !on;
-    this.line.dataset.phase = this.talk.phase;
-    this.lineTitle.textContent = line.title;
-    this.lineStep.textContent = line.step;
-    const problem = line.error ?? this.problem;
+    this.orb.draw(view, on);
+    const problem = view.error ?? this.problem;
     this.note.hidden = problem === null;
     this.note.textContent = problem ?? '';
     this.talkButton.classList.toggle('on', on);

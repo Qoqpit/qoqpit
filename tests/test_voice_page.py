@@ -183,17 +183,17 @@ def test_three_turns_of_the_conversation_run_hands_free_and_stop_with_the_sessio
         expect(page.locator("#settings-saved")).to_have_text("Saved")
         page.click("#settings-close")
         page.click(".voice-talk-button")
-        line = page.locator(".voice-line")
-        expect(line.locator(".voice-title")).to_have_text("Talking with Talking")
+        line = page.locator(".voice")
+        expect(line.locator(".voice-session")).to_have_text("Talking")
         said = ["Co się zmieniło?", "Czy testy przechodzą?", "Dziękuję."]
         for turn, words in enumerate(said, 1):
-            expect(line.locator(".voice-step")).to_have_text("Listening…")
+            expect(line.locator(".voice-status")).to_have_text("Listening…")
             hear(page, words, final=True)
             expect(page.locator(".msg.person .msg-body")).to_have_count(turn)
             expect(page.locator(".msg.agent .msg-body")).to_have_count(turn)
-            expect(line.locator(".voice-title")).to_have_text("Talking with Talking")
+            expect(line.locator(".voice-session")).to_have_text("Talking")
             page.wait_for_function("(n) => window.__voice.spoken.length === n", arg=turn)
-        expect(line.locator(".voice-step")).to_have_text("Listening…")
+        expect(line.locator(".voice-status")).to_have_text("Listening…")
         spoken = page.evaluate("window.__voice.spoken.map((s) => [s.text, s.lang, s.voice])")
         shown = page.locator(".msg.person .msg-body").all_text_contents()
 
@@ -228,7 +228,7 @@ def test_stopping_hands_free_resets_the_talk_button_and_allows_restart(
         page = opened.page
         choose(page, "Talking")
         talk = page.locator(".voice-talk-button")
-        line = page.locator(".voice-line")
+        line = page.locator(".voice")
         idle_background = talk.evaluate("button => getComputedStyle(button).backgroundColor")
 
         def expect_talking() -> None:
@@ -250,9 +250,9 @@ def test_stopping_hands_free_resets_the_talk_button_and_allows_restart(
         page.get_by_role("button", name="Talk to this session").click()
         hear(page, "Are you ready?", final=True)
         expect(page.locator(".msg.agent .msg-body")).to_have_text("Yes.")
-        expect(line.locator(".voice-step")).to_have_text("Listening…")
+        expect(line.locator(".voice-status")).to_have_text("Listening…")
         expect_talking()
-        line.get_by_role("button", name="Stop talking").click()
+        line.get_by_role("button", name="End the conversation").click()
         expect_stopped()
 
         page.get_by_role("button", name="Talk to this session").click()
@@ -260,6 +260,111 @@ def test_stopping_hands_free_resets_the_talk_button_and_allows_restart(
         talk.click()
         expect_stopped()
         opened.close()
+
+
+PHASE_COLOURS = """(orb) => ['ready', 'listening', 'thinking', 'speaking'].map((phase) => {
+    const copy = orb.cloneNode(true);
+    copy.dataset.phase = phase;
+    orb.after(copy);
+    const style = getComputedStyle(copy);
+    const colours = [style.getPropertyValue('--orb').trim(), style.color];
+    copy.remove();
+    return colours;
+})"""
+
+
+def test_the_conversation_floats_as_the_cockpits_orb_at_the_bottom_right_of_the_card(
+    browser: Browser, tmp_path: Path
+) -> None:
+    harness = FakeHarness(answer=lambda _: [Says("Yes, it is ready.", usage("r1")), Finishes()])
+    with served(tmp_path / "data", free_port(), harness) as kernel:
+        create(kernel, "Fix login redirect")
+        opened = open_page(browser, kernel, "window.__voice.speakFor = 20000;")
+        page = opened.page
+        page.set_viewport_size({"width": 1440, "height": 900})
+        choose(page, "Fix login redirect")
+        foot = page.locator("#chat .chat-foot")
+        before = foot.bounding_box()
+        page.get_by_role("button", name="Talk to this session").click()
+
+        group = page.get_by_role("group", name="Voice conversation with Fix login redirect")
+        orb = group.locator(".voice-orb")
+        expect(group.locator(".voice-session")).to_have_text("Fix login redirect")
+        expect(group.get_by_role("button", name="Mute")).to_be_visible()
+        expect(group.get_by_role("button", name="End the conversation")).to_be_visible()
+        expect(orb).to_have_attribute("data-phase", "listening")
+        expect(group.locator(".voice-status")).to_have_text("Listening…")
+        box, card, ball = group.bounding_box(), foot.bounding_box(), orb.bounding_box()
+        assert before is not None
+        assert box is not None
+        assert card is not None
+        assert ball is not None
+        assert card == before
+        right, bottom = card["x"] + card["width"], card["y"] + card["height"]
+        assert round(box["width"]) == 236
+        assert round(right - box["x"] - box["width"]) == 24
+        assert round(bottom - box["y"] - box["height"]) == 96
+        assert (round(ball["width"]), round(ball["height"])) == (104, 104)
+        colours = orb.evaluate(PHASE_COLOURS)
+        assert [colour for colour, _ in colours] == ["#0b41cd", "#d4382c", "#8250df", "#1a7f37"]
+        assert {icon for _, icon in colours} == {"rgb(255, 255, 255)"}
+        assert orb.evaluate("orb => getComputedStyle(orb).animationName") == "voice-listen"
+        page.emulate_media(reduced_motion="reduce")
+        assert orb.evaluate("orb => getComputedStyle(orb).animationName") == "none"
+
+        group.get_by_role("button", name="Mute").click()
+        expect(orb).to_have_attribute("data-phase", "ready")
+        expect(group.locator(".voice-status")).to_have_text("Muted. Press the ball to talk")
+        assert page.evaluate("window.__voice.listening().length") == 0
+        orb.click()
+        expect(orb).to_have_attribute("data-phase", "listening")
+        hear(page, "Is the fix ready", final=False)
+        said, step = group.locator(".voice-said"), group.locator(".voice-step")
+        expect(said).to_have_text("“Is the fix ready”")
+        expect(step).to_be_hidden()
+        orb.click()
+        expect(page.locator(".msg.agent .msg-body")).to_have_text("Yes, it is ready.")
+        expect(orb).to_have_attribute("data-phase", "speaking")
+        expect(said).to_have_text("“Yes, it is ready.”")
+        opened.close()
+
+
+def test_on_a_telephone_the_conversation_takes_the_screen_with_mute_and_end_at_the_bottom(
+    browser: Browser, kernel: Served
+) -> None:
+    create(kernel, "Fix login redirect")
+    opened = open_page(browser, kernel)
+    page = opened.page
+    choose(page, "Fix login redirect")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.get_by_role("button", name="Talk to this session").click()
+
+    group = page.get_by_role("group", name="Voice conversation with Fix login redirect")
+    orb = group.locator(".voice-orb")
+    expect(orb).to_be_focused()
+    expect(group.locator(".voice-name")).to_have_text("Voice · Fix login redirect")
+    hear(page, "and then open a pull request", final=False)
+    expect(group.locator(".voice-heard")).to_have_text("“and then open a pull request”")
+    expect(group.locator(".voice-step")).to_have_text("Listening…")
+    expect(group.locator(".voice-said")).to_be_hidden()
+    expect(group.locator(".voice-head").get_by_role("button", name="Mute")).to_be_hidden()
+    calls = group.locator(".voice-buttons")
+    screen, ball = group.bounding_box(), orb.bounding_box()
+    assert screen == {"x": 0, "y": 0, "width": 390, "height": 844}
+    assert ball is not None
+    assert (round(ball["width"]), round(ball["height"])) == (220, 220)
+    for name in ("Mute", "End the conversation"):
+        button = calls.get_by_role("button", name=name).bounding_box()
+        assert button is not None
+        assert (round(button["width"]), round(button["height"])) == (60, 60)
+        assert 844 - 120 < button["y"] + button["height"] <= 844 - 40
+    calls.get_by_role("button", name="Mute").click()
+    expect(orb).to_have_attribute("data-phase", "ready")
+    expect(calls.get_by_role("button", name="Mute")).to_have_attribute("aria-pressed", "true")
+    calls.get_by_role("button", name="End the conversation").click()
+    expect(group).to_be_hidden()
+    assert page.evaluate("window.__voice.listening().length") == 0
+    opened.close()
 
 
 def test_without_listening_the_microphone_is_absent_and_reading_still_works(

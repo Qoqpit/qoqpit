@@ -1,6 +1,6 @@
 // The conversation mode's steps, which know nothing of the page: listening, sending what
 // was said once the person pauses, reading the answer, and listening again, with the
-// listener and the reader of voice-model.js.
+// listener and the reader of voice-model.js; muting, and what the orb shows of it all.
 
 import { QUIET, isEcho, listeningError } from './voice-model.js';
 
@@ -19,6 +19,7 @@ export class Talk {
     this.session = null;
     this.phase = 'off';
     this.ticket = 0;
+    this.ear = 0;
     this.reset();
   }
 
@@ -32,6 +33,7 @@ export class Talk {
     this.handle = null;
     this.pauseTimer = null;
     this.quietTimer = null;
+    this.muted = false;
   }
 
   get on() {
@@ -71,9 +73,11 @@ export class Talk {
     return this.session === null ? null : `talk:${this.session.id}`;
   }
 
+  // Each listening has its own ear, so that one stopped by Mute says nothing more.
   listen(ticket) {
     const { language } = this.options();
-    const mine = (run) => (...args) => ticket === this.ticket && run(...args);
+    const ear = ++this.ear;
+    const mine = (run) => (...args) => ticket === this.ticket && ear === this.ear && run(...args);
     this.handle = this.listener.start({
       language,
       onPartial: mine((text) => this.heardPartial(text)),
@@ -122,7 +126,40 @@ export class Talk {
       return;
     }
     if (this.partial.trim() !== '') this.heardPhrase(this.partial);
-    this.later(() => ticket === this.ticket && this.handle === null && this.listen(ticket), RESTART);
+    this.later(() => ticket === this.ticket && this.handle === null && !this.muted && this.listen(ticket), RESTART);
+  }
+
+  // Mute stops listening, and drops what was heard and not yet sent; the turn under way
+  // goes on and its answer is read. Unmuted, it listens again.
+  mute(muted = true) {
+    if (!this.on || muted === this.muted) return;
+    this.muted = muted;
+    if (muted) {
+      this.ear += 1;
+      this.cancel(this.pauseTimer);
+      this.pauseTimer = null;
+      this.phrases = [];
+      this.partial = '';
+      const handle = this.handle;
+      this.handle = null;
+      handle?.stop();
+    } else if (this.handle === null) {
+      this.listen(this.ticket);
+    }
+    this.tell();
+  }
+
+  // A press on the orb, as the cockpit's ball takes a tap: it stops the reading, sends what
+  // was heard at once, mutes while nothing was heard, and listens again once muted.
+  press() {
+    if (this.phase === 'speaking') this.hush();
+    else if (this.muted) this.mute(false);
+    else if (this.phase !== 'listening') return;
+    else if (this.heard === '') this.mute();
+    else {
+      this.cancel(this.pauseTimer);
+      this.paused();
+    }
   }
 
   // The person paused: what they said goes to the session, exactly as heard, with the
@@ -235,14 +272,20 @@ function take(turn, { event, replaces }) {
   else if (turn.taken && event.kind === 'message' && event.sender.kind === 'agent' && !event.waiting) turn.answer = event;
 }
 
-// The line the conversation mode shows, naming the session it talks to.
-export function talkLine(talk) {
-  const name = talk.session?.name ?? '';
-  const steps = {
-    listening: talk.heard === '' ? 'Listening…' : `Heard: “${talk.heard}”`,
-    sending: `Sending “${talk.last?.text ?? ''}”…`,
-    answering: talk.last?.delivery === 'queued' ? 'Sent; queued until the agent is free' : 'Sent; waiting for the answer',
-    speaking: 'Reading the answer; speak or press a key to stop it',
-  };
-  return { title: `Talking with ${name}`, step: steps[talk.phase] ?? '', error: talk.error };
+// What the orb shows of the conversation mode: the session's name; the orb's `phase`
+// (ready while muted, listening, thinking while a turn is sent and answered, speaking);
+// `said`, what was heard or the part of the answer being read, quoted; `status`, the step
+// in words; what a press on the orb does (`press`, none while it waits); and the error.
+export function talkView(talk) {
+  const { phase, muted } = talk;
+  const quote = (text) => (text === '' ? '' : `“${text}”`);
+  const shown = {
+    listening: muted
+      ? { phase: 'ready', status: 'Muted. Press the ball to talk', press: 'Talk' }
+      : { phase: 'listening', status: 'Listening…', said: quote(talk.heard), press: talk.heard === '' ? 'Pause listening' : 'Send now' },
+    sending: { phase: 'thinking', status: 'Sending…', said: quote(talk.last?.text ?? '') },
+    answering: { phase: 'thinking', status: talk.last?.delivery === 'queued' ? 'Queued until the agent is free' : 'Thinking…' },
+    speaking: { phase: 'speaking', status: 'Speaking. Speak or press a key to stop', said: quote(talk.reader.piece ?? ''), press: 'Stop reading' },
+  }[phase] ?? { phase: 'ready', status: '' };
+  return { name: talk.session?.name ?? '', said: '', press: null, muted, ...shown, error: talk.error };
 }

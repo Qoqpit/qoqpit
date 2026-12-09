@@ -236,12 +236,13 @@ export class Reader {
     this.options = options;
     this.key = null;
     this.spoken = '';
+    this.piece = '';
     this.handle = null;
     this.ticket = 0;
     this.handlers = [];
   }
 
-  // `handler` learns the key of what is read whenever it changes, or null.
+  // `handler` learns the key of what is read whenever it or the piece read changes, or null.
   onChange(handler) {
     this.handlers.push(handler);
   }
@@ -258,7 +259,6 @@ export class Reader {
     this.key = key;
     this.spoken = spoken;
     this.onEnd = onEnd;
-    this.tell();
     const queue = pieces(spoken);
     const next = () => {
       if (ticket !== this.ticket) return;
@@ -268,6 +268,8 @@ export class Reader {
         return;
       }
       const ended = (error) => (error ? this.finish(false, error) : next());
+      this.piece = piece;
+      this.tell();
       this.handle = this.speaker.utter(piece, { language: voice?.language ?? language, voice, rate, onEnd: ended });
     };
     next();
@@ -292,6 +294,7 @@ export class Reader {
     this.handle = null;
     this.key = null;
     this.spoken = '';
+    this.piece = '';
     this.onEnd = null;
     this.tell();
     onEnd(done, error);

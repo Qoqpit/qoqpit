@@ -56,7 +56,7 @@ def run(page: Page, body: str, arg: Any = None) -> Any:
             const browser = await import('/voice.js');
             const support = await import('/voice-support.js');
             const {{ standInListener, standInSpeaker, settle, talking, VOICES }} = support;
-            const {{ talkLine, PAUSE }} = await import('/voice-talk.js');
+            const {{ talkView, PAUSE }} = await import('/voice-talk.js');
             const {{ Reader, QUIET }} = voice;
             {body}
         }}""",

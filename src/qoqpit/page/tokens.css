@@ -179,6 +179,15 @@
   --send-button: 30px;
   --compose-context: 28px;
   --model-menu-width: 300px;
+  --voice-width: 236px;
+  --voice-edge: 24px;
+  --voice-low: 96px;
+  --voice-head: 38px;
+  --voice-orb: 104px;
+  --voice-orb-icon: 30px;
+  --voice-orb-large: 220px;
+  --voice-orb-large-icon: 48px;
+  --voice-call: 60px;
 }
 
 :root[data-theme="dark"] {

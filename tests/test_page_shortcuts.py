@@ -210,10 +210,10 @@ def test_keys_start_the_conversation_read_the_last_answer_and_dictate(
     expect(mic).to_have_attribute("aria-pressed", "false")
 
     page.keyboard.press("Alt+KeyR")
-    expect(page.locator(".voice-line")).to_be_visible()
+    expect(page.locator(".voice")).to_be_visible()
     expect(talk).to_have_attribute("aria-pressed", "true")
     page.keyboard.press("Alt+KeyR")
-    expect(page.locator(".voice-line")).to_be_hidden()
+    expect(page.locator(".voice")).to_be_hidden()
 
     assert read_titles == ["Read aloud", "Read aloud (Alt+W)"]
     assert spoken == "The build is green."
