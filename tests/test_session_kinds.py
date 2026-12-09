@@ -24,6 +24,8 @@ from tests.sessions import IN_A_TERMINAL, create, refusal, running
 pytestmark = pytest.mark.anyio
 
 ANALYST = "---\nname: Analyst\nharness: other\n---\nFind what is really going on.\n"
+GUIDE = f"\n\n{message_envelopes.INSTRUCTIONS}"
+"""What a session in a place other than the local one is told of its one command."""
 
 
 class Noting(FakeHarness):
@@ -64,15 +66,16 @@ async def test_a_session_in_a_kind_starts_with_its_instructions_and_files(tmp_pa
         files = handed(place, session["id"])
 
     request = harness.requests[0]
-    assert request.instructions == "Find what is really going on.\n"
+    assert request.instructions == f"Find what is really going on.\n{GUIDE}"
     assert request.kind_folder == f"{place.LAUNCHES}/{kind_launch(session['id'])}"
     assert files == {
-        "instructions.md": b"Find what is really going on.\n",
+        "instructions.md": f"Find what is really going on.\n{GUIDE}".encode(),
         "reference/checklist.md": b"1. Read the logs.",
     }
     assert session["kind"] == "analyst"
     assert len(session["kindVersion"]) == 64
-    assert not any(path.endswith(("/qoqpit-note", "/qoqpit-message")) for path in place.files)
+    assert not any(path.endswith("/qoqpit-note") for path in place.files)
+    assert any(path.endswith("/qoqpit-message") for path in place.files)
 
 
 async def test_the_helpful_assistant_starts_with_its_instructions_and_reference(
@@ -92,9 +95,9 @@ async def test_the_helpful_assistant_starts_with_its_instructions_and_reference(
     assert kept["text"].startswith("You are a helpful assistant working for one person.")
     assert "`reporting.md` in your reference material" in kept["text"]
     assert kept["files"] == ["reporting.md"]
-    assert harness.requests[0].instructions == kept["text"]
+    assert harness.requests[0].instructions == f"{kept['text']}{GUIDE}"
     assert files == {
-        "instructions.md": kept["text"].encode(),
+        "instructions.md": f"{kept['text']}{GUIDE}".encode(),
         "reference/reporting.md": (folder / "reporting.md").read_bytes(),
     }
 
@@ -200,7 +203,7 @@ async def test_a_resumed_session_keeps_the_instructions_it_started_with(tmp_path
         "files": ["checklist.md"],
     }
     assert current == {"text": "Something else entirely.\n"}
-    assert harness.requests[-1].instructions == "Find what is really going on.\n"
+    assert harness.requests[-1].instructions == f"Find what is really going on.\n{GUIDE}"
     assert harness.requests[-1].resume == resumed["conversation"]
     assert files["reference/checklist.md"] == b"1. Read the logs."
 
@@ -216,7 +219,7 @@ async def test_a_session_resumes_after_its_kind_is_removed(tmp_path: Path) -> No
         resumed = await kernel.call("kernel.sessions.resume", {"id": session["id"]})
 
     assert resumed["state"] == "idle"
-    assert harness.requests[-1].instructions == "Find what is really going on.\n"
+    assert harness.requests[-1].instructions == f"Find what is really going on.\n{GUIDE}"
 
 
 async def test_a_resume_without_the_kept_version_is_refused(tmp_path: Path) -> None:
@@ -254,7 +257,7 @@ async def test_a_record_kept_before_versions_resumes_with_its_kind_as_it_is(
 
     assert resumed["kindVersion"] is None
     assert instructions["version"] == session["kindVersion"]
-    assert harness.requests[-1].instructions == instructions["text"]
+    assert harness.requests[-1].instructions == f"{instructions['text']}{GUIDE}"
 
 
 async def test_the_kinds_harness_is_used_unless_one_is_named(tmp_path: Path) -> None:
@@ -389,5 +392,5 @@ async def test_two_kinds_with_the_same_content_keep_their_own_ids(tmp_path: Path
     assert before == after == [("alpha", "alpha", "other"), ("beta", "beta", "fake")]
     assert left == [("alpha", "alpha", "other")]
     assert (resumed["state"], resumed["harness"]) == ("idle", "other")
-    assert other.requests[-1].instructions == "Same.\n"
+    assert other.requests[-1].instructions == f"Same.\n{GUIDE}"
     assert handed(place, a["id"])["reference/notes.md"] == b"Same notes."

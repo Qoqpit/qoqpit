@@ -123,6 +123,8 @@ A place of work is where terminals run, short commands run and files are read: t
 
 Every method but `state` raises `PlaceUnreachableError` when the place cannot be reached, and none of them starts a stopped machine. A command is a program and its arguments, never a shell line. Text is UTF-8 both ways.
 
+These are all an agent's messages need: the kernel installs each session's `qoqpit-message` with `prepare`, and reads what the command leaves in the session's outbox with `follow` over the connection the place already has, writing its answers back with `prepare`, so that a place opens no port for them and is never told the kernel's address.
+
 A plugin with work to do between requests can register one async background job with
 `plugin.run(job)`. The job runs while the kernel serves and the plugin is enabled. Disabling the
 plugin or shutting down cancels the job and waits for it to leave before closing the plugin or

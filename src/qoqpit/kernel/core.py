@@ -236,6 +236,7 @@ class Kernel:
         self.events.listen(SESSION_REMOVED, self.messages.session_removed)
         self.events.listen(CHAT_CHANGED, self.messages.chat_changed)
         self.messages.commands[NOTE_COMMAND] = "note_command.py"
+        self.messages.relays.call = self.call
         self.notes = Notes(data, self.sessions, self.messages, self.events.publish, writer)
         kinds.prepare_commands = self.notes.prepare_commands
         folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])

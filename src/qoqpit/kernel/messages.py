@@ -1,6 +1,5 @@
 """Keep authenticated agent messages and match each offer to its recipient's chat receipt."""
 
-import json
 import logging
 import math
 from collections.abc import AsyncIterator, Callable
@@ -8,7 +7,6 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial
-from importlib.resources import files
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
@@ -24,7 +22,7 @@ from qoqpit.kernel.chat_records import ChatChanged, Kept, Sender
 from qoqpit.kernel.chats import Outgoing
 from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.harnesses import HARNESSES, TerminalInputSession
-from qoqpit.kernel.message_envelopes import COMMAND, FOLDER_VARIABLE, IDENTITY, envelope
+from qoqpit.kernel.message_envelopes import COMMAND, envelope
 from qoqpit.kernel.message_limits import QUEUE_LIMIT, RETENTION_DAYS, prune
 from qoqpit.kernel.message_records import (
     CHAT_EVENT,
@@ -34,10 +32,10 @@ from qoqpit.kernel.message_records import (
     Peer,
     attempt_of,
     chat_event,
-    message_launch,
     moved,
 )
-from qoqpit.kernel.places import PLACES, Place
+from qoqpit.kernel.message_relay import MessageRelays
+from qoqpit.kernel.places import Place
 from qoqpit.kernel.record_files import Remainder
 from qoqpit.kernel.session_records import (
     Live,
@@ -53,8 +51,6 @@ from qoqpit.kernel.settings import Setting, Settings
 log = logging.getLogger(__name__)
 
 MESSAGES_CHANGED = "kernel.messages.changed"
-LOCAL_PLACE = "local"
-"""The one place a session gets its message key in, for now."""
 RUNS = frozenset({"idle", "working", "waiting"})
 ENDED = "the session ended before its agent took it"
 LONGEST_WAIT = 30.0
@@ -87,9 +83,12 @@ class Messages:
     _retrying: set[Work] = field(default_factory=set)
     commands: dict[str, str] = field(default_factory=lambda: {COMMAND: "message_command.py"})
     """Commands from `qoqpit.remote` installed beside the session's identity."""
+    relays: MessageRelays = field(init=False)
+    """The place's part: each session's command, identity and outbox."""
 
     def __post_init__(self) -> None:
         self._keys = MessageKeys(self.data, self.writer)
+        self.relays = MessageRelays(self.sessions, self._keys, self.commands, lambda: self.address)
         self._queue_limit = self.settings.declare("kernel", QUEUE_LIMIT)
         self._retention_days = self.settings.declare("kernel", RETENTION_DAYS)
 
@@ -107,26 +106,32 @@ class Messages:
             try:
                 await self._settle()
                 for record in list(self.sessions.records.values()):
-                    await self._install_again(record)
+                    await self.relays.install_again(record)
                     self._queue("deliver", record.id)
                 self._queue("ready", "")
                 async with anyio.create_task_group() as tasks:
                     tasks.start_soon(self._deliver_all, received, tasks)
+                    self.relays.tasks = tasks
+                    for id in list(self.sessions.live):
+                        self.relays.watch(id)
                     try:
                         await self.sessions.chats.ready.wait()
                         yield
                     finally:
                         tasks.cancel_scope.cancel()
             finally:
-                self._work = None
+                self._work, self.relays.tasks = None, None
                 self.sessions.chats.ready = anyio.Event()
 
     def session_changed(self, info: ApiModel) -> None:
+        if isinstance(info, SessionInfo):
+            self.relays.watch(info.id)
         if isinstance(info, SessionInfo) and (info.state in RUNS or info.state == "ended"):
             self._queue("deliver", info.id)
 
     def session_removed(self, info: ApiModel) -> None:
         if isinstance(info, SessionRemoved):
+            self.relays.forget(info.id)
             self._queue("prune", info.id)
 
     def chat_changed(self, change: ApiModel) -> None:
@@ -243,7 +248,7 @@ class Messages:
         if live is None or live.replacing or live.state.activity == "ended":
             return
         for message in self._to(session, "queued"):
-            if not await self._offer(message, can_reply=record.place == LOCAL_PLACE):
+            if not await self._offer(message, can_reply=self.relays.can_reply(record)):
                 return
 
     async def _offer(self, message: Message, *, can_reply: bool) -> bool:
@@ -359,32 +364,8 @@ class Messages:
             )
 
     async def install(self, record: SessionRecord, place: Place) -> dict[str, str]:
-        """Install the session's command and identity and return their environment."""
-        if place.id != LOCAL_PLACE:
-            return {}
-        identity = {
-            "session": record.id,
-            "key": await self._keys.key_for(record.id),
-            "api": self.address,
-        }
-        remote = files("qoqpit.remote")
-        content = {
-            name: remote.joinpath(module).read_bytes() for name, module in self.commands.items()
-        }
-        content[IDENTITY] = json.dumps(identity).encode()
-        folder = await place.prepare(message_launch(record.id), content, list(self.commands))
-        return {FOLDER_VARIABLE: folder}
-
-    async def _install_again(self, record: SessionRecord) -> None:
-        """Give a session that runs its identity again, with the API's current address."""
-        if record.id not in self.sessions.live:
-            return
-        place = self.sessions.contributions.of(PLACES).get(record.place)
-        if place is not None:
-            try:
-                await self.install(record, place.implementation)
-            except Exception as error:  # noqa: BLE001 - one place that fails leaves the other sessions their commands
-                log.warning("session %s has no message command: %s", record.id, error)
+        """Install the session's command, identity and outbox; return their environment."""
+        return await self.relays.install(record, place)
 
     async def sender(self, key: str) -> SessionRecord:
         """The session the message key names; refused for a key the kernel did not make,
@@ -493,7 +474,7 @@ class Messages:
                 kind=record.kind,
                 state=self.sessions.info(record.id).state,
                 folder=record.folder,
-                can_reply=record.place == LOCAL_PLACE,
+                can_reply=self.relays.can_reply(record),
             )
             for record in records
             if record.ended is None and record.id != session

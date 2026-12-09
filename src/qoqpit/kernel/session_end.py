@@ -9,7 +9,7 @@ import anyio
 from qoqpit.kernel.api.table import RpcError
 from qoqpit.kernel.container_worker import ContainerWorker
 from qoqpit.kernel.harnesses import Harness, HarnessSession, Running, SourceLaunch
-from qoqpit.kernel.message_records import message_launch
+from qoqpit.kernel.message_records import answers_launch, message_launch, outbox_launch
 from qoqpit.kernel.places import (
     Place,
     PlaceError,
@@ -104,6 +104,7 @@ async def discard(place: Place, record: SessionRecord) -> None:
     """Remove the session's launch folders and any isolated settings."""
     id = record.id
     folders = [id, kind_launch(id), launch_folder(id), message_launch(id), login_folder(id)]
+    folders += [outbox_launch(id), answers_launch(id)]
     if record.start_operation is not None and not isinstance(place, ContainerWorker):
         folders.append(witness_folder(id))
     if record.run_in_proot:

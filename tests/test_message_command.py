@@ -28,11 +28,12 @@ from qoqpit.kernel.message_records import message_launch
 from qoqpit.remote import message_command as command
 from qoqpit.testing.places import FakePlace
 from tests.kernel import free_port
-from tests.messages import answering, place
+from tests.messages import answering, identity, place
 from tests.page import Served, served
 from tests.sessions import create
 
 SOURCE = Path(str(files("qoqpit.remote").joinpath("message_command.py")))
+KEPT_ID = "kept-message-1"
 
 
 @pytest.fixture
@@ -380,7 +381,49 @@ def test_a_kernel_that_is_not_there_is_told_and_nothing_is_sent(
 
     assert gone.returncode == 3
     assert "the kernel did not answer" in gone.stderr
-    assert empty.returncode == 3
+    assert empty.returncode == 2
+    assert "give the text" in empty.stderr
+
+
+def test_a_send_the_kernel_does_not_answer_is_kept_and_given_once_when_it_is_back(
+    kernel: tuple[Served, FakePlace, dict[str, str]], tmp_path: Path
+) -> None:
+    serving, local, ids = kernel
+    found = identity(local, ids["Planner"])
+    outbox, answers = tmp_path / "outbox", tmp_path / "answers"
+    outbox.mkdir()
+    answers.mkdir()
+    closed = installed(
+        local,
+        ids["Planner"],
+        tmp_path / "closed",
+        api=f"http://127.0.0.1:{free_port()}/api/v1",
+        outbox=str(outbox),
+        answers=str(answers),
+    )
+
+    kept = answer(closed, "send", ids["Worker"], "Deploy when green.", "--id", KEPT_ID)
+    left = (outbox / command.OUTBOX).read_bytes()
+    local.append_file(f"{found['outbox']}/{command.OUTBOX}", left)
+    given = wait_delivered(serving, ids["Worker"], 1)
+    planner = installed(local, ids["Planner"], tmp_path / "planner")
+    again = answer(planner, "send", ids["Worker"], "Deploy when green.", "--id", KEPT_ID)
+    (answers / command.DONE).write_bytes(local.files[f"{found['answers']}/{command.DONE}"].data)
+    later = answer(closed, "read", given[0]["id"])
+
+    assert (kept["id"], kept["state"]) == (KEPT_ID, "kept")
+    assert kept["note"] == (
+        f"Connection unavailable. Message kept on {socket.gethostname()} for delivery "
+        f"(id {KEPT_ID}). It is sent once when the connection is back."
+    )
+    assert stat.S_IMODE((outbox / command.OUTBOX).stat().st_mode) == 0o600
+    assert [(m["id"], m["text"]) for m in given] == [(KEPT_ID, "Deploy when green.")]
+    assert again["id"] == KEPT_ID
+    assert len(messages(serving, ids["Worker"])) == 1
+    assert later["state"] == "kept"
+    assert later["note"].startswith("Connection unavailable. Request kept on ")
+    (line,) = (outbox / command.OUTBOX).read_text().splitlines()
+    assert json.loads(line)["method"] == "kernel.messages.read"
 
 
 def test_the_command_outside_a_session_says_why(tmp_path: Path) -> None:

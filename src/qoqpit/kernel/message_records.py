@@ -4,7 +4,8 @@
 A session's message key is the session's id with a code only the kernel can make, from
 a secret it keeps in `message-key` of the data directory, so that a key outlasts a
 restart and no record holds it. The key is written only into the session's own launch
-folder in its place, never into a record, a result, an event or a log.
+folder in its place, and its command's requests in its outbox there, never into a
+record, a result, an event or a log of the kernel's.
 """
 
 import hashlib
@@ -178,6 +179,16 @@ def attempt_of(event: str) -> tuple[str, int]:
 def message_launch(session: str) -> str:
     """The launch name of the folder with the session's message command and identity."""
     return f"{session}-messages"
+
+
+def outbox_launch(session: str) -> str:
+    """The launch name of the folder where the session's command leaves its requests."""
+    return f"{session}-outbox"
+
+
+def answers_launch(session: str) -> str:
+    """The launch name of the folder where the kernel answers the session's requests."""
+    return f"{session}-answers"
 
 
 def _message_secret(text: str) -> bytes | None:
