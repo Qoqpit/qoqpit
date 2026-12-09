@@ -192,7 +192,10 @@ async def test_an_agent_the_kernel_does_not_type_to_is_given_the_kept_notice_onc
         await kernel.call("kernel.sessions.resume", {"id": planner})
         first = edited(await kernel.notes.read("plan", 2))
         assert await given(harness, planner, 1) == [first]
-        chat = await chat_when(kernel, planner, lambda c: not c["waiting"])
+        chat = await chat_when(
+            kernel, planner, lambda c: any(e["text"] == first for e in c["events"])
+        )
+        assert not chat["waiting"]
         assert [e["text"] for e in chat["events"]].count(first) == 1
 
         await notes(kernel, "write", id="plan", content="<p>3</p>", base=3, person=True)

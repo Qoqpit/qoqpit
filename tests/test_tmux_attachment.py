@@ -74,7 +74,13 @@ async def test_resize_does_not_write_to_an_attachment_that_has_ended() -> None:
 
 
 def pane_state(**overrides: bytes) -> bytes:
-    values = {"pane_id": b"%1", "pane_width": b"80", "pane_height": b"24", **overrides}
+    values = {
+        "pane_id": b"%1",
+        "window_id": b"@0",
+        "pane_width": b"80",
+        "pane_height": b"24",
+        **overrides,
+    }
     return b"|".join(values.get(field, b"0") for field in FIELDS)
 
 
@@ -214,14 +220,15 @@ async def test_a_control_client_drains_output_before_reporting_its_panes_death()
     assert await client.read() == b"nfirst live data"
     command = written.get_nowait()
     assert command.startswith(b"capture-pane -p -e -S -")
-    assert command.endswith(b" ; refresh-client -B 'qoqpit-pane-dead:%*:#{pane_dead}'\n")
+    assert command.endswith(b" ; capture-pane -p -C -P -t =chat:\n")
+    assert written.get_nowait() == b"refresh-client -B 'qoqpit-pane-dead:@0:#{pane_dead}'\n"
     assert written.empty()
 
     for line in (
-        b"%subscription-changed qoqpit-pane-dead $0 @0 0 %2 : 1\n",
-        b"%subscription-changed qoqpit-pane-dead $0 @0 0 %1 : 0\n",
+        b"%subscription-changed qoqpit-pane-dead $0 @1 1 - : 1\n",
+        b"%subscription-changed qoqpit-pane-dead $0 @0 0 - : 0\n",
         b"%output %1 last line\\015\\012\n",
-        b"%subscription-changed qoqpit-pane-dead $0 @0 0 %1 : 1\n",
+        b"%subscription-changed qoqpit-pane-dead $0 @0 0 - : 1\n",
         b"%begin 17 13 1\n",
         b"last line from the capture\n",
         b"%end 17 13 1\n",

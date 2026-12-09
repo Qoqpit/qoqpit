@@ -6,7 +6,7 @@ from typing import Any
 
 import anyio
 
-from qoqpit.plugin_api import Model
+from qoqpit.plugin_api import Model, run_process
 
 
 def listed(catalog: bytes) -> tuple[Model, ...]:
@@ -34,7 +34,7 @@ async def read_models(program: str = "codex") -> tuple[Model, ...]:
     returned nothing of it is left running or still to start."""
     try:
         with anyio.fail_after(30):
-            done = await anyio.run_process([program, "debug", "models"], check=False)
+            done = await run_process([program, "debug", "models"])
     except (OSError, TimeoutError):
         return ()
     return listed(done.stdout) if done.returncode == 0 else ()

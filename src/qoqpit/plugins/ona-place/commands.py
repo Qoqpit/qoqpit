@@ -5,7 +5,7 @@ from pathlib import Path
 
 import anyio
 
-from qoqpit.plugin_api import LifecycleError
+from qoqpit.plugin_api import LifecycleError, run_process
 
 CLI_TIMEOUT = 30
 
@@ -15,10 +15,8 @@ async def run(
 ) -> tuple[str, str, int]:
     try:
         with anyio.fail_after(CLI_TIMEOUT + 5):
-            result = await anyio.run_process(
-                [*base, "--timeout", f"{CLI_TIMEOUT}s", *args],
-                env=environment,
-                check=False,
+            result = await run_process(
+                [*base, "--timeout", f"{CLI_TIMEOUT}s", *args], env=environment
             )
     except TimeoutError:
         raise LifecycleError(

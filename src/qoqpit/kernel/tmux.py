@@ -36,6 +36,13 @@ def unescape(data: bytes) -> bytes:
     return bytes(out)
 
 
+def window_died(notice: bytes, window: bytes) -> bool:
+    """Whether a pane-dead notice, `$session @window index - : value`, reports `window`'s pane
+    dead."""
+    fields = notice.split(b" ")
+    return fields[3] == window and fields[-1] == b"1"
+
+
 class TmuxError(Exception):
     pass
 
@@ -57,7 +64,7 @@ class TmuxAttachment:
     ) -> None:
         self.readline, self.write = readline, send
         self.target = target
-        self.pane = b""
+        self.pane = self.window = b""
         self.pane_dead = False
         self.screen: TmuxScreen | None = None
         self.ended = False
@@ -91,7 +98,7 @@ class TmuxAttachment:
             self._block_line(self.block, line)
         elif line.startswith(b"%exit"):
             self.ended = True
-        elif line.startswith(PANE_DEAD_NOTICE) and line.endswith(b" " + self.pane + b" : 1"):
+        elif line.startswith(PANE_DEAD_NOTICE) and window_died(line, self.window):
             self.pane_dead = True
         elif line.startswith(b"%begin "):
             header = line.removeprefix(b"%begin ")
@@ -164,11 +171,14 @@ class TmuxAttachment:
         return self.capture_at, screen
 
     async def begin(self) -> None:
-        # A single-pane subscription stops reporting that pane when its PTY closes.
-        self.screen_at, self.screen = await self._snapshot(
-            f"refresh-client -B '{PANE_DEAD_SUBSCRIPTION}:%*:#{{pane_dead}}'",
+        self.screen_at, self.screen = await self._snapshot()
+        self.pane, self.window = self.screen.state.pane, self.screen.state.window
+        # A single-pane subscription stops reporting that pane when its PTY closes, and tmux 3.4
+        # crashes when a client subscribed to all the panes of its session, or to the session,
+        # loses that session; the terminal's window holds only its pane.
+        await self._command(
+            f"refresh-client -B '{PANE_DEAD_SUBSCRIPTION}:{self.window.decode()}:#{{pane_dead}}'"
         )
-        self.pane = self.screen.state.pane
         while self.output and self.output[0][0] <= self.screen_at:
             self.output.popleft()
 

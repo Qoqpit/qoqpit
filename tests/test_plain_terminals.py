@@ -4,6 +4,8 @@ place and on the local place in a private tmux."""
 import base64
 import shutil
 import subprocess
+import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -223,13 +225,30 @@ async def written(path: Path) -> str:
             await anyio.sleep(0.05)
 
 
+def exited(server: str) -> None:
+    """Wait until the tmux server with the process ID `server` has exited: a connection to a
+    server still exiting fails with "server exited unexpectedly"."""
+    stat, deadline = Path("/proc", server, "stat"), time.monotonic() + WAIT
+    with suppress(FileNotFoundError):
+        while not stat.read_text().rsplit(") ", 1)[-1].startswith("Z"):
+            assert time.monotonic() < deadline, f"tmux {server} did not exit"
+            time.sleep(0.05)
+
+
 def stop_place(data: Path) -> None:
     """Stop the local place's tmux, as when its computer starts again."""
     socket, tmux = socket_of(data), shutil.which("tmux")
     assert tmux is not None
-    subprocess.run(
-        [tmux, "-S", socket.name, "kill-server"], cwd=socket.parent, capture_output=True, check=True
-    )
+    command = [tmux, "-S", socket.name]
+    server = subprocess.run(
+        [*command, "display-message", "-p", "#{pid}"],
+        cwd=socket.parent,
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout.strip()
+    subprocess.run([*command, "kill-server"], cwd=socket.parent, capture_output=True, check=True)
+    exited(server)
 
 
 async def test_on_the_local_place_it_outlives_the_kernel_and_opens_empty_after_the_place_stops(

@@ -32,7 +32,7 @@ The kernel keeps all its data in one directory: `$QOQPIT_HOME`, else `~/.qoqpit`
 
 - Typed code everywhere. The type checker's strict mode is part of the checks (`[tool.mypy]` in `pyproject.toml`); no per-line opt-outs (`# type: ignore`, `# noqa`) without a reason next to them.
 - Code that must run on a machine other than the kernel's uses the standard library only, since a remote machine is assumed to have Python and nothing else. Kernel-side code may use well-maintained packages; each new one is named in its commit message with the reason.
-- Asynchronous I/O in the kernel; blocking calls go off the event loop.
+- Asynchronous I/O in the kernel; blocking calls go off the event loop. Asyncio leaves a process running when its start is cancelled, as a stopping kernel cancels its jobs, so the kernel starts a process through `qoqpit.kernel.processes`: a command that runs to its end with `run_process` (also in `qoqpit.plugin_api`), not `anyio.run_process`, any other with `started`.
 - Tests never touch the real data directory, the network, or real agents. A test's tmux runs on a socket in the test's temporary folder, with the test's own HOME, so the person's sessions and configuration are never reached; stop it by that socket, never by `kill-server` on another.
 
 ## The public API

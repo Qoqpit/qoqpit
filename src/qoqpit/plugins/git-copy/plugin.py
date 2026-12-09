@@ -25,6 +25,7 @@ from qoqpit.plugin_api import (
     CopySnapshot,
     Plugin,
     Setting,
+    run_process,
 )
 
 BRANCH = "qoqpit-backup"
@@ -355,9 +356,7 @@ async def _git(
     options = [] if env["GIT_ALLOW_PROTOCOL"] == "file" else ["-c", "core.hooksPath=/dev/null"]
     try:
         with anyio.fail_after(30):
-            result = await anyio.run_process(
-                ["git", *options, *args], cwd=work, env=env, check=False
-            )
+            result = await run_process(["git", *options, *args], cwd=work, env=env)
     except (OSError, TimeoutError) as error:
         raise CopyError(
             "Git could not run, so check that it is installed and the repository is available."

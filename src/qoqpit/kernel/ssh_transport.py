@@ -18,6 +18,7 @@ from qoqpit.kernel.places import (
     TerminalFolderMissingError,
     TerminalNotFoundError,
 )
+from qoqpit.kernel.processes import finished, started
 
 ERRORS = {
     "unreachable": PlaceUnreachableError,
@@ -41,13 +42,21 @@ class Transport:
     ) -> Self:
         loop = asyncio.get_running_loop()
         streams = asyncio.subprocess.SubprocessStreamProtocol(limit=1 << 27, loop=loop)
-        pipes, _ = await loop.subprocess_exec(
-            lambda: streams,
-            *command,
-            env=environment,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+
+        async def stop(opened: tuple[asyncio.SubprocessTransport, object]) -> None:
+            opened[0].close()
+            await asyncio.subprocess.Process(opened[0], streams, loop).wait()
+
+        pipes, _ = await started(
+            loop.subprocess_exec(
+                lambda: streams,
+                *command,
+                env=environment,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            ),
+            stop,
         )
         return cls(
             asyncio.subprocess.Process(pipes, streams, loop), pipes, private_errors=private_errors
@@ -165,6 +174,10 @@ class Transport:
             completion.result()
 
     async def close(self) -> None:
+        """Stop the worker and collect it, also when the caller is cancelled meanwhile."""
+        await finished(self._close())
+
+    async def _close(self) -> None:
         self.stdin.close()
         try:
             async with asyncio.timeout(2):

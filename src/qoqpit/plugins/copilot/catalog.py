@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Awaitable, Mapping
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -32,16 +32,41 @@ def listed(result: dict[str, Any]) -> tuple[tuple[str, str, tuple[str, ...]], ..
     return tuple(models.values())
 
 
+async def stopped(starting: Awaitable[asyncio.subprocess.Process]) -> None:
+    with suppress(OSError):
+        process = await starting
+        with suppress(ProcessLookupError):
+            process.kill()
+        await process.wait()
+
+
+async def started(start: Awaitable[asyncio.subprocess.Process]) -> asyncio.subprocess.Process:
+    """The process `start` starts. Asyncio leaves a process running when its start is
+    cancelled, so a cancelled caller lets the start finish and ends the process, even if it is
+    cancelled again meanwhile."""
+    starting = asyncio.ensure_future(start)
+    try:
+        return await asyncio.shield(starting)
+    except asyncio.CancelledError:
+        cleanup = asyncio.ensure_future(stopped(starting))
+        while not cleanup.done():
+            with suppress(asyncio.CancelledError):
+                await asyncio.shield(cleanup)
+        raise
+
+
 async def request(program: str, environment: Mapping[str, str], method: str) -> dict[str, Any]:
-    process = await asyncio.create_subprocess_exec(
-        program,
-        "--server",
-        "--stdio",
-        "--no-auto-update",
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-        env=environment,
+    process = await started(
+        asyncio.create_subprocess_exec(
+            program,
+            "--server",
+            "--stdio",
+            "--no-auto-update",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+            env=environment,
+        )
     )
     try:
         if process.stdin is None or process.stdout is None:

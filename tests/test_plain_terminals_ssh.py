@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from tests.ssh_place import Computer, computer, connected
-from tests.test_plain_terminals import plain, type_into, written
+from tests.test_plain_terminals import exited, plain, type_into, written
 
 pytestmark = pytest.mark.anyio
 
@@ -35,7 +35,9 @@ async def test_a_remote_plain_terminal_outlives_the_kernel_and_opens_empty_after
         await restarted.call("kernel.terminals.send", type_into(entry, "echo $X > same\r"))
         assert await written(work / "same") == "kept"
 
+        server = remote.tmux("display-message", "-p", "#{pid}")
         remote.tmux("kill-server")
+        exited(server)
         await restarted.call("kernel.plainTerminals.open", {"id": entry["id"]})
         await restarted.call(
             "kernel.terminals.send", type_into(entry, "echo ${X:-empty} $PWD > again\r")

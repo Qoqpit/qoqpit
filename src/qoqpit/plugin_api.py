@@ -111,6 +111,7 @@ from qoqpit.kernel.plugins import Plugin
 from qoqpit.kernel.podman_runtime import DEFAULT_IMAGE
 from qoqpit.kernel.prices import Rates
 from qoqpit.kernel.problems import PROBLEMS, Problem, ProblemSource
+from qoqpit.kernel.processes import run_process
 from qoqpit.kernel.screens import SCREENS, Screen
 from qoqpit.kernel.setting_lists import ItemField, SettingList
 from qoqpit.kernel.settings import Setting
@@ -280,6 +281,7 @@ __all__ = [
     "launch_files",
     "line_bytes",
     "paste_keys",
+    "run_process",
     "ssh_identity",
     "ssh_worker",
     "terminal_snapshot",

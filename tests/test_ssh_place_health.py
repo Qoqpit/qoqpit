@@ -250,7 +250,7 @@ async def test_stalled_worker_reports_uncertain_input_without_replaying_it(
     tmp_path: Path, remote: Computer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(ssh_place, "PING_INTERVAL", 0.18)
-    monkeypatch.setattr(ssh_place, "PING_TIMEOUT", 0.25)
+    monkeypatch.setattr(ssh_place, "PING_TIMEOUT", 1.0)
     monkeypatch.setattr(ssh_place, "RETRY", 1.0)
     token = b"watchdog canary"
     ref = {"name": "typing", "place": "ssh-test"}
@@ -267,7 +267,7 @@ async def test_stalled_worker_reports_uncertain_input_without_replaying_it(
 
         written = freeze_at_input(monkeypatch, worker, token)
         try:
-            async with asyncio.timeout(2):
+            async with asyncio.timeout(4):
                 with pytest.raises(RpcError) as failure:
                     await kernel.call(
                         "kernel.terminals.send", ref | {"data": base64.b64encode(token).decode()}

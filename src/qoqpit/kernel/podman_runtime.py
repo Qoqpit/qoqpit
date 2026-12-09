@@ -5,6 +5,7 @@ import subprocess
 import anyio
 
 from qoqpit.kernel.places import PlaceUnreachableError
+from qoqpit.kernel.processes import run_process
 
 DEFAULT_IMAGE = "localhost/qoqpit-session:latest"
 COMMAND_TIME = 10
@@ -19,11 +20,8 @@ def podman_command(*args: str) -> tuple[str, ...]:
 async def podman_call(*args: str) -> subprocess.CompletedProcess[bytes]:
     try:
         with anyio.fail_after(COMMAND_TIME):
-            return await anyio.run_process(
-                podman_command(*args),
-                stdin=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
+            return await run_process(
+                podman_command(*args), stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )
     except FileNotFoundError as error:
         raise PlaceUnreachableError(INSTALL_PODMAN) from error

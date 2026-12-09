@@ -8,6 +8,8 @@ from typing import Literal
 import anyio
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
+from qoqpit.plugin_api import run_process
+
 from .records import NUMBER, Issue
 
 GH_TIME = 20
@@ -37,10 +39,8 @@ PAGES = TypeAdapter(list[list[GhIssue]])
 async def gh(*args: str) -> bytes:
     try:
         with anyio.fail_after(GH_TIME):
-            result = await anyio.run_process(
-                ["gh", "api", *args],
-                env={**os.environ, "GH_PROMPT_DISABLED": "1"},
-                check=False,
+            result = await run_process(
+                ["gh", "api", *args], env={**os.environ, "GH_PROMPT_DISABLED": "1"}
             )
     except FileNotFoundError as error:
         raise ReadError("GitHub CLI (gh) is unavailable.") from error

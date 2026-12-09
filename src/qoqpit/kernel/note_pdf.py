@@ -28,6 +28,7 @@ import anyio
 
 from qoqpit.kernel.api.table import ApiModel, RpcError
 from qoqpit.kernel.note_records import Note
+from qoqpit.kernel.processes import run_process
 from qoqpit.kernel.session_records import refused
 from qoqpit.kernel.settings import Setting
 
@@ -220,9 +221,7 @@ async def printing(
     given = None if page is None else page.encode()
     try:
         with anyio.fail_after(WAIT):
-            return await anyio.run_process(
-                command, input=given, check=False, cwd=folder, env=environment(folder)
-            )
+            return await run_process(command, data=given, cwd=folder, env=environment(folder))
     except TimeoutError:
         raise refused(f"the PDF was not made within {WAIT:g} s") from None
     except OSError as error:

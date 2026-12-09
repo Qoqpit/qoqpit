@@ -4,6 +4,7 @@ native folder question, drawn as Copilot 1.0.122 draws it in the captures of `fi
 import base64
 import runpy
 from pathlib import Path
+from typing import Any
 
 import anyio
 import pytest
@@ -196,6 +197,18 @@ async def test_start_answers_the_question_after_the_terminal_view_reports_its_mo
             await call(kernel, "kernel.sessions.end", id=id)
 
 
+async def asked(kernel: Kernel, id: str, reason: str | None) -> dict[str, Any]:
+    """The session waiting on the question, with `reason` once it has one: the question can
+    show between the kernel's look for the reason and its look at the screen, and the reason
+    then comes with the next look."""
+    with anyio.fail_after(10):
+        waiting = await state(kernel, id, "waiting")
+        while reason and waiting["reason"] is None:
+            await anyio.sleep(0.1)
+            waiting = await state(kernel, id, "waiting")
+    return waiting
+
+
 @pytest.mark.parametrize(
     ("case", "reason"),
     [
@@ -232,7 +245,7 @@ async def test_start_leaves_the_question_to_the_person_and_holds_the_message_unt
                 trustWorkspace=case != "no-consent",
             )
             id = session["id"]
-            waiting = await state(kernel, id, "waiting")
+            waiting = await asked(kernel, id, reason)
             assert waiting["waitingFor"] == "permission"
             shown = waiting["reason"]
             assert shown is None if reason is None else shown.startswith(reason)

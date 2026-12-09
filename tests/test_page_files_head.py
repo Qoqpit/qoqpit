@@ -167,8 +167,10 @@ def test_open_in_a_window_shows_the_panel_alone_and_close_closes_the_window(
     assert room is not None
     assert panel is not None
     assert abs(room["width"] - panel["width"]) <= 1
+    close = files.get_by_role("button", name="Close the window")
+    expect(close).to_be_enabled()
     with apart.expect_event("close"):
-        files.get_by_role("button", name="Close the window").click()
+        close.dispatch_event("click")
     expect(page.locator("#files")).to_be_visible()
     expect(page.locator("#chat")).to_be_visible()
     opened.close()

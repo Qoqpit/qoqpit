@@ -17,6 +17,7 @@ MODE_SEQUENCES = {
 }
 FIELDS = (
     "pane_id",
+    "window_id",
     "pane_width",
     "pane_height",
     "cursor_x",
@@ -46,6 +47,7 @@ def paint(lines: list[bytes]) -> bytes:
 @dataclass(frozen=True)
 class PaneState:
     pane: bytes
+    window: bytes
     width: int
     height: int
     x: int
@@ -67,6 +69,7 @@ class PaneState:
         width, height = number("pane_width"), number("pane_height")
         return cls(
             pane=fields["pane_id"],
+            window=fields["window_id"],
             width=width,
             height=height,
             x=min(number("cursor_x"), width - 1),
