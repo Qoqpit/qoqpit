@@ -3,9 +3,10 @@ place, and the relay that brings what its command leaves there to the kernel.
 
 A session gets three folders of its own in its place, made with `Place.prepare` when its
 agent is launched and removed with the session: its message folder (`message_launch`),
-with `qoqpit-message` and its identity, which holds its key and, in the local place only,
-the kernel's address; its outbox (`outbox_launch`); and its answers (`answers_launch`).
-A command that has no address of the kernel, or finds nobody there, appends its request
+with `qoqpit-message`, `qoqpit-page` and its identity, which holds its key and, in the local
+place only, the kernel's address and `qoqpit-note`; its outbox (`outbox_launch`); and its
+answers (`answers_launch`). A command that has no address of the kernel, or finds nobody
+there, appends its request
 to `outbox.jsonl` of the outbox, as one line of JSON with the session's key, and waits
 for the answer in the answers folder. While the session's agent runs, the relay follows
 the outbox through the place's own connection, from its start each time, and answers each
@@ -36,6 +37,7 @@ from qoqpit.kernel.message_records import (
     message_launch,
     outbox_launch,
 )
+from qoqpit.kernel.page_command_records import COMMAND as PAGE_COMMAND
 from qoqpit.kernel.places import PLACES, Place
 from qoqpit.kernel.session_records import Live, SessionRecord
 from qoqpit.kernel.sessions import Sessions
@@ -44,6 +46,8 @@ log = logging.getLogger(__name__)
 
 LOCAL_PLACE = "local"
 """The one place whose sessions also reach the kernel by its address, and get every command."""
+EVERYWHERE = frozenset({COMMAND, PAGE_COMMAND})
+"""The commands a session in any place is given, which reach the kernel through the outbox."""
 OUTBOX, DONE = "outbox.jsonl", "done.json"
 KEPT_DONE = 1000
 """The most ids of requests done that the kernel keeps for a session and names to it."""
@@ -61,9 +65,14 @@ AS_KEY = frozenset(
         "kernel.wakes.set",
         "kernel.wakes.get",
         "kernel.wakes.off",
+        "kernel.pages.command",
+        "kernel.pages.commands",
     }
 )
 """The methods a request calls with its key, which names the session they act for."""
+PAGE = frozenset({"kernel.pages.command", "kernel.pages.commands"})
+"""The page command's methods: a move is made once, never again after a failure, and the
+session a view names is the agent's to choose."""
 AS_SESSION = frozenset({"kernel.messages.peers", "kernel.messages.list"})
 """The methods a request calls for the session its key names."""
 
@@ -187,9 +196,11 @@ class MessageRelays:
 
     def installed(self, place: Place) -> dict[str, str]:
         """The commands a session in the place is given: in another place than the local
-        one, only the message command, which reaches the kernel without its address."""
+        one, those that reach the kernel without its address, the message and page commands."""
         local = place.id == LOCAL_PLACE
-        return {name: module for name, module in self.commands.items() if local or name == COMMAND}
+        return {
+            name: module for name, module in self.commands.items() if local or name in EVERYWHERE
+        }
 
     def can_reply(self, record: SessionRecord) -> bool:
         return message_folder(record) is not None
@@ -282,14 +293,15 @@ class MessageRelays:
         if self.call is None or await self.keys.session_of(key) != id:
             reason = "the message key is not this session's"
             return failure(RpcError(REFUSED, "Refused", {"reason": reason}))
-        given = {name: value for name, value in params.items() if name not in ("key", "session")}
+        dropped = ("key",) if method in PAGE else ("key", "session")
+        given = {name: value for name, value in params.items() if name not in dropped}
         given |= {"key": key} if method in AS_KEY else {"session": id}
         wait = self.retry
         while True:
             try:
                 return {"result": await self.call(method, given)}
             except RpcError as error:
-                if error.code != INTERNAL_ERROR:
+                if error.code != INTERNAL_ERROR or method in PAGE:
                     return failure(error)
             log.warning("a request of session %s failed; again in %.1fs", id, wait)
             await anyio.sleep(wait)

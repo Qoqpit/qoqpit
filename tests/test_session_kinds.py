@@ -24,8 +24,8 @@ from tests.sessions import IN_A_TERMINAL, create, refusal, running
 pytestmark = pytest.mark.anyio
 
 ANALYST = "---\nname: Analyst\nharness: other\n---\nFind what is really going on.\n"
-GUIDE = f"\n\n{message_envelopes.INSTRUCTIONS}"
-"""What a session in a place other than the local one is told of its one command."""
+GUIDE = f"\n\n{message_envelopes.INSTRUCTIONS}\n\n{page_command_records.INSTRUCTIONS}"
+"""What a session in a place other than the local one is told of its two commands."""
 
 
 class Noting(FakeHarness):
@@ -74,8 +74,9 @@ async def test_a_session_in_a_kind_starts_with_its_instructions_and_files(tmp_pa
     }
     assert session["kind"] == "analyst"
     assert len(session["kindVersion"]) == 64
-    assert not any(path.endswith(("/qoqpit-note", "/qoqpit-page")) for path in place.files)
+    assert not any(path.endswith("/qoqpit-note") for path in place.files)
     assert any(path.endswith("/qoqpit-message") for path in place.files)
+    assert any(path.endswith("/qoqpit-page") for path in place.files)
 
 
 async def test_the_helpful_assistant_starts_with_its_instructions_and_reference(
