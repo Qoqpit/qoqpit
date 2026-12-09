@@ -1,5 +1,5 @@
-"""A session's files, read on the place that holds its folder: the folders' entries and one
-file's content, never anything outside the folder and never a change to it.
+"""A session's files, on the place that holds its folder: the folders' entries, one file's
+content and a text file written by the person, never anything outside the folder.
 
 The place runs `FILES`, a program of the standard library only, so that a remote place needs
 Python and nothing else. It resolves every path, links included, and refuses one that ends
@@ -9,15 +9,21 @@ at a time from the folder, following no link, so that a link changed meanwhile i
 followed either. What Git ignores is marked.
 A file's kind is told from its first bytes; a file too large, or not text, an image or a
 PDF, is described by its size and kind and not read.
+A text file is written in place, by the same rule and through the same opening: the new
+text reaches the place as a launch file (`Place.prepare`), and the program writes it only
+when the file is still text and has not changed since the person read it (`base`, its
+`modified`); one that has is not written, and the answer says when it changed.
 """
 
 import base64
+from contextlib import suppress
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Literal
+from uuid import uuid4
 
 from pydantic import Field, ValidationError
 
-from qoqpit.kernel.api.table import ApiModel, Namespace
+from qoqpit.kernel.api.table import REFUSED, ApiModel, Namespace, RpcError
 from qoqpit.kernel.places import PlaceError
 from qoqpit.kernel.session_placement import worktree_host
 from qoqpit.kernel.session_records import SessionRecord, refused
@@ -36,11 +42,16 @@ FOLDER_LIMIT = 64
 TIME_LIMIT = 10.0
 """Seconds the place has to read them."""
 
-# On the place: FILES list <root> <limit> <folder>... or FILES read <root> <path> <text> <media>.
+# On the place: FILES list <root> <limit> <folder>..., FILES read <root> <path> <text> <media>
+# or FILES write <root> <path> <staged> <base> <text>.
 FILES = r"""
 import base64, errno, json, os, posixpath, stat, subprocess, sys
 
 OUTSIDE, MISSING, NOT_FOLDER, NOT_FILE, UNREADABLE = 5, 2, 6, 7, 8
+UNWRITABLE, NOT_TEXT, READ_ONLY, FULL = 9, 10, 11, 12
+WRITE_FAILURES = {errno.EACCES: UNWRITABLE, errno.EPERM: UNWRITABLE, errno.ETXTBSY: UNWRITABLE,
+                  errno.EROFS: READ_ONLY, errno.ENOSPC: FULL, errno.EDQUOT: FULL,
+                  errno.EISDIR: NOT_FILE, errno.ELOOP: OUTSIDE}
 FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 IMAGES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"),
           (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"), (b"BM", "image/bmp"),
@@ -184,6 +195,52 @@ def reading(root, relative, text_limit, media_limit):
     return {"path": relative, "size": info.st_size,
             "modified": info.st_mtime_ns, "kind": kind, "mime": mime, "large": large, "data": data}
 
+def write_failure(error):
+    if isinstance(error, (FileNotFoundError, NotADirectoryError)):
+        return MISSING
+    return WRITE_FAILURES.get(error.errno, UNWRITABLE)
+
+def replaced(file, data, earlier):
+    try:
+        file.seek(0)
+        file.truncate()
+        file.write(data)
+        file.flush()
+    except OSError as error:
+        try:  # what was there goes back, in the room the new text did not fill
+            file.seek(0)
+            file.truncate()
+            file.write(earlier)
+            file.flush()
+        finally:
+            sys.exit(write_failure(error))
+
+def writing(root, relative, staged, base, text_limit):
+    real = located(root, relative)
+    if real is None:
+        sys.exit(OUTSIDE)
+    if real == ".":
+        sys.exit(NOT_FILE)
+    try:
+        fd = opened(root, real, os.O_RDWR | os.O_NONBLOCK)
+    except OSError as error:
+        sys.exit(write_failure(error))
+    with os.fdopen(fd, "r+b") as file:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            sys.exit(NOT_FILE)
+        earlier = file.read(text_limit + 1)
+        if kind_of(real, earlier[:8192])[0] != "text" or len(earlier) > text_limit:
+            sys.exit(NOT_TEXT)
+        # Compared as a browser keeps the number, to about a quarter of a microsecond.
+        conflict = float(info.st_mtime_ns) != float(base)
+        if not conflict:
+            with open(staged, "rb") as source:
+                replaced(file, source.read(), earlier)
+            info = os.fstat(fd)
+    return {"path": relative, "size": info.st_size, "modified": info.st_mtime_ns,
+            "conflict": conflict}
+
 def main(mode, root, *arguments):
     root = os.path.realpath(root)
     if not os.path.isdir(root):
@@ -191,6 +248,9 @@ def main(mode, root, *arguments):
     if mode == "list":
         limit, *folders = arguments
         return {"folders": [listing(root, each, int(limit)) for each in folders]}
+    if mode == "write":
+        path, staged, base, text_limit = arguments
+        return writing(root, path, staged, int(base), int(text_limit))
     path, text_limit, media_limit = arguments
     return reading(root, path, int(text_limit), int(media_limit))
 
@@ -203,6 +263,10 @@ EXITS = {
     6: "the session's folder is not there",
     7: "the path is not a file",
     8: "the file cannot be read",
+    9: "the computer does not let this file be written",
+    10: "the file is not text that can be edited",
+    11: "the session's folder is read-only on its computer",
+    12: "the computer has no room left to write the file",
     127: "the computer has no python3 to read the files",
 }
 
@@ -256,6 +320,27 @@ class FileContent(ApiModel):
     """Too large to be shown; `data` is then null."""
     data: str | None
     """The content, base64; null for one too large or not text, an image or a PDF."""
+
+
+class FileWrite(ApiModel):
+    id: str
+    path: str
+    text: str = Field(max_length=TEXT_LIMIT)
+    """The file's new content, written in UTF-8 in place of all it holds."""
+    base: int
+    """The `modified` of the file as the person read it; a file changed since is not
+    written."""
+
+
+class FileWritten(ApiModel):
+    path: str
+    size: int
+    modified: int
+    """When it last changed, in nanoseconds since the epoch: the base of the next write."""
+
+
+class WriteOutcome(FileWritten):
+    conflict: bool
 
 
 def relative(path: str, id: str) -> str:
@@ -312,6 +397,36 @@ async def content(sessions: "Sessions", params: SessionFile) -> FileContent:
     return found
 
 
+async def written(sessions: "Sessions", params: FileWrite) -> FileWritten:
+    record = sessions.record(params.id)
+    path = relative(params.path, params.id)
+    data = params.text.encode()
+    if len(data) > TEXT_LIMIT:
+        raise refused("the text is too large to be written", id=params.id)
+    sessions.sources.require_place_running(record.place)
+    host = worktree_host(sessions.sources.place(record.place))
+    launch = f"edit-{uuid4().hex}"
+    try:
+        folder = await host.prepare(launch, {"text": data})
+    except (OSError, PlaceError) as error:
+        raise refused(str(error), id=params.id) from None
+    try:
+        arguments = (path, f"{folder}/text", str(params.base), str(TEXT_LIMIT))
+        stdout = await run(sessions, record, "write", *arguments)
+    finally:
+        with suppress(OSError, PlaceError):
+            await host.discard(launch)
+    try:
+        found = WriteOutcome.model_validate_json(stdout)
+    except ValidationError:
+        raise refused("the computer did not say if the file was written", id=params.id) from None
+    if found.conflict:
+        reason = "the file changed on disk since it was read"
+        changed = {"reason": reason, "id": params.id, "path": path, "modified": found.modified}
+        raise RpcError(REFUSED, "Refused", changed)
+    return FileWritten(path=found.path, size=found.size, modified=found.modified)
+
+
 def declare(kernel: Namespace, sessions: "Sessions") -> None:
     @kernel.method("sessions.files.list")
     async def list_files(params: SessionFolders) -> FolderListings:
@@ -327,3 +442,13 @@ def declare(kernel: Namespace, sessions: "Sessions") -> None:
         a PDF within its limit, its content. A path or link that ends outside the folder, or
         in the version control's folder, is refused. Reading only."""
         return await content(sessions, params)
+
+    @kernel.method("sessions.files.write")
+    async def write_file(params: FileWrite) -> FileWritten:
+        """Write a text file under the session's folder, in place of all it holds, on its
+        place, by the same rule as reading: a path or link that ends outside the folder, or in
+        the version control's folder, is refused, as is a file that is not text, too large to
+        show, or one the computer does not let be written, with the reason. A file whose
+        `modified` is no longer `base` is not written: the refusal's data holds its newer
+        `modified`."""
+        return await written(sessions, params)

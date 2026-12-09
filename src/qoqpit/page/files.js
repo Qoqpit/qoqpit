@@ -12,8 +12,8 @@
 // shows this panel alone (`?session=<id>&files=window`), where Close closes the window.
 // Whether it is open, its width, the open file and the folders unfolded are kept per
 // session in this browser (`qoqpit.files`). A path in the agent's answer (`code` in
-// `.msg.agent`) that names a file under the folder opens it here. The panel reads only; the
-// logic is in files-model.js.
+// `.msg.agent`) that names a file under the folder opens it here. A text file is edited in
+// place (file-editor.js); the logic is in files-model.js.
 
 import { FileSearch } from './files-search.js';
 import { FileView } from './file-view.js';
@@ -97,7 +97,7 @@ export class FilesPanel {
     this.reads = 0;
     this.drawn = null;
     this.build();
-    this.view = new FileView({ root: this.fileRoom, reload: () => this.read(), chooseRaw: (raw) => this.chooseRaw(raw) });
+    this.view = new FileView({ root: this.fileRoom, reload: () => this.read(), chooseRaw: (raw) => this.chooseRaw(raw), kernel: this.kernel, session: () => this.session?.id ?? null, folder: () => this.root });
     this.view.empty();
     this.watchChat(root.querySelector('#chat'));
     setInterval(() => this.tick(), POLL);

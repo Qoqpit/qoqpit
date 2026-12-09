@@ -224,6 +224,8 @@ PAGE_FILES = (
     "files.js",
     "files-search.js",
     "file-view.js",
+    "file-editor.js",
+    "file-edit-model.js",
     "code-colours.js",
     "files-model.js",
     "voice.js",

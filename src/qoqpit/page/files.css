@@ -1,4 +1,4 @@
-/* The Files panel (files.js, file-view.js): beside the chat or the terminal inside the
+/* The Files panel (files.js, file-view.js, file-editor.js): beside the chat or the terminal inside the
    session's card, on the page's own surface, its tree on the side's quieter one; the left
    edge drags its width. Its head is the cockpit's, 44 pixels, with Refresh, Open in a window
    and Close; under it Open a file… (files-search.js) with its key. Below the page's narrow
@@ -110,6 +110,51 @@ button.file-reload:hover { background: var(--hover); }
 .file-notice p { margin: 0; }
 .file-notice-title { color: var(--text); font-size: var(--text-md); font-weight: 500; }
 .file-notice-about { font-size: var(--text-sm); }
+
+/* Editing a text file (file-editor.js), in place of the file's view: a head with the unsaved
+   mark in the accent, Cancel and Save; the text in the code font beside its line numbers,
+   framed while it has the keyboard, its long lines scrolled inside it; under it the keys; in
+   a panel too narrow for the tree beside it, the whole panel, with Back. In the file's head
+   of the view, Edit (with the accent's dot while an edit is kept) and Copy path. */
+.file-head button.tb { flex: none; }
+/* The kind and size give way first, so that the tools stay on the name's line where they fit. */
+.file-head > .file-title { flex: 0 1 auto; }
+.file-head > .file-about { flex: 1 1 6rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+button.file-edit-open svg { width: 14px; height: 14px; }
+button.file-edit-open.unsaved::before { content: ""; width: var(--dot-small); height: var(--dot-small); border-radius: 50%; background: var(--accent); }
+.file-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.file-edit-head { flex-wrap: nowrap; }
+.file-edit-head .file-edit-back { display: none; }
+.file-edit-state { flex: 0 10 auto; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); text-overflow: ellipsis; white-space: pre; }
+.file-edit-state.unsaved { color: var(--accent); }
+.file-edit-dot { display: inline-block; width: var(--dot-small); height: var(--dot-small); margin-right: var(--space-3); border-radius: 50%; background: currentColor; vertical-align: 1px; }
+.file-edit-head .file-title { flex: 0 1 auto; min-width: 3rem; }
+.file-edit-head .file-changed { flex: none; white-space: nowrap; }
+.file-edit-head .file-edit-cancel { margin-left: auto; }
+.file-edit-hint { margin: var(--space-3) var(--space-6) 0; color: var(--text-muted); font-size: var(--text-sm); }
+.file-edit-hint[hidden], .file-edit-error[hidden] { display: none; }
+.file-edit { flex: 1; min-height: 0; display: flex; font: var(--text-sm) / 1.6 var(--font-mono); }
+.file-edit:focus-within { box-shadow: inset 0 0 0 1px var(--pane-frame); }
+.file-edit .file-edit-lines { flex: none; margin: 0; padding-bottom: calc(var(--space-4) + 24px); overflow: hidden; font: inherit; }
+.file-edit-text { flex: 1; min-width: 0; margin: 0; padding: var(--space-4) var(--space-8) var(--space-4) var(--space-4); border: 0; border-radius: 0; background: transparent; color: var(--text); font: inherit; tab-size: 4; white-space: pre; overflow: auto; overflow-wrap: normal; resize: none; outline: none; }
+.file-edit-keys { flex: none; display: flex; align-items: center; gap: var(--space-2); min-height: 32px; margin: 0; padding: 0 var(--space-6); border-top: 1px solid var(--line); color: var(--text-muted); font-size: var(--text-xs); white-space: pre; }
+.file-edit-keys kbd { padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-code); color: var(--text-muted); font: var(--text-xs) / 1.5 var(--font-sans); }
+@container (max-width: 560px) {
+  .files-body:has(.file-editor) > .files-list { display: none; }
+  .file-edit-head .file-edit-back { display: grid; }
+  .file-edit-head { padding-left: var(--space-3); }
+  .file-edit-more, .file-edit-keys, .file-edit-head .file-folder { display: none; }
+}
+
+/* The file changed on disk while it was edited: Keep mine or Read the other, as cards. */
+.file-choices { display: grid; gap: var(--space-3); }
+.file-choice { position: relative; display: grid; gap: var(--space-1); padding: var(--space-4) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--surface-raised); cursor: pointer; }
+.file-choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.file-choice:hover:not(:has(input:checked)) { background: var(--hover); }
+.file-choice:has(input:checked) { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.file-choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.file-choice-name { color: var(--text); font-size: var(--text-md); }
+.file-choice-about { color: var(--text-muted); font-size: var(--text-sm); }
 
 /* The colours of code, by highlight.js's names (code-colours.js): the Files panel's text
    and the blocks of code in the chat's answers. */

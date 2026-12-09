@@ -1388,6 +1388,60 @@
         "title": "FileEntry",
         "type": "object"
       },
+      "FileWrite": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "title": "Base",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 1048576,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "text",
+          "base"
+        ],
+        "title": "FileWrite",
+        "type": "object"
+      },
+      "FileWritten": {
+        "additionalProperties": false,
+        "properties": {
+          "modified": {
+            "title": "Modified",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "size",
+          "modified"
+        ],
+        "title": "FileWritten",
+        "type": "object"
+      },
       "FolderListing": {
         "additionalProperties": false,
         "properties": {
@@ -9217,6 +9271,52 @@
         }
       },
       "summary": "A file under the session's folder, with its size, kind and, for text, an image or a PDF within its limit, its content. A path or link that ends outside the folder, or in the version control's folder, is refused. Reading only."
+    },
+    {
+      "name": "kernel.sessions.files.write",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        {
+          "name": "text",
+          "required": true,
+          "schema": {
+            "maxLength": 1048576,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        {
+          "name": "base",
+          "required": true,
+          "schema": {
+            "title": "Base",
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FileWritten"
+        }
+      },
+      "summary": "Write a text file under the session's folder, in place of all it holds, on its place, by the same rule as reading: a path or link that ends outside the folder, or in the version control's folder, is refused, as is a file that is not text, too large to show, or one the computer does not let be written, with the reason. A file whose `modified` is no longer `base` is not written: the refusal's data holds its newer `modified`."
     },
     {
       "name": "kernel.sessions.get",
