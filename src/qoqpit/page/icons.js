@@ -1,4 +1,5 @@
-// The page's icons: line drawings on a 24-unit grid, in the colour of the text around them.
+// The page's icons: line drawings on a 24-unit grid, in the colour of the text around them;
+// a line given as `{ faint }` is drawn faint, as the empty lines of an answer length's icon.
 
 const PATHS = {
   plus: ['M12 5v14', 'M5 12h14'],
@@ -70,6 +71,10 @@ const PATHS = {
   boxes: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
   checklist: ['M10 6h10', 'M10 12h10', 'M10 18h10', 'M3.5 6l1.5 1.5L7.5 5', 'M3.5 12l1.5 1.5L7.5 11', 'M3.5 18l1.5 1.5L7.5 17'],
   length: ['M4 6h16', 'M4 12h10', 'M4 18h6'],
+  'length-regular': ['M4 5h16', 'M4 9.67h16', 'M4 14.33h16', 'M4 19h10'],
+  'length-medium': ['M4 5h16', 'M4 9.67h16', 'M4 14.33h10', { faint: 'M4 19h16' }],
+  'length-short': ['M4 5h16', 'M4 9.67h10', { faint: 'M4 14.33h16' }, { faint: 'M4 19h16' }],
+  'length-very-short': ['M4 5h10', { faint: 'M4 9.67h16' }, { faint: 'M4 14.33h16' }, { faint: 'M4 19h16' }],
   place: ['M4 5h16v10H4z', 'M8 19h8', 'M12 15v4'],
   branch: ['M6 3v12', 'M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M18 9a9 9 0 0 1-9 9'],
   pdf: ['M6 3h8l4 4v14H6z', 'M14 3v4h4', 'M12 11v6', 'M9.5 14.5L12 17l2.5-2.5'],
@@ -87,9 +92,10 @@ export function icon(name) {
   svg.setAttribute('stroke-linecap', 'round');
   svg.setAttribute('stroke-linejoin', 'round');
   svg.setAttribute('aria-hidden', 'true');
-  for (const d of PATHS[name]) {
+  for (const line of PATHS[name]) {
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', d);
+    path.setAttribute('d', line.faint ?? line);
+    if (line.faint !== undefined) path.setAttribute('stroke-opacity', '.3');
     svg.append(path);
   }
   return svg;

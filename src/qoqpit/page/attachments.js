@@ -1,11 +1,11 @@
 // Files and pictures attached to a message (attachment-draft.js keeps and sends them): Attach
-// in the field's row, which opens the browser's file chooser, a file pasted into the field or
-// dropped on the chat, each sent at once to the session's computer; over the text, each one
-// a 44 px chip, a thumbnail of a picture or a file's mark, its name, kind and size, and a
-// remove button reached with Tab, the limit beside them; a file refused, over the limit or not
-// kept, a warning frame saying why with Choose another, the rest of the draft untouched. A
-// message the person sent shows the files it carried as quiet chips under it; its pictures
-// show through chat-images.js. The strip has its height from its first drawing.
+// a file in the plus's menu (compose-plus.js), which opens the browser's file chooser, a file
+// pasted into the field or dropped on the chat, each sent at once to the session's computer;
+// over the text, each one a 44 px chip, a thumbnail of a picture or a file's mark, its name,
+// kind and size, and a remove button reached with Tab, the limit beside them; a file refused,
+// over the limit or not kept, a warning frame saying why with Choose another, the rest of the
+// draft untouched. A message the person sent shows the files it carried as quiet chips under
+// it; its pictures show through chat-images.js. The strip has its height from its first drawing.
 
 import {
   AttachmentDraft,
@@ -78,7 +78,6 @@ export class AttachmentField {
     this.button = element('button', 'icon compose-attach');
     this.button.type = 'button';
     this.button.append(icon('plus'));
-    this.button.addEventListener('click', () => this.choose());
     this.chooser = element('input', 'attach-chooser');
     this.chooser.type = 'file';
     this.chooser.multiple = true;
@@ -95,21 +94,19 @@ export class AttachmentField {
     this.root.append(this.alert, this.chips, this.chooser);
     this.root.hidden = true;
     this.alert.hidden = true;
-    this.labelButton();
+    this.limit.textContent = limitLine(this.limits);
     box.addEventListener('paste', (event) => this.pasted(event));
     this.draft.onChange((id) => id === this.session?.id && this.draw());
     kernel.onReady(() => kernel.call(LIMITS, {}).then((limits) => {
       this.limits = limits;
-      this.labelButton();
+      this.limit.textContent = limitLine(limits);
       this.draw();
     }, () => {}));
   }
 
-  labelButton() {
-    const label = `Attach a picture or file (${limitLine(this.limits).replace(/^Up/, 'up')})`;
-    this.button.title = label;
-    this.button.setAttribute('aria-label', label);
-    this.limit.textContent = limitLine(this.limits);
+  // What may be attached, as the plus's Attach a file says it.
+  limitWords() {
+    return limitLine(this.limits);
   }
 
   // The session shown, and whether its field takes a message now.

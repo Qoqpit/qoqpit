@@ -1,7 +1,8 @@
 // The message field: one card, the quotes the person comments on (quotes.js) and the files
-// attached (attachments.js) above its text, and a row of controls under it: Attach, the
-// length of the answers asked for (answer-length.js), the voice's buttons (voice-view.js
-// puts them in), and at its end the model chip (model-menu.js), Stop while the agent works
+// attached (attachments.js) above its text, and a row of controls under it in the Ona
+// cockpit's order: the plus and its menu (compose-plus.js), the voice's buttons (voice-view.js
+// puts them in `voiceTools`), the length of the answers asked for as an icon
+// (answer-length.js), and at its end the model chip (model-menu.js), Stop while the agent works
 // and Send, grey while the box is empty. Under the card, where the session works: its
 // computer, its folder and its branch. Every part keeps its size from the first drawing, so
 // that the chat above keeps following its newest message.
@@ -9,6 +10,7 @@
 import { LengthChip } from './answer-length.js';
 import { AttachmentField } from './attachments.js';
 import { element } from './chat-elements.js';
+import { PlusMenu } from './compose-plus.js';
 import { icon } from './icons.js';
 import { ModelChip } from './model-menu.js';
 import { quotedMessage } from './quote-draft.js';
@@ -32,7 +34,8 @@ export function workplace(session, placeName) {
 export class Composer {
   // `placeOf(id)` gives a computer's name by its id; `chat` is the chat (chat.js), which
   // keeps the drafts and the quotes, takes the keys and sends; `settings` gives the default
-  // answer length; `storage` keeps the files attached.
+  // answer length; `storage` keeps the files attached. `offers(session)` gives the plus's
+  // rows after Attach a file, none until it is set.
   constructor({ kernel, settings = null, placeOf = () => null, chat, storage = null }) {
     this.placeOf = placeOf;
     this.session = null;
@@ -48,8 +51,16 @@ export class Composer {
       if (chat.session) chat.restore();
     } });
     this.length = new LengthChip({ kernel, settings });
+    this.offers = () => [];
+    this.plus = new PlusMenu({
+      button: this.attachments.button,
+      attach: () => this.attachments.choose(),
+      limit: () => this.attachments.limitWords(),
+      offers: () => (this.session === null ? [] : this.offers(this.session)),
+    });
     this.tools = element('div', 'compose-tools');
-    this.tools.append(this.attachments.button, this.length.button);
+    this.voiceTools = element('span', 'compose-voice');
+    this.tools.append(this.attachments.button, this.voiceTools, this.length.button);
     this.model = new ModelChip({ kernel });
     this.stop = button('stop', 'Stop the agent', icon('stop'));
     this.stop.title = 'Stop the agent (Esc)';
@@ -79,6 +90,7 @@ export class Composer {
   // The session shown, with what its state allows (chat-model.js's `stateLine`) and its
   // harness's capabilities.
   show(session, { canSend, canStop }, capabilities) {
+    if (session.id !== this.session?.id || !canSend) this.plus.close();
     this.session = session;
     this.canSend = canSend;
     this.box.disabled = !canSend;

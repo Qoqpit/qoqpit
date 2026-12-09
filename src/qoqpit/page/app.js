@@ -141,6 +141,7 @@ const sideChat = new SideChatPanel({
 selectionActions.register('comment', commentAction({ canComment }));
 offerSideChat(selectionActions, sideChat, quoteBlock);
 selectionActions.register('talk-about', new SelectionTalk({ chat, voice }).action());
+chat.composer.offers = (session) => sideChat.offers(session);
 selectionActions.register('read-aloud', new SelectionReading({ chat, voice }).action());
 selectionActions.register('copy', copyAction());
 const selection = new ChatSelection({ chat });

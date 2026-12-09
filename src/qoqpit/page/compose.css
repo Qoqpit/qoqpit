@@ -8,17 +8,19 @@
 .chat-text::placeholder { color: var(--text-muted); opacity: 1; }
 .compose-row { display: flex; align-items: center; gap: var(--space-1); box-sizing: border-box; height: var(--compose-row); padding: var(--space-1) var(--space-3) var(--space-2); }
 .compose-tools { display: flex; flex: 1 0 auto; align-items: center; gap: var(--space-1); }
+.compose-voice { display: contents; }
 .chat-compose button.icon { color: var(--accent); }
 .chat-compose button.icon:hover:not(:disabled) { background: var(--hover); color: var(--accent); }
 .chat-compose button.icon:disabled { color: var(--text-muted); }
+.chat-compose button.icon[aria-expanded="true"] { background: var(--hover); }
+/* The answer length's icon, tinted while it asks for a length, as the cockpit's. */
+.chat-compose button.icon.compose-length.on { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
+.chat-compose button.icon.compose-length.on:hover:not(:disabled), .chat-compose button.icon.compose-length.on[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 
-/* A chip: quiet words and an icon in the row, tinted while hovered or while its menu is open;
-   the answer length's in the accent while it asks for a length. */
+/* A chip: quiet words and an icon in the row, tinted while hovered or while its menu is open. */
 .chat-compose .chip { position: relative; display: inline-flex; flex: none; align-items: center; gap: var(--space-2); height: var(--icon-button); min-height: 0; padding: 0 var(--space-4); border: 0; border-radius: var(--radius); background: transparent; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
 .chat-compose .chip::after { content: ""; position: absolute; inset: -2px 0; }
 .chat-compose .chip:hover:not(:disabled), .chat-compose .chip[aria-expanded="true"] { background: var(--hover); color: var(--text); }
-.chat-compose .chip.on { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
-.chat-compose .chip.on:hover:not(:disabled), .chat-compose .chip.on[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
 .chat-compose .chip svg { flex: none; width: 14px; height: 14px; }
 .chat-compose .chip .chev { width: 12px; height: 12px; }
 .chat-compose .chip.chip-model { flex: 0 1 auto; min-width: 0; }
@@ -70,9 +72,8 @@
   .chat-compose, .compose-context { width: calc(100% - 2 * var(--space-4)); }
   .chat-text { font-size: var(--text-base); }
   .compose-row { padding: 0 var(--space-2) var(--space-2); }
-  .chat-compose .chip-length .chip-label, .chip-model .chip-effort, .dictation-words { display: none; }
-  .chat-compose .chip-length { justify-content: center; width: var(--icon-button); padding: 0; }
+  .chip-model .chip-effort, .dictation-words { display: none; }
   /* While dictating, Attach and the length give their room to the meter, the model's name keeps its own. */
-  .compose-tools:has(.voice-mic.on) > :is(.compose-attach, .chip-length) { display: none; }
+  .compose-tools:has(.voice-mic.on) > :is(.compose-attach, .compose-length) { display: none; }
   .compose-context { font-size: var(--text-xs); }
 }
