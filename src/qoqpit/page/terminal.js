@@ -4,7 +4,9 @@
 // `TerminalView` draws them.
 
 import { UNREACHABLE } from './api.js';
+import { TerminalKeys } from './terminal-keys.js';
 import { TerminalMouse } from './terminal-mouse.js';
+import { TerminalTouch, pasteClipboard } from './terminal-touch.js';
 import { FitAddon } from './vendor/xterm/addon-fit.js';
 import { Terminal } from './vendor/xterm/xterm.js';
 
@@ -170,7 +172,9 @@ function isMac() {
 // One terminal drawn in `root`. With `events`, it takes the kernel's notifications and
 // events itself; without, its owner hands them on (terminal-tabs.js). `printed` learns of
 // output beyond the screen the kernel first sends; `copyOnDrag()` whether a selection made
-// by dragging is copied (terminal-mouse.js).
+// by dragging is copied (terminal-mouse.js). On a touch screen a row of keys sits under the
+// screen (terminal-keys.js), and a finger scrolls, selects and gives the keyboard
+// (terminal-touch.js).
 export class TerminalView {
   constructor({ kernel, root, mac = isMac(), events = true, printed = () => {}, copyOnDrag = () => true }) {
     this.kernel = kernel;
@@ -196,7 +200,12 @@ export class TerminalView {
     this.screen = element('div', 'terminal-screen');
     this.notice = element('div', 'terminal-notice');
     this.notice.setAttribute('role', 'status');
-    root.append(this.screen, this.notice);
+    this.keys = new TerminalKeys({
+      send: (text) => this.type(typedText(text)),
+      paste: (button) => pasteClipboard(this.term, button, (text, at) => this.mouse?.show(text, at, true)),
+      application: () => this.term?.modes.applicationCursorKeysMode ?? false,
+    });
+    root.append(this.screen, this.keys.row, this.notice);
     if (events) {
       kernel.onNotification(OUTPUT, (output) => this.output(output));
       kernel.on('kernel.terminals.changed', (change) => this.changed(change));
@@ -264,13 +273,14 @@ export class TerminalView {
     this.fitter = new FitAddon();
     this.term.loadAddon(this.fitter);
     this.mouse = new TerminalMouse({ term: this.term, screen: this.screen, mac: this.mac, copyOnDrag: this.copyOnDrag });
+    this.touch = new TerminalTouch({ term: this.term, screen: this.screen, say: (text, at, refused) => this.mouse.show(text, at, refused) });
     this.attach();
     const handled = (accept) => (params) => this.tmuxReplies && accept(params[0]);
     this.term.parser.registerCsiHandler({ final: 'n' }, handled((mode) => mode === 5 || mode === 6));
     const attributes = handled((mode) => mode === 0);
     this.term.parser.registerCsiHandler({ final: 'c' }, attributes);
     this.term.parser.registerCsiHandler({ prefix: '>', final: 'c' }, attributes);
-    this.term.onData((text) => this.type(typedText(text)));
+    this.term.onData((text) => this.type(typedText(this.keys.typed(text))));
     this.term.onBinary((text) => this.type(typedBinary(text)));
     this.term.attachCustomKeyEventHandler((event) => this.key(event));
   }
@@ -292,6 +302,7 @@ export class TerminalView {
     document.removeEventListener('visibilitychange', this.again);
     document.removeEventListener('qoqpit:appearance', this.restyle);
     this.mouse?.dispose();
+    this.touch?.dispose();
     this.term?.dispose();
     this.term = null;
   }
@@ -411,6 +422,7 @@ export class TerminalView {
     const notice = this.visible ? noticeOf(this.phase, this.detail, this.sessionEnded, this.plain !== null) : null;
     this.notice.hidden = notice === null;
     this.root.classList.toggle('ended', this.ended());
+    this.keys.enable(!this.ended());
     if (this.term !== null) this.term.options.disableStdin = this.ended();
     if (notice === null) return;
     const parts = [element('span', 'terminal-notice-text', notice.text)];

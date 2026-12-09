@@ -10,6 +10,11 @@ body {
   color: var(--text);
   font: var(--text-base) / var(--leading) var(--font-sans);
 }
+/* While a touch screen's keyboard covers the page, the page fits the part it leaves
+   (screen-keyboard.js). */
+:root.screen-keyboard body { height: var(--page-height); translate: 0 var(--page-top); }
+:root.screen-keyboard .main { height: calc(var(--page-height) - 2 * var(--pane-gutter)); }
+:root.screen-keyboard .sidebar { height: var(--page-height); }
 
 button {
   font: inherit;
@@ -104,9 +109,13 @@ button.icon.danger:hover:not(:disabled) { color: var(--danger); }
 .terminal { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--terminal-surface); font-size: var(--text-md); }
 .workspace[data-view="both"] .terminal { border-left: 1px solid var(--line); }
 .terminal-panes { flex: 1; min-height: 0; display: flex; }
-.terminal-pane { position: relative; flex: 1; min-width: 0; display: flex; }
-.terminal-screen { flex: 1; min-width: 0; min-height: 0; padding: var(--space-3) 0 0 var(--space-5); overflow: hidden; }
+.terminal-pane { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* Its padding stays outside the size the terminal is fitted to (addon-fit.js reads the
+   screen's height and width), so that the last line and column are whole. */
+.terminal-screen { flex: 1; min-width: 0; min-height: 0; box-sizing: content-box; padding: var(--space-3) 0 0 var(--space-5); overflow: hidden; }
 .terminal-screen .xterm { height: 100%; }
+/* What is left under the last whole line shows the terminal's surface, not xterm.js's black. */
+.terminal-screen .xterm-viewport { background-color: transparent; }
 .terminal-notice {
   position: absolute;
   top: var(--space-4);

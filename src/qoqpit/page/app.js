@@ -37,6 +37,7 @@ import { PluginList } from './plugin-list.js';
 import { DefaultSessions } from './session-defaults.js';
 import { LIMITS, ScreenHost, refusalError } from './screen-host.js';
 import { SCREEN_TOPICS, Screens } from './screens.js';
+import { ScreenKeyboard } from './screen-keyboard.js';
 import { SETTINGS_TOPICS, SettingStore } from './settings-store.js';
 import { SetupPage, voiceProblems } from './setup-page.js';
 import { SettingsWindow } from './settings-window.js';
@@ -100,6 +101,7 @@ speaker.onVoices(() => {
   notes.selection.refresh();
 });
 new ChatCopy({ chat });
+new ScreenKeyboard();
 const terminal = new TerminalTabs({
   kernel,
   root: document.getElementById('terminal'),

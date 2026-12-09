@@ -205,6 +205,9 @@
   --attach-sent: 32px;
   --voice-start-width: 320px;
   --voice-grip: 20px;
+  --terminal-key: rgb(255 255 255 / 10%);
+  --terminal-raised: #2b2e33;
+  --terminal-key-height: 44px;
 }
 
 :root[data-theme="dark"] {

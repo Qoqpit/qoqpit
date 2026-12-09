@@ -1,0 +1,18 @@
+/* The terminal on a touch screen (terminal-keys.js, terminal-touch.js): under the screen, on
+   the terminal's own surface, a row of 44 px keys, Esc, Tab, Ctrl, the arrows, Enter and
+   Paste, with Ctrl in the accent while it holds for the next key; shown only where the main
+   pointer is a finger, and the screen above it keeps its last line in sight. A long press's
+   selection offers Copy and Select all in a dark bubble above it. */
+.terminal-keys { display: none; }
+@media (pointer: coarse) {
+  .terminal-keys { flex: none; display: flex; gap: var(--space-2); padding: var(--space-2); border-top: 1px solid var(--terminal-chosen); background: var(--terminal-surface); }
+  .terminal-screen { touch-action: pinch-zoom; -webkit-touch-callout: none; }
+}
+.terminal-key { flex: 1 1 auto; min-width: 0; height: var(--terminal-key-height); min-height: var(--terminal-key-height); padding: 0 var(--space-3); border: 0; border-radius: var(--radius); background: var(--terminal-key); color: var(--terminal-text); font-size: var(--text-md); white-space: nowrap; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.terminal-key:active { background: var(--terminal-chosen); }
+.terminal-key[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.terminal-key:focus-visible { outline: 2px solid var(--terminal-activity); outline-offset: -2px; }
+.terminal-touch-menu { position: fixed; z-index: 30; display: flex; translate: -50% calc(-100% - var(--space-6)); overflow: hidden; border-radius: var(--radius-group); background: var(--terminal-raised); box-shadow: var(--shadow-raised); }
+.terminal-touch-menu button { min-height: var(--terminal-key-height); padding: 0 var(--space-8); border: 0; border-radius: 0; background: transparent; color: var(--terminal-text); font-size: var(--text-base); white-space: nowrap; -webkit-tap-highlight-color: transparent; }
+.terminal-touch-menu button + button { border-left: 1px solid var(--terminal-chosen); }
+.terminal-touch-menu button:active { background: var(--terminal-chosen); }
