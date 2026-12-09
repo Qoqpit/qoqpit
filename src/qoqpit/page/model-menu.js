@@ -1,14 +1,14 @@
 // The model chip at the end of the message field's bottom row: the session's model and its
 // reasoning effort as model-name.js words them (`Sonnet 5.5 · High`, the raw id in the
 // tooltip), which opens the menu that changes them for this session through
-// `kernel.sessions.change`: its models, each with a line on what it is for and a check on the
-// one in use, its efforts as a segmented control, a change that waits while the agent works
+// `kernel.sessions.change`: its models, each by its name alone with a check on the one in
+// use, its efforts as a segmented control, a change that waits while the agent works
 // with its reason and Withdraw, and the outcome or the refusal. The rows and the words are
 // session-changes.js's; the auto-compact size is changed from the context ring's panel.
 
 import { icon } from './icons.js';
 import { Menu } from './menu.js';
-import { effortName, modelAbout, modelLine, modelName } from './model-name.js';
+import { effortName, modelLine, modelName } from './model-name.js';
 import { RUNNING, changeRows, outcomeLine, waitingLines } from './session-changes.js';
 
 const OWN = ['model', 'effort'];
@@ -155,7 +155,7 @@ export class ModelChip {
 
   modelRow({ value, label }, chosen) {
     const action = () => value !== chosen && this.choose('model', value);
-    return { label, description: modelAbout(value, label), current: value === chosen, stay: true, action };
+    return { label, current: value === chosen, stay: true, action };
   }
 
   // The efforts as a segmented control, the chosen one raised; dashed while a change waits.
