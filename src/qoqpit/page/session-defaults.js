@@ -2,7 +2,8 @@
 // New session window opens with for every agent (the agent, the folder, the place, whether
 // to work in a Git worktree, PRoot) and the answer length, then one page per harness with
 // its logo: its model source, model, effort, permission mode and, where the harness takes
-// one, auto-compact size, and what Start lets it trust. The window's defaults are the
+// one, auto-compact size, what Start lets it trust and the settings of the plugin that
+// gives it, which then has no page of its own. The window's defaults are the
 // kernel's `kernel.sessions.*` settings; a harness's are `kernel.sessionDefaults`, which
 // the kernel gives the harness through its start options, leaving the harness's own
 // configuration as it is. The models are those of the first computer that can be reached.
@@ -18,6 +19,7 @@ export const DEFAULT_SESSIONS = 'default-sessions';
 const GROUP = 'Default sessions';
 const LEAD = 'Used by every new session of this agent. Running sessions keep theirs; the New '
   + 'session window can change any of them for one session, under Advanced.';
+const OWN = 'Agent settings';
 const TRUST = 'Start lets the agent trust the session\'s folder and the hooks it asks to review.';
 const OTHER = '\u0000other';
 
@@ -83,7 +85,7 @@ export class DefaultSessions {
   }
 
   harnessPage(harness) {
-    return { id: `default-session-${harness.id}`, group: GROUP, label: harness.name, mark: harness.mark ?? null, icon: 'prompt', render: (body) => this.renderHarness(body, harness) };
+    return { id: `default-session-${harness.id}`, group: GROUP, label: harness.name, mark: harness.mark ?? null, icon: 'prompt', plugin: harness.plugin ?? null, render: (body) => this.renderHarness(body, harness) };
   }
 
   async renderAll(body) {
@@ -122,7 +124,7 @@ export class DefaultSessions {
   async renderHarness(body, harness) {
     body.append(element('p', 'set-about', LEAD));
     const loading = element('p', 'set-empty', 'Loading…');
-    body.append(loading);
+    body.append(loading, ...(harness.plugin ? this.settings.pluginParts(harness.plugin, OWN) : []));
     try {
       const [{ harnesses: defaults }, { places }] = await Promise.all([
         this.kernel.call('kernel.sessionDefaults.list'),

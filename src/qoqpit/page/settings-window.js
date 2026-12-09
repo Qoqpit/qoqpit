@@ -70,9 +70,11 @@ export class SettingsWindow {
   // A page drawn by its owner, listed above the plugins' pages in its `group` (Qoqpit's
   // own, unless named), with its icon or a drawn `mark`, such as a harness's logo:
   // `render(container)` is called with the emptied page body each time the page is shown or
-  // refreshed. A search finds it by its label and by the settings `keys` it shows.
-  addPage({ id, label, icon: iconName, mark = null, group = OWN_GROUP, render, keys = [] }) {
-    this.own.push({ id, label, icon: iconName, mark, group, render, keys });
+  // refreshed. A search finds it by its label and by the settings `keys` it shows. A page
+  // that names a `plugin` shows that plugin's settings (`pluginParts`) in place of the
+  // plugin's own page, which is then not listed.
+  addPage({ id, label, icon: iconName, mark = null, group = OWN_GROUP, render, keys = [], plugin = null }) {
+    this.own.push({ id, label, icon: iconName, mark, group, render, keys, plugin });
     if (this.dialog.open) this.draw();
   }
 
@@ -81,8 +83,14 @@ export class SettingsWindow {
     const at = this.own.findIndex((page) => (page.group ?? OWN_GROUP) === group);
     const others = this.own.filter((page) => (page.group ?? OWN_GROUP) !== group);
     const kept = at < 0 ? others.length : this.own.slice(0, at).filter((page) => page.group !== group).length;
-    this.own = [...others.slice(0, kept), ...pages.map((page) => ({ group, mark: null, keys: [], ...page })), ...others.slice(kept)];
+    this.own = [...others.slice(0, kept), ...pages.map((page) => ({ group, mark: null, keys: [], plugin: null, ...page })), ...others.slice(kept)];
     if (this.dialog.open) this.draw();
+  }
+
+  // The page that shows the plugin page `id`: the page that names it as its `plugin`, else
+  // the plugin's own.
+  pageOf(id) {
+    return this.own.find((page) => page.plugin !== null && page.plugin === id)?.id ?? id;
   }
 
   // The ids of every page the window lists, and whether it lists `id`.
@@ -97,7 +105,7 @@ export class SettingsWindow {
   // Show the page `id`; without one, the page shown last, and on a phone the list.
   open(id) {
     this.dialog.dataset.view = id === undefined ? 'nav' : 'page';
-    this.shown = id ?? this.shown;
+    this.shown = id === undefined ? this.shown : this.pageOf(id);
     if (!this.dialog.open) this.dialog.showModal();
     this.draw();
   }
@@ -122,7 +130,7 @@ export class SettingsWindow {
     this.problems = problems;
     if (same || !this.dialog.open) return;
     this.drawNav();
-    if (this.shown === 'plugins' || this.problems.some((problem) => problem.page === this.shown)) this.drawPage();
+    if (this.shown === 'plugins' || this.problems.some((problem) => this.pageOf(problem.page) === this.shown)) this.drawPage();
   }
 
   changed(key) {
@@ -142,7 +150,8 @@ export class SettingsWindow {
   groups() {
     const pages = this.store.pages();
     const kernel = pages.filter((page) => page.id === KERNEL_PAGE);
-    const plugins = pages.filter((page) => page.id !== KERNEL_PAGE);
+    const shownElsewhere = new Set(this.own.map((page) => page.plugin).filter(Boolean));
+    const plugins = pages.filter((page) => page.id !== KERNEL_PAGE && !shownElsewhere.has(page.id));
     const own = (label) => this.own.filter((page) => (page.group ?? OWN_GROUP) === label);
     const others = [...new Set(this.own.map((page) => page.group ?? OWN_GROUP))].filter((label) => label !== OWN_GROUP);
     return [
@@ -156,14 +165,15 @@ export class SettingsWindow {
   finds(item) {
     const query = this.query.value.trim();
     if (query === '' || found(query, [item.label])) return true;
-    const settings = item.settings ?? (item.keys ?? []).map((key) => this.store.get(key)).filter(Boolean);
+    const plugin = item.plugin ? this.store.pages().find((page) => page.id === item.plugin)?.settings ?? [] : [];
+    const settings = item.settings ?? [...(item.keys ?? []).map((key) => this.store.get(key)).filter(Boolean), ...plugin];
     return settings.some((setting) => found(query, settingTexts(setting)));
   }
 
   // Whether a page or a plugin of the Plugins page has a problem to show.
   marked(id) {
     const plugins = new Set(this.store.pages().map((page) => page.id).filter((page) => page !== KERNEL_PAGE));
-    return this.problems.some((problem) => problem.page === id || (id === 'plugins' && plugins.has(problem.page)));
+    return this.problems.some((problem) => this.pageOf(problem.page) === id || (id === 'plugins' && plugins.has(problem.page)));
   }
 
   draw() {
@@ -221,19 +231,34 @@ export class SettingsWindow {
       return;
     }
     if (page.about) this.body.append(element('p', 'set-about', page.about));
-    this.body.append(...this.problemRows(page.id));
+    this.body.append(...this.problemRows(page.id), ...this.sectionParts(page));
+    if (this.rows.size === 0) this.body.append(element('p', 'set-empty', 'No settings match.'));
+    if (page.settings.some((setting) => setting.items?.place)) this.readPlaces();
+  }
+
+  // A plugin page's settings as its own page draws them: each titled section's card of the
+  // settings the search finds, a section without a title under `untitled`, then Advanced.
+  sectionParts(page, untitled = null) {
+    const parts = [];
     const query = this.query.value.trim();
     const shown = (setting) => query === '' || found(query, [page.label]) || found(query, settingTexts(setting));
     for (const section of page.sections) {
       const settings = section.settings.filter((setting) => !setting.advanced && shown(setting));
       if (settings.length === 0) continue;
-      if (section.title) this.body.append(element('h4', 'set-section', section.title));
-      this.body.append(this.card(settings));
+      const title = section.title || untitled;
+      if (title) parts.push(element('h4', 'set-section', title));
+      parts.push(this.card(settings));
     }
     const folded = page.settings.filter((setting) => setting.advanced && shown(setting));
-    if (folded.length > 0) this.body.append(this.advanced(folded, query !== ''));
-    if (this.rows.size === 0) this.body.append(element('p', 'set-empty', 'No settings match.'));
-    if (page.settings.some((setting) => setting.items?.place)) this.readPlaces();
+    if (folded.length > 0) parts.push(this.advanced(folded, query !== ''));
+    return parts;
+  }
+
+  // For a page added with `addPage` that names a `plugin`: that plugin's problems and
+  // settings, drawn as on its own page, with `untitled` over a section without a title.
+  pluginParts(id, untitled) {
+    const page = this.store.pages().find((candidate) => candidate.id === id);
+    return page === undefined ? [] : [...this.problemRows(id), ...this.sectionParts(page, untitled)];
   }
 
   // A card of the rows of `settings`, drawn from their descriptions.

@@ -1,7 +1,8 @@
 """Settings → Default sessions opens each harness in the permission mode in which the agent may
-do the most, until the person picks another, and offers no `Default` beside it; the Copilot
-plugin's page switches its approval of requests, and the menu of a session whose harness
-approves requests by itself leaves that session's requests to the person."""
+do the most, until the person picks another, and offers no `Default` beside it; Copilot's
+page there, the only one named so, switches its approval of requests, and the menu of a
+session whose harness approves requests by itself leaves that session's requests to the
+person."""
 
 import os
 from collections.abc import Iterator
@@ -74,7 +75,14 @@ def test_a_harness_opens_in_its_most_permissive_mode_and_keeps_the_one_picked(
 def test_the_copilot_page_switches_approving_its_requests(browser: Browser, kernel: Served) -> None:
     page = opened(browser, kernel)
     page.click("#open-settings")
-    page.locator(".set-item", has_text="GitHub Copilot").click()
+    item = page.locator(".set-item", has_text="GitHub Copilot")
+    expect(item).to_have_count(1)
+    expect(page.locator(".set-group", has=item).locator(".set-group-label")).to_have_text(
+        "Default sessions"
+    )
+    item.click()
+    expect(page.get_by_role("region", name="GitHub Copilot")).to_be_visible()
+    expect(page.locator(".set-section", has_text="Agent settings")).to_be_visible()
     row = page.locator('.set-row[data-key="copilot.approve"]')
 
     expect(row).to_contain_text("Approve requests by itself")
