@@ -13,6 +13,7 @@ import { ContextRing } from './context-ring.js';
 import { COPY_TOPICS, CopySettings } from './copy-settings.js';
 import { addCloseButtons } from './dialogs.js';
 import { FilesPanel } from './files.js';
+import { FocusMode } from './focus-mode.js';
 import { HeadMenu } from './head-menu.js';
 import { MainArea } from './main-area.js';
 import { MessageHistory } from './message-history.js';
@@ -156,7 +157,8 @@ addCloseButtons(document.body);
 sidebar.resumes.attachChat(chat.status);
 new MessageHistory(chat);
 const frame = new SidebarFrame({ root: document.body, storage });
-new Shortcuts({ root: document.body, sidebar, frame, main, chat, files, voice, settings });
+const focus = new FocusMode({ root: document.body, main, box: chat.box });
+new Shortcuts({ root: document.body, sidebar, frame, main, chat, files, voice, settings, focus });
 const local = () => voiceProblems(setup.voiceLine());
 new SidebarStatus({ kernel, root: document.body, settings, store, chat, submissions, voice, frame, local });
 

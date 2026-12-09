@@ -1,0 +1,6 @@
+/* Focus mode (focus-mode.js): the session's card alone on the page, without the sidebar and
+   the button that brings it back; the head's Focus button pressed in the accent while focus
+   mode is on. */
+body.focus-mode { grid-template-columns: minmax(0, 1fr); }
+body.focus-mode > .sidebar, body.focus-mode > .sidebar-backdrop, body.focus-mode .bar > .sidebar-toggle { display: none; }
+#focus-mode[aria-pressed="true"], #focus-mode[aria-pressed="true"]:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 0 0 0 1px var(--pane-frame); color: var(--accent); }

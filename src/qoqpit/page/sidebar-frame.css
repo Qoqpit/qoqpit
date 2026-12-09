@@ -2,7 +2,7 @@
    window the sidebar over the content with a veil beside it; and what sidebar-status.js
    shows above and by Settings: the meters, each a label, a value and a bar that turn amber
    past their warning level, the warning sign and Update. */
-body.sidebar-sized:not(.session-alone, .terminal-alone, .files-window, .sidebar-narrow) { grid-template-columns: min(var(--sidebar-width), 50vw) minmax(0, 1fr); }
+body.sidebar-sized:not(.session-alone, .terminal-alone, .files-window, .focus-mode, .sidebar-narrow) { grid-template-columns: min(var(--sidebar-width), 50vw) minmax(0, 1fr); }
 .sidebar { position: relative; }
 .sidebar-edge { position: absolute; z-index: 3; top: 0; right: -3px; bottom: 0; width: 6px; cursor: col-resize; touch-action: none; }
 .sidebar-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: transparent; transition: background .12s; }

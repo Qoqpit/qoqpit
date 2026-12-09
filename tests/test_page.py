@@ -179,6 +179,8 @@ PAGE_FILES = (
     "shortcuts.css",
     "shortcuts.js",
     "shortcut-keys.js",
+    "focus-mode.css",
+    "focus-mode.js",
     "selection-reading.js",
     "sidebar-frame.css",
     "sidebar-frame.js",

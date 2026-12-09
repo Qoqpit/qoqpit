@@ -26,6 +26,7 @@
 <link rel="stylesheet" href="files.css">
 <link rel="stylesheet" href="shortcuts.css">
 <link rel="stylesheet" href="sidebar-frame.css">
+<link rel="stylesheet" href="focus-mode.css">
 <link rel="stylesheet" href="setup-page.css">
 <link rel="stylesheet" href="session-wake.css">
 <link rel="stylesheet" href="session-sleep.css">
@@ -80,7 +81,7 @@
     <span class="bar-sep" aria-hidden="true"></span>
     <div class="view-group" id="views" role="group" aria-label="View" hidden></div>
     <button type="button" class="tb" id="open-files" title="Files" aria-pressed="false" aria-controls="files" hidden><span class="tb-label">Files</span></button>
-    <!-- Focus mode (task 184) comes here, before the menu, as in the cockpit. -->
+    <button type="button" class="icon" id="focus-mode" aria-pressed="false" hidden></button>
     <button type="button" class="icon" id="session-menu" title="More" aria-label="More for this session" aria-haspopup="menu" aria-expanded="false" hidden></button>
   </header>
   <div class="workspace" id="workspace">

@@ -3,13 +3,16 @@
 // the keyboard in use shows it. On a Mac a place key goes with ⌘, elsewhere with Control;
 // the other keys go with Option or Alt. Option or Alt with P, O, T, D, Y, B and F belongs
 // to the agents' terminals, with I, E, U, N and the backquote it is a dead key on a Mac,
-// and with A, C, E, L, N, O, S, X and Z it types a Polish letter, so none of them is used;
-// nor Control with a letter, which a terminal and the browser need.
+// and with A, C, E, L, N, O, S, X and Z it types a Polish letter, so none of them is used,
+// but for F, the cockpit's key of Focus mode, which acts only outside the terminal and
+// has a second key that acts in it too; nor Control with a letter, which a terminal and
+// the browser need.
 
 export const SECTION = 'Section';
 
-// Each entry: its id, what it does, its keys ({ mods: 'mod', 'alt' or '', code, last }),
-// and a note. `last` makes a run of keys, from `code` to `last`, told by their place.
+// Each entry: its id, what it does, its keys ({ mods: 'mod', 'alt' or '', code, last,
+// terminal }), and a note. `last` makes a run of keys, from `code` to `last`, told by their
+// place; `terminal: false` leaves a key to the terminal while it has the focus.
 export const SHORTCUTS = [
   {
     title: 'Anywhere',
@@ -26,6 +29,7 @@ export const SHORTCUTS = [
       { id: 'files', label: 'Open a file of the session\'s folder', keys: [{ mods: 'alt', code: 'KeyQ' }], note: 'Opens Files with the keyboard in its Open a file… field.' },
       { id: 'alone', label: 'Show the session alone, without the sidebar, or the sidebar again', keys: [{ mods: 'alt', code: 'Backslash' }] },
       { id: 'full', label: 'Show the terminal alone, full, or everything again', keys: [{ mods: 'alt', code: 'Digit0' }] },
+      { id: 'focus', label: 'Focus mode: the session alone on the full screen, or everything again', keys: [{ mods: 'alt', code: 'KeyF', terminal: false }, { mods: 'alt', code: 'Quote' }], note: 'The first key not in the terminal, where it is the agent\'s. Esc leaves it too.' },
       { id: 'create', label: 'New session', keys: [{ mods: 'alt', code: 'Equal' }] },
       { id: 'settings', label: 'Open or close Settings', keys: [{ mods: 'alt', code: 'Comma' }] },
       { id: 'shortcuts', label: 'Show the keyboard shortcuts', keys: [{ mods: 'alt', code: 'Slash' }] },
@@ -70,7 +74,7 @@ export const SHORTCUTS = [
 ];
 
 const ENTRIES = SHORTCUTS.flatMap((group) => group.entries).filter((entry) => entry.id !== null);
-const NAMES = { Click: 'click', Drag: 'drag', Equal: '=', Comma: ',', Slash: '/', Backslash: '\\', Enter: 'Enter', Escape: 'Esc', ArrowUp: '↑', ArrowDown: '↓', [SECTION]: '§' };
+const NAMES = { Click: 'click', Drag: 'drag', Equal: '=', Comma: ',', Slash: '/', Backslash: '\\', Quote: "'", Enter: 'Enter', Escape: 'Esc', ArrowUp: '↑', ArrowDown: '↓', [SECTION]: '§' };
 // `select` is the key that makes a drag select where a program takes the mouse.
 const SIGNS = { mac: { mod: '⌘', alt: '⌥', shift: '⇧', select: '⌥' }, other: { mod: 'Ctrl+', alt: 'Alt+', shift: 'Shift+', select: 'Shift+' } };
 const ARIA = { mac: { mod: 'Meta', alt: 'Alt', shift: 'Shift' }, other: { mod: 'Control', alt: 'Alt', shift: 'Shift' } };
@@ -123,7 +127,8 @@ export function shortcutOf(event) {
         const place = digits(spec).indexOf(event.code);
         if (place >= 0) return { id: entry.id, place: place + 1, plain: false };
       } else if (sameKey(spec.code, event)) {
-        return { id: entry.id, place: null, plain: spec.mods === '' };
+        const shortcut = { id: entry.id, place: null, plain: spec.mods === '' };
+        return spec.terminal === false ? { ...shortcut, terminal: false } : shortcut;
       }
     }
   }
@@ -131,11 +136,11 @@ export function shortcutOf(event) {
 }
 
 // Whether a shortcut acts where the key was pressed: on the page, in the message field
-// (`box`), in the terminal, where only keys with a modifier act, in another field, where
-// none does, or with the settings window or another window open.
+// (`box`), in the terminal, where only keys with a modifier act and not those left to it,
+// in another field, where none does, or with the settings window or another window open.
 export function actsIn(shortcut, where) {
   if (where === 'page' || where === 'box') return true;
-  if (where === 'terminal') return !shortcut.plain;
+  if (where === 'terminal') return !shortcut.plain && shortcut.terminal !== false;
   if (where === 'settings') return shortcut.id === 'settings' || shortcut.id === 'shortcuts';
   return false;
 }
@@ -162,7 +167,8 @@ export function keyLabel(spec) {
   return sign + name;
 }
 
-function keysOf(id) {
+// The keys of a shortcut, as the table gives them.
+export function keysOf(id) {
   return ENTRIES.find((entry) => entry.id === id)?.keys ?? [];
 }
 

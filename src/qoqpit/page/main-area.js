@@ -1,6 +1,7 @@
 // The main area: the session's card, lit while the person works in it, under a head naming the chosen session with the dot of its
 // state, its mark, its sleep (session-sleep.js) and its wake (session-wake.js), where a click on the name renames it
-// (session-name.js), with its views as the cockpit's icon buttons, and the room for them. A view names the sections of the
+// (session-name.js), with its views as the cockpit's icon buttons, and the room for them;
+// focus mode (focus-mode.js) follows its drawing. A view names the sections of the
 // workspace it shows: the terminal (terminal.js) when the session's harness declares one or a terminal was opened beside it, as
 // tabs (terminal-tabs.js), the chat (chat.js), or both; more come with `addView`. A plain terminal (plain-terminals.js) has its
 // terminal alone: no chat. A sidebar tab's screen (screens.js) is shown in place of the session while its tab is chosen.
@@ -96,6 +97,7 @@ export class MainArea {
     this.names = null;
     this.tab = null;
     this.current = null;
+    this.handlers = [];
     this.room = root.querySelector('#terminal');
     this.views = [
       { id: 'terminal', label: 'Terminal', icon: 'terminal', available: (session, harnesses) => this.hasTerminal(session, harnesses), sections: [this.room] },
@@ -124,6 +126,11 @@ export class MainArea {
   addView(view) {
     this.views.push(view);
     this.draw();
+  }
+
+  // `handler` is called after each drawing.
+  onChange(handler) {
+    this.handlers.push(handler);
   }
 
   removeView(id) {
@@ -185,6 +192,7 @@ export class MainArea {
     const current = tab ? null : view;
     if (current !== this.current) current?.shown?.();
     this.current = current;
+    for (const handler of this.handlers) handler();
   }
 
   // The name, or the field renaming it; the field goes, keeping nothing, once its session is

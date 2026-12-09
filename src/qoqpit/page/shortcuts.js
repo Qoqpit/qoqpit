@@ -1,8 +1,8 @@
 // The keyboard shortcuts at work: the keys of shortcut-keys.js acting on the page's parts,
 // the places shown by the session names while their key is held, the session alone
-// without the sidebar, the terminal alone, Open a file… of the Files panel, and the
-// Keyboard shortcuts page of the settings, which lists every key as the keyboard in use
-// shows it.
+// without the sidebar, the terminal alone, Open a file… of the Files panel, focus mode,
+// and the Keyboard shortcuts page of the settings, which lists every key as the keyboard
+// in use shows it.
 
 import { icon } from './icons.js';
 import { keepView } from './main-area.js';
@@ -27,11 +27,12 @@ const MODIFIERS = ['Alt', 'Control', 'Meta', 'Shift'];
 
 export class Shortcuts {
   // The parts the keys act on: the sidebar, the main area with its chat and terminal, the
-  // Files panel, the voice and the settings window.
-  constructor({ root, sidebar, frame, main, chat, files, voice, settings }) {
+  // Files panel, the voice, the settings window and focus mode (focus-mode.js).
+  constructor({ root, sidebar, frame, main, chat, files, voice, settings, focus }) {
     this.root = root;
     this.files = files;
     this.frame = frame;
+    this.focus = focus;
     this.sidebar = sidebar;
     this.main = main;
     this.chat = chat;
@@ -50,6 +51,7 @@ export class Shortcuts {
 
   build() {
     this.sideButton = iconButton('sidebar', () => this.toggleAlone());
+    this.sideButton.classList.add('sidebar-toggle');
     this.fullButton = iconButton('collapse', () => this.toggleFull());
     this.fullButton.classList.add('terminal-leave');
     this.main.room.append(this.fullButton);
@@ -123,6 +125,7 @@ export class Shortcuts {
     else if (id === 'files') this.findFile();
     else if (id === 'alone') this.toggleAlone();
     else if (id === 'full') this.toggleFull();
+    else if (id === 'focus') this.focus.toggle();
     else if (id === 'create') this.root.querySelector('#new-session').click();
     else if (id === 'settings') this.toggleSettings(this.settings.shown);
     else if (id === 'shortcuts') this.toggleSettings('shortcuts');
@@ -176,9 +179,11 @@ export class Shortcuts {
     this.files.find();
   }
 
-  // The sidebar collapsed or back, kept for this browser (sidebar-frame.js).
+  // The sidebar collapsed or back, kept for this browser (sidebar-frame.js); in focus mode,
+  // the page as it was before it.
   toggleAlone() {
-    this.frame.toggle();
+    if (this.focus.on) this.focus.leave();
+    else this.frame.toggle();
   }
 
   // The terminal alone, full: the terminal view without the sidebar and the bar, until the

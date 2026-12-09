@@ -84,7 +84,8 @@ def test_every_key_is_told_by_its_place_on_a_polish_mac_layout(page: Page) -> No
     assert result["control"] is None
     assert result["place"] == {"id": "place", "place": 9, "plain": False}
     assert result["polish"] == [None] * 4
-    assert result["terminal"] == [None] * 7
+    focus = {"id": "focus", "place": None, "plain": False, "terminal": False}
+    assert result["terminal"] == [None, None, None, None, focus, None, None]
     assert result["typed"] is None
     assert result["composing"] is None
 
@@ -124,13 +125,20 @@ def test_no_key_belongs_to_the_terminals_a_mac_dead_key_or_the_browser(page: Pag
     letters = {
         spec["code"].removeprefix("Key") for spec in acting if spec["code"].startswith("Key")
     }
+    in_terminal = {
+        spec["code"].removeprefix("Key")
+        for spec in acting
+        if spec["code"].startswith("Key") and spec.get("terminal", True)
+    }
     assert {spec["mods"] for spec in acting} <= {"mod", "alt", ""}
     assert all(spec["code"].startswith("Digit") for spec in acting if spec["mods"] == "mod")
     assert all(spec["code"] == "Section" for spec in acting if spec["mods"] == "")
-    assert not letters & (TERMINALS | POLISH)
+    assert not letters & POLISH
+    assert not in_terminal & TERMINALS
+    assert letters & TERMINALS == {"F"}
     assert not {spec["code"] for spec in acting} & (DEAD | RESERVED)
     ids = [entry["id"] for entry in table if entry["id"]]
-    assert len(ids) == len(set(ids)) == 17
+    assert len(ids) == len(set(ids)) == 18
 
 
 def test_a_key_acts_on_the_page_and_in_the_message_field_and_not_while_typing_elsewhere(
@@ -144,7 +152,7 @@ def test_a_key_acts_on_the_page_and_in_the_message_field_and_not_while_typing_el
         const shortcuts = {
             view: press('KeyH', 'h', 'alt'), place: press('Digit1', '1', 'ctrl'),
             dictate: press('Backquote', '§'), settings: press('Comma', ',', 'alt'),
-            shortcuts: press('Slash', '/', 'alt'),
+            shortcuts: press('Slash', '/', 'alt'), focus: press('KeyF', 'f', 'alt'),
         };
         return Object.fromEntries(Object.entries(shortcuts).map(([name, shortcut]) =>
             [name, places.filter((where) => keys.actsIn(shortcut, where))]));
@@ -157,6 +165,7 @@ def test_a_key_acts_on_the_page_and_in_the_message_field_and_not_while_typing_el
         "dictate": ["page", "box"],
         "settings": ["page", "box", "terminal", "settings"],
         "shortcuts": ["page", "box", "terminal", "settings"],
+        "focus": ["page", "box"],
     }
 
 
