@@ -167,7 +167,8 @@ async def test_the_voice_settings_are_declared_shared_and_for_the_device() -> No
         ("kernel.voices", "{not json", "An object"),
         ("kernel.voices", '{"pl": 3}', "An object"),
         ("kernel.voiceBrief", "x" * 2001, "At most 2000"),
-        ("kernel.voiceRate", 3.0, "at most 2.0"),
+        ("kernel.voiceRate", 3.0, "one of 0.8"),
+        ("kernel.voiceRate", 1.3, "one of 0.8"),
     ],
 )
 async def test_a_voice_setting_that_does_not_fit_is_refused(

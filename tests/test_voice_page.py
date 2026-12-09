@@ -294,17 +294,17 @@ def test_the_conversation_floats_as_the_cockpits_orb_at_the_bottom_right_of_the_
         expect(group.get_by_role("button", name="End the conversation")).to_be_visible()
         expect(orb).to_have_attribute("data-phase", "listening")
         expect(group.locator(".voice-status")).to_have_text("Listening…")
-        box, card, ball = group.bounding_box(), foot.bounding_box(), orb.bounding_box()
+        box, card = group.bounding_box(), foot.bounding_box()
         assert before is not None
         assert box is not None
         assert card is not None
-        assert ball is not None
         assert card == before
         right, bottom = card["x"] + card["width"], card["y"] + card["height"]
         assert round(box["width"]) == 236
         assert round(right - box["x"] - box["width"]) == 24
         assert round(bottom - box["y"] - box["height"]) == 96
-        assert (round(ball["width"]), round(ball["height"])) == (104, 104)
+        # Its laid-out size: the listening pulse scales the box drawn by up to 6 per cent.
+        assert orb.evaluate("(ball) => [ball.offsetWidth, ball.offsetHeight]") == [104, 104]
         colours = orb.evaluate(PHASE_COLOURS)
         assert [colour for colour, _ in colours] == ["#0b41cd", "#d4382c", "#8250df", "#1a7f37"]
         assert {icon for _, icon in colours} == {"rgb(255, 255, 255)"}
@@ -349,10 +349,10 @@ def test_on_a_telephone_the_conversation_takes_the_screen_with_mute_and_end_at_t
     expect(group.locator(".voice-said")).to_be_hidden()
     expect(group.locator(".voice-head").get_by_role("button", name="Mute")).to_be_hidden()
     calls = group.locator(".voice-buttons")
-    screen, ball = group.bounding_box(), orb.bounding_box()
+    screen = group.bounding_box()
     assert screen == {"x": 0, "y": 0, "width": 390, "height": 844}
-    assert ball is not None
-    assert (round(ball["width"]), round(ball["height"])) == (220, 220)
+    # Its laid-out size: the listening pulse scales the box drawn by up to 6 per cent.
+    assert orb.evaluate("(ball) => [ball.offsetWidth, ball.offsetHeight]") == [220, 220]
     for name in ("Mute", "End the conversation"):
         button = calls.get_by_role("button", name=name).bounding_box()
         assert button is not None

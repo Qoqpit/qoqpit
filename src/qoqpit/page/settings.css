@@ -126,6 +126,8 @@
 .plugin[data-state="failed"] .plugin-state { background: color-mix(in srgb, var(--danger) 12%, var(--surface-raised)); color: var(--danger); }
 .plugin .set-problem { border-top: 1px solid var(--line); }
 .place-row .place-unreachable { color: var(--danger); }
+.set-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-3); }
+.set-confirm-text { font-size: var(--text-md); }
 
 .set-card + .copy-status { margin-top: var(--space-7); }
 .default-session + .default-session { margin-top: 28px; }
@@ -155,5 +157,7 @@
   .plugin .set-row > .set-text { flex: 1 1 calc(100% - 32px - var(--space-8)); }
   .place-row, .set-entry { flex-wrap: nowrap; gap: var(--space-6); }
   .place-row > .set-text, .set-entry > .set-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .place-row:has(.set-confirm) { flex-wrap: wrap; }
+  .place-row .set-actions:has(.set-confirm) { flex: 1 1 100%; justify-content: flex-end; }
   .plugin .set-ctl { margin-left: calc(32px + var(--space-8)); }
 }

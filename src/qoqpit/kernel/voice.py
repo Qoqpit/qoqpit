@@ -60,14 +60,17 @@ READ_NEW = Setting(
     listed=False,
 )
 
+RATES = (0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0)
+"""The speeds offered, as the cockpit offers them."""
+
 RATE = Setting(
     name="voiceRate",
     value_type=float,
     default=1.0,
     label="Speed",
-    description="How fast answers are read: 1 is the voice's own pace.",
-    minimum=0.5,
-    maximum=2.0,
+    description="How fast answers are read: 1\N{MULTIPLICATION SIGN} is the voice's own pace.",
+    choices=RATES,
+    choice_labels=tuple(f"{rate:g}\N{MULTIPLICATION SIGN}" for rate in RATES),
     order=22,
     listed=False,
 )

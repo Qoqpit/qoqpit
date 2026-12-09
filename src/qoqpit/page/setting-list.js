@@ -54,7 +54,7 @@ export class SettingList {
     const { items, error } = readItems(setting);
     this.items = items;
     this.editing = null;
-    this.add.hidden = error !== null;
+    this.foot.hidden = error !== null;
     if (error !== null) {
       this.rows.replaceChildren(element('p', 'set-list-empty', `${error} Reset it to edit the list here.`));
       return;
@@ -134,7 +134,7 @@ export class SettingList {
     if (index === null) {
       this.rows.querySelector('.set-list-empty')?.remove();
       this.rows.append(editor);
-      this.add.hidden = true;
+      this.foot.hidden = true;
     } else {
       this.rows.children[index].replaceWith(editor);
     }

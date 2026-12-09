@@ -1,7 +1,8 @@
 // Settings → Places: every place the kernel lists (`kernel.terminals.list`) in one card, each
 // with its plugin as a pill, whether it can be reached and how it is set, Edit, which opens
-// its plugin's page, and Remove where an item of a plugin's list gives it; Add a place opens
-// the list of a plugin that gives places from items. The places and their plugins come from
+// its plugin's page, and Remove where an item of a plugin's list gives it and no session is
+// there (`kernel.sessions.list`), asked again in the row itself; Add a place opens the list
+// of a plugin that gives places from items. The places and their plugins come from
 // the kernel (`contributes.places` of `kernel.plugins.list`), the items from the settings'
 // descriptions, so nothing here names a plugin or a setting.
 
@@ -13,18 +14,23 @@ import { errorText } from './settings-store.js';
 export const PLACES_PAGE = 'places';
 const ABOUT = 'Where sessions can run. A new session starts in the first place that can be reached unless you choose another.';
 
-// The rows of the Places page: each place with its plugin, how it is set, and the item that
-// gives it, if any.
-export function placeRows(places, plugins, settings) {
+// The rows of the Places page: each place with its plugin, how it is set, the item that
+// gives it, if any, and how many sessions that have not ended are there.
+export function placeRows(places, plugins, settings, sessions = []) {
   const owners = new Map();
   for (const plugin of plugins) for (const id of plugin.contributes?.places ?? []) owners.set(id, plugin);
   const items = placeItems(settings);
+  const busy = new Map();
+  for (const session of sessions) {
+    if (session.state !== 'ended') busy.set(session.place, (busy.get(session.place) ?? 0) + 1);
+  }
   return places.map((place) => {
     const owner = owners.get(place.id) ?? null;
     const item = items.get(place.id) ?? null;
     const state = !place.reachable ? place.reason ?? 'Cannot be reached' : place.machine ? capital(place.machine.phase) : 'Ready';
     const set = item === null ? '' : itemSummary(item.setting.items, item.item).detail;
-    return { id: place.id, name: place.name, owner, item, detail: [state, set].filter(Boolean).join(' · '), reachable: place.reachable };
+    const detail = [state, set].filter(Boolean).join(' · ');
+    return { id: place.id, name: place.name, owner, item, detail, reachable: place.reachable, sessions: busy.get(place.id) ?? 0 };
   });
 }
 
@@ -49,18 +55,21 @@ export class PlacesPage {
     body.append(element('p', 'set-about', ABOUT), card);
     let places;
     let plugins;
+    let sessions;
     try {
-      [{ places }, { plugins }] = await Promise.all([this.kernel.call('kernel.terminals.list'), this.kernel.call('kernel.plugins.list')]);
+      [{ places }, { plugins }, { sessions }] = await Promise.all(
+        ['kernel.terminals.list', 'kernel.plugins.list', 'kernel.sessions.list'].map((method) => this.kernel.call(method)),
+      );
     } catch (error) {
       card.replaceChildren(element('p', 'set-empty set-list-empty', `Places are unavailable: ${errorText(error)}`));
       return;
     }
     if (!card.isConnected) return;
-    const rows = placeRows(places, plugins, [...this.settings.store.settings.values()]);
+    const rows = placeRows(places, plugins, [...this.settings.store.settings.values()], sessions);
     card.replaceChildren(...rows.map((row) => this.row(row)), this.foot());
   }
 
-  row({ id, name, owner, item, detail, reachable }) {
+  row({ id, name, owner, item, detail, reachable, sessions }) {
     const row = element('div', 'set-row place-row');
     row.dataset.id = id;
     const tile = element('span', 'plugin-icon');
@@ -71,13 +80,43 @@ export class PlacesPage {
     if (owner !== null && owner.name !== name) head.append(element('span', 'set-pill', owner.name));
     text.append(head);
     if (detail) text.append(element('p', reachable ? '' : 'place-unreachable', detail));
+    if (item !== null && sessions > 0) text.append(element('p', 'place-busy', busyText(sessions)));
     const actions = element('div', 'set-actions');
     if (owner !== null && this.settings.has(owner.id)) {
       actions.append(iconButton('pen', `Edit ${name}`, () => this.settings.open(owner.id)));
     }
-    if (item !== null) actions.append(iconButton('remove', `Remove ${name}`, () => this.remove(item, row)));
+    if (item !== null && sessions === 0) {
+      actions.append(iconButton('remove', `Remove ${name}`, () => this.confirm(item, row, actions)));
+    }
     row.append(tile, text, actions);
     return row;
+  }
+
+  // Ask in the row itself before removing: Remove removes, Cancel and Escape go back.
+  confirm(item, row, actions) {
+    const shown = [...actions.children];
+    const ask = element('div', 'set-confirm');
+    ask.setAttribute('role', 'group');
+    ask.setAttribute('aria-label', 'Remove this place?');
+    const remove = element('button', 'small danger', 'Remove');
+    remove.type = 'button';
+    const cancel = element('button', 'small ghost', 'Cancel');
+    cancel.type = 'button';
+    ask.append(element('span', 'set-confirm-text', 'Remove this place?'), remove, cancel);
+    const back = () => {
+      actions.replaceChildren(...shown);
+      shown.at(-1).focus();
+    };
+    cancel.addEventListener('click', back);
+    ask.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      back();
+    });
+    remove.addEventListener('click', () => this.remove(item, row, () => actions.replaceChildren(...shown.slice(0, -1))));
+    actions.replaceChildren(ask);
+    cancel.focus();
   }
 
   // Add a place: the list of the one plugin that gives places from items, or a choice of
@@ -115,13 +154,14 @@ export class PlacesPage {
     return foot;
   }
 
-  async remove({ setting, index }, row) {
+  // Remove the item, then put back the row's other actions (`done`) and say what follows.
+  async remove({ setting, index }, row, done) {
     const current = this.settings.store.get(setting.key);
     const { items } = readItems(current);
     try {
       this.settings.store.put(await this.settings.store.write(setting.key, writeItems(current, items.filter((_, at) => at !== index))));
       this.settings.saved();
-      row.querySelector('.set-actions [aria-label^="Remove"]')?.remove();
+      done();
       const said = row.querySelector('.set-text p') ?? row.querySelector('.set-text').appendChild(element('p'));
       said.textContent = 'Removed from its list. The place goes once its plugin reads the list again.';
     } catch (error) {
@@ -134,6 +174,10 @@ export class PlacesPage {
       said.textContent = errorText(error);
     }
   }
+}
+
+function busyText(count) {
+  return `${count === 1 ? 'A session is' : `${count} sessions are`} here, so it cannot be removed until ${count === 1 ? 'it ends' : 'they end'}.`;
 }
 
 function capital(text) {

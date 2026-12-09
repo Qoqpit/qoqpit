@@ -116,3 +116,93 @@ def test_at_1080_by_800_no_control_of_a_row_is_cut(browser: Browser, kernel: Ser
         expect(page.locator("#settings-body", has_text="Loading…")).to_have_count(0)
         assert page.evaluate(CUT) == [], id
     opened.close()
+
+
+def test_a_place_is_removed_only_after_its_row_asks_and_never_while_sessions_are_there(
+    browser: Browser, kernel: Served
+) -> None:
+    hosts = [{"name": "Build box", "id": "build-box", "host": "build-box"}]
+    kernel.call("kernel.settings.set", {"key": "ssh-place.hosts", "value": json.dumps(hosts)})
+    kernel.call("kernel.plugins.disable", {"id": "ssh-place"})
+    kernel.call("kernel.plugins.enable", {"id": "ssh-place"})
+    opened = open_page(browser, kernel.address)
+    page = opened.page
+    page.click("#open-settings")
+    page.click('.set-item[data-page="places"]')
+    place = page.locator('.place-row[data-id="ssh-build-box"]')
+    remove = place.get_by_role("button", name="Remove Build box")
+    remove.click()
+    ask = place.get_by_role("group", name="Remove this place?")
+    expect(ask).to_contain_text("Remove this place?")
+    expect(remove).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(ask).to_have_count(0)
+    expect(page.locator("#settings")).to_be_visible()
+    expect(remove).to_be_focused()
+    remove.click()
+    ask.get_by_role("button", name="Cancel").click()
+    expect(ask).to_have_count(0)
+    assert json.loads(str(stored(kernel, "ssh-place.hosts"))) == hosts
+    remove.click()
+    ask.get_by_role("button", name="Remove", exact=True).click()
+    expect(place).to_contain_text("Removed from its list.")
+    expect(place.get_by_role("button", name="Edit Build box")).to_be_visible()
+    assert json.loads(str(stored(kernel, "ssh-place.hosts"))) == []
+    expect(page.locator("#toast")).to_be_hidden()
+
+    drawn = page.evaluate(
+        """async () => {
+            const { PlacesPage } = await import('/places-page.js');
+            const shown = new PlacesPage({ kernel: null, settings: { has: () => true } });
+            const item = { setting: {}, index: 0, item: {} };
+            const owner = { id: 'ssh-place', name: 'SSH places' };
+            const row = (sessions) => shown.row({ id: 'ssh-a', name: 'A', owner, item,
+                detail: 'Ready', reachable: true, sessions });
+            return [1, 3].map((sessions) => {
+                const node = row(sessions);
+                return [node.querySelector('.place-busy').textContent,
+                    node.querySelectorAll('[aria-label^="Remove"]').length];
+            });
+        }"""
+    )
+    assert drawn == [
+        ["A session is here, so it cannot be removed until it ends.", 0],
+        ["3 sessions are here, so it cannot be removed until they end.", 0],
+    ]
+    opened.close()
+
+
+def test_the_open_fields_of_a_new_item_leave_no_empty_foot_under_the_list(
+    browser: Browser, kernel: Served
+) -> None:
+    opened = open_page(browser, kernel.address)
+    page = opened.page
+    page.click("#open-settings")
+    page.click('.set-item[data-page="ssh-place"]')
+    hosts = page.locator('.set-list[data-key="ssh-place.hosts"]')
+    foot = hosts.locator(".set-card-foot")
+    expect(foot).to_be_visible()
+    hosts.get_by_role("button", name="Add a place").click()
+    expect(hosts.locator(".set-editor")).to_be_visible()
+    expect(foot).to_be_hidden()
+    hosts.get_by_role("button", name="Cancel").click()
+    expect(foot).to_be_visible()
+    opened.close()
+
+
+def test_the_speed_of_reading_is_chosen_from_the_cockpits_list(
+    browser: Browser, kernel: Served
+) -> None:
+    opened = open_page(browser, kernel.address)
+    page = opened.page
+    page.click("#open-settings")
+    page.click('.set-item[data-page="voice"]')
+    speed = page.locator('.set-row[data-key="kernel.voiceRate"]').get_by_role("combobox")
+    times = "\N{MULTIPLICATION SIGN}"
+    rates = ["0.8", "0.9", "1", "1.1", "1.25", "1.5", "1.75", "2"]
+    expect(speed.locator("option")).to_have_text([rate + times for rate in rates])
+    expect(speed.locator("option:checked")).to_have_text("1" + times)
+    speed.select_option(label="1.5" + times)
+    expect(page.locator("#settings-saved")).to_have_text("Saved")
+    assert stored(kernel, "kernel.voiceRate") == 1.5
+    opened.close()
