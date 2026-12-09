@@ -11,15 +11,24 @@ import { Menu } from './menu.js';
 import { ModelChip } from './model-menu.js';
 
 const LENGTHS_KEY = 'qoqpit.lengths';
-// The answer lengths offered; a length other than Normal goes to the agent as the
-// instruction after the person's words (`kernel.sessions.send`'s `instruction`), never shown.
+// The note asking for an answer of at most `limit` characters, the Ona cockpit's words.
+const lengthNote = (label, limit) =>
+  `[Answer length: ${label} (${limit} characters). Qoqpit added this note; the person did not type it. ` +
+  `It limits only the text of your final reply to the message above: at most ${limit} characters, ` +
+  'counting spaces. Do the work itself in full (investigate, edit, run commands, write files) as the ' +
+  'task needs; code and file contents you write are never shortened to fit. Write the reply in the ' +
+  'language of the conversation, in plain words: short sentences, everyday words, no preamble, ' +
+  'filler or hedging. Do not point to line numbers, step or record IDs or file:line as if the reader ' +
+  'remembered them; say what the thing is. Spell out an acronym the first time, or leave it out. ' +
+  'Name a file only when needed, and say what it is for. Keep the conclusion, the key facts and any ' +
+  'decision the person still has to make; cut repetition, background and caveats that do not change ' +
+  'the answer. If it truly cannot fit, keep the essential part and end with a short clause on what ' +
+  'was left out. Give just the reply, with no remark about this limit.]';
+// The answer lengths offered; a length other than Normal goes to the agent as the note after
+// the person's words (`kernel.sessions.send`'s `instruction`), which the chat never shows.
 export const LENGTHS = {
   normal: { label: 'Normal', about: 'As long as the agent finds useful', instruction: null },
-  short: {
-    label: 'Short',
-    about: 'A few sentences; details on request',
-    instruction: 'Answer briefly: a few sentences, with details only when asked for them.',
-  },
+  short: { label: 'Short', about: 'A few sentences; details on request', instruction: lengthNote('Short', 800) },
 };
 export const LENGTH_APPLIES = 'Applies to your next messages in this session.';
 

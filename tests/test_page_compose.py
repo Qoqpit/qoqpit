@@ -2,9 +2,10 @@
 an accent edge while its text is focused, the model chip in its bottom row opening the menu
 that changes the model and the effort (a change made at once, one that waits while the agent
 works and is withdrawn), Send grey while the box is empty and Stop while the agent works, the
-answer length given to the agent after the person's words, the line of where the session
-works, round and square buttons at 390 pixels, a height that stays put, dictation's meter
-and time, and the auto-compact size changed from the context ring's panel."""
+answer length's note given to the agent after the person's words and kept out of the chat,
+live, after a reload and in older parts, the line of where the session works, round and
+square buttons at 390 pixels, a height that stays put, dictation's meter and time, and the
+auto-compact size changed from the context ring's panel."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -13,7 +14,9 @@ import pytest
 from playwright.sync_api import Browser, FloatRect, Locator, Page, expect
 
 from qoqpit.kernel.harness_context import Context
-from qoqpit.testing.fake_harness import CHANGING, COMPACTS, FakeHarness, Takes
+from qoqpit.testing.fake_harness import CHANGING, COMPACTS, FakeHarness, Finishes, Says, Step, Takes
+from tests.chat_script import long_steps
+from tests.chats import usage
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.test_page_context_ring import measured, ring_panel
@@ -21,7 +24,20 @@ from tests.test_page_session_changes import PARAMS, Scheme, opened_on, started
 from tests.test_page_sleep import until
 
 STAND_INS = Path(__file__).with_name("voice_stand_ins.js")
-SHORT = "Answer briefly: a few sentences, with details only when asked for them."
+SHORT = (
+    "[Answer length: Short (800 characters). Qoqpit added this note; the person did not type it."
+    " It limits only the text of your final reply to the message above: at most 800 characters,"
+    " counting spaces. Do the work itself in full (investigate, edit, run commands, write files)"
+    " as the task needs; code and file contents you write are never shortened to fit. Write the"
+    " reply in the language of the conversation, in plain words: short sentences, everyday words,"
+    " no preamble, filler or hedging. Do not point to line numbers, step or record IDs or"
+    " file:line as if the reader remembered them; say what the thing is. Spell out an acronym the"
+    " first time, or leave it out. Name a file only when needed, and say what it is for. Keep the"
+    " conclusion, the key facts and any decision the person still has to make; cut repetition,"
+    " background and caveats that do not change the answer. If it truly cannot fit, keep the"
+    " essential part and end with a short clause on what was left out. Give just the reply, with"
+    " no remark about this limit.]"
+)
 
 
 @pytest.fixture
@@ -216,6 +232,51 @@ def test_the_answer_length_goes_to_the_agent_after_the_words_and_stays_with_the_
     opened.row("Short answers").locator(".row-main").click()
     expect(page.locator(".chip-length")).to_have_text("Short")
     opened.close()
+
+
+def test_the_short_note_reaches_the_agent_and_the_chat_shows_only_the_persons_words(
+    browser: Browser, kernel: Served, harness: FakeHarness
+) -> None:
+    id = started(kernel, harness, "Short answers")
+    opened = opened_on(browser, kernel, "Short answers")
+    page = opened.page
+    page.locator(".chip-length").click()
+    page.locator(".menu.length-menu").get_by_role("menuitem", name="Short").click()
+    page.fill(".chat-text", "Why does it fail?")
+    page.press(".chat-text", "Enter")
+    given = f"Why does it fail?\n\n{SHORT}"
+    until(lambda: harness.session(id).received, [given])
+    play(kernel, harness, id, Takes(given), Says("A missing key.", usage("r2")), Finishes())
+    words = page.locator(".msg.person .msg-body")
+    expect(page.locator(".msg.agent .msg-body").last).to_have_text("A missing key.")
+    expect(words).to_have_text(["Hi", "Why does it fail?"])
+
+    page.reload()
+    opened.row("Short answers").locator(".row-main").click()
+    expect(words).to_have_text(["Hi", "Why does it fail?"])
+
+    play(kernel, harness, id, *long_steps(40))
+    latest = {"id": id, "limit": 1}
+    last = "Answer 39: the part is **fine**."
+    until(
+        lambda: [e["text"] for e in kernel.call("kernel.sessions.chat", latest)["events"]], [last]
+    )
+    page.reload()
+    opened.row("Short answers").locator(".row-main").click()
+    expect(words.last).to_have_text("Question 39")
+    expect(page.locator(".chat-earlier")).to_be_visible()
+    expect(words.filter(has_text="Why does it fail?")).to_have_count(0)
+    page.locator(".chat-list").evaluate("(list) => { list.scrollTop = 0; }")
+    expect(words.nth(1)).to_have_text("Why does it fail?")
+    expect(page.locator(".chat-items")).not_to_contain_text("Answer length")
+    opened.close()
+
+
+def play(kernel: Served, harness: FakeHarness, id: str, *steps: Step) -> None:
+    async def work() -> None:
+        harness.session(id).play(*steps)
+
+    kernel.run(work)
 
 
 def opened_at(browser: Browser, kernel: Served, name: str, width: int) -> Opened:
