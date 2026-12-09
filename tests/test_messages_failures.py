@@ -135,7 +135,8 @@ async def test_a_message_whose_waiting_could_not_be_kept_is_given_again_after_a_
 ) -> None:
     """The message is marked offered, and keeping it as waiting in the conversation fails,
     before the harness is given it: after a wait it is queued and given again, once,
-    with nothing else happening."""
+    with nothing else happening. It is marked delivered once the conversation keeps the
+    agent's receipt, which can be before the conversation shows it: both are waited for."""
     harness, local = answering(), place()
     failed = chat_failing(monkeypatch, lambda kept: bool(kept.waiting), 1)
     async with running(tmp_path, harness, local) as kernel:
@@ -145,7 +146,7 @@ async def test_a_message_whose_waiting_could_not_be_kept_is_given_again_after_a_
         connection = watching(kernel)
         await message(kernel, "send", key=key(local, planner["id"]), to=worker["id"], text="Hi.")
         (after,) = await reached(kernel, worker["id"], offers=2)
-        page = await chat(kernel, worker["id"])
+        page = await shown(kernel, worker["id"], 1)
 
     assert failed == ["the disk is full"]
     assert [state for _, state in states(connection)] == [
