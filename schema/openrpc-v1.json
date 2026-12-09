@@ -8107,6 +8107,42 @@
       "summary": "The images installed in this computer's Podman, which Container image is chosen from, or why they could not be listed."
     },
     {
+      "name": "endpoint-source.harnesses",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OfferedValues"
+        }
+      },
+      "summary": "The harnesses that can use the endpoint's kind, which Harnesses are ticked from, each with its mark."
+    },
+    {
+      "name": "endpoint-source.models",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OfferedValues"
+        }
+      },
+      "summary": "The models the endpoint lists, read with the key, which Models are ticked from; a model ticked with its name keeps it."
+    },
+    {
+      "name": "endpoint-source.test",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/CheckResult"
+        }
+      },
+      "summary": "Whether the endpoint answers at its address and takes the key, in plain words."
+    },
+    {
       "name": "kernel.agentKinds.get",
       "paramStructure": "by-name",
       "params": [
