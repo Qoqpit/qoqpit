@@ -8,19 +8,19 @@ one commit and a working agent harness. The local place also needs tmux.
 
 ## Set up Tasks
 
-Open **Settings** → **Tasks** and set **GitHub repositories**. Enter GitHub
-repository names as `owner/repo`, separated by commas. Append `=/path` to a
-name to fill in its repository folder when you start a task. For example,
-`owner/app=/home/me/src/app, owner/docs` supplies a folder for `owner/app`
-and leaves you to enter one for `owner/docs`. Use a path on the place you
-will select. Press Enter or leave the field to save.
+Open **Settings** → **Tasks** and add a row to **GitHub repositories** for
+each repository with **Add a repository**. Enter its name as `owner/repo`,
+and in **Folder** the path of its checkout, which fills in the repository
+folder when you start a task; leave it empty to enter one each time. Use a
+path on the place you will select. **Add repository** saves the row; each
+row has **Edit** and **Remove**.
 
 For your first task, keep **Default agent kind** and **Default place** as
-they are and leave **Fallback harness** empty. Pick an agent kind and a
-place by name in the start dialog. If your agent kind leaves the harness
-open, Qoqpit uses the first enabled harness. You can set IDs in these
-three fields later to customize the preselected agent kind and place or
-the fallback harness.
+they are and leave **Fallback harness** on **First enabled**, which names
+that harness. Pick an agent kind and a place by name in the start dialog.
+Each of the three settings is a list of the agent kinds, places and enabled
+harnesses by name; choose another to change what the start dialog offers
+first or which harness a task uses when its agent kind names none.
 
 **Working tasks** sets the number of tasks that can run at once. It
 defaults to 3. Set it to 1 to try the queue below.

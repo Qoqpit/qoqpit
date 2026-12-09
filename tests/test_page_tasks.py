@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser, FrameLocator, Page, expect
+from playwright.sync_api import Browser, FrameLocator, Locator, Page, expect
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.testing.fake_harness import FakeHarness, Finishes
@@ -17,6 +17,17 @@ from tests.test_tasks import REPO, issue, issues_file, kind_file, prepare_tasks,
 def tasks(page: Page) -> FrameLocator:
     page.get_by_role("button", name="Tasks", exact=True).click()
     return page.frame_locator("#screen iframe:visible")
+
+
+def add_repository(page: Page, name: str) -> Locator:
+    """Add `name` as a row of GitHub repositories in Settings → Tasks; its editor."""
+    rows = page.locator('.set-list[data-key="tasks.repositories"]')
+    if rows.locator(".set-editor").count() == 0:
+        rows.get_by_role("button", name="Add a repository").click()
+    editor = rows.locator(".set-editor")
+    editor.locator('input[name="repository"]').fill(name)
+    editor.get_by_role("button", name="Add repository").click()
+    return editor
 
 
 def start_task(frame: FrameLocator, number: int, folder: Path, *, keyboard: bool = False) -> None:
@@ -109,9 +120,7 @@ def test_tasks_lists_assigned_open_issues_for_github_accounts(
         page = opened.page
         try:
             open_settings(page, "Tasks")
-            repos = page.get_by_label("GitHub repositories", exact=True)
-            repos.fill(repository)
-            repos.press("Tab")
+            add_repository(page, repository)
             expect(page.locator("#settings-saved.on")).to_have_text("Saved", timeout=2000)
             page.click("#settings-close")
 
@@ -136,14 +145,16 @@ def test_tasks_keeps_the_existing_settings_and_sign_in_errors(
         page = opened.page
         try:
             open_settings(page, "Tasks")
-            repos = page.get_by_label("GitHub repositories", exact=True)
-            repos.fill("example/one/two")
-            repos.press("Tab")
-            expect(page.get_by_text("is not a repository in owner/name form")).to_be_visible()
-            expect(repos).to_have_value("")
+            listed = page.locator('.set-list[data-key="tasks.repositories"]')
+            expect(listed.locator(".set-list-empty")).to_have_text("No repositories yet.")
+            editor = add_repository(page, "example/one/two")
+            expect(editor.locator(".set-error")).to_contain_text(
+                "is not a repository in owner/name form"
+            )
+            entries = page.locator('.set-list[data-key="tasks.repositories"] .set-entry')
+            expect(entries).to_have_count(0)
 
-            repos.fill(REPO)
-            repos.press("Tab")
+            add_repository(page, REPO)
             expect(page.locator("#settings-saved.on")).to_have_text("Saved")
             page.click("#settings-close")
             frame = tasks(page)

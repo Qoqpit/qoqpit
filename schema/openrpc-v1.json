@@ -12097,6 +12097,30 @@
       "summary": "The OpenRPC description of every method and event topic."
     },
     {
+      "name": "tasks.harnesses",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OfferedValues"
+        }
+      },
+      "summary": "The harnesses enabled now, which Fallback harness is chosen from; first the empty value, which stands for the first enabled harness and names it."
+    },
+    {
+      "name": "tasks.kinds",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OfferedValues"
+        }
+      },
+      "summary": "The kinds of agent a task may start as, which Default agent kind is chosen from."
+    },
+    {
       "name": "tasks.list",
       "paramStructure": "by-name",
       "params": [
@@ -12117,6 +12141,18 @@
         }
       },
       "summary": "The assigned issues, task states and defaults. Set refresh to read GitHub now."
+    },
+    {
+      "name": "tasks.places",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OfferedValues"
+        }
+      },
+      "summary": "The places a task may start in, which Default place is chosen from."
     },
     {
       "name": "tasks.remove",
