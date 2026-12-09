@@ -17,10 +17,13 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.places import Place
 from qoqpit.kernel.ssh_place import SshEndpoint, SshPlace, WorkerPlace
 from qoqpit.kernel.ssh_transport import Transport
+from qoqpit.kernel.terminals import PLACE_WAIT
 from tests.ssh_place import Computer, computer, connected
 
 pytestmark = pytest.mark.anyio
 TERMINAL = {"place": "ssh-test", "name": "standalone"}
+# The worker gives a detaching tmux client 2 s to end, and the place gives its worker 2 s to stop.
+RELEASE = 2 + 2
 
 
 @pytest.fixture
@@ -40,6 +43,14 @@ async def terminal_watch(kernel: Kernel, caller: Caller, action: str) -> None:
         caller,
     )
     assert "error" not in reply, reply
+
+
+async def watched(kernel: Kernel, caller: Caller) -> None:
+    """Watch the terminal until its first screen arrives, in the time a place has to answer."""
+    assert caller.connection is not None
+    await terminal_watch(kernel, caller, "watch")
+    async with asyncio.timeout(PLACE_WAIT):
+        await caller.connection.queue.get()
 
 
 async def test_shutdown_joins_idle_cleanup_even_if_a_caller_is_cancelled(
@@ -266,30 +277,36 @@ async def test_an_unused_connection_closes_while_listing_and_opens_once_for_two_
 ) -> None:
     monkeypatch.setattr(ssh_place, "IDLE", 0.3, raising=False)
     monkeypatch.setattr(ssh_place, "RETRY", 0.1)
-    async with connected(tmp_path / "kernel", remote) as (kernel, _):
+    connections = Connections(monkeypatch)
+    async with connected(tmp_path / "kernel", remote) as (kernel, place):
+        assert isinstance(place, SshPlace)
         started = await kernel.call("kernel.terminals.start", TERMINAL | {"command": ["cat"]})
         first, second = Caller(Connection()), Caller(Connection())
-        await terminal_watch(kernel, first, "watch")
-        await asyncio.sleep(0.5)
-        assert remote.connections() == accepted(remote) == 1
+        # The watch holds the ready connection from its first screen on, also past IDLE.
+        await watched(kernel, first)
+        await asyncio.sleep(ssh_place.IDLE + 0.2)
+        assert len(connections.ready) == accepted(remote) == remote.connections() == 1
         await terminal_watch(kernel, first, "unwatch")
 
-        async with asyncio.timeout(2):
-            while remote.connections():
-                assert started in (await kernel.call("kernel.terminals.list"))["terminals"]
+        # The place closes the worker IDLE after the watch lets it go, within its own limits to
+        # release the watch and stop the worker; meanwhile the listing comes without connecting.
+        async with asyncio.timeout(ssh_place.IDLE + RELEASE):
+            while place.transport is not None or remote.connections():
+                listed = await kernel.call("kernel.terminals.list")
+                assert started in listed["terminals"], listed["places"]
                 await asyncio.sleep(0.04)
-        await asyncio.sleep(0.35)
+        await asyncio.sleep(ssh_place.IDLE + 0.05)
         listed = await kernel.call("kernel.terminals.list")
         assert any(p["id"] == "ssh-test" and p["reachable"] for p in listed["places"])
         assert started in listed["terminals"]
         assert remote.connections() == 0
-        assert accepted(remote) == 1
+        assert len(connections.ready) == accepted(remote) == 1
 
         await asyncio.gather(
             terminal_watch(kernel, first, "watch"), terminal_watch(kernel, second, "watch")
         )
         assert remote.connections() == 1
-        assert accepted(remote) == 2
+        assert len(connections.ready) == accepted(remote) == 2
         await asyncio.gather(
             terminal_watch(kernel, first, "unwatch"), terminal_watch(kernel, second, "unwatch")
         )
