@@ -91,6 +91,7 @@ from qoqpit.kernel.voice import (
     VOICE,
     VOICES,
 )
+from qoqpit.kernel.voice_engines import declare as declare_voice_engines
 from qoqpit.kernel.wakes import Wakes
 
 NAME = "qoqpit"
@@ -340,6 +341,7 @@ class Kernel:
         declare_screens(kernel, self.contributions)
         declare_plain_terminals(kernel, self.plain_terminals, groups)
         declare_status(kernel, self)
+        declare_voice_engines(kernel, self.contributions)
 
     def _declare_own(self) -> None:
         kernel, rpc = self.table.namespace("kernel"), self.table.namespace("rpc")

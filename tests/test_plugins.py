@@ -34,7 +34,16 @@ async def agent_kind_ids(kernel: Kernel) -> list[str]:
 
 
 async def test_the_guide_examples_load_and_give_what_they_say(tmp_path: Path) -> None:
-    examples = ["greeting", "home-model", "overview", "queue", "reviewers", "standup", "tickets"]
+    examples = [
+        "greeting",
+        "home-model",
+        "overview",
+        "queue",
+        "quiet-voice",
+        "reviewers",
+        "standup",
+        "tickets",
+    ]
     assert write_guide_examples(tmp_path / "plugins") == examples
     kernel = await started(tmp_path)
 

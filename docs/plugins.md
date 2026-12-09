@@ -333,6 +333,65 @@ def setup(plugin: Plugin) -> None:
 
 The kernel's own lines come from the parts' contracts: a harness's from `CheckedHarness` (see [What it finds on this computer](harnesses.md#what-it-finds-on-this-computer)); a place's from what it knows without connecting (`PassiveListing`) or its `state()`, ready when reached, broken when it cannot be reached while a session works in it or it told the kernel its state, missing while nothing uses it, and unknown while its machine is not running, which is not woken; the data copy's from `kernel.copies.status`. The voice's line is the page's, from this browser's speech.
 
+## A voice engine, by Python code
+
+Settings → Voice offers the browser's own speech and the cloud services the page reaches with this device's key; a plugin adds an engine that runs on the kernel's computer, such as the built-in Local voice, by contributing a `VoiceEngine` from `qoqpit.plugin_api` to `VOICE_ENGINES`. It has an `id`, unique among the engines and kept in `kernel.voiceSpeaker` and `kernel.voiceListener` when chosen, a `name`, whether it `speaks` (reads aloud) and `listens` (writes down), and its `voices()`, `EngineVoice`s with an `id`, a `name` that says whose voice it is, a `language` (`pl` or `en`) and at most one `is_default` per language. `state()` gives why it cannot be used yet, a sentence such as while it installs, or None; it is read each time the page lists the engines, so it costs nothing, and the page uses the browser meanwhile and says why. `prepare()`, called when the person chooses the engine, starts what it needs and returns at once: a long install runs in the plugin's background job (`plugin.run`). `speak(text, language, voice)` gives a WAV recording of one part, a sentence or a few, in a voice of the language or its default for None; `transcribe(audio, language)` gives the words of one phrase's recording, WAV at 16 kHz from the page. Both raise `VoiceEngineError` with the reason, which the page shows while the browser takes over.
+
+```toml quiet-voice/plugin.toml
+id = "quiet-voice"
+name = "Quiet voice"
+version = "0.1.0"
+api = "v1"
+description = "Reads every part as a moment of silence, to try a voice engine."
+module = "plugin.py"
+
+[contributes.voice-engines]
+```
+
+```python quiet-voice/plugin.py
+import io
+import wave
+
+from qoqpit.plugin_api import VOICE_ENGINES, EngineVoice, Plugin, VoiceLanguage
+
+
+class QuietVoice:
+    id = "quiet"
+    name = "Quiet"
+    speaks = True
+    listens = False
+
+    def state(self) -> str | None:
+        return None
+
+    def voices(self) -> list[EngineVoice]:
+        return [
+            EngineVoice(id="cisza", name="Cisza", language="pl", is_default=True),
+            EngineVoice(id="hush", name="Hush", language="en", is_default=True),
+        ]
+
+    async def prepare(self) -> None:
+        pass
+
+    async def speak(self, text: str, language: VoiceLanguage, voice: str | None) -> bytes:
+        out = io.BytesIO()
+        with wave.open(out, "wb") as sound:
+            sound.setnchannels(1)
+            sound.setsampwidth(2)
+            sound.setframerate(16000)
+            sound.writeframes(b"\0\0" * 80 * min(len(text), 200))
+        return out.getvalue()
+
+    async def transcribe(self, audio: bytes, language: VoiceLanguage) -> str:
+        return ""
+
+
+def setup(plugin: Plugin) -> None:
+    plugin.contribute(VOICE_ENGINES, QuietVoice())
+```
+
+The Local voice (`plugins/local_voice`) is a fuller example: it installs its models' own Python in the user's cache in the background, apart from Qoqpit's environment and data, and runs them in a server on 127.0.0.1 that stops with the kernel.
+
 ## A screen, by files
 
 A screen is a page of the plugin's own, shown in the page of Qoqpit in one of two places: a **tab in the sidebar** (`place = "sidebar"`), which opens the screen in the main area, or a **view of the chosen session** (`place = "session"`), offered beside its chat. A screen is plain HTML, CSS and JavaScript among the plugin's static files, the folder `static` names; the kernel serves them at `/plugins/<plugin id>/` while the plugin is enabled, and only files ending in `.html`, `.css`, `.js`, `.mjs`, `.json`, `.svg`, `.png`, `.jpg`, `.webp` and `.woff2`. Each screen is declared in the manifest: an `id` unique among every plugin's screens, a `title` of one line, an optional `icon` (an SVG drawing among the static files, drawn in the colour of the text around it), its `place` and its `entry`, the HTML file the screen opens.
@@ -546,6 +605,10 @@ class TestStandupAgent(AgentKindContract):
 ```
 
 The suite checks the contract only. In this repository, `uv run pytest tests/contracts` runs it for every implementation.
+
+## Testing a voice engine
+
+Every voice engine passes `VoiceEngineContract` from `qoqpit.testing.voice_engines`, which asks it to get ready, waits for its `state` to clear, reads each language in each voice and writes down a recording. Name the engine in the `engine` fixture; one that installs something gets a stand-in for what it installs there. `FakeVoiceEngine` reads every part as silence and hears the words it is given.
 
 ## Testing a model source
 

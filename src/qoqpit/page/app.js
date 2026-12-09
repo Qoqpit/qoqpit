@@ -64,6 +64,7 @@ import { COPY_SETTING } from './terminal-mouse.js';
 import { showToast } from './toast.js';
 import { BrowserListener, BrowserSpeaker, BrowserTones } from './voice.js';
 import { EngineListener, EngineSpeaker, VoiceEngines } from './voice-engines.js';
+import { PluginEngines } from './voice-plugin-engines.js';
 import { VoiceSettings } from './voice-settings.js';
 import { VoiceView } from './voice-view.js';
 
@@ -79,6 +80,7 @@ const store = new SettingStore({ kernel, device });
 followAppearance(store, storage);
 const settings = new SettingsWindow({ store, root: document.body, opener: document.getElementById('open-settings') });
 const engines = new VoiceEngines({ store, storage, notify: (text) => showToast(text) });
+new PluginEngines({ kernel, engines }).start();
 const listener = new EngineListener({ engines, browser: new BrowserListener() });
 const speaker = new EngineSpeaker({ engines, browser: new BrowserSpeaker() });
 const voice = new VoiceView({

@@ -286,6 +286,7 @@ PAGE_FILES = (
     "voice-cloud.js",
     "voice-capture.js",
     "voice-words.js",
+    "voice-plugin-engines.js",
     "page-commands.js",
     "notices.js",
     "notice-rules.js",

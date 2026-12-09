@@ -106,6 +106,12 @@ enable_error_code = ["ignore-without-code"]
 module = ["weasyprint", "weasyprint.*"]
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+# The local voice's server runs in the voice's own Python, which installs these
+# (plugins/local_voice/install.py); Qoqpit's own does not have them.
+module = ["av", "numpy", "torch", "transformers", "wilga"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["--strict-markers", "--strict-config"]
@@ -126,6 +132,13 @@ known_first_party = ["qoqpit"]
 [tool.deptry.per_rule_ignores]
 DEP002 = [
     "websockets",  # Uvicorn serves the WebSocket with it; nothing imports it by name
+]
+DEP001 = [
+    "av",  # the local voice's server runs in the voice's own Python, which installs it
+    "numpy",  # the local voice's server runs in the voice's own Python, which installs it
+    "torch",  # the local voice's server runs in the voice's own Python, which installs it
+    "transformers",  # the local voice's server runs in the voice's own Python, which installs it
+    "wilga",  # the local voice's server runs in the voice's own Python, which installs it
 ]
 DEP004 = [
     "pytest",  # qoqpit.testing holds the shared contract suites, which only tests import

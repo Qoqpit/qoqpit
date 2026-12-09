@@ -13,6 +13,7 @@ from qoqpit.kernel.places import PLACES
 from qoqpit.kernel.problems import PROBLEMS
 from qoqpit.kernel.screens import SCREENS
 from qoqpit.kernel.setup_lines import SETUP
+from qoqpit.kernel.voice_engines import VOICE_ENGINES
 
 KINDS: dict[str, Kind[Any]] = {
     kind.name: kind
@@ -27,5 +28,6 @@ KINDS: dict[str, Kind[Any]] = {
         INDICATORS,
         PROBLEMS,
         SETUP,
+        VOICE_ENGINES,
     )
 }

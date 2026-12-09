@@ -155,6 +155,13 @@ from qoqpit.kernel.terminal_typing import (
 )
 from qoqpit.kernel.tmux import TmuxAttachment, TmuxError
 from qoqpit.kernel.tmux_shared import SharedTmux
+from qoqpit.kernel.voice_engines import (
+    VOICE_ENGINES,
+    EngineVoice,
+    VoiceEngine,
+    VoiceEngineError,
+    VoiceLanguage,
+)
 from qoqpit.kernel.workspace_trust import WorkspaceDialog, WorkspaceTrust
 from qoqpit.remote.agent_text import asks
 
@@ -178,6 +185,7 @@ __all__ = [
     "SETUP",
     "SSH_OPTIONS",
     "UP",
+    "VOICE_ENGINES",
     "Action",
     "Activity",
     "AgentKind",
@@ -217,6 +225,7 @@ __all__ = [
     "DescribedPlace",
     "DiscardingHarness",
     "DraftUnconfirmedError",
+    "EngineVoice",
     "EventImage",
     "EventKind",
     "FileBoundary",
@@ -312,6 +321,9 @@ __all__ = [
     "Trigger",
     "TypingText",
     "Usage",
+    "VoiceEngine",
+    "VoiceEngineError",
+    "VoiceLanguage",
     "WaitingFor",
     "WaitingInput",
     "WaitingInputSession",

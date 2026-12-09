@@ -105,7 +105,9 @@ export class VoiceEngines {
   }
 
   usable(id, kind) {
-    return id === BROWSER || (this.engine(id, kind) !== null && !this.missingKey(id, kind) && this.failure(id) === null);
+    if (id === BROWSER) return true;
+    const engine = this.engine(id, kind);
+    return engine !== null && (engine.state ?? null) === null && !this.missingKey(id, kind) && this.failure(id) === null;
   }
 
   // The engine that reads aloud or listens now: the chosen one while it can, else the browser.
@@ -125,10 +127,13 @@ export class VoiceEngines {
   // The chosen engine of `kind` is not in use: why, once.
   fellBack(kind) {
     const chosen = this.chosen(kind);
-    if (chosen === BROWSER || !this.missingKey(chosen, kind)) return;
-    const engine = this.engine(chosen, kind);
-    const doing = kind === 'speaking' ? 'speaking with the browser\'s voice' : 'listening with the browser';
-    this.say(`No ${SERVICES[engine.key].name} key on this device: ${doing}. Add it in Settings → Voice.`);
+    const engine = chosen === BROWSER ? null : this.engine(chosen, kind);
+    if (engine === null) return;
+    if (engine.state) this.say(engine.state);
+    else if (this.missingKey(chosen, kind)) {
+      const doing = kind === 'speaking' ? 'speaking with the browser\'s voice' : 'listening with the browser';
+      this.say(`No ${SERVICES[engine.key].name} key on this device: ${doing}. Add it in Settings → Voice.`);
+    }
   }
 
   say(text) {

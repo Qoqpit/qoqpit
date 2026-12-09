@@ -187,12 +187,14 @@ def test_the_engines_are_chosen_in_settings_and_a_key_stays_in_this_browser(
         "This browser (default)",
         "ElevenLabs: no key on this device",
         "DeepInfra: no key on this device",
+        "Local",
     ]
     assert heard == [
         "This browser (default)",
         "ElevenLabs (Scribe): no key on this device",
         "DeepInfra (Whisper): no key on this device",
         "Groq (Whisper): no key on this device",
+        "Local",
     ]
     assert stored == KEY
     assert values["kernel.voiceSpeaker"] == "elevenlabs"

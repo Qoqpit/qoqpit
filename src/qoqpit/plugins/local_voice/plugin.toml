@@ -1,0 +1,8 @@
+id = "local-voice"
+name = "Local voice"
+version = "0.1.0"
+api = "v1"
+description = "Read aloud with Wilga and write down with Cohere Transcribe 2 Nano on this computer, with no key."
+module = "plugin.py"
+
+[contributes.voice-engines]

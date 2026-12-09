@@ -1748,6 +1748,54 @@
         "title": "Disk",
         "type": "object"
       },
+      "EngineRef": {
+        "additionalProperties": false,
+        "properties": {
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          }
+        },
+        "required": [
+          "engine"
+        ],
+        "title": "EngineRef",
+        "type": "object"
+      },
+      "EngineVoice": {
+        "additionalProperties": false,
+        "description": "A voice an engine reads in: its id, its name with whose voice it is, and its\nlanguage.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "isDefault": {
+            "default": false,
+            "title": "Isdefault",
+            "type": "boolean"
+          },
+          "language": {
+            "enum": [
+              "pl",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "language"
+        ],
+        "title": "EngineVoice",
+        "type": "object"
+      },
       "FileContent": {
         "additionalProperties": false,
         "properties": {
@@ -7427,6 +7475,67 @@
         "title": "SourcesQuery",
         "type": "object"
       },
+      "Speak": {
+        "additionalProperties": false,
+        "properties": {
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "language": {
+            "enum": [
+              "pl",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "voice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Voice"
+          }
+        },
+        "required": [
+          "engine",
+          "text",
+          "language"
+        ],
+        "title": "Speak",
+        "type": "object"
+      },
+      "Speech": {
+        "additionalProperties": false,
+        "properties": {
+          "audio": {
+            "title": "Audio",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "audio",
+          "type"
+        ],
+        "title": "Speech",
+        "type": "object"
+      },
       "StartInfo": {
         "additionalProperties": false,
         "description": "What a new session of the harness can start with besides its model.",
@@ -8299,6 +8408,49 @@
         "title": "Tokens",
         "type": "object"
       },
+      "Transcribe": {
+        "additionalProperties": false,
+        "properties": {
+          "audio": {
+            "maxLength": 4194304,
+            "title": "Audio",
+            "type": "string"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "language": {
+            "enum": [
+              "pl",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        "required": [
+          "engine",
+          "audio",
+          "language"
+        ],
+        "title": "Transcribe",
+        "type": "object"
+      },
+      "Transcript": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "Transcript",
+        "type": "object"
+      },
       "Unsubscribe": {
         "additionalProperties": false,
         "properties": {
@@ -8336,6 +8488,72 @@
           "sessions"
         ],
         "title": "UsageList",
+        "type": "object"
+      },
+      "VoiceEngineInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "listens": {
+            "title": "Listens",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "speaks": {
+            "title": "Speaks",
+            "type": "boolean"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "voices": {
+            "items": {
+              "$ref": "#/components/schemas/EngineVoice"
+            },
+            "title": "Voices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "speaks",
+          "listens",
+          "state",
+          "voices"
+        ],
+        "title": "VoiceEngineInfo",
+        "type": "object"
+      },
+      "VoiceEngineList": {
+        "additionalProperties": false,
+        "properties": {
+          "engines": {
+            "items": {
+              "$ref": "#/components/schemas/VoiceEngineInfo"
+            },
+            "title": "Engines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "engines"
+        ],
+        "title": "VoiceEngineList",
         "type": "object"
       },
       "WaitingChange": {
@@ -12931,6 +13149,140 @@
         }
       },
       "summary": "The same as kernel.usage.get for every session, the oldest first, in one call."
+    },
+    {
+      "name": "kernel.voiceEngines.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/VoiceEngineList"
+        }
+      },
+      "summary": "The voice engines the plugins add, by name, each with its voices and why it cannot be used yet, if it cannot."
+    },
+    {
+      "name": "kernel.voiceEngines.prepare",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "engine",
+          "required": true,
+          "schema": {
+            "title": "Engine",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/VoiceEngineInfo"
+        }
+      },
+      "summary": "Ask an engine to get ready, as when the person chooses it: an engine not installed yet starts installing in the background. Returns at once."
+    },
+    {
+      "name": "kernel.voiceEngines.speak",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "engine",
+          "required": true,
+          "schema": {
+            "title": "Engine",
+            "type": "string"
+          }
+        },
+        {
+          "name": "text",
+          "required": true,
+          "schema": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        {
+          "name": "language",
+          "required": true,
+          "schema": {
+            "enum": [
+              "pl",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        {
+          "name": "voice",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Voice"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Speech"
+        }
+      },
+      "summary": "One part read aloud by an engine, as a WAV recording in base64. Refused, with the reason, while the engine cannot read."
+    },
+    {
+      "name": "kernel.voiceEngines.transcribe",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "engine",
+          "required": true,
+          "schema": {
+            "title": "Engine",
+            "type": "string"
+          }
+        },
+        {
+          "name": "audio",
+          "required": true,
+          "schema": {
+            "maxLength": 4194304,
+            "title": "Audio",
+            "type": "string"
+          }
+        },
+        {
+          "name": "language",
+          "required": true,
+          "schema": {
+            "enum": [
+              "pl",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Transcript"
+        }
+      },
+      "summary": "What was said in the recording of one phrase, written down by an engine. Refused, with the reason, while the engine cannot listen."
     },
     {
       "name": "kernel.wakes.get",
