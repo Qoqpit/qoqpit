@@ -1,6 +1,6 @@
 """A note as a PDF through the public API, with the Chromium of the tests' Playwright named
 as the browser for PDFs, which prints it where its sandbox starts and leaves it to the
-printer built into Qoqpit where it does not (test_note_print.py): A4, named after the
+printer built into Qoqpit where it makes no PDF (test_note_print.py): A4, named after the
 title, a long note over several pages, a picture kept, an earlier version, and the reason
 when it cannot be made; and the document it prints: the title and the date of the version,
 the light theme, no change marks, a wide table within the page and pictures and tables
