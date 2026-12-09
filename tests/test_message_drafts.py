@@ -38,7 +38,6 @@ SENT = [
     for harness in HARNESSES
     for width in WIDTHS
     for name, text in (("one-line", SHORT), ("several-lines", LONG))
-    if (harness, text) != ("copilot", LONG)
 ] + [
     pytest.param("copilot", width, f"{SHORT}\n{filling(width)}", id=f"copilot-{width}-full-row")
     for width in WIDTHS
@@ -148,9 +147,14 @@ async def test_a_message_taller_than_claude_codes_box_is_sent_once(
 
 
 @pytest.mark.parametrize("width", WIDTHS)
-async def test_a_message_taller_than_copilots_box_is_left_saying_what_the_box_shows(
+async def test_a_tall_message_whose_end_did_not_arrive_is_left_saying_what_copilots_box_shows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
+    home = tmp_path / "copilot-home"
+    home.mkdir()
+    # The paste arrives without its last paragraph, so the box shows another end.
+    (home / "replace-next-paste").write_text(LONG.rpartition("\n\n")[0])
+    monkeypatch.setenv("COPILOT_HOME", str(home))
     async with machine(tmp_path, monkeypatch, ssh=False) as host:
         sender, recipient = await sessions(host, "copilot", width)
         id = recipient["id"]
@@ -161,7 +165,7 @@ async def test_a_message_taller_than_copilots_box_is_left_saying_what_the_box_sh
         events = (await call(host.kernel, "kernel.sessions.chat", id=id))["events"]
         assert [event for event in events if event["kind"] == "message"] == []
         found = await call(host.kernel, "kernel.messages.list", session=id)
-        assert [m["state"] for m in found["messages"]] == ["offered"]
+        assert [(m["state"], m["offers"]) for m in found["messages"]] == [("offered", 1)]
 
 
 async def uncertain(machine: Machine, id: str) -> dict[str, Any]:

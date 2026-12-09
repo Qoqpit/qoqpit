@@ -145,7 +145,7 @@ def draw(footer: str = IDLE, draft: str = "") -> None:
     # The cursor takes an empty row after a last row that fills the box.
     rows += [""] * (len(rows[-1]) == size.columns - 5)
     # The box grows to about half the terminal's height and then shows only its last rows.
-    shown = rows[-max(1, size.lines // 2 - 2) :]
+    shown = rows[-max(3, (size.lines - 4) // 2) :]
     REACHED[: len(shown)] = [max([len(row), *REACHED[at : at + 1]]) for at, row in enumerate(shown)]
     composed = "\r\n  ".join(row.ljust(reach) for row, reach in zip(shown, REACHED, strict=False))
     said = "".join(SAID)

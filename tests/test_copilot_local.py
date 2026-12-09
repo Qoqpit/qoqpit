@@ -25,6 +25,8 @@ LONG_LINE = "Review these synthetic examples. " + " ".join(
     f"sample {index:02d}" for index in range(1, 17)
 )
 PANE_PREFIX = "x" * 76  # The prompt takes two of the pane's 78 columns.
+TALL = f"{' '.join([LONG_LINE] * 3)}\n\n{' '.join([LONG_LINE] * 3)}"
+"""A message taller than Copilot's box in 80 columns and 24 rows, which shows its last rows."""
 
 
 class EnvironmentReader(FakeHarness):
@@ -176,13 +178,42 @@ async def test_copilot_sends_wrapped_text_verbatim_once(
             await kernel.call("kernel.sessions.end", {"id": id})
 
 
+async def test_copilot_sends_a_message_taller_than_its_box_once_at_the_default_size(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    kernel = Kernel(data)
+    with own_tmux(data):
+        async with kernel.running():
+            started = await kernel.call(
+                "kernel.sessions.create",
+                {"place": "local", "folder": str(tmp_path), "harness": "copilot"},
+            )
+            id = started["id"]
+            terminal = {"place": "local", "name": str(started["terminal"])}
+            await wait_for_copilot_screen(kernel, terminal, IDLE.encode())
+            place = kernel.contributions.of(PLACES)["local"].implementation
+            terminals = await place.terminals()
+            assert [(t.width, t.height) for t in terminals if t.name == terminal["name"]] == [
+                (80, 24)
+            ]
+            sent = await kernel.call("kernel.sessions.send", {"id": id, "text": TALL})
+            assert sent["delivery"] == "delivered"
+            assert await chat(kernel, id, 2, messages_only=True) == [
+                ("person", TALL),
+                ("agent", f"Echo: {TALL}"),
+            ]
+            await kernel.call("kernel.sessions.end", {"id": id})
+
+
 @pytest.mark.parametrize(
     ("text", "replacement"),
     [
         (PANE_PREFIX + "\ntail", PANE_PREFIX + "  tail"),
         ("Keep this draft unchanged", "Keep this draft unchanged "),
+        (TALL, LONG_LINE),
     ],
-    ids=["same-visual-rows", "added-space"],
+    ids=["same-visual-rows", "added-space", "only-the-end-of-a-tall-message"],
 )
 async def test_copilot_refuses_a_changed_draft(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str, replacement: str

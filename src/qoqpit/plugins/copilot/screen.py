@@ -67,3 +67,38 @@ def screen_of(raw: bytes, *, joined: bool = False) -> Screen:
             waiting="permission" if is_permission else "question", tool_permission=is_permission
         )
     return Screen(waiting="question") if SIGN_IN.search(tail) else Screen()
+
+
+def box_rows(height: int) -> int:
+    """The rows Copilot's input box shows at most, as its 1.0.118 package sets them; a taller
+    draft shows its last rows, with no sign that others are hidden."""
+    return max(3, (height - 4) // 2)
+
+
+def shows_end(draft: str, expected: str, room: int, height: int) -> bool:
+    """A box at its full `height`, of rows that hold `room` columns, shows the end of
+    `expected` drawn as Copilot draws it, from inside its text: each row is the end of what is
+    left of its line once the space the break leaves out is gone, and some of the text is left
+    above the first row."""
+    rows = [row.rstrip(" ") for row in draft.split("\n")]
+    if len(rows) != height:
+        return False
+    full = len(rows) > 1 and columns(rows[-2]) == room
+    if full and rows[-1] == "" and not expected.endswith("\n"):
+        rows.pop()
+    if any(columns(row) > room for row in rows):
+        return False
+    lines = expected.split("\n")
+    rest = lines.pop().rstrip(" ")
+    for at in range(len(rows) - 1, -1, -1):
+        row = rows[at]
+        if (row and not rest.endswith(row)) or (rest and not row):
+            return False
+        rest = rest[: len(rest) - len(row)].rstrip(" ")
+        if at == 0:
+            return bool(rest or lines)
+        if not rest:
+            if not lines:
+                return False
+            rest = lines.pop().rstrip(" ")
+    return False

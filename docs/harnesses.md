@@ -401,9 +401,13 @@ version 1.0.121 on Linux.
   cursor, which Copilot leaves right after the text, so a space the text ends with still
   counts. It shows a paste of more
   than ten lines as `[Paste #N - M lines]`, M being its number of lines; the plugin
-  recognises both. Its box grows to about half the terminal's height and then shows only
-  its last rows, with no sign that others are hidden (the first row shown takes the prompt), so the plugin cannot confirm them: such a message, ten lines or fewer and
-  taller than the box, stays uncertain, its row quoting what the box shows. If the box
+  recognises both. Its box shows at most `max(3, (height - 4) // 2)` rows (as its 1.0.118
+  package sets them) and then only its last rows, with no sign that others are hidden (the
+  first row shown takes the prompt). A message of ten lines or fewer and taller than that is
+  sent when the box is at that full height and its rows are exactly the end of the message
+  drawn at that width, with some of the text left above them: the box was empty before the
+  paste, and a box that is not full, or shows another end, leaves the message uncertain, its
+  row quoting what the box shows. A change in the rows out of view cannot be seen. If the box
   shows another count or an edited draft, the plugin leaves it in the terminal. Review it there and press Enter to send it, or use
   Ctrl+C in the composer to clear it. Remove a row with uncertain receipt before sending
   the next message through the API. The plugin never submits an unconfirmed draft again.

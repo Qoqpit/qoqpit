@@ -49,6 +49,8 @@ class ScreenReader(Protocol):
 SCREEN = runpy.run_path(str(Path(__file__).with_name("screen.py")))
 read_screen = cast("ScreenReader", SCREEN["screen_of"])
 typed_draft = cast("Callable[[str, bytes], str]", SCREEN["typed_draft"])
+box_rows = cast("Callable[[int], int]", SCREEN["box_rows"])
+shows_end = cast("Callable[[str, str, int, int], bool]", SCREEN["shows_end"])
 
 
 def same_end(draft: str, expected: str) -> bool:
@@ -324,14 +326,21 @@ class Session:
         if summary := COMPACT_PASTE.fullmatch(screen.draft):
             return expected if expected.count("\n") + 1 == int(summary[1]) else screen.draft
         # Rows before the last may keep spaces Copilot wrote over a longer, earlier draft.
-        room = await self._room() if screen.draft.endswith("\n") else None
+        room = (await self._room())[0] if screen.draft.endswith("\n") else None
         shown = api.wrapped_rows_match(screen.draft, expected, padded=True, room=room)
+        if not shown:
+            # A box at its full height shows only the end of a taller draft.
+            room, rows = await self._room()
+            shown = room is not None and shows_end(screen.draft, expected, room, rows)
         return expected if shown and same_end(screen.draft, expected) else screen.draft
 
-    async def _room(self) -> int | None:
+    async def _room(self) -> tuple[int | None, int]:
+        """The columns each row of the input box holds and the rows it shows at most."""
         terminals = await self.place.terminals()
-        width = next((info.width for info in terminals if info.name == self.terminal), 0)
-        return width - ROW_MARGIN if width else None
+        info = next((info for info in terminals if info.name == self.terminal), None)
+        if info is None or not info.width:
+            return None, 0
+        return info.width - ROW_MARGIN, box_rows(info.height)
 
     async def _prepare_keys(self, message: api.WaitingInput) -> bool:
         boundary = None

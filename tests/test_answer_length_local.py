@@ -86,11 +86,6 @@ async def test_the_note_reaches_the_agent_once_and_the_chat_keeps_the_words_afte
         params = {"harness": harness, "place": "local", "folder": str(work)}
         session = await kernel.call("kernel.sessions.create", params)
         id = session["id"]
-        if harness == "copilot":
-            # Copilot's box shows only its last rows once it fills half the terminal, so that
-            # a paste longer than that cannot be confirmed; the terminal view gives it room.
-            room = {"place": "local", "name": session["terminal"], "width": 120, "height": 40}
-            await kernel.call("kernel.terminals.resize", room)
         sent = {"id": id, "text": ASKED, "answerLength": "short"}
         await kernel.call("kernel.sessions.send", sent)
         live = await messages(kernel, id, 2)
