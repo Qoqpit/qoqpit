@@ -19,6 +19,12 @@ The session gets a separate worktree. Choose **This computer** to use an ordinar
 or worktree. The container place's **Container image** setting selects the installed image.
 The general **Carry credentials to other computers** setting also applies to the container.
 
+To use another image beside the default one, add a place with **New place** in the sidebar's
+Places section, choose **Container**, and enter a name and an installed image. Qoqpit keeps it
+in the **More container places** setting (`container-place.places`) and lists it as a place of
+its own. **Remove place** on its page makes Qoqpit forget it after naming the sessions that
+would end; the image stays installed. The default container place cannot be removed.
+
 The container and its terminal stay up when Qoqpit restarts. Ending the session removes its
 container and network. Git worktree cleanup follows the same rules as local sessions.
 

@@ -22,7 +22,7 @@ from qoqpit.kernel.api.table import (
 )
 from qoqpit.kernel.container_place import ContainerPlace
 from qoqpit.kernel.kinds import Contributions
-from qoqpit.kernel.place_lifecycle import ManagedPlace
+from qoqpit.kernel.place_lifecycle import DescribedPlace, ManagedPlace
 from qoqpit.kernel.places import (
     PLACES,
     InputUncertainError,
@@ -237,7 +237,9 @@ class Terminals:
             raise RpcError(INVALID_PARAMS, "Unknown place", {"place": id})
         return contribution.implementation
 
-    async def _read_place(self, place: Place) -> tuple[PlaceEntry, list[TerminalEntry]]:
+    async def _read_place(
+        self, place: Place, plugin: str | None = None
+    ) -> tuple[PlaceEntry, list[TerminalEntry]]:
         def listed(
             state: PlaceState, found: Sequence[TerminalInfo] = ()
         ) -> tuple[PlaceEntry, list[TerminalEntry]]:
@@ -248,6 +250,8 @@ class Terminals:
                 reason=state.reason if not state.reachable else None,
                 machine=place.machine if isinstance(place, ManagedPlace) else None,
                 worktree_only=isinstance(place, ContainerPlace),
+                plugin=plugin,
+                about=place.about if isinstance(place, DescribedPlace) else None,
             )
             return entry, [TerminalEntry.from_info(place.id, terminal) for terminal in found]
 
@@ -266,11 +270,10 @@ class Terminals:
             return listed(PlaceState(reachable=False, reason=f"failed: {failure}"))
 
     async def listing(self) -> TerminalList:
-        places = sorted(
-            (c.implementation for c in self.contributions.of(PLACES).values()),
-            key=lambda place: place.id,
+        places = sorted(self.contributions.of(PLACES).items())
+        read = await asyncio.gather(
+            *(self._read_place(each.implementation, each.plugin) for _, each in places)
         )
-        read = await asyncio.gather(*(self._read_place(place) for place in places))
         return TerminalList(
             terminals=[terminal for _, terminals in read for terminal in terminals],
             places=[entry for entry, _ in read],

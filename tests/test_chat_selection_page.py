@@ -268,7 +268,7 @@ def test_the_bar_goes_when_the_selection_clears_on_esc_on_a_click_elsewhere_and_
 
     drag(page, answer(page), "check runs", "once")
     expect(bar(page)).to_be_visible()
-    page.locator(".side-head h2").click()
+    page.get_by_role("heading", name="Sessions").click()
     expect(bar(page)).to_be_hidden()
 
     drag(page, answer(page), "check runs", "once")

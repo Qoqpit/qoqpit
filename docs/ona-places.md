@@ -21,6 +21,12 @@ waiting up to a minute for SSH, while `kernel.sessions.autoResume` is on. Resume
 the others explicitly with `kernel.sessions.resume` once SSH is reachable.
 Deleting a machine with active sessions requires `endSessions: true`.
 
+On the page, **New place** → **Ona** asks for the same name, source and class. A place's
+page offers Start, Stop and Delete; Delete is offered only for machines Qoqpit made, never
+for the kernel's own machine, and names the sessions that would end before it asks Ona.
+`kernel.places.list` lists every place with its kind and state, and
+`kernel.places.changed` tells when one appears, changes or goes.
+
 ## Manual check with one disposable environment
 
 Use an Ona Linux machine with the provisioned `ONA_DASHBOARD_TOKEN`. Obtain

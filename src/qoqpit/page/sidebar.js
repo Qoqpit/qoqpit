@@ -319,11 +319,10 @@ export class Sidebar {
     }
   }
 
-  checkCreating() {
-    return this.preparation.check();
-  }
+  checkCreating() { return this.preparation.check(); }
 
-  async openCreating(dialog, form) {
+  // Open the New session form, with the place `place` chosen when given.
+  async openCreating(dialog, form, place = null) {
     const select = form.elements.place;
     const opening = (this.opening ?? 0) + 1;
     this.opening = opening;
@@ -335,6 +334,7 @@ export class Sidebar {
     this.start.reset();
     fillHarnesses(form.querySelector('.agent-cards'), this.harnesses);
     fill(select, placeChoices(this.places ?? []));
+    if (place !== null) select.value = place;
     applyPlaceWorkspace(this.places, form);
     const pending = this.submissions.pending(START);
     form.elements.runInProot.checked = pending?.runInProot === true;
@@ -347,7 +347,7 @@ export class Sidebar {
     if (this.opening !== opening) return;
     select.removeAttribute('aria-busy');
     if (!refreshed || !dialog.open) return;
-    const current = select.value;
+    const current = select.value || place;
     const choices = placeChoices(this.places);
     fill(select, choices);
     if (choices.some((choice) => choice.value === current && !choice.disabled)) select.value = current;

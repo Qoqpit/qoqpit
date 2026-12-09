@@ -79,7 +79,7 @@ def test_the_card_sits_on_its_gutter_and_its_head_is_lit_while_the_person_works_
     page = chosen(opened)
     bar = page.locator(".bar")
     card = page.locator(".main")
-    page.locator(".sidebar .side-head").click()
+    page.locator(".sidebar .side-head").first.click()
     expect(card).not_to_have_class(re.compile(r"\bfocused\b"))
     grey = bar.evaluate("(bar) => getComputedStyle(bar).backgroundColor")
     page.locator("#chat .chat-text").click()

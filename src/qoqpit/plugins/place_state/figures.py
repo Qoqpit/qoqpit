@@ -78,8 +78,18 @@ class PlaceFigures(ApiModel):
     memory: Memory | None = None
 
 
+class ShownFigures(PlaceFigures):
+    """A place's figures with what the page says of them."""
+
+    disk_warning: str | None = None
+    """The disk near its limit, in words, such as "Nearly full, 2 GB free"."""
+    disk_detail: str | None = None
+    memory_warning: str | None = None
+    memory_detail: str | None = None
+
+
 class PlaceFiguresList(ApiModel):
-    places: list[PlaceFigures]
+    places: list[ShownFigures]
 
 
 class Limits(ApiModel):
@@ -279,4 +289,16 @@ def warning(figures: PlaceFigures, part: str, meaning: str, detail: str) -> Prob
         title=f"{figures.name}: {part} {meaning[:1].lower()}{meaning[1:]}",
         reason=detail,
         page=PAGE,
+    )
+
+
+def shown(figures: PlaceFigures, limits: Limits) -> ShownFigures:
+    """The figures with their warnings near the limits and their details in words."""
+    disk, memory = figures.disk, figures.memory
+    return ShownFigures(
+        **figures.model_dump(),
+        disk_warning=disk_warning(figures, limits),
+        disk_detail=None if disk is None else disk_detail(figures, disk),
+        memory_warning=memory_warning(figures, limits),
+        memory_detail=None if memory is None else memory_detail(figures, memory),
     )

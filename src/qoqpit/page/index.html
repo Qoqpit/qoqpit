@@ -37,6 +37,7 @@
 <link rel="stylesheet" href="session-wake.css">
 <link rel="stylesheet" href="session-sleep.css">
 <link rel="stylesheet" href="note-notice.css">
+<link rel="stylesheet" href="places.css">
 <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -55,6 +56,13 @@
   </div>
   <nav class="sessions" id="sessions" data-slot="sessions" aria-label="Sessions"></nav>
   <section class="note-list" id="note-list" aria-label="Every note"></section>
+  <section class="places" id="places" aria-labelledby="places-title">
+    <div class="side-head">
+      <h2 id="places-title">Places</h2>
+      <button type="button" class="icon" id="new-place" title="New place" aria-label="New place"></button>
+    </div>
+    <div class="place-rows" id="place-rows"></div>
+  </section>
   <div class="side-bottom" data-slot="sidebar-bottom">
     <div class="indicators" id="indicators" role="group" aria-label="The kernel's computer and the spending" hidden></div>
     <button type="button" class="update-page" id="update-page" hidden>Update</button>
@@ -227,6 +235,32 @@
     <div class="actions">
       <button type="button" class="cancel" autofocus>Cancel</button>
       <button type="submit" class="danger">Delete note</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="dialog new-place-dialog" id="new-place-dialog" aria-labelledby="new-place-title" aria-describedby="new-place-lead">
+  <form method="dialog">
+    <h2 id="new-place-title">New place</h2>
+    <p class="lead" id="new-place-lead">Where sessions can run. Each kind comes from a place plugin.</p>
+    <fieldset class="field place-kinds"><legend>Kind</legend><div class="agent-cards place-kind-cards"></div></fieldset>
+    <p class="note-text place-none" hidden>No installed plugin can make a place.</p>
+    <div class="place-fields"></div>
+    <div class="place-refusal" role="alert" hidden></div>
+    <div class="actions">
+      <button type="button" class="cancel">Cancel</button>
+      <button type="submit" class="primary">Create place</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="dialog" id="place-dialog" aria-labelledby="place-dialog-title" aria-describedby="place-dialog-text">
+  <form method="dialog">
+    <h2 id="place-dialog-title"></h2>
+    <p class="lead" id="place-dialog-text"></p>
+    <ul class="place-ending" aria-label="Sessions that end"></ul>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" class="cancel" autofocus>Cancel</button>
+      <button type="submit" class="danger">Delete</button>
     </div>
   </form>
 </dialog>

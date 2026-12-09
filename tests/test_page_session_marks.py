@@ -154,7 +154,7 @@ def test_a_row_is_one_line_with_the_dot_and_the_mark_before_the_name(opened: Ope
     for _, name, _, _ in SESSIONS:
         expect(opened.row(name).locator(".row-name")).to_be_visible()
     boxes = opened.page.evaluate(
-        """() => [...document.querySelectorAll('.row-main')].map((main) => [main, '.dot',
+        """() => [...document.querySelectorAll('#sessions .row-main')].map((main) => [main, '.dot',
             '.session-mark', '.row-name'].map((part) => (typeof part === 'string'
             ? main.querySelector(part) : part).getBoundingClientRect().toJSON()))"""
     )

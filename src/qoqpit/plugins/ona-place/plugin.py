@@ -17,10 +17,14 @@ from qoqpit.plugin_api import (
     LIFECYCLE_PROVIDERS,
     PLACES,
     Action,
+    Deletion,
+    FormField,
     LifecycleError,
     MachineDescription,
     MachineState,
     Phase,
+    PlaceAbout,
+    PlaceForm,
     PlaceState,
     PlaceUnreachableError,
     Plugin,
@@ -76,6 +80,30 @@ SETTLE = timedelta(minutes=2)
 UNLISTED = "Ona did not list the environment"
 GOALS = {"start": "RUNNING", "stop": "STOPPED", "delete": "DELETED"}
 REQUESTED: dict[Action, Phase] = {"start": "starting", "stop": "stopping", "delete": "deleting"}
+FORM = PlaceForm(
+    kind="Ona",
+    summary="A cloud machine",
+    icon="cloud",
+    fields=[
+        FormField(key="name", label="Name", required=True, placeholder="Release machine"),
+        FormField(
+            key="source",
+            label="Source",
+            placeholder="https://github.com/owner/repository",
+            help="A repository's HTTPS address or an Ona project ID; empty starts from scratch.",
+        ),
+        FormField(
+            key="classId",
+            label="Class",
+            placeholder="Class ID",
+            help="Empty uses the default class of the source or the organization.",
+        ),
+    ],
+)
+DELETE = Deletion(
+    action="Delete machine",
+    effect="Ona deletes the machine and everything on its disk.",
+)
 
 
 @dataclass(frozen=True)
@@ -159,6 +187,14 @@ class Machine(SshPlace):
     async def change(self, action: Action) -> None:
         await self.provider.change(self, action)
 
+    @property
+    def about(self) -> PlaceAbout:
+        environment = self.provider.environments.get(self.environment_id)
+        created = environment.metadata.created if environment is not None else None
+        detail = "Ona environment" + (f" · created {created.day} {created:%b}" if created else "")
+        made = self.environment_id in self.provider.made and not self.machine.protected
+        return PlaceAbout(kind="Ona", icon="cloud", detail=detail, delete=DELETE if made else None)
+
 
 class Limits(Protocol):
     def check(self, machines: Sequence[tuple[Phase, str]], *, creating: bool) -> None: ...
@@ -190,6 +226,8 @@ class Provider:
         self.machines: dict[str, Machine] = {}
         self.environments: dict[str, Environment] = {}
         self.created_here: set[str] = set()
+        self.made: set[str] = set()
+        """The machines Qoqpit made, which it may delete."""
         self.account: Identity | None = None
         self.account_verified = False
         self.failure: str | None = None
@@ -205,6 +243,7 @@ class Provider:
             name="Ona",
             account=None if account is None else f"{account.name} ({account.org}, {account.id})",
             reason=self.failure,
+            form=FORM,
         )
 
     def add(self, id: str, name: str, phase: Phase, since: datetime) -> Machine:
@@ -253,7 +292,8 @@ class Provider:
         if self.account is not None:
             with suppress(OSError, ValueError, TypeError):
                 kept = await created_for(self.plugin.store, self.account.key)
-        return (kept | self.created_here | read_manual(self.plugin.value(self.manual))) - {self.own}
+        self.made = (kept | self.created_here) - {self.own}
+        return self.made | read_manual(self.plugin.value(self.manual)) - {self.own}
 
     def capacity(self) -> list[tuple[Phase, str]]:
         states = {id: (env.phase(), env.observed) for id, env in self.environments.items()}
@@ -352,6 +392,7 @@ class Provider:
                     raise LifecycleError("Ona returned the kernel's own ID.", cliExitStatus=0)
                 await keep_created(self.plugin.store, account.key, id)
                 self.created_here.add(id)
+                self.made.add(id)
                 moment = datetime.now(UTC)
                 machine = self.add(id, description.name, "starting", moment)
                 machine.pending = Pending("start", moment)

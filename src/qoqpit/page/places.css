@@ -1,0 +1,95 @@
+/* The places (places.js): the section in the sidebar under the sessions, a place's page in
+   the main area (place-page.js), New place (place-new.js) and the dialog before a stop or a
+   delete. */
+.sidebar[data-list="notes"] .places { display: none; }
+.places { flex: none; display: flex; flex-direction: column; max-height: 40%; min-height: 0; border-top: 1px solid var(--line); }
+.place-rows { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding: var(--space-1) var(--space-4) var(--space-4); }
+/* A place's row takes a session row's main control (sidebar.css): its height, its gutter
+   for the dot and its focus ring; its name keeps its room before its kind and its state. */
+.place-line { width: 100%; gap: var(--space-4); color: var(--text); font-size: var(--text-md); }
+.place-line:hover { background: var(--hover); }
+.place-line[aria-current="page"] { background: var(--selected); }
+.place-line > .spinner { position: absolute; left: calc(var(--space-4) - 1px); top: 50%; margin-top: calc(var(--dot) / -2 - 1px); }
+.place-icon { display: grid; place-items: center; flex: none; color: var(--text-muted); }
+.place-icon svg { width: var(--small-icon); height: var(--small-icon); }
+.place-line .place-icon { width: var(--mark); height: var(--mark); }
+.place-line:is(:hover, [aria-current="page"]) .place-icon { color: var(--text); }
+/* The name and the kind on one line that hides what wraps: the name keeps the room, and the
+   kind shows only whole. */
+.place-label { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-3); min-width: 0; height: 19px; overflow: hidden; }
+.place-label > .place-name { flex: 0 1 auto; max-width: 100%; }
+.place-kind { flex: none; color: var(--text-muted); font-size: var(--text-xs); line-height: 19px; white-space: nowrap; }
+.place-line > .place-state { flex: none; font-size: var(--text-xs); }
+.place-state { flex: none; display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
+.place-reason { margin: 0 0 var(--space-2); padding: 0 var(--space-2) 0 calc(22px + var(--mark) + var(--space-4)); overflow: hidden; color: var(--warning); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.dot[data-state="failed"] { background: var(--danger); }
+
+/* The turning mark of a place whose machine starts, stops or is deleted. */
+.spinner { flex: none; display: inline-block; width: var(--dot); height: var(--dot); border: 1.5px solid var(--state-working); border-top-color: transparent; border-radius: 50%; animation: place-turn 1s linear infinite; }
+@keyframes place-turn { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; border-top-color: var(--state-working); border-style: dashed; } }
+
+/* A place's page. */
+.place-page { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; }
+.place-body { display: flex; flex-direction: column; gap: var(--space-9); max-width: var(--settings-page-width); margin: 0 auto; padding: 32px var(--space-9) 48px; }
+.place-banner { display: flex; align-items: flex-start; gap: var(--space-5); padding: var(--space-6) var(--space-8); border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--surface-raised); }
+.place-banner > svg { flex: none; width: var(--small-icon); height: var(--small-icon); margin-top: 2px; }
+.place-banner > .spinner { margin-top: var(--space-2); }
+.place-banner.refused, .place-refusal { border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); background: color-mix(in srgb, var(--danger) 7%, var(--surface-raised)); }
+.place-banner.refused > svg, .place-refusal > svg { color: var(--danger); }
+.place-banner.unreachable { border-color: color-mix(in srgb, var(--state-waiting) 35%, var(--line)); background: var(--state-waiting-surface); }
+.place-banner.unreachable > svg { color: var(--state-waiting-text); }
+.place-banner-words { min-width: 0; }
+.place-banner-words p { margin: 0; overflow-wrap: anywhere; }
+.place-banner-title { font-weight: 600; font-size: var(--text-base); }
+.place-banner-text { margin-top: var(--space-2) !important; color: var(--text-muted); font-size: var(--text-md); }
+.place-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3) var(--space-6); }
+.place-title { min-width: 0; margin: 0; font-size: var(--text-title); font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.place-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); }
+.place-actions button { display: inline-flex; align-items: center; gap: var(--space-3); }
+.place-actions svg { width: var(--small-icon); height: var(--small-icon); }
+button.place-danger { color: var(--danger); }
+.place-facts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-8); margin: 0; color: var(--text-muted); font-size: var(--text-md); }
+.place-fact { display: inline-flex; align-items: center; gap: var(--space-3); }
+.place-facts .place-state { font-size: inherit; }
+.place-section { display: flex; flex-direction: column; gap: var(--space-5); }
+.place-section-title { margin: 0; font-size: var(--text-lg); font-weight: 600; }
+.place-card { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-dialog); background: var(--surface-raised); }
+.place-card > * + * { border-top: 1px solid var(--line); }
+.place-resource { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4) var(--space-8); min-height: 60px; padding: var(--space-6) var(--space-8); font-size: var(--text-md); }
+.place-resource-figures { display: grid; grid-template-columns: auto auto; align-items: center; gap: var(--space-2) var(--space-6); flex: 0 1 var(--settings-control-width); }
+.place-resource-figures .indicator-bar { grid-column: 1 / -1; }
+.place-resource-value { grid-column: 2; justify-self: end; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.place-resource-warning { grid-column: 1; color: var(--warning); font-weight: 600; }
+.place-resource[data-level="warning"] .indicator-fill { background: var(--warning); }
+.place-resource-words { display: flex; flex-direction: column; gap: var(--space-1); }
+.place-resource-why { color: var(--text-muted); font-size: var(--text-sm); }
+.place-session-row { display: flex; align-items: center; gap: var(--space-4); padding-right: var(--space-6); }
+.place-session-row > .place-session { flex: 1; min-width: 0; min-height: 48px; padding: var(--space-5) var(--space-8); border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; }
+.place-session-row > .place-session:hover { background: var(--hover); }
+.place-session { display: flex; align-items: center; gap: var(--space-5); font-size: var(--text-md); }
+.place-session .session-mark { flex: none; }
+.place-session-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place-session-state { flex: none; color: var(--text-muted); font-size: var(--text-sm); }
+.place-session-row button.small { flex: none; }
+.place-empty { margin: 0; padding: var(--space-7) var(--space-8); color: var(--text-muted); font-size: var(--text-md); }
+
+/* New place: the kinds as the New session window's agent cards (dialogs.css), the chosen
+   kind's fields, and a refusal. */
+.place-kind-summary.warning { color: var(--warning); }
+.place-fields { display: flex; flex-direction: column; gap: var(--space-7); }
+.place-fields:empty { display: none; }
+.place-refusal { display: flex; align-items: flex-start; gap: var(--space-5); padding: var(--space-6) var(--space-8); border: 1px solid; border-radius: var(--radius-group); }
+.place-refusal > svg { flex: none; width: var(--small-icon); height: var(--small-icon); margin-top: 2px; }
+.place-refusal .place-banner-title { font-size: var(--text-md); }
+
+/* The sessions a stop or a delete would end, in its dialog. */
+.place-ending { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--radius-group); }
+.place-ending > li { padding: var(--space-4) var(--space-6); }
+.place-ending > li + li { border-top: 1px solid var(--line); }
+#place-dialog-title { overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  .place-head { grid-template-columns: minmax(0, 1fr); }
+  .place-actions { justify-content: flex-start; }
+}

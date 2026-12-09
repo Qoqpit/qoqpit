@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BeforeValidator, Field, PlainSerializer, WithJsonSchema
 
 from qoqpit.kernel.api.table import ApiModel, RpcError
-from qoqpit.kernel.place_lifecycle import MachineState
+from qoqpit.kernel.place_lifecycle import MachineState, PlaceAbout
 from qoqpit.kernel.places import (
     MAX_SIZE,
     TERMINAL_NAME,
@@ -71,6 +71,10 @@ class PlaceEntry(ApiModel):
     reason: str | None = None
     machine: MachineState | None = None
     worktree_only: bool = Field(default=False, exclude_if=lambda value: not value)
+    plugin: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The plugin that gives the place."""
+    about: PlaceAbout | None = Field(default=None, exclude_if=lambda value: value is None)
+    """What the place says of itself for people, when it says it."""
 
 
 class TerminalList(ApiModel):

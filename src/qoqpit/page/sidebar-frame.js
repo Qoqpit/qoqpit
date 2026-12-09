@@ -16,7 +16,7 @@ const STEP = 16;
 // What closes the sidebar opened over the content: a choice that shows something else in
 // the main area. The Sessions and Notes tabs are not among them: they show their list in
 // the sidebar itself.
-const CHOICES = '.row-main, .note-row-main, .screen-tab, #new-session, #open-settings';
+const CHOICES = '.row-main, .note-row-main, .screen-tab, #new-session, #open-settings, .place-line';
 
 // The width the sidebar takes, within its bounds and half of the window's.
 export function sidebarWidth(width, room) {

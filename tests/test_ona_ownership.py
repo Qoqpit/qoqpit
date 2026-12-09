@@ -7,7 +7,7 @@ import pytest
 from qoqpit.kernel.api.table import REFUSED
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.place_lifecycle import LifecycleError
-from tests.ona_place import CREATED, NEW, OWN, PROVIDER, admit_manually, configured
+from tests.ona_place import CREATED, NEW, OWN, PROVIDER, admit_manually, configured, ona_provider
 from tests.sessions import refusal
 
 pytestmark = pytest.mark.anyio
@@ -105,7 +105,7 @@ async def test_successful_refresh_lists_once_even_when_a_created_place_is_missin
             assert (await kernel.call("kernel.places.phase", {"id": CREATED}))["machine"] == place[
                 "machine"
             ]
-            (provider,) = (await kernel.call("kernel.places.providers"))["providers"]
+            provider = await ona_provider(kernel)
             assert provider["reason"] is None
         assert initial == [["environment", "list", "-o", "json"]]
 
@@ -155,7 +155,7 @@ async def test_a_real_list_refusal_checks_the_account_and_the_next_refresh_only_
         ona.change(listRefused=True)
         with pytest.raises(LifecycleError, match="Ona could not list environments"):
             await ona.refresh()
-        (provider,) = (await kernel.call("kernel.places.providers"))["providers"]
+        provider = await ona_provider(kernel)
         assert provider["reason"].startswith("Ona could not list environments.")
         assert [args[2:] for args in ona.calls()[before:]] == [
             ["environment", "list", "-o", "json"],
@@ -165,7 +165,7 @@ async def test_a_real_list_refusal_checks_the_account_and_the_next_refresh_only_
         before = len(ona.calls())
         ona.change(listRefused=False)
         await ona.refresh()
-        (provider,) = (await kernel.call("kernel.places.providers"))["providers"]
+        provider = await ona_provider(kernel)
         assert provider["reason"] is None
         assert [args[2:] for args in ona.calls()[before:]] == [
             ["environment", "list", "-o", "json"]

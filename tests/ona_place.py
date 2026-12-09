@@ -26,6 +26,14 @@ PROVIDER = "ona-place"
 CREATED = f"ona-{NEW}"
 
 
+async def ona_provider(kernel: Kernel) -> dict[str, Any]:
+    """The Ona provider among the kernel's lifecycle providers."""
+    providers = (await kernel.call("kernel.places.providers"))["providers"]
+    (provider,) = [each for each in providers if each["id"] == PROVIDER]
+    result: dict[str, Any] = provider
+    return result
+
+
 async def admit_manually(kernel: Kernel, *ids: str) -> None:
     await kernel.call(
         "kernel.settings.set", {"key": f"{PROVIDER}.environmentIds", "value": json.dumps(ids)}
