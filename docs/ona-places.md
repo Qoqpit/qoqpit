@@ -1,12 +1,18 @@
 # Ona places on Linux
 
-Give Qoqpit an existing dedicated Ona CLI configuration and its context using
-`ona-place.config` and `ona-place.context`. If Qoqpit runs in an Ona environment,
-set `ona-place.kernelMachineId` to that environment's complete ID when it is
-unavailable in the process environment. Restart Qoqpit to apply the settings.
-`kernel.places.providers` identifies the account and organization Qoqpit uses.
-`ona-place.totalLimit` and `ona-place.runningLimit` supply limits when the CLI
-does not include figures. The provider also retains figures from Ona quota refusals.
+Settings → Ona → **Account** shows what Qoqpit found. **Ona configuration** lists the Ona
+CLI configurations kept for Qoqpit: `configuration.yaml` in the plugin's data folder,
+`~/.local/state/*/configuration.yaml` and `~/.*/ona.yaml`, each only when it holds contexts
+and is not your own `~/.ona` or `~/.gitpod` sign-in. **Ona context** lists the contexts of the
+chosen configuration, its active one first; Qoqpit reads only their names. **Kernel's Ona
+environment** names the environment Qoqpit runs in, found by itself from
+`ONA_ENVIRONMENT_ID` or `GITPOD_ENVIRONMENT_ID`, and lists the account's environments by
+name. **Check** says in plain words whether Ona answers and as whom. A path, context or
+environment ID typed by hand goes under **Advanced**. A change takes effect at once: the
+plugin is set up again, with no restart. The settings are `ona-place.config`,
+`ona-place.context` and `ona-place.kernelMachineId`; `ona-place.check` is the check.
+`kernel.places.providers` identifies the account and organization Qoqpit uses. The provider
+learns the account's running and total limits from Ona's quota refusals.
 
 `kernel.terminals.list` includes the lifecycle phase and its timestamp for each
 managed place. `kernel.places.phase` returns the phase without opening SSH.

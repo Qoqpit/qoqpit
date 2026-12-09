@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from subprocess import CompletedProcess
-from typing import Any
+from typing import Any, cast
 
 import anyio
 import pytest
@@ -110,18 +110,13 @@ async def configured(
     monkeypatch.delenv("GITPOD_ENVIRONMENT_ID", raising=False)
     kernel = Kernel(folder / "qoqpit")
     await kernel.start()
-    values = {
-        "config": str(config),
-        "context": "qoqpit-test",
-        "runningLimit": running,
-        "totalLimit": total,
-    }
-    for key, value in values.items():
+    for key, value in {"config": str(config), "context": "qoqpit-test"}.items():
         await kernel.settings.write(f"{PROVIDER}.{key}", value=value)
-    await kernel.plugins.disable(PROVIDER)
-    info = await kernel.plugins.enable(PROVIDER)
-    assert info.state == "enabled", info.reason
+    await kernel.plugins.restarted()
+    assert kernel.plugins.record(PROVIDER).state == "enabled"
     provider = kernel.contributions.of(LIFECYCLE_PROVIDERS)[PROVIDER].implementation
+    limits = cast("Any", provider).limits
+    limits.running, limits.total = running, total
     async with kernel.running():
         yield OnaStandIn(folder, config, computer, kernel, provider)
 
