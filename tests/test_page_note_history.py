@@ -2,7 +2,8 @@
 listed newest first in the Versions popover of the note's bar, the current one labelled, an
 earlier one shown in place of the note with what differs from the current one marked and the
 way back, and a restore that makes it the person's newest version, beside the chat and on the
-note's own page, in the light and the dark theme."""
+note's own page, in the light and the dark theme; a note of one version takes the focus into
+the popover and Escape gives it back, on a computer and from More on a telephone."""
 
 import json
 import re
@@ -11,7 +12,15 @@ from pathlib import Path
 from typing import Literal
 
 import pytest
-from playwright.sync_api import Browser, FrameLocator, Locator, Page, WebSocketRoute, expect
+from playwright.sync_api import (
+    Browser,
+    FrameLocator,
+    Locator,
+    Page,
+    ViewportSize,
+    WebSocketRoute,
+    expect,
+)
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.testing.places import FakePlace
@@ -20,7 +29,12 @@ from tests.messages import answering, key, place
 from tests.page import Opened, Served, served
 from tests.page_modules import modules, run
 from tests.sessions import create
-from tests.test_page_notes import PLAN, PLAN_2, session, view
+from tests.test_page_notes import PLAN, PLAN_2, choose, session, view
+
+SIZES: dict[str, ViewportSize] = {
+    "computer": {"width": 1280, "height": 800},
+    "telephone": {"width": 390, "height": 844},
+}
 
 
 def about(version: int, writer: str) -> re.Pattern[str]:
@@ -259,6 +273,42 @@ def test_history_on_the_notes_own_page_restores_an_earlier_version(
     expect(page.locator(".note-page .note-about")).to_have_attribute("title", about(3, "you"))
     expect(page.locator(".note-page-actions")).to_be_visible()
     expect(frame.locator("svg circle")).to_be_visible()
+    assert opened.console == []
+    opened.close()
+
+
+@pytest.mark.parametrize("size", ["computer", "telephone"])
+def test_the_versions_of_a_note_of_one_version_take_the_focus_and_escape_gives_it_back(
+    browser: Browser, kernel: Served, size: str
+) -> None:
+    planner = session(kernel, "Planner")
+    kernel.call("kernel.notes.create", {"title": "Risks", "content": PLAN, "session": planner})
+    context = browser.new_context(viewport=SIZES[size], color_scheme="light")
+    opened = Opened(context, kernel.address)
+    page = opened.page
+    note = page.locator("#note")
+    if size == "computer":
+        choose(page, "Planner")
+        page.get_by_role("navigation", name="Notes").get_by_role("button", name="Risks").click()
+        opener = note.get_by_role("button", name="History")
+        opener.click()
+    else:
+        page.get_by_role("button", name="Show the sidebar").first.click()
+        choose(page, "Planner")
+        page.locator("#session-menu").click()
+        page.get_by_role("menuitem", name="Risks").click()
+        # History is in More on a telephone, so the focus goes back to More.
+        opener = note.get_by_role("button", name="More for this note")
+        opener.click()
+        page.get_by_role("menuitem", name="History").click()
+    menu = page.get_by_role("menu", name="Versions of “Risks”")
+    expect(menu.locator(".menu-text")).to_have_text("No earlier version is kept yet.")
+    expect(menu.get_by_role("menuitemradio")).to_be_focused()
+
+    page.keyboard.press("Escape")
+    expect(menu).to_be_hidden()
+    expect(opener).to_be_focused()
+    expect(note.locator(".note-title-text")).to_have_text("Risks")
     assert opened.console == []
     opened.close()
 

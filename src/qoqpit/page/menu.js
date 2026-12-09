@@ -70,7 +70,11 @@ export class Menu {
     for (const item of items) rows.push(this.item(item, label, items, back));
     this.node.replaceChildren(...rows);
     this.place();
-    this.node.querySelector('[role="menuitem"]:not([aria-disabled])')?.focus({ preventScroll: true });
+    // The first action takes the focus or, where every row is a current choice, such as the
+    // Versions of a note with one version, the first row, so that Escape and the arrows
+    // reach the menu.
+    const first = this.node.querySelector('[role="menuitem"]:not([aria-disabled])') ?? this.node.querySelector('.menu-row');
+    first?.focus({ preventScroll: true });
   }
 
   // Draw the open menu again with `items`, the focus kept on the control it was on.
