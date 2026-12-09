@@ -1,5 +1,6 @@
 """The Place state plugin with stand-in places: the figures of the kernel's computer as the
-sidebar's Disk and Memory, the warnings near the limits of its settings naming the place,
+sidebar's Disk and Memory, the warnings near the limits of its settings naming the place
+(the measuring interval is Qoqpit's own, not a setting),
 when a disk fills from its recent growth, a sleeping machine never measured, a place that
 does not answer, and nothing shown or measured while the plugin is off."""
 
@@ -235,6 +236,14 @@ async def test_the_plugin_measures_the_places_it_can_reach_and_warns_by_settings
     for name in ("sidebarDisk", "sidebarMemory"):
         await kernel.call("kernel.settings.set", {"key": f"place-state.{name}", "value": False})
     assert list(await indicators(kernel)) == ["kernel.spending"]
+    listed = (await kernel.call("kernel.settings.list"))["settings"]
+    assert [s["key"] for s in listed if s["key"].startswith("place-state.")] == [
+        "place-state.enabled",
+        "place-state.diskLimit",
+        "place-state.memoryLimit",
+        "place-state.sidebarDisk",
+        "place-state.sidebarMemory",
+    ]
 
 
 async def test_the_disk_s_growth_is_kept_hourly_and_tells_when_it_fills(tmp_path: Path) -> None:
