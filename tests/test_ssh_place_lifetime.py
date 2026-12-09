@@ -6,7 +6,7 @@ import shlex
 import shutil
 import sys
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
-from contextlib import AsyncExitStack, aclosing, asynccontextmanager, suppress
+from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from pathlib import Path
 
 import anyio
@@ -17,8 +17,8 @@ from qoqpit.kernel.api.events import Connection
 from qoqpit.kernel.api.rpc import answer
 from qoqpit.kernel.api.table import Caller
 from qoqpit.kernel.core import Kernel
-from qoqpit.kernel.places import Place, PlaceUnreachableError
-from qoqpit.kernel.ssh_place import SshEndpoint, SshPlace
+from qoqpit.kernel.places import Place
+from qoqpit.kernel.ssh_place import SshEndpoint, SshPlace, WorkerPlace
 from qoqpit.kernel.ssh_transport import Transport
 from tests.ssh_place import Computer, computer, connected, script
 
@@ -128,7 +128,7 @@ path = Path(destination)
 if action == 'drop':
     sys.stdin.buffer.readline()
     print('[0,"ok",true]', flush=True)
-    time.sleep(0.9 if path.read_text().count('drop') == 4 else 0.02)
+    time.sleep(0.02)
 with path.open('a') as log:
     print(action, time.monotonic(), file=log)
 """
@@ -164,21 +164,70 @@ def retry_gaps(path: Path, count: int) -> list[float]:
     ]
 
 
+class Connections:
+    """The place's connection attempts, ready workers and noticed drops, on the kernel's clock."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.attempts: list[float] = []
+        self.ready: list[Transport] = []
+        self.drops: list[float] = []
+        open_worker = SshPlace._open  # noqa: SLF001 - observe each attempt where the place makes it
+        notice_drop = WorkerPlace._dropped  # noqa: SLF001 - and each drop where it notices it
+
+        async def attempt(place: SshPlace) -> Transport:
+            self.attempts.append(asyncio.get_running_loop().time())
+            transport = await open_worker(place)
+            self.ready.append(transport)
+            return transport
+
+        async def dropped(place: WorkerPlace, transport: Transport) -> None:
+            self.drops.append(asyncio.get_running_loop().time())
+            await notice_drop(place, transport)
+
+        monkeypatch.setattr(SshPlace, "_open", attempt)
+        monkeypatch.setattr(WorkerPlace, "_dropped", dropped)
+
+    async def next_ready(self) -> Transport:
+        """The next worker, given the longest retry delay and connection time the place allows."""
+        count = len(self.ready) + 1
+        async with asyncio.timeout(ssh_place.MAX_RETRY + ssh_bootstrap.CONNECT):
+            while len(self.ready) < count:  # noqa: ASYNC110 - observe the place's private attempts
+                await asyncio.sleep(0.02)
+        return self.ready[-1]
+
+
+@asynccontextmanager
+async def demanding(place: Place) -> AsyncIterator[None]:
+    async def demand() -> None:
+        while True:
+            await place.state()
+            await asyncio.sleep(0.02)
+
+    task = asyncio.create_task(demand())
+    try:
+        yield
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
 async def test_drop_after_ready_increases_retry_delay_until_a_healthy_connection(
     remote: Computer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(ssh_place, "RETRY", 0.15)
     monkeypatch.setattr(ssh_place, "MAX_RETRY", 0.6)
     monkeypatch.setattr(ssh_place, "HEALTHY_FOR", 0.7, raising=False)
-    timing = dropping_worker(tmp_path, remote, monkeypatch)
-    async with connected(tmp_path / "kernel", remote) as (_, place):
-        async with asyncio.timeout(10):
-            while len(times(timing, "open")) < 6:
-                with suppress(PlaceUnreachableError):
-                    await place.run(["true"], 2)
-                await asyncio.sleep(0.02)
+    connections = Connections(monkeypatch)
+    async with connected(tmp_path / "kernel", remote) as (_, place), demanding(place):
+        for healthy in (False, False, False, False, True):
+            transport = await connections.next_ready()
+            if healthy:
+                await asyncio.sleep(ssh_place.HEALTHY_FOR)
+            transport.process.kill()
+        await connections.next_ready()
 
-    gaps = retry_gaps(timing, 5)
+    pairs = zip(connections.attempts[1:], connections.drops, strict=True)
+    gaps = [attempt - drop for attempt, drop in pairs]
     assert 0.14 <= gaps[0] < 0.45
     assert 0.29 <= gaps[1] < 0.6
     assert all(0.59 <= gap < 0.95 for gap in gaps[2:4])
@@ -244,6 +293,8 @@ async def test_a_follower_holds_the_connection_between_reads(
     remote_file = remote.home / "conversation.jsonl"
     remote_file.write_text("first\n")
     async with connected(tmp_path / "kernel", remote) as (_, place):
+        # Opening the connection has the place's own limit; the reads below count from it.
+        assert (await place.state()).reachable
         following = place.follow(str(remote_file), from_start=True)
         assert isinstance(following, AsyncGenerator)
         async with aclosing(following) as lines:
