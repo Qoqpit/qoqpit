@@ -54,3 +54,11 @@ class StartChoices:
     permission_modes: Sequence[PermissionMode] = ()
     compact: Sequence[str] = ()
     """The auto-compact sizes it starts with (`auto`, `200k`, `1m`)."""
+    permission_default: str | None = None
+    """The permission mode a new session starts in until the person picks another in
+    Settings → Default sessions: the one in which the agent may do the most."""
+
+    def __post_init__(self) -> None:
+        modes = [mode.id for mode in self.permission_modes]
+        if self.permission_default is not None and self.permission_default not in modes:
+            raise ValueError(f"{self.permission_default!r} is not one of the permission modes")

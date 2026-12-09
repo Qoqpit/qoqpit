@@ -39,9 +39,8 @@ async def claude_place(claude_machine: Machine) -> AsyncIterator[Place]:
 
 async def created(kernel: Kernel, machine: Machine) -> str:
     folder = str(machine.work)
-    made = await call(
-        kernel, "kernel.sessions.create", harness="claude-code", place="local", folder=folder
-    )
+    where = {"harness": "claude-code", "place": "local", "folder": folder}
+    made = await call(kernel, "kernel.sessions.create", **where, permissionMode="manual")
     id: str = made["id"]
     await call(kernel, "kernel.sessions.send", id=id, text="Hello")
     await chat(kernel, id, 2)

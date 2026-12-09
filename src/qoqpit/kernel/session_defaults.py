@@ -1,7 +1,9 @@
 """What a new session of each harness starts with when nothing else is named: its model
 source, model, reasoning effort, permission mode and auto-compact size. They are Qoqpit's
 own settings, given to the harness through its start options (`Capabilities.start`) for
-that session only; nothing is written to the harness's own configuration.
+that session only; nothing is written to the harness's own configuration. Until the person
+picks a permission mode, a harness starts in the one in which its agent may do the most
+(`StartChoices.permission_default`); a session keeps the mode it started with.
 
 A harness without defaults of its own takes the source and model of the settings
 `kernel.sessions.source` and `kernel.sessions.model`, which every harness shared before;
@@ -71,6 +73,9 @@ class StartInfo(ApiModel):
     permission_modes: list[StartMode]
     compact: list[str]
     """The auto-compact sizes, such as `auto`, `200k` and `1m`; empty where it takes none."""
+    permission_default: str | None = None
+    """The permission mode a new session starts in until the person picks another, the one
+    in which the agent may do the most; null where the harness's own is the default."""
 
 
 def start_info(choices: StartChoices | None) -> StartInfo | None:
@@ -83,6 +88,7 @@ def start_info(choices: StartChoices | None) -> StartInfo | None:
             for mode in choices.permission_modes
         ],
         compact=list(choices.compact),
+        permission_default=choices.permission_default,
     )
 
 
@@ -97,6 +103,8 @@ class HarnessDefaults(ApiModel):
     effort: str | None = None
     """Used when the model takes it."""
     permission_mode: str | None = None
+    """Listed as the harness's `permissionDefault` until the person picks another; null
+    kept, or set, goes back to it."""
     compact: str | None = None
 
 
@@ -136,12 +144,20 @@ class SessionDefaults:
         stored: dict[str, dict[str, Any]] = json.loads(self.settings.value(self.setting))
         return stored
 
-    def of(self, harness: str) -> HarnessDefaults:
+    def of(self, harness: str, start: StartChoices | None = None) -> HarnessDefaults:
+        """The harness's defaults; with its start choices, the permission mode not picked
+        is the one in which its agent may do the most."""
         entry = self.stored().get(harness)
         if entry is None:
             model = self.settings.value(self.model) or None
-            return HarnessDefaults(harness=harness, model=model)
-        return HarnessDefaults(harness=harness, **{name: entry.get(name) for name in FIELDS})
+            defaults = HarnessDefaults(harness=harness, model=model)
+        else:
+            defaults = HarnessDefaults(
+                harness=harness, **{name: entry.get(name) for name in FIELDS}
+            )
+        if defaults.permission_mode is None and start is not None:
+            return defaults.model_copy(update={"permission_mode": start.permission_default})
+        return defaults
 
     def starting(
         self, params: NewSession, harness: Harness, model_efforts: Sequence[str]
@@ -149,7 +165,9 @@ class SessionDefaults:
         """The start choices of a new session: those named, else the harness's defaults
         that it and the model take; refused when a named one is not offered."""
         choices = harness.capabilities.start or NOTHING
-        defaults = self.of(harness.id) if params.use_defaults else HarnessDefaults(harness="")
+        defaults = (
+            self.of(harness.id, choices) if params.use_defaults else HarnessDefaults(harness="")
+        )
         modes = [mode.id for mode in choices.permission_modes]
         efforts = model_efforts or choices.efforts
         return Starting(
@@ -168,7 +186,7 @@ class SessionDefaults:
         entry = defaults.model_dump(include=set(FIELDS), by_alias=False)
         stored = {**self.stored(), harness.id: entry}
         await self.settings.write(self.setting.key, json.dumps(stored, sort_keys=True))
-        return self.of(harness.id)
+        return self.of(harness.id, choices)
 
 
 def declare(kernel: Namespace, sources: "SessionSources") -> None:
@@ -178,7 +196,12 @@ def declare(kernel: Namespace, sources: "SessionSources") -> None:
     async def list_defaults(_params: NoParams) -> DefaultsList:
         """Each harness's defaults for a new session (Settings → Default sessions)."""
         harnesses = sorted(sources.contributions.of(HARNESSES))
-        return DefaultsList(harnesses=[defaults.of(harness) for harness in harnesses])
+        return DefaultsList(
+            harnesses=[
+                defaults.of(harness, sources.harness(harness).capabilities.start)
+                for harness in harnesses
+            ]
+        )
 
     @kernel.method("sessionDefaults.set", finish_on_disconnect=True)
     async def set_defaults(params: HarnessDefaults) -> HarnessDefaults:

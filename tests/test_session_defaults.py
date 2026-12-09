@@ -197,6 +197,7 @@ async def test_the_harness_list_names_what_a_session_can_start_with() -> None:
             {"id": "auto", "name": "Auto", "note": "Acts without asking.", "unattended": True},
         ],
         "compact": ["auto", "200k"],
+        "permissionDefault": None,
     }
     assert "start" not in plain_fake["capabilities"]
 

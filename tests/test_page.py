@@ -126,6 +126,7 @@ PAGE_FILES = (
     "session-preparation.js",
     "main-area.js",
     "head-menu.js",
+    "session-approvals.js",
     "session-name.js",
     "session-resume.js",
     "session-wake.js",

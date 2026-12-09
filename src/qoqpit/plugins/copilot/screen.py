@@ -102,3 +102,9 @@ def shows_end(draft: str, expected: str, room: int, height: int) -> bool:
                 return False
             rest = lines.pop().rstrip(" ")
     return False
+
+
+def same_end(draft: str, expected: str) -> bool:
+    """The draft's last row ends with as many spaces as the text it should show."""
+    last, line = draft.rpartition("\n")[2], expected.rpartition("\n")[2]
+    return len(last) - len(last.rstrip(" ")) == len(line) - len(line.rstrip(" "))

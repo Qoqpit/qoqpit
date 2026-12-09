@@ -177,18 +177,16 @@ class ChangingSession(Protocol):
 class Login:
     """How this harness checks and can carry its own login.
 
-    The noninteractive probe runs in the launch folder with the place's own
-    environment. Its command contains no credentials. It exits 0 for an existing
-    login, 1 for a definite absence, 3 if login is required but cannot be
-    carried, or 4 to use an explicitly configured native authentication path.
-    Another status means the probe cannot decide.
-    It must neither sign in nor refresh an account.
+    The noninteractive probe runs in the launch folder with the place's own environment. Its command
+    contains no credentials. It exits 0 for an existing login, 1 for a definite absence, 3 if login
+    is required but cannot be carried, or 4 to use an explicitly configured native authentication
+    path. Another status means the probe cannot decide. It must neither sign in nor refresh an
+    account.
 
-    When defined, `transfer` returns the private login material to carry from the
-    kernel's computer, or raises HarnessError with a reason safe to show to the person.
-    It carries credentials suited to use on another computer or a native bootstrap
-    whose documented refresh behavior the person has accepted.
-    """
+    When defined, `transfer` returns the private login material to carry from the kernel's computer,
+    or raises HarnessError with a reason safe to show to the person. It carries credentials suited
+    to use on another computer or a native bootstrap whose documented refresh behavior the person
+    has accepted."""
 
     probe: Sequence[str]
     transfer: Callable[[], "LoginTransfer"] | None = None
@@ -332,6 +330,8 @@ class Running:
     """The order of terminal API writes while the kernel is following this session."""
     trust_workspace: bool = field(default=False, kw_only=True)
     """The person consented to ordinary workspace trust when starting this agent."""
+    side_chat: bool = field(default=False, kw_only=True)
+    """A side chat's agent, whose questions a harness leaves to the person."""
 
 
 @dataclass(frozen=True)

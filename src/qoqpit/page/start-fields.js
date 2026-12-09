@@ -1,9 +1,11 @@
 // What a new session starts with besides its model: its reasoning effort, permission mode
 // and auto-compact size. Each offers only what the harness and the chosen model take, as
 // the kernel reads them from the harness (its `start` capability and each model's
-// `efforts`), with "Default" first, which leaves the choice to the harness. The New
-// session form and Settings → Default sessions both draw them; a permission mode in which
-// the agent acts without asking says so under its field.
+// `efforts`), with "Default" first, which leaves the choice to the harness; a harness with
+// a `permissionDefault`, the mode in which its agent may do the most, offers its modes alone
+// and starts in that one until another is picked. The New session form and Settings →
+// Default sessions both draw them; a permission mode in which the agent acts without
+// asking says so under its field.
 
 import { effortName } from './model-name.js';
 
@@ -29,10 +31,14 @@ export function startChoices(harness, model, defaults = {}) {
     permissionMode: start.permissionModes.map((mode) => ({ value: mode.id, label: mode.name, mode })),
     compact: start.compact.map((value) => ({ value, label: compactName(value) })),
   };
+  const fallback = { permissionMode: start.permissionDefault ?? null };
   return Object.fromEntries(FIELDS.map(({ name }) => {
     const choices = offered[name];
-    const chosen = choices.some((choice) => choice.value === defaults[name]) ? defaults[name] : '';
-    return [name, { choices: choices.length ? [DEFAULT, ...choices] : [], chosen }];
+    const own = fallback[name] ?? null;
+    const known = (value) => choices.some((choice) => choice.value === value);
+    const chosen = known(defaults[name]) ? defaults[name] : known(own) ? own : '';
+    const listed = choices.length && !known(own) ? [DEFAULT, ...choices] : choices;
+    return [name, { choices: listed, chosen }];
   }));
 }
 

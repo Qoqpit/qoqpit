@@ -11,7 +11,8 @@ the picker stays drawn, its keys unread, until the file is gone. In a folder `$H
 does not trust it shows the trust question and waits, as Claude Code does, before any hook: for a
 folder inside a Git repository it asks about the repository and keeps the trust for its root, the
 main repository's for a linked worktree, and for a folder with `.claude/settings.json` it says that
-trusting loads them.
+trusting loads them. Then a session started in bypass permissions asks to accept them
+(`claude_stand_in_bypass.py`).
 """
 
 import hashlib
@@ -42,6 +43,7 @@ PICKER = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_picker.py"
 COMPACT = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_compact.py")))
 COMPOSER = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_composer.py")))
 STATUS = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_status.py")))
+BYPASS = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_bypass.py")))
 DRAFT_FIXTURE = COMPOSER["DRAFT_FIXTURE"]
 
 
@@ -353,6 +355,8 @@ class StandIn:
 
     def run(self) -> None:
         if not self.trusted() and not self.ask_trust():
+            return
+        if BYPASS["asked"](sys.argv[1:]) and not BYPASS["ask"]():
             return
         if key := os.environ.get("QOQPIT_TEST_KEY"):
             marker = "resumed" if option("--resume") else "started"

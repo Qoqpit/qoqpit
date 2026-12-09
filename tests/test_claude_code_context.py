@@ -102,6 +102,7 @@ async def test_claude_code_refuses_to_compact_without_a_reply_and_says_why(
             harness="claude-code",
             place="local",
             folder=str(machine.work),
+            permissionMode="manual",
         )
         id = made["id"]
         early = await change(kernel, id, "compaction", "now")

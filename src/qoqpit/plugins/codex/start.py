@@ -1,7 +1,7 @@
 """How a Codex session starts with its model, reasoning effort and permission mode: `--model`,
 `-c model_reasoning_effort=...` and the sandbox and approval options of the Codex app's
-presets, as the Ona cockpit names them. Each applies to that session only; `config.toml`
-is left as it is."""
+presets, as the Ona cockpit names them, Bypass unless another is picked. Each applies to
+that session only; `config.toml` is left as it is."""
 
 import runpy
 from collections.abc import Sequence
@@ -42,7 +42,7 @@ def options(start: Start) -> list[str]:
     return words
 
 
-START = StartChoices("codex", options, EFFORTS, MODES)
+START = StartChoices("codex", options, EFFORTS, MODES, permission_default="bypass")
 
 
 def checked(request: LaunchRequest, catalog: Sequence[Model]) -> list[str]:

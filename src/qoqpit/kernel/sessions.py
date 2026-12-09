@@ -243,6 +243,7 @@ class Sessions:
             terminal,
             order,
             trust_workspace=opening.trust_workspace,
+            side_chat=record.side is not None,
         )
         reason = "the agent ended"
         try:

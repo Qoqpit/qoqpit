@@ -68,6 +68,9 @@ class Log:
         self.turn, self.last, self.abort = "", "", ""
         self.working = False
         self.permissions: dict[str, tuple[str, str]] = {}
+        self.titles: dict[str, tuple[str, str]] = {}
+        """Each open request's title (its `intention`) and the conversation that owns it,
+        as `permission.requested` names them, for the approval of its box (`approvals.py`)."""
         self.cancelled: set[str] = set()
         self.questions: set[str] = set()
         self.used: int | None = None
@@ -179,8 +182,14 @@ class Log:
         match kind:
             case "permission.requested" if request := string(data.get("requestId")):
                 self.permissions[request] = owner
+                operation = obj(data.get("permissionRequest"))
+                title = string(operation.get("intention"))
+                kept = self.titles.items()
+                self.titles = {id: asked for id, asked in kept if id in self.permissions}
+                self.titles[request] = (title, string(data.get("ownerSessionId")))
             case "permission.completed" if request := string(data.get("requestId")):
                 self.permissions.pop(request, None)
+                self.titles.pop(request, None)
                 if obj(data.get("result")).get("kind") == "cancelled":
                     self.cancelled.add(request)
             case "subagent.completed" | "subagent.failed":

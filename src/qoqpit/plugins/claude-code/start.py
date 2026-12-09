@@ -1,7 +1,8 @@
-"""How a Claude Code session starts with its model, reasoning effort, permission mode and
-auto-compact window: `--model`, `--effort`, `--permission-mode` and `--autocompact`, which
-apply to that session only. `/model`, `/effort` and `/autocompact` typed with a value would
-save a default, so they are never used at the start."""
+"""How a Claude Code session starts with its model, reasoning effort, permission mode (bypass
+permissions unless another is picked) and auto-compact window: `--model`, `--effort`,
+`--permission-mode` and `--autocompact`, which apply to that session only. `/model`, `/effort`
+and `/autocompact` typed with a value would save a default, so they are never used at the
+start."""
 
 import runpy
 from pathlib import Path
@@ -22,8 +23,15 @@ MODES = (
         "Acts without asking you; a safety check stops risky actions.",
         unattended=True,
     ),
+    PermissionMode(
+        "bypassPermissions",
+        "Bypass permissions",
+        "Acts without asking you, with no permission checks.",
+        unattended=True,
+    ),
 )
-"""`bypassPermissions` is left out: Claude Code asks the person to accept it at the start."""
+"""Claude Code asks at the start whether to accept `bypassPermissions`; the plugin accepts it
+for the session that was started in it (`bypass.py`)."""
 
 
 def tokens(size: str) -> str:
@@ -46,4 +54,4 @@ def options(start: Start) -> list[str]:
     return words
 
 
-START = StartChoices("claude", options, EFFORTS, MODES, COMPACT)
+START = StartChoices("claude", options, EFFORTS, MODES, COMPACT, "bypassPermissions")

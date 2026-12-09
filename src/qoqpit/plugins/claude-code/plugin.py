@@ -45,6 +45,7 @@ person_text: Callable[[str], str] = TEXT["person_text"]
 question_on: Callable[[bytes], WaitingFor | None] = TEXT["question_on"]
 box_text: Callable[[bytes], str | None] = TEXT["box_text"]
 WORKSPACE = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))["DIALOG"]
+BYPASS = runpy.run_path(str(Path(__file__).with_name("bypass.py")))["bypass_for"]
 composer: Callable[[api.Attachment, str | None], Awaitable[str | None]] = TEXT["composer"]
 box_drawn: Callable[[Place, str, datetime, "Timing"], Awaitable[None]] = TEXT["box_drawn"]
 MOVES: tuple[str, ...] = TEXT["MOVES"]
@@ -150,21 +151,20 @@ class ClaudeSession:
         self.transcript: str | None = None
         self.replies: dict[str, Usage] = {}
         self.transcripts, self.collect_usage = set[str](), collect(place, self.replies)
-        self.history = api.HarnessHistory()
-        self.reader = api.JsonlReader(place)
+        self.history, self.reader = api.HarnessHistory(), api.JsonlReader(place)
         self.base: State = ("idle", None)
         self.screen: WaitingFor | None = None
         self.screen_reason: str | None = None
-        self.starting = running.trust_workspace
-        self.trust = api.WorkspaceTrust(running, place, WORKSPACE) if self.starting else None
+        self.bypass, trusting = BYPASS(running), running.trust_workspace
+        self.starting = trusting or self.bypass.asks
+        self.trust = api.WorkspaceTrust(running, place, WORKSPACE) if trusting else None
         self.started: datetime | None = None
         self.asking = self.prompted = self.ended = self.finished = False
         self.reported = datetime.min.replace(tzinfo=UTC)
         """When the hooks last reported a state."""
         self.input = api.InputConfirmation()
         self.rejection: ConversationEvent | None = None
-        self.rejection_since = 0.0
-        self.check_menu_until = 0.0
+        self.rejection_since = self.check_menu_until = 0.0
         self.sending, self.typing = anyio.Lock(), anyio.Lock()
         self.following, self.driving = anyio.CancelScope(), CHOICES["Driving"]()
         self.change = lambda change: CHOICES["change"](self, change)
@@ -211,8 +211,7 @@ class ClaudeSession:
         self.reported = max(self.reported, at) if event in MOVES else self.reported
         self.started = at if event == "SessionStart" else self.started
         self.prompted = self.prompted or event == "UserPromptSubmit"
-        if self.prompted:
-            self.starting = False
+        self.starting = self.starting and not self.prompted
         state = tuple(line.get("state") or ())
         if state == ("ended", None):
             self._end(at)
@@ -372,6 +371,7 @@ class ClaudeSession:
         with anyio.move_on_after(self.timing.read_timeout):
             async with self.place.attach(self.terminal) as attachment:
                 screen = await attachment.read()
+            await self.bypass.answer(self.place, self.terminal, screen)
         if self.trust is not None and self.started is None and pid is not None:
             reason = await self.trust.look(self.terminal, pid, lambda: self.started is None)
         if (not screen and reason is None) or not self.driving.free(mark):

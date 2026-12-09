@@ -149,6 +149,7 @@ async def test_workspace_consent_leaves_the_separate_permission_mode_waiting(
             harness="claude-code",
             place="local",
             folder=str(folder),
+            permissionMode="manual",
             trustWorkspace=True,
         )
         id = session["id"]

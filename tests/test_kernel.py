@@ -226,6 +226,8 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         ("container-place.image", "localhost/qoqpit-session:latest"),
         ("container-place.places", "[]"),
         ("copilot.enabled", True),
+        ("copilot.approve", True),
+        ("copilot.approveLeft", "[]"),
         ("endpoint-source.enabled", True),
         ("endpoint-source.address", ""),
         ("endpoint-source.key", None),

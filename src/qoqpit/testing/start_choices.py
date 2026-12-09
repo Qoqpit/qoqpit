@@ -65,6 +65,7 @@ class StartChoicesContract:
             *(Start(permission_mode=mode.id) for mode in choices.permission_modes),
             *(Start(compact=size) for size in choices.compact),
         ]
+        modes = choices.permission_modes
         for start in starts:
             words = choices.options(start)
             request = LaunchRequest(
@@ -75,6 +76,12 @@ class StartChoicesContract:
                 compact=start.compact,
             )
             command = (await harness.launch(request, place)).command
-            assert words
+            if not words:
+                # Only a mode that asks, as the program does by itself, may need no option.
+                mode = next(m for m in choices.permission_modes if m.id == start.permission_mode)
+                assert not mode.unattended, (start, command)
+                others = (choices.options(Start(permission_mode=m.id)) for m in modes)
+                assert not any(other and holds(command, other) for other in others), command
+                continue
             assert holds(command, words), (start, command)
             assert not holds(plain, words), (start, plain)

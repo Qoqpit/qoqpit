@@ -5,7 +5,7 @@ import re
 import runpy
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple, Protocol, cast
@@ -21,6 +21,7 @@ NATIVE = runpy.run_path(str(Path(__file__).with_name("native.py")))
 CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
 START: api.StartChoices = runpy.run_path(str(Path(__file__).with_name("start.py")))["START"]
 TRUST = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))["DIALOG"]
+APPROVALS = runpy.run_path(str(Path(__file__).with_name("approvals.py")))
 SKILLS = runpy.run_path(str(Path(__file__).with_name("commands.py")))["Skills"]
 SIDE = runpy.run_path(str(Path(__file__).with_name("side_work.py")))
 COMPACT_PASTE = re.compile(r"\[Paste #\d+ - (\d+) lines\]")
@@ -52,12 +53,7 @@ read_screen = cast("ScreenReader", SCREEN["screen_of"])
 typed_draft = cast("Callable[[str, bytes], str]", SCREEN["typed_draft"])
 box_rows = cast("Callable[[int], int]", SCREEN["box_rows"])
 shows_end = cast("Callable[[str, str, int, int], bool]", SCREEN["shows_end"])
-
-
-def same_end(draft: str, expected: str) -> bool:
-    """The draft's last row ends with as many spaces as the text it should show."""
-    last, line = draft.rpartition("\n")[2], expected.rpartition("\n")[2]
-    return len(last) - len(last.rstrip(" ")) == len(line) - len(line.rstrip(" "))
+same_end = cast("Callable[[str, str], bool]", SCREEN["same_end"])
 
 
 class EventLog(Protocol):
@@ -97,6 +93,9 @@ class Copilot(api.NativeFileHistory):
     models: tuple[api.Model, ...] = ()
     poll: float = 0.5
     confirm: float = 5
+    pace: object = field(default_factory=APPROVALS["Pace"])
+    approving: Callable[[api.Running], bool] = lambda running: not running.side_chat
+    """Whether Qoqpit approves Copilot's requests in a session (`approvals.py`)."""
     id: str = "copilot"
     name: str = "GitHub Copilot"
     check_setup = runpy.run_path(str(Path(__file__).with_name("setup_check.py")))["check_setup"]
@@ -157,6 +156,7 @@ class Copilot(api.NativeFileHistory):
             tasks.start_soon(session.follow)
             tasks.start_soon(session.watch)
             tasks.start_soon(session.skills.keep)
+            tasks.start_soon(session.approvals.run, lambda: session.ended)
             try:
                 yield session
             finally:
@@ -173,24 +173,24 @@ class Session:
         self.conversation_id = launch.conversation
         self.metadata = str(PurePosixPath(launch.command[2]).with_name("transcript"))
         self.path: str | None = None
-        self.history = api.HarnessHistory()
+        self.history, self.reader = api.HarnessHistory(), api.JsonlReader(place)
         self.history.publish("idle", datetime.now(UTC))
-        self.reader = api.JsonlReader(place)
         self.log = Log(self.add)
-        self.context = self.log.context
+        self.context, self.screen = self.log.context, Screen()
         self.side_take, self.side_work = SIDE["reading"]()
         self.skills = SKILLS(place, launch.folder, lambda: self.path)
         self.commands = self.skills.commands
-        self.screen = Screen()
         self.screen_ready = self.composed = False
         self.trust = api.WorkspaceTrust(running, place, TRUST) if running.trust_workspace else None
         self.trust_reason: str | None = None
         self.pid: int | None = None
-        self.typing = anyio.Lock()
-        self.following = anyio.CancelScope()
-        self.ended = False
+        self.typing, self.following = anyio.Lock(), anyio.CancelScope()
+        approvals = APPROVALS["Approvals"](place, terminal, launch.conversation, self.log)
+        approvals.history, approvals.pace = self.history, harness.pace
+        approvals.typing, approvals.allowed = self.typing, lambda: harness.approving(running)
+        self.approvals = approvals
+        self.ended = self.draft_visible = False
         self.draft: api.WaitingInput | None = None
-        self.draft_visible = False
         self.sent: api.WaitingInput | None = None
         self.input = api.InputConfirmation()
         self.attempted: set[str] = set()
@@ -490,7 +490,7 @@ def stop_refused(
 
 
 def setup(plugin: api.Plugin) -> None:
-    harness = Copilot()
+    harness = Copilot(approving=APPROVALS["approving"](plugin))
     environment = {name: value for name, value in os.environ.items() if name != "GH_TOKEN"}
 
     async def read_catalog() -> None:

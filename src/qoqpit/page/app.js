@@ -21,6 +21,7 @@ import { FilesPanel } from './files.js';
 import { pathIn } from './files-model.js';
 import { FocusMode } from './focus-mode.js';
 import { ForkForm } from './fork.js';
+import { SessionApprovals } from './session-approvals.js';
 import { HeadMenu } from './head-menu.js';
 import { MainArea } from './main-area.js';
 import { MessageHistory } from './message-history.js';
@@ -255,7 +256,8 @@ const fork = new ForkForm({
   trusts: (session) => workspaceTrustFor(sidebar.harnesses, session.harness),
   choose: (id) => sidebar.choose(id),
 });
-new HeadMenu({ root: document.body, main, plain: sidebar.plain, newNote, notes, actions: (session, rename) => groups.sessionItems(session, rename), sideChat, fork });
+const approvals = new SessionApprovals({ store, harnesses: () => sidebar.harnesses });
+new HeadMenu({ root: document.body, main, plain: sidebar.plain, newNote, notes, actions: (session, rename) => groups.sessionItems(session, rename), sideChat, fork, approvals });
 new NewSessionForm({ kernel, root: document.body });
 addCloseButtons(document.body);
 sidebar.resumes.attachChat(chat.status);
