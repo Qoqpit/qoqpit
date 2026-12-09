@@ -14,7 +14,8 @@ import { hint } from './shortcut-keys.js';
 import { QUIET, Reader, dictated, listeningError, readVoices } from './voice-model.js';
 import { VoiceOrb } from './voice-orb.js';
 import { VoiceStart, keepPlace, placeOf } from './voice-start.js';
-import { Talk, talkView } from './voice-talk.js';
+import { Talk } from './voice-talk.js';
+import { talkView } from './voice-talk-view.js';
 
 // The meter's bars, each a share of the level it shows.
 const LEVEL = [0.35, 0.6, 0.95, 0.55, 0.8, 0.3, 0.7, 1, 0.45, 0.75];
