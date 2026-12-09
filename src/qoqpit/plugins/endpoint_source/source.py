@@ -1,8 +1,9 @@
 """A model source: an endpoint, a vendor's API or a company gateway, at an address and
 with a key. Its kind (`kinds.py`) fills in what it implies: the address where it is fixed
 and the variables each harness's program reads the address and the key from, which the
-settings under Advanced may name instead. The harnesses and the models are ticked from
-what can use the kind and what the endpoint lists; the key is a secret.
+settings under Advanced may name instead, listing the kind's own first. The harnesses and
+the models are ticked from what can use the kind and what the endpoint lists; the key is
+a secret.
 
 Its check validates the settings. For a local launch it also asks the address for
 an answer without the key, since the harness will reach it from the same computer.
@@ -103,8 +104,9 @@ ADDRESS_VARIABLE = Setting(
     value_type=str,
     default="",
     label="Address variable",
-    description="The environment variable the harness's program reads the address from; "
-    "empty for the one its kind names.",
+    description="The environment variable the harness's program reads the address from.",
+    offered="addressVariables",
+    typed=True,
     advanced=True,
 )
 KEY_VARIABLE = Setting(
@@ -112,8 +114,9 @@ KEY_VARIABLE = Setting(
     value_type=str,
     default="",
     label="Key variable",
-    description="The environment variable the harness's program reads the key from; empty "
-    "for the one its kind names.",
+    description="The environment variable the harness's program reads the key from.",
+    offered="keyVariables",
+    typed=True,
     advanced=True,
 )
 
@@ -196,6 +199,19 @@ class EndpointSource:
 
     def serves(self, harness: str) -> bool:
         return harness in listed(self._value(HARNESSES)) and self.usable_by(harness)
+
+    def own_variables(self, part: str, names: Mapping[str, str]) -> str:
+        """What the variable setting for `part` (`address` or `key`) means while empty, in
+        words: the kind's own variable for each harness ticked that it suits, or for each it
+        suits while none is, named by `names`."""
+        ticked = [id for id in listed(self._value(HARNESSES)) if id in self.kind.harnesses]
+        own = {id: getattr(self.kind.harnesses[id], part) for id in ticked or self.kind.harnesses}
+        if not own:
+            return "None named: choose Other… to type one"
+        if len(set(own.values())) == 1:
+            return f"Kind's own: {next(iter(own.values()))}"
+        each = ", ".join(f"{variable} for {names.get(id, id)}" for id, variable in own.items())
+        return f"Kind's own: {each}"
 
     def variables(self, harness: str) -> Variables | None:
         """The variables `harness` gets the address and the key in: those named under

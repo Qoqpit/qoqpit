@@ -65,11 +65,11 @@ export function settingTexts(setting) {
 
 // The control a setting is changed with, from its description alone: a choice of up to
 // three is a segmented control, a longer one a list, an offered string a list of what its
-// method finds, and an offered list of strings those found, each ticked or not. `typed`
-// asks for the control that types an offered setting by hand, under Advanced.
-export function control(setting, typed = false) {
+// method finds, and an offered list of strings those found, each ticked or not; an
+// offered setting that is also typed (`typed`) types another value in the same control.
+export function control(setting) {
   if (setting.secret) return { kind: 'secret', isSet: setting.isSet };
-  if (setting.offered && setting.items && !typed) return { kind: 'many', value: setting.value };
+  if (setting.offered && setting.items) return { kind: 'many', value: setting.value };
   if (setting.items) return { kind: 'list' };
   if (setting.choices !== null) {
     const labels = setting.choiceLabels ?? setting.choices.map(String);
@@ -80,7 +80,7 @@ export function control(setting, typed = false) {
       chosen: String(setting.choices.findIndex((choice) => choice === setting.value)),
     };
   }
-  if (setting.offered && !typed) return { kind: 'offered', value: setting.value };
+  if (setting.offered) return { kind: 'offered', value: setting.value };
   if (setting.type === 'boolean') return { kind: 'switch', checked: setting.value === true };
   if (setting.type === 'integer' || setting.type === 'number') {
     return {
@@ -94,22 +94,31 @@ export function control(setting, typed = false) {
   return { kind: 'text', value: setting.value };
 }
 
-// The entries of an offered setting's list (`offered`): the values found, the current one
-// first where it is not among them, marked so while the values are known; only the current
-// one while they are being read.
-export function offeredOptions(values, current) {
+// The entry of an offered setting that is also typed which opens its field.
+export const OTHER = 'qoqpit:other';
+
+// The entries of an offered setting's list (`offered`), the one chosen and the value its
+// typed field shows (`other`, null while the field is closed): the values found, the
+// current one first where it is not among them, marked so while the values are known, and
+// only the current one while they are being read. A typed setting ends the list with
+// Other…, which a value not found chooses, shown in its field.
+export function offeredOptions(values, current, typed = false) {
   const found = values ?? [];
-  const missing = current !== '' && !found.some((each) => each.value === current);
-  return [
-    ...(missing ? [{ value: current, label: values === null ? current : `${current} (not found)` }] : []),
-    ...found.map(({ value, label }) => ({ value, label })),
-  ];
+  const known = found.some((each) => each.value === current);
+  const own = found.map(({ value, label }) => ({ value, label }));
+  if (typed && values !== null) {
+    return { options: [...own, { value: OTHER, label: 'Other…' }], chosen: known ? current : OTHER, other: known ? null : current };
+  }
+  const missing = current !== '' && !known;
+  const first = missing ? [{ value: current, label: values === null || typed ? current : `${current} (not found)` }] : [];
+  return { options: [...first, ...own, ...(typed ? [{ value: OTHER, label: 'Other…' }] : [])], chosen: current, other: null };
 }
 
 // The entries of an offered list of strings (`many`): each value found, ticked when the
 // stored list holds it, then each stored one not found, ticked and marked so while the
-// values are known. A stored value that is not a list of strings ticks nothing.
-export function tickedOptions(values, stored) {
+// values are known, unless the list is typed, where such a value is one typed by hand. A
+// stored value that is not a list of strings ticks nothing.
+export function tickedOptions(values, stored, typed = false) {
   let chosen;
   try {
     chosen = JSON.parse(String(stored ?? '').trim() || '[]');
@@ -121,7 +130,7 @@ export function tickedOptions(values, stored) {
   const missing = chosen.filter((value) => typeof value === 'string' && !found.some((each) => each.value === value));
   return [
     ...found.map(({ value, label, mark }) => ({ value, label, mark: mark ?? null, ticked: chosen.includes(value) })),
-    ...missing.map((value) => ({ value, label: values === null ? value : `${value} (not found)`, mark: null, ticked: true })),
+    ...missing.map((value) => ({ value, label: values === null || typed ? value : `${value} (not found)`, mark: null, ticked: true })),
   ];
 }
 

@@ -2,27 +2,27 @@
 // control and its reset. The control comes from the setting's description alone
 // (settings-store.js): a switch, a segmented control for a choice of up to three, a list,
 // a list of what an offered setting's method finds (ticks for an offered list), a number or
-// text field, or for a secret only whether it is set. A setting with a check has a button
-// that runs it and says what it found; an offered setting that is also typed has a second
-// row, `typed`, with the field that types it by hand.
+// text field, or for a secret only whether it is set. An offered setting that is also typed
+// (`typed`) ends its list, or its ticks, with Other…, which opens a field in the same row to
+// type another value. A setting with a check has a button that runs it and says what it
+// found.
 
 import { icon } from './icons.js';
-import { control, entered, errorText, offeredOptions, scopeNote, tickedOptions } from './settings-store.js';
+import { OTHER, control, entered, errorText, offeredOptions, scopeNote, tickedOptions } from './settings-store.js';
 
 export class SettingRow {
-  constructor(setting, window, { typed = false } = {}) {
+  constructor(setting, window) {
     this.key = setting.key;
     this.window = window;
-    this.typed = typed;
+    this.typed = Boolean(setting.typed);
     this.node = element('div', 'set-row');
     this.node.dataset.key = setting.key;
-    if (typed) this.node.dataset.typed = '';
-    const id = `setting-${setting.key.replace(/[^A-Za-z0-9_-]/g, '-')}${typed ? '-typed' : ''}`;
+    const id = `setting-${setting.key.replace(/[^A-Za-z0-9_-]/g, '-')}`;
     this.node.append(labelled(setting, id));
     this.ctl = element('div', 'set-ctl');
-    this.kind = control(setting, typed).kind;
+    this.kind = control(setting).kind;
     this.input = this.makeInput(setting, id);
-    if (setting.checker && !typed) this.makeCheck(setting);
+    if (setting.checker) this.makeCheck(setting);
     this.resetButton = element('button', 'small ghost set-reset', this.kind === 'secret' ? 'Clear' : 'Reset');
     this.resetButton.type = 'button';
     this.resetButton.title = this.kind === 'secret' ? `Clear ${setting.label}` : `Reset ${setting.label} to its default`;
@@ -35,7 +35,7 @@ export class SettingRow {
   makeInput(setting, id) {
     if (this.kind === 'secret') return this.makeSecret(setting, id);
     if (this.kind === 'offered' || this.kind === 'many') return this.makeOffered(setting, id);
-    const shown = control(setting, this.typed);
+    const shown = control(setting);
     if (shown.kind === 'choice' && shown.segmented) return this.makeSegments(shown, id);
     let input;
     if (shown.kind === 'choice') {
@@ -95,25 +95,96 @@ export class SettingRow {
   }
 
   // A string chosen from what its method finds now, such as the images installed: a list
-  // of them, read each time the row is drawn, which keeps the current value.
+  // of them, read each time the row is drawn, which keeps the current value. A typed one
+  // types another value in a field under the list, opened by Other….
   makeOffered(setting, id) {
     const input = this.kind === 'many' ? element('div', 'set-many') : document.createElement('select');
     input.id = id;
     this.offered = null;
+    this.typing = false;
     if (this.kind === 'many') {
       input.setAttribute('role', 'group');
       input.setAttribute('aria-labelledby', `${id}-label`);
-      input.addEventListener('change', () => {
-        const ticked = [...input.querySelectorAll('input:checked')].map((box) => box.value);
+      input.addEventListener('change', (event) => {
+        if (event.target.type !== 'checkbox') return;
+        const ticked = [...input.querySelectorAll('.set-tick input:checked')].map((box) => box.value);
         this.window.write(this, JSON.stringify(ticked));
       });
+      if (this.typed) this.adder = this.makeAdder(setting);
+      this.ctl.append(input);
     } else {
-      input.addEventListener('change', () => this.window.write(this, input.value));
+      const choice = element('div', 'set-offered');
+      choice.append(input);
+      input.addEventListener('change', () => {
+        this.typing = input.value === OTHER;
+        if (!this.typing) {
+          this.other.hidden = true;
+          this.window.write(this, input.value);
+          return;
+        }
+        this.other.hidden = false;
+        this.other.focus();
+      });
+      if (this.typed) this.other = this.makeOther(setting, choice);
+      this.ctl.append(choice);
     }
-    this.ctl.append(input);
     this.method = setting.offered;
     this.reread();
     return input;
+  }
+
+  // The field Other… opens under the list, which stores what is typed in it.
+  makeOther(setting, choice) {
+    const field = document.createElement('input');
+    field.type = 'text';
+    field.className = 'set-other';
+    field.autocomplete = 'off';
+    field.spellcheck = false;
+    field.hidden = true;
+    field.placeholder = 'Type a value';
+    field.setAttribute('aria-label', `${setting.label}, typed`);
+    field.addEventListener('change', () => {
+      const value = field.value.trim();
+      if (value === '') return;
+      this.typing = false;
+      this.window.write(this, value);
+    });
+    choice.append(field);
+    return field;
+  }
+
+  // Other… after an offered list's ticks: a field that adds one value typed by hand, ticked.
+  makeAdder(setting) {
+    const adder = element('div', 'set-adder');
+    const open = element('button', 'small ghost set-add-other', 'Other…');
+    open.type = 'button';
+    const form = element('form', 'set-other-form');
+    form.hidden = true;
+    const field = document.createElement('input');
+    field.type = 'text';
+    field.className = 'set-other';
+    field.autocomplete = 'off';
+    field.spellcheck = false;
+    field.placeholder = 'Type a value';
+    field.setAttribute('aria-label', `${setting.label}, typed`);
+    const add = element('button', 'small', 'Add');
+    add.type = 'submit';
+    const cancel = element('button', 'small ghost', 'Cancel');
+    cancel.type = 'button';
+    form.append(field, add, cancel);
+    const close = () => { field.value = ''; form.hidden = true; open.hidden = false; this.typing = false; };
+    open.addEventListener('click', () => { form.hidden = false; open.hidden = true; this.typing = true; field.focus(); });
+    cancel.addEventListener('click', close);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const value = field.value.trim();
+      if (value === '') return;
+      const ticked = tickedOptions(this.offered, this.window.store.get(this.key)?.value, true).filter((each) => each.ticked).map((each) => each.value);
+      close();
+      this.window.write(this, JSON.stringify(ticked.includes(value) ? ticked : [...ticked, value]));
+    });
+    adder.append(open, form);
+    return adder;
   }
 
   // Read what the setting's method finds again, as when another setting it depends on,
@@ -207,7 +278,7 @@ export class SettingRow {
   }
 
   update(setting) {
-    const shown = control(setting, this.typed);
+    const shown = control(setting);
     this.resetButton.hidden = !setting.isSet;
     if (shown.kind === 'secret') {
       this.state.textContent = setting.isSet ? 'Set' : 'Not set';
@@ -223,11 +294,17 @@ export class SettingRow {
     } else if (shown.kind === 'choice') {
       this.input.value = shown.chosen;
     } else if (shown.kind === 'offered') {
-      const options = offeredOptions(this.offered, shown.value);
+      const { options, chosen, other } = offeredOptions(this.offered, shown.value, this.typed);
       this.input.replaceChildren(...options.map(({ value, label }) => new Option(label, value)));
-      this.input.value = shown.value;
+      // A field opened by Other… stays open, with what is typed in it, until it is stored.
+      this.input.value = this.typing ? OTHER : chosen;
+      if (this.other && !this.typing) {
+        this.other.hidden = other === null;
+        this.other.value = other ?? '';
+      }
     } else if (shown.kind === 'many') {
-      this.input.replaceChildren(...tickedOptions(this.offered, shown.value).map((option) => tick(option)));
+      const ticks = tickedOptions(this.offered, shown.value, this.typed).map((option) => tick(option));
+      this.input.replaceChildren(...ticks, ...(this.adder ? [this.adder] : []));
     } else {
       this.input.value = shown.value;
     }

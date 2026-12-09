@@ -86,7 +86,7 @@
 }
 .set-ctl select { padding-right: 30px; }
 /* A list grows to show its whole choice, such as Very short · up to 500 characters. */
-.set-ctl:has(> select) { width: auto; min-width: min(var(--settings-control-width), 100%); }
+.set-ctl:has(> select), .set-ctl:has(> .set-offered) { width: auto; min-width: min(var(--settings-control-width), 100%); }
 .set-ctl select { field-sizing: content; }
 .set-ctl input.num { flex: none; width: 88px; }
 .set-ctl select:focus-visible, .set-ctl input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
@@ -112,6 +112,12 @@
 .set-many { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3) var(--space-6); }
 .set-tick { display: inline-flex; align-items: center; gap: var(--space-3); color: var(--text); font-size: var(--text-md); cursor: pointer; }
 .set-tick .set-mark { width: 16px; height: 16px; }
+/* An offered setting that is also typed: Other… ends its list and opens a field under it,
+   or ends its ticks and opens a field with Add beside them. */
+.set-offered { display: flex; flex: 1; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.set-adder { display: inline-flex; align-items: center; }
+.set-other-form { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.set-other-form .set-other { width: 14rem; }
 
 /* Advanced, folded at the foot of a page. */
 .set-advanced { margin-top: 28px; }
@@ -190,7 +196,9 @@
   .settings-window .set-back { display: grid; margin-left: calc(-1 * var(--space-3)); }
   .settings-window > .close { top: var(--space-5); right: var(--space-5); }
   .set-row { padding: var(--space-6) var(--space-7); }
-  .set-ctl, .set-ctl:has(> select), .set-ctl:has(> .set-many) { width: 100%; justify-content: flex-start; }
+  .set-ctl, .set-ctl:has(> select), .set-ctl:has(> .set-offered), .set-ctl:has(> .set-many) { width: 100%; justify-content: flex-start; }
+  .set-other-form { flex: 1 1 100%; }
+  .set-other-form .set-other { width: auto; }
   .set-many { justify-content: flex-start; }
   .set-ctl select, .set-ctl input:not([type="checkbox"]), .set-editor .field input { min-height: var(--control-height); }
   .set-ctl:has(> .switch), .set-ctl:has(> .notice-reason), .plugin .set-ctl, .set-list-head .set-ctl { width: auto; }

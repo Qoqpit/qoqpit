@@ -50,6 +50,24 @@ async def setup(plugin: Plugin) -> None:
             values=[OfferedValue(value=ticked.get(id, id), label=name) for id, name in found]
         )
 
+    async def own(part: str) -> OfferedValues:
+        found = (await plugin.call("kernel.harnesses.list"))["harnesses"]
+        names = {each["id"]: each["name"] for each in found}
+        return OfferedValues(
+            values=[OfferedValue(value="", label=source.own_variables(part, names))]
+        )
+
+    @plugin.method("addressVariables")
+    async def address_variables(_params: NoParams) -> OfferedValues:
+        """What Address variable means while empty: the kind's own variables; another is
+        typed."""
+        return await own("address")
+
+    @plugin.method("keyVariables")
+    async def key_variables(_params: NoParams) -> OfferedValues:
+        """What Key variable means while empty: the kind's own variables; another is typed."""
+        return await own("key")
+
     @plugin.method("test")
     async def test(_params: NoParams) -> CheckResult:
         """Whether the endpoint answers at its address and takes the key, in plain words."""

@@ -1,6 +1,7 @@
 """The kinds of the endpoint source on a stand-in endpoint: the harnesses offered for a
-kind, the variables each gets, Test connection in plain words, the models read from the
-endpoint's list by name, and the earlier comma form kept as ticked rows."""
+kind, the variables each gets and the kind's own listed for the variable settings, Test
+connection in plain words, the models read from the endpoint's list by name, and the
+earlier comma form kept as ticked rows."""
 
 import json
 from pathlib import Path
@@ -30,22 +31,37 @@ async def offered(kernel: Kernel, method: str) -> list[str]:
     return [each["value"] for each in (await kernel.call(f"{OWNER}.{method}"))["values"]]
 
 
+async def own(kernel: Kernel, method: str) -> dict[str, str]:
+    """The one entry a variable setting lists: what it means while empty."""
+    (entry,) = (await kernel.call(f"{OWNER}.{method}"))["values"]
+    return dict(entry)
+
+
 async def test_a_kind_offers_only_the_harnesses_that_can_use_it_and_their_variables() -> None:
     async with running(None, FakeHarness(), FakePlace()) as kernel:
         source: Any = kernel.contributions.of(MODEL_SOURCES)["endpoint"].implementation
         every = await offered(kernel, "harnesses")
+        unnamed = await own(kernel, "addressVariables")
         await write(kernel, kind="anthropic", key=KEY, harnesses='["claude-code", "codex"]')
         anthropic = await offered(kernel, "harnesses")
         vendor = await source.launch("claude-code", None)
+        vendor_own = await own(kernel, "addressVariables")
         served = (source.serves("claude-code"), source.serves("codex"))
         await write(kernel, kind="gateway", address="http://gateway.invalid:4000/")
         gateway = await offered(kernel, "harnesses")
+        gateway_own = await own(kernel, "keyVariables")
         codex, claude = await source.launch("codex", None), await source.launch("claude-code", None)
         await write(kernel, addressVariable="OWN_ADDRESS", keyVariable="OWN_KEY")
         named = await source.launch("codex", None)
         marks = (await kernel.call(f"{OWNER}.harnesses"))["values"]
 
     assert {"claude-code", "codex", "fake"} <= set(every)
+    assert unnamed == {"value": "", "label": "None named: choose Other… to type one"}
+    assert vendor_own == {"value": "", "label": "Kind's own: ANTHROPIC_BASE_URL"}
+    assert gateway_own == {
+        "value": "",
+        "label": "Kind's own: ANTHROPIC_AUTH_TOKEN for Claude Code, OPENAI_API_KEY for Codex",
+    }
     assert anthropic == ["claude-code"]
     assert gateway == ["claude-code", "codex"]
     assert (vendor.environment, vendor.secrets) == (

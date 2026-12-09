@@ -1,13 +1,13 @@
 """The parts of a settings page that a setting's description asks for, in a browser: the
 button of a check and what it found, the values of an offered list ticked with their
-marks, Advanced folded at the foot with the field that types an offered setting by hand,
-and Show on a secret's field."""
+marks, Other… typing another value in the same control, each setting drawn once, Advanced
+folded at the foot, and Show on a secret's field."""
 
 import json
 import shutil
 from pathlib import Path
 
-from playwright.sync_api import Browser, Locator, Page, expect
+from playwright.sync_api import Browser, expect
 
 from qoqpit.testing.fake_harness import FakeHarness
 from tests.kernel import free_port
@@ -17,11 +17,7 @@ from tests.test_settings_page import PLACEHOLDER, PLUGIN, open_page, row, show, 
 OFFERED = PLUGIN.with_name("offered-setting")
 
 
-def typed(page: Page, key: str) -> Locator:
-    return page.locator(f'.set-row[data-key="{key}"][data-typed]')
-
-
-def test_a_check_says_what_it_found_and_an_offered_setting_is_also_typed_under_advanced(
+def test_a_check_says_what_it_found_and_other_types_a_value_in_the_same_row(
     browser: Browser, tmp_path: Path
 ) -> None:
     data = tmp_path / "data"
@@ -31,36 +27,41 @@ def test_a_check_says_what_it_found_and_an_offered_setting_is_also_typed_under_a
         page = opened.page
         show(page, "Offered setting")
         image = row(page, "offered-setting.image")
+        listed = image.get_by_label("Image", exact=True)
+        field = image.get_by_label("Image, typed")
+        expect(image).to_have_count(1)
+        expect(listed).to_have_value("qoqpit:other")
+        expect(field).to_have_value("localhost/gone:0")
         image.get_by_role("button", name="Try it").click()
         expect(image.locator(".set-check")).to_have_text(
             "localhost/gone:0 is not installed; choose another."
         )
         expect(image.locator(".set-check")).to_have_attribute("data-state", "failed")
-        image.get_by_label("Image").select_option("localhost/python:3")
+        listed.select_option("localhost/python:3")
         expect(page.locator("#settings-saved")).to_have_text("Saved")
+        expect(field).to_be_hidden()
         image.get_by_role("button", name="Try it").click()
         expect(image.locator(".set-check")).to_have_text("localhost/python:3 is installed.")
         expect(image.locator(".set-check")).to_have_attribute("data-state", "ok")
 
-        fold = page.locator("details.set-advanced")
-        expect(fold.locator("summary")).to_have_text("Advanced")
-        expect(typed(page, "offered-setting.image")).to_be_hidden()
-        fold.locator("summary").click()
-        field = typed(page, "offered-setting.image").get_by_role("textbox")
-        expect(field).to_have_value("localhost/python:3")
-        tried = typed(page, "offered-setting.image").get_by_role("button", name="Try it")
-        expect(tried).to_have_count(0)
+        expect(image.locator("option")).to_have_text(
+            ["localhost/base:1", "localhost/python:3", "Other…"]
+        )
+        listed.select_option(label="Other…")
+        expect(field).to_be_focused()
         field.fill("registry.invalid/own:9")
         field.press("Enter")
-        expect(image.get_by_label("Image")).to_have_value("registry.invalid/own:9")
-        expect(image.locator("option").first).to_have_text("registry.invalid/own:9 (not found)")
+        expect(page.locator("#settings-saved")).to_have_text("Saved")
+        expect(listed).to_have_value("qoqpit:other")
+        expect(field).to_have_value("registry.invalid/own:9")
+        expect(page.locator('.set-row[data-key="offered-setting.image"]')).to_have_count(1)
         stored_image = stored(kernel, "offered-setting.image")
         opened.close()
 
     assert stored_image == "registry.invalid/own:9"
 
 
-def test_an_offered_list_is_ticked_with_marks_and_its_rows_are_under_advanced(
+def test_an_offered_list_is_ticked_with_marks_and_other_adds_a_value_typed(
     browser: Browser, tmp_path: Path
 ) -> None:
     data = tmp_path / "data"
@@ -70,22 +71,21 @@ def test_an_offered_list_is_ticked_with_marks_and_its_rows_are_under_advanced(
         page = opened.page
         show(page, "Offered setting")
         tags = row(page, "offered-setting.tags")
-        expect(tags.locator(".set-tick")).to_have_text(["fast", "small", "gone (not found)"])
+        expect(tags.locator(".set-tick")).to_have_text(["fast", "small", "gone"])
         expect(tags.locator(".set-tick .set-mark")).to_have_count(2)
-        expect(tags.get_by_role("checkbox", name="gone (not found)")).to_be_checked()
+        expect(tags.get_by_role("checkbox", name="gone")).to_be_checked()
         tags.get_by_role("checkbox", name="small").check()
         expect(page.locator("#settings-saved")).to_have_text("Saved")
-        tags.get_by_role("checkbox", name="gone (not found)").click()
+        tags.get_by_role("checkbox", name="gone").click()
         expect(tags.locator(".set-tick")).to_have_text(["fast", "small"])
         assert json.loads(str(stored(kernel, "offered-setting.tags"))) == ["small"]
 
-        page.locator("details.set-advanced summary").click()
-        listed = page.locator('.set-list[data-key="offered-setting.tags"]')
-        expect(listed.locator(".set-entry")).to_have_count(1)
-        listed.get_by_role("button", name="Add a tag").click()
-        listed.get_by_label("Tag", exact=True).fill("own")
-        listed.get_by_role("button", name="Add tag", exact=True).click()
-        expect(tags.locator(".set-tick")).to_have_text(["fast", "small", "own (not found)"])
+        tags.get_by_role("button", name="Other…").click()
+        tags.get_by_label("Tags, typed").fill("own")
+        tags.get_by_role("button", name="Add", exact=True).click()
+        expect(tags.locator(".set-tick")).to_have_text(["fast", "small", "own"])
+        expect(tags.get_by_role("checkbox", name="own")).to_be_checked()
+        expect(page.locator('.set-list[data-key="offered-setting.tags"]')).to_have_count(0)
         stored_tags = stored(kernel, "offered-setting.tags")
         opened.close()
 

@@ -2,9 +2,9 @@
 // kernel's page and each plugin's are drawn from the settings' descriptions
 // (settings-store.js), in titled sections of cards; other parts add pages of their own with
 // `addPage`. Every change is stored at once: a quiet "Saved" shows by the title, and a
-// refused value keeps the stored one and says why under its row. What few people change
-// (`advanced`), and the field that types an offered setting by hand (`typed`), are folded
-// under Advanced at the foot of the page. A page that a problem of
+// refused value keeps the stored one and says why under its row. Each setting has one row;
+// what few people change (`advanced`) is folded under Advanced at the foot of the page. A
+// page that a problem of
 // `kernel.problems.list` names is marked in the list, and its problems head the page. Below
 // 600 pixels the window fills the screen and shows the list or one page, with Back.
 
@@ -28,7 +28,6 @@ export class SettingsWindow {
     this.own = [];
     this.shown = KERNEL_PAGE;
     this.rows = new Map();
-    this.typedRows = new Map();
     this.problems = [];
     this.places = [];
     this.savedTimer = 0;
@@ -109,7 +108,7 @@ export class SettingsWindow {
     if (setting === null) return;
     this.query.value = '';
     this.open(setting.owner);
-    (this.rows.get(key)?.startAdding ? this.rows.get(key) : this.typedRows.get(key))?.startAdding();
+    this.rows.get(key)?.startAdding?.();
   }
 
   // Draw the page `id` again, when it is the one shown.
@@ -132,7 +131,7 @@ export class SettingsWindow {
       this.draw();
       return;
     }
-    for (const rows of [this.rows, this.typedRows]) rows.get(key)?.update(this.store.get(key));
+    this.rows.get(key)?.update(this.store.get(key));
     // What an offered setting lists may depend on another of its plugin's settings.
     const owner = this.store.get(key)?.owner;
     for (const row of this.rows.values()) {
@@ -208,7 +207,6 @@ export class SettingsWindow {
 
   drawPage() {
     this.rows = new Map();
-    this.typedRows = new Map();
     this.body.replaceChildren();
     const own = this.own.find((page) => page.id === this.shown);
     if (own !== undefined) {
@@ -232,9 +230,9 @@ export class SettingsWindow {
       if (section.title) this.body.append(element('h4', 'set-section', section.title));
       this.body.append(this.card(settings));
     }
-    const folded = page.settings.filter((setting) => (setting.advanced || setting.typed) && shown(setting));
+    const folded = page.settings.filter((setting) => setting.advanced && shown(setting));
     if (folded.length > 0) this.body.append(this.advanced(folded, query !== ''));
-    if (this.rows.size === 0 && this.typedRows.size === 0) this.body.append(element('p', 'set-empty', 'No settings match.'));
+    if (this.rows.size === 0) this.body.append(element('p', 'set-empty', 'No settings match.'));
     if (page.settings.some((setting) => setting.items?.place)) this.readPlaces();
   }
 
@@ -253,23 +251,14 @@ export class SettingsWindow {
     return row;
   }
 
-  // The fold at the foot of a page: the rows of the advanced settings and the fields that
-  // type offered settings by hand, open while a search finds them.
+  // The fold at the foot of a page: the rows of the advanced settings, open while a search
+  // finds them.
   advanced(settings, open) {
     const fold = element('details', 'set-advanced');
     fold.open = open;
     const summary = element('summary', 'set-section');
     summary.append(icon('fold'), element('span', '', 'Advanced'));
-    const card = element('div', 'set-card');
-    for (const setting of settings) {
-      if (setting.advanced) card.append(this.row(setting).node);
-      if (!setting.typed) continue;
-      const row = setting.items ? new SettingList(setting, this, () => this.places) : new SettingRow(setting, this, { typed: true });
-      for (const node of [row.node, row.head]) if (node) node.dataset.typed = '';
-      this.typedRows.set(setting.key, row);
-      card.append(row.node);
-    }
-    fold.append(summary, card);
+    fold.append(summary, this.card(settings));
     return fold;
   }
 
@@ -287,7 +276,7 @@ export class SettingsWindow {
       return;
     }
     if (this.shown !== shown) return;
-    for (const row of [...this.rows.values(), ...this.typedRows.values()]) {
+    for (const row of this.rows.values()) {
       if (row instanceof SettingList && row.editing === null) row.draw(this.store.get(row.key));
     }
   }

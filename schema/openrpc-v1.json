@@ -9014,6 +9014,18 @@
       "summary": "The images installed in this computer's Podman, which Container image is chosen from, or why they could not be listed."
     },
     {
+      "name": "endpoint-source.addressVariables",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OfferedValues"
+        }
+      },
+      "summary": "What Address variable means while empty: the kind's own variables; another is typed."
+    },
+    {
       "name": "endpoint-source.harnesses",
       "paramStructure": "by-name",
       "params": [],
@@ -9024,6 +9036,18 @@
         }
       },
       "summary": "The harnesses that can use the endpoint's kind, which Harnesses are ticked from, each with its mark."
+    },
+    {
+      "name": "endpoint-source.keyVariables",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OfferedValues"
+        }
+      },
+      "summary": "What Key variable means while empty: the kind's own variables; another is typed."
     },
     {
       "name": "endpoint-source.models",

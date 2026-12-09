@@ -209,6 +209,47 @@ def test_a_control_gives_the_value_to_store_as_held_so_the_kernel_judges_it(page
     assert result == [14, True, 12, 1.5, None, " as typed ", "This device only", None]
 
 
+def test_an_offered_list_marks_a_value_not_found_unless_one_may_be_typed(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const found = [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }];
+        return {
+            plain: store.offeredOptions(found, 'gone'),
+            typed: store.offeredOptions(found, 'gone', true),
+            typedFound: store.offeredOptions(found, 'b', true).chosen,
+            reading: store.offeredOptions(null, 'gone', true),
+            ticked: store.tickedOptions(found, '["a", "gone"]').map((each) => each.label),
+            tickedTyped: store.tickedOptions(found, '["gone"]', true).map((each) => each.label),
+        };
+        """,
+    )
+
+    other = {"value": "qoqpit:other", "label": "Other…"}
+    assert result["plain"] == {
+        "options": [
+            {"value": "gone", "label": "gone (not found)"},
+            {"value": "a", "label": "A"},
+            {"value": "b", "label": "B"},
+        ],
+        "chosen": "gone",
+        "other": None,
+    }
+    assert result["typed"] == {
+        "options": [{"value": "a", "label": "A"}, {"value": "b", "label": "B"}, other],
+        "chosen": "qoqpit:other",
+        "other": "gone",
+    }
+    assert result["typedFound"] == "b"
+    assert result["reading"] == {
+        "options": [{"value": "gone", "label": "gone"}, other],
+        "chosen": "gone",
+        "other": None,
+    }
+    assert result["ticked"] == ["A", "B", "gone (not found)"]
+    assert result["tickedTyped"] == ["A", "B", "gone"]
+
+
 def test_the_kernel_page_comes_first_then_each_plugin_by_its_name(page: Page) -> None:
     result = run(
         page,

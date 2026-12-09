@@ -47,7 +47,7 @@ def show(page: Page, label: str) -> None:
 
 
 def row(page: Page, key: str) -> Locator:
-    return page.locator(f'.set-row[data-key="{key}"]:not([data-typed])')
+    return page.locator(f'.set-row[data-key="{key}"]')
 
 
 def stored(kernel: Served, key: str) -> object:
@@ -423,14 +423,15 @@ def test_an_offered_setting_is_a_list_of_what_its_method_finds_and_keeps_its_val
         opened = open_page(browser, kernel.address)
         page = opened.page
         show(page, "Offered setting")
-        image = row(page, "offered-setting.image").get_by_label("Image")
-        expect(image.locator("option")).to_have_text(
-            ["localhost/gone:0 (not found)", "localhost/base:1", "localhost/python:3"]
+        image = row(page, "offered-setting.image")
+        listed = image.get_by_label("Image", exact=True)
+        expect(listed.locator("option")).to_have_text(
+            ["localhost/base:1", "localhost/python:3", "Other…"]
         )
-        expect(image).to_have_value("localhost/gone:0")
-        image.select_option("localhost/python:3")
+        expect(image.get_by_label("Image, typed")).to_have_value("localhost/gone:0")
+        listed.select_option("localhost/python:3")
         expect(page.locator("#settings-saved")).to_have_text("Saved")
-        expect(image.locator("option")).to_have_text(["localhost/base:1", "localhost/python:3"])
+        expect(listed).to_have_value("localhost/python:3")
         stored_image = stored(kernel, "offered-setting.image")
         opened.close()
 

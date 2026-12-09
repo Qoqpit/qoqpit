@@ -8,7 +8,8 @@ chosen configuration, its active one first; Qoqpit reads only their names. **Ker
 environment** names the environment Qoqpit runs in, found by itself from
 `ONA_ENVIRONMENT_ID` or `GITPOD_ENVIRONMENT_ID`, and lists the account's environments by
 name. **Check** says in plain words whether Ona answers and as whom. A path, context or
-environment ID typed by hand goes under **Advanced**. A change takes effect at once: the
+environment ID not listed is typed after **Other…** in the same list. A change takes
+effect at once: the
 plugin is set up again, with no restart. The settings are `ona-place.config`,
 `ona-place.context` and `ona-place.kernelMachineId`; `ona-place.check` is the check.
 `kernel.places.providers` identifies the account and organization Qoqpit uses. The provider
