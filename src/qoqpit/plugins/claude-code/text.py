@@ -6,7 +6,9 @@ from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
+
+import anyio
 
 from qoqpit.plugin_api import (
     Attachment,
@@ -14,6 +16,8 @@ from qoqpit.plugin_api import (
     EventImage,
     InputPosition,
     JoinedScreen,
+    Place,
+    TerminalKeys,
     WaitingFor,
     event_image,
     wrapped_rows_match,
@@ -101,6 +105,29 @@ def box_view(screen: bytes) -> tuple[str, int | None, int] | None:
                 rest = (row.removeprefix("  ") for row in continued)
                 return "\n".join([first, *rest]), None, width
     return None
+
+
+class StartTiming(Protocol):
+    @property
+    def settle(self) -> float: ...
+    @property
+    def start(self) -> float: ...
+    @property
+    def read_timeout(self) -> float: ...
+
+
+async def box_drawn(place: Place, terminal: str, started: datetime, timing: StartTiming) -> None:
+    """Wait, from the settle time after `SessionStart` to the end of the start time, until
+    Claude Code draws its input box or asks a question: it runs its start hooks and its status
+    line before it draws the box, and nothing is typed while the box is not there."""
+    since = (datetime.now(UTC) - started).total_seconds()
+    await anyio.sleep(max(0.0, timing.settle - since))
+    keys = TerminalKeys(place, terminal, timing.read_timeout)
+    await keys.until(drawn, timing.start - max(since, timing.settle))
+
+
+def drawn(screen: bytes) -> bool:
+    return box_view(screen) is not None or question_on(screen) is not None
 
 
 async def composer(client: Attachment, expected: str | None) -> str | None:

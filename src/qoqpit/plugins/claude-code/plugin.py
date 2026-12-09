@@ -45,6 +45,7 @@ question_on: Callable[[bytes], WaitingFor | None] = TEXT["question_on"]
 box_text: Callable[[bytes], str | None] = TEXT["box_text"]
 WORKSPACE = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))["DIALOG"]
 composer: Callable[[api.Attachment, str | None], Awaitable[str | None]] = TEXT["composer"]
+box_drawn: Callable[[Place, str, datetime, "Timing"], Awaitable[None]] = TEXT["box_drawn"]
 MOVES: tuple[str, ...] = TEXT["MOVES"]
 followed: Callable[[bytes], bytes] = TEXT["followed"]
 parse: Callable[[bytes], dict[str, Any]] = TEXT["parse"]
@@ -393,12 +394,11 @@ class ClaudeSession:
 
     async def _typable(self) -> bool:
         """Whether a key typed now goes into the message box rather than answering a
-        question: Claude Code has started and asks nothing."""
+        question: Claude Code has started, draws its box and asks nothing."""
         if self.ended or self.started is None or self.asking:
             return False
         if not self.prompted:
-            settled = self.started + timedelta(seconds=self.timing.settle)
-            await anyio.sleep(max(0, (settled - datetime.now(UTC)).total_seconds()))
+            await box_drawn(self.place, self.terminal, self.started, self.timing)
             await self._look()
         return self.screen is None and not self.starting
 

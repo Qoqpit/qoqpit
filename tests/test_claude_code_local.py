@@ -22,6 +22,7 @@ from qoqpit.kernel.places import PLACES, Place
 from qoqpit.testing.harnesses import take, until
 from tests.chats import chat, send, texts
 from tests.claude_code import claude_code, load
+from tests.claude_stand_in import HOLD_PROMPT
 from tests.places import kernel_place, own_tmux
 from tests.sessions import create, listed
 from tests.test_codex_local import call, state
@@ -104,6 +105,49 @@ async def test_a_session_runs_answers_and_is_followed_again_leaving_the_settings
             await again.end()
         assert (await again.state()).activity == "ended"
     assert machine.digest() == before
+    await place.end("s1")
+
+
+async def held(sessions: Path) -> None:
+    """Wait until the stand-in, its start hooks and status line run, holds its input box."""
+    for _ in range(1000):
+        async for _status in anyio.Path(sessions).glob("*.json"):
+            return
+        await anyio.sleep(0.01)
+    pytest.fail("the stand-in did not start")
+
+
+async def test_the_first_message_waits_for_the_input_box_drawn_after_the_start(
+    machine: Machine,
+    place: Place,
+) -> None:
+    """Claude Code runs its start hooks and its status line before it draws its input box: a
+    first message given meanwhile is typed once the box is there, not left queued."""
+    hold, sessions = machine.home / HOLD_PROMPT, machine.home / ".claude" / "sessions"
+    hold.touch()
+    harness = claude_code(start=10)
+    running = await started(harness, place, LaunchRequest("s1", str(machine.work)))
+    given, sent = list[str](), anyio.Event()
+
+    async with harness.open(running, place) as session:
+
+        async def first() -> None:
+            given.append(await session.send("Hello"))
+            sent.set()
+
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(first)
+            await held(sessions)
+            # The box is still not drawn: before it was waited for, the message was left
+            # queued within this second, after the settle time.
+            with anyio.move_on_after(1):
+                await sent.wait()
+            hold.unlink()
+        assert given == ["delivered"]
+        assert [e.text for e in await take(session.events(), 2)] == ["Hello", "Echo: Hello"]
+        await until(session, "idle")
+        with anyio.fail_after(10):
+            await session.end()
     await place.end("s1")
 
 

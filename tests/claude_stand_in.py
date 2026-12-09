@@ -34,6 +34,8 @@ LOGIN_FILE = ".claude/.credentials.json"
 SAVED_LOGIN = b'{"test":"remote-claude-login"}\n'
 HOLD_FIRST_REDRAW = ".fixture-hold-first-redraw"
 HOLD_PICKER = ".fixture-hold-picker"
+HOLD_PROMPT = ".fixture-hold-prompt"
+"""With this file the input box is drawn only once it is gone, after the start hooks and status."""
 RULE = "─" * 24
 PICKER = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_picker.py")))
 COMPACT = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_compact.py")))
@@ -371,6 +373,8 @@ class StandIn:
             sys.stdout.flush()
             (Path.home() / ".fixture-permission-input").write_bytes(os.read(0, 32))
             return
+        while (Path.home() / HOLD_PROMPT).exists():
+            time.sleep(0.01)
         if not (Path.home() / DRAFT_FIXTURE).exists():
             show_prompt()
         if (Path.home() / ".fixture-native-queue").exists():
