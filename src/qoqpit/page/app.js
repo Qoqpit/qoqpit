@@ -143,7 +143,6 @@ const sideChat = new SideChatPanel({
 selectionActions.register('comment', commentAction({ canComment }));
 offerSideChat(selectionActions, sideChat, quoteBlock);
 selectionActions.register('talk-about', new SelectionTalk({ chat, voice }).action());
-chat.composer.offers = (session) => sideChat.offers(session);
 selectionActions.register('read-aloud', new SelectionReading({ chat, voice }).action());
 selectionActions.register('copy', copyAction());
 const selection = new ChatSelection({ chat });
@@ -261,6 +260,7 @@ const fork = new ForkForm({
   trusts: (session) => workspaceTrustFor(sidebar.harnesses, session.harness),
   choose: (id) => sidebar.choose(id),
 });
+chat.composer.offers = (session) => [...fork.offers(session), ...sideChat.offers(session)];
 const approvals = new SessionApprovals({ store, harnesses: () => sidebar.harnesses });
 new HeadMenu({ root: document.body, main, plain: sidebar.plain, newNote, notes, actions: (session, rename) => groups.sessionItems(session, rename, more), sideChat, fork, approvals });
 new NewSessionForm({ kernel, root: document.body });

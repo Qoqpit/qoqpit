@@ -1,9 +1,9 @@
-// Fork the conversation (forks.py): Fork… in the head's menu (head-menu.js) opens a short
-// form for a new session that goes on from a copy of the shown session's conversation, with
-// its agent, model and kind, in its folder or in a new Git worktree with a folder and branch
-// of its own. Once made, the new session is shown; it comes right after its original in the
-// list. A fork that failed says why in the form, at the field it concerns, and that nothing
-// was made.
+// Fork the conversation (forks.py): Fork… in the head's menu (head-menu.js), and Fork the
+// conversation in the message field's plus (compose-plus.js), open a short form for a new
+// session that goes on from a copy of the shown session's conversation, with its agent, model
+// and kind, in its folder or in a new Git worktree with a folder and branch of its own. Once
+// made, the new session is shown; it comes right after its original in the list. A fork that
+// failed says why in the form, at the field it concerns, and that nothing was made.
 
 import { randomId } from './api.js';
 import { element } from './chat-elements.js';
@@ -86,6 +86,14 @@ export class ForkForm {
   items(session) {
     if (session.plain || session.state === 'ended' || !this.harnesses().includes(session.harness)) return [];
     return [{ label: 'Fork…', icon: 'branch', action: () => this.open(session) }];
+  }
+
+  // The message field's plus's row for `session` (compose-plus.js): Fork the conversation,
+  // as the cockpit offers it, where the head's menu offers Fork… and not while the session
+  // waits for an answer.
+  offers(session) {
+    if (session.state === 'waiting' || this.items(session).length === 0) return [];
+    return [{ label: 'Fork the conversation', icon: 'branch', action: () => this.open(session) }];
   }
 
   async open(session) {

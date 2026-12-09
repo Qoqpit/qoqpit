@@ -1,5 +1,6 @@
 // The plus at the start of the message field's row, as the Ona cockpit's: a menu over it with
-// Attach a file and what else the session shown offers (Create side chat, from side-chat.js).
+// Attach a file and what else the session shown offers (Fork the conversation, from fork.js,
+// and Create side chat, from side-chat.js).
 // A click leaves the focus in the field, so that a phone keeps its keyboard; opened from the
 // keys, the menu takes the focus on its first row. Escape, a click outside, a resize and a
 // scroll of what holds the plus close it.

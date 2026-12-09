@@ -1,8 +1,9 @@
 """The message field's plus and the order of its row, as the Ona cockpit's, in a browser against
 a kernel with a fake harness that copies conversations: the plus's menu over it with Attach a
-file and Create side chat, opened with the focus left in the field and closed by Escape, a
-click outside or a scroll; the side chat's own plus with Attach a file only; and the row's
-plus, voice conversation, dictation and answer length, in that order."""
+file, Fork the conversation and Create side chat, opened with the focus left in the field and
+closed by Escape, a click outside or a scroll; Attach a file alone where the harness copies
+no conversation; the side chat's own plus with Attach a file only; and the row's plus, voice
+conversation, dictation and answer length, in that order."""
 
 import re
 from collections.abc import Iterator
@@ -12,6 +13,7 @@ import pytest
 from playwright.sync_api import Browser, Locator, Page, expect
 
 from qoqpit.testing.fake_copying import CopyingFakeHarness
+from qoqpit.testing.fake_harness import FakeHarness
 from tests.kernel import free_port
 from tests.messages import place
 from tests.page import Opened, Served, served
@@ -22,6 +24,7 @@ from tests.test_voice_page import STAND_INS
 
 NAME = "Release notes"
 ATTACH = re.compile(r"^Attach a fileUp to ")
+FORK = "Fork the conversation"
 
 
 @pytest.fixture
@@ -53,7 +56,7 @@ def test_the_plus_opens_its_menu_over_it_and_leaves_the_focus_in_the_field(
     field.focus()
     plus.click()
     menu = page.get_by_role("menu", name="Attach or start")
-    expect(menu.locator(".menu-label")).to_have_text([ATTACH, "Create side chat"])
+    expect(menu.locator(".menu-label")).to_have_text([ATTACH, FORK, "Create side chat"])
     expect(field).to_be_focused()
     expect(plus).to_have_attribute("aria-expanded", "true")
     assert box(menu)["y"] + box(menu)["height"] <= box(plus)["y"]
@@ -93,7 +96,29 @@ def test_create_side_chat_is_offered_while_the_session_has_none_and_never_in_a_s
     page.keyboard.press("Escape")
     expect(shown_menu(page)).to_have_count(0)
     page.locator("#chat .compose-attach").click()
-    expect(shown_menu(page).locator(".menu-label")).to_have_text([ATTACH])
+    expect(shown_menu(page).locator(".menu-label")).to_have_text([ATTACH, FORK])
+
+
+def test_fork_the_conversation_opens_the_fork_form_for_the_session_shown(shown: Opened) -> None:
+    page = shown.page
+    page.locator("#chat .compose-attach").click()
+    page.get_by_role("menuitem", name=FORK).click()
+    dialog = page.locator("#fork-dialog")
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_label("Name", exact=True)).to_have_value(f"{NAME} (copy)")
+    expect(shown_menu(page)).to_have_count(0)
+
+
+def test_only_attach_a_file_is_offered_where_the_harness_copies_no_conversation(
+    browser: Browser, tmp_path: Path
+) -> None:
+    harness = FakeHarness(answer=answer)
+    with served(tmp_path / "data", free_port(), harness, place=place()) as kernel:
+        start(kernel, NAME)
+        shown = opened(browser, kernel, NAME)
+        shown.page.locator("#chat .compose-attach").click()
+        expect(shown_menu(shown.page).locator(".menu-label")).to_have_text([ATTACH])
+        shown.close()
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
