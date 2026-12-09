@@ -1,9 +1,8 @@
 /* The Files panel (files.js, file-view.js, file-editor.js): beside the chat or the terminal inside the
    session's card, on the page's own surface, its tree on the side's quieter one; the left
-   edge drags its width. Its head is the cockpit's, 44 pixels, with Refresh, Open in a window
-   and Close; under it Open a file… (files-search.js) with its key. Below the page's narrow
-   width it takes the whole room, with Back in its head; in a window of its own
-   (`body.files-window`) it is all the page shows. */
+   edge drags its width. Its head is the cockpit's, 44 pixels, with Refresh and Close; under it
+   Open a file… (files-search.js) with its key. Below the page's narrow width it takes the
+   whole room, with Back in its head. */
 .main:has(> .screen:not([hidden])) #open-files { display: none; }
 
 .files { position: relative; flex: none; display: flex; flex-direction: column; width: min(var(--files-width), 50%); min-width: var(--files-min-width); max-width: calc(100% - var(--files-beside)); min-height: 0; border-left: 1px solid var(--line); background: var(--surface); container-type: inline-size; }
@@ -186,10 +185,3 @@ button.file-edit-open.unsaved::before { content: ""; width: var(--dot-small); he
 @media (max-width: 600px) {
   .files-search-key { display: none; }
 }
-
-/* A window of its own: the panel alone, its Close closing the window. */
-body.files-window > .sidebar, body.files-window .main > .bar, body.files-window .workspace > :not(.files) { display: none; }
-body.files-window .workspace > .files { flex: 1; width: auto !important; min-width: 0; max-width: none; border-left: 0; }
-body.files-window .files-edge, body.files-window .files-apart, body.files-window .files-head .files-back { display: none; }
-body.files-window .files-head .files-close { display: grid; }
-body.files-window .files-head { padding-left: var(--space-6); }

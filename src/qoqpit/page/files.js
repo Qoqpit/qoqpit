@@ -9,10 +9,8 @@
 // not there, the panel says so once, above no tree, and reads it again only on Refresh. Its
 // left edge drags its width; below
 // the page's narrow width it takes the whole room, with a way back. Its head is the
-// cockpit's, 44 pixels: Files and the folder's name, Refresh, Open in a window and Close;
-// under it Open a file… (files-search.js). Open in a window opens a window of the page that
-// shows this panel alone (`?session=<id>&files=window`), where Close closes the window.
-// Whether it is open, its width, the open file and the folders unfolded are kept per
+// cockpit's, 44 pixels: Files and the folder's name, Refresh and Close; under it Open a
+// file… (files-search.js). Whether it is open, its width, the open file and the folders unfolded are kept per
 // session in this browser (`qoqpit.files`). A path in the agent's answer (`code` in
 // `.msg.agent`) that names a file under the folder opens it here. A text file is edited in
 // place (file-editor.js); the logic is in files-model.js.
@@ -66,16 +64,6 @@ function sentence(error) {
   return `${why.charAt(0).toUpperCase()}${why.slice(1)}${/[.!?]$/.test(why) ? '' : '.'}`;
 }
 
-// The address of a window that shows the Files panel of the session `id` alone.
-export function filesWindowAddress(id) {
-  return `${location.pathname}?session=${encodeURIComponent(id)}&files=window`;
-}
-
-// Whether this window shows the Files panel alone.
-export function filesAlone(address) {
-  return new URL(address).searchParams.get('files') === 'window';
-}
-
 export class FilesPanel {
   constructor({ kernel, root, storage }) {
     this.kernel = kernel;
@@ -85,8 +73,6 @@ export class FilesPanel {
     this.button.addEventListener('click', () => this.toggle());
     this.aside = root.querySelector('#files');
     this.workspace = root.querySelector('#workspace');
-    this.alone = filesAlone(location.href);
-    document.body.classList.toggle('files-window', this.alone);
     this.session = null;
     this.root = null;
     this.state = keptOf(storage, '');
@@ -119,13 +105,11 @@ export class FilesPanel {
     const back = iconButton('files-back', 'back', 'Back to the session');
     const reload = iconButton('files-refresh', 'refresh', 'Refresh');
     reload.addEventListener('click', () => this.reload());
-    const apart = iconButton('files-apart', 'external', 'Open in a window');
-    apart.addEventListener('click', () => this.openApart());
-    const close = iconButton('files-close', 'close', this.alone ? 'Close the window' : 'Close the files panel');
+    const close = iconButton('files-close', 'close', 'Close the files panel');
     back.addEventListener('click', () => this.toggle(false));
-    close.addEventListener('click', () => (this.alone ? window.close() : this.toggle(false)));
+    close.addEventListener('click', () => this.toggle(false));
     this.folder = element('span', 'files-root');
-    head.append(back, element('h2', 'files-heading', 'Files'), this.folder, reload, apart, close);
+    head.append(back, element('h2', 'files-heading', 'Files'), this.folder, reload, close);
     this.search = new FileSearch({
       kernel: this.kernel,
       session: () => this.session,
@@ -190,11 +174,11 @@ export class FilesPanel {
   }
 
   get shown() {
-    return this.session !== null && (this.state.open || this.alone);
+    return this.session !== null && this.state.open;
   }
 
   toggle(open = !this.state.open) {
-    if (this.session === null || this.alone || open === this.state.open) return;
+    if (this.session === null || open === this.state.open) return;
     const inside = this.aside.contains(document.activeElement);
     this.state.open = open;
     this.keepState();
@@ -219,13 +203,6 @@ export class FilesPanel {
     this.search.reset();
     this.refresh();
     if (this.state.file !== null) this.read();
-  }
-
-  // Open in a window: the page in a window of its own, showing this panel alone.
-  openApart() {
-    if (this.session === null) return;
-    const width = Math.max(Math.round(this.aside.getBoundingClientRect().width), 720);
-    window.open(filesWindowAddress(this.session.id), '_blank', `noopener,popup,width=${width},height=${window.outerHeight}`);
   }
 
   // Open a file…: the panel opened, and the keyboard in its field.
@@ -299,7 +276,7 @@ export class FilesPanel {
   open(path) {
     if (this.session === null) return;
     for (const folder of ancestorsOf(path)) if (folder !== '') this.unfolded.add(folder);
-    this.state = { ...this.state, open: this.alone ? this.state.open : true, file: path };
+    this.state = { ...this.state, open: true, file: path };
     this.content = null;
     this.changed = false;
     this.keepState();

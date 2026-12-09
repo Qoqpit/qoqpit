@@ -1,9 +1,8 @@
 """The Files panel's head, Open a file… and rows in a browser: the cockpit's 44 pixel head
-with Refresh, Open in a window and Close inside the session's card, Open a file… with its
-key finding a file by words of its path and opening it, the rows' 32 pixels and 14 pixel
-chevron, an empty folder saying what shows there, and the panel in a window of its own. The
-place runs the kernel's program for files as a process, on a synthetic folder of the
-test's own."""
+with Refresh and Close inside the session's card, Open a file… with its key finding a file
+by words of its path and opening it, the rows' 32 pixels and 14 pixel chevron, and an empty
+folder saying what shows there. The place runs the kernel's program for files as a process,
+on a synthetic folder of the test's own."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -62,8 +61,9 @@ def test_the_head_and_the_rows_have_the_cockpits_sizes_inside_the_card(
     assert panel["x"] + panel["width"] <= card["x"] + card["width"]
     assert abs(chat["x"] + chat["width"] - panel["x"]) <= 2
     assert height(files.locator(".files-head")) == 44
-    for name in ("Refresh", "Open in a window", "Close the files panel"):
-        expect(files.locator(".files-head").get_by_role("button", name=name)).to_be_visible()
+    tools = files.locator(".files-head button:visible")
+    names = tools.evaluate_all("(buttons) => buttons.map((button) => button.ariaLabel)")
+    assert names == ["Refresh", "Close the files panel"]
     search = files.get_by_role("combobox", name="Open a file of the session's folder")
     expect(search).to_have_attribute("placeholder", "Open a file…")
     expect(search).to_have_attribute("title", "Open a file (Alt+Q)")
@@ -140,37 +140,4 @@ def test_an_empty_folder_says_what_shows_there(
     expect(blank).to_have_count(0)
     row(page, "docs").click()
     expect(page.locator("#files .files-note.empty")).to_have_text("Empty folder")
-    opened.close()
-
-
-def test_open_in_a_window_shows_the_panel_alone_and_close_closes_the_window(
-    browser: Browser, kernel: Served, work: Path
-) -> None:
-    create(kernel, work)
-    opened = opened_on(browser, kernel, "light")
-    page = opened.page
-    choose(page)
-    open_panel(page)
-    row(page, "README.md").click()
-    with opened.context.expect_page() as popup:
-        page.get_by_role("button", name="Open in a window").click()
-    apart = popup.value
-    apart.wait_for_load_state()
-    files = apart.locator("#files")
-    expect(files.locator(".file-markdown h1")).to_have_text("Plan", timeout=5 * SECOND)
-    assert "files=window" in apart.url
-    assert "session=" not in apart.url
-    for hidden in (".sidebar", ".main > .bar", "#chat"):
-        expect(apart.locator(hidden)).to_be_hidden()
-    expect(files.get_by_role("button", name="Open in a window")).to_be_hidden()
-    room, panel = apart.locator("#workspace").bounding_box(), files.bounding_box()
-    assert room is not None
-    assert panel is not None
-    assert abs(room["width"] - panel["width"]) <= 1
-    close = files.get_by_role("button", name="Close the window")
-    expect(close).to_be_enabled()
-    with apart.expect_event("close"):
-        close.dispatch_event("click")
-    expect(page.locator("#files")).to_be_visible()
-    expect(page.locator("#chat")).to_be_visible()
     opened.close()
