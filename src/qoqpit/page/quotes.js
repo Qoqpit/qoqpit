@@ -10,8 +10,10 @@ import { messageParts, quoteDraft } from './quote-draft.js';
 
 // Comment, registered as `comment`: the selected text as a quote of the draft of its
 // session, with the cursor in its comment line. `canComment(selection, session)` says
-// whether that session's message field takes a message now. A selection may carry `from`,
-// the words naming where it comes from, for the quote's source (a note's, task 161).
+// whether that session's message field takes a message now. A selection from elsewhere
+// than the chat, as from a note (note-selection.js), may carry `from`, the words naming
+// where it comes from, for the quote's source; `quote`, the text to quote in place of its
+// words; and `reveal()`, which brings the message field into sight first.
 export function commentAction({ draft = quoteDraft, canComment }) {
   return {
     label: 'Comment',
@@ -19,7 +21,8 @@ export function commentAction({ draft = quoteDraft, canComment }) {
     hint: 'Quote it above the message field and comment on it',
     available: (selection, session) => selection !== null && canComment(selection, session),
     run(selection) {
-      draft.add(selection.session, selection.text, selection.from ?? null);
+      selection.reveal?.();
+      draft.add(selection.session, selection.quote ?? selection.text, selection.from ?? null);
     },
   };
 }

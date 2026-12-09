@@ -1,5 +1,5 @@
 // The one register of the actions for selected text: the bar over a selection in the chat
-// (chat-selection.js) shows what is registered here, and so will the bar in a note. A part
+// (chat-selection.js) and in a note (note-selection.js) shows what is registered here. A part
 // adds its action with one call, `selectionActions.register(id, action)`; the bar places it
 // by ACTION_ORDER and shows it while its `available(selection, session)` says it can work.
 // Side chat and Talk about it are shown before their parts register them, off, with a
@@ -42,7 +42,8 @@ export class SelectionActions {
   // Add the action `id`, { label, icon, hint, available(selection, session), run(selection) },
   // in place of one of the same id. `selection` is { text, session, source, message, range }:
   // the text as the person sees it, the session's id, 'message' or 'note', the message's id
-  // (null in a note) and the range selected. `run` may answer { said, refused }, or a promise
+  // (null in a note) and the range selected; a note's has `from`, `quote` and `reveal` too
+  // (note-selection.js). `run` may answer { said, refused }, or a promise
   // of it, to be said in the bar before it goes. The answer takes the action away again.
   register(id, action) {
     this.actions.set(id, action);

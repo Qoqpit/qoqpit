@@ -4,14 +4,16 @@
 // attaches it to another, then opening it beside a session that holds it, Edit
 // (note-editor.js), History, PDF and More (Rename, Delete); under it who changed it last and
 // when, and the note in a frame that runs no script, with what changed since the person last
-// had it open marked and the banner that says who changed it. It is shown as the main area's
-// tab, in the room of the plugins' screens, and goes when another tab or a session takes its
-// place.
+// had it open marked and the banner that says who changed it. Text selected in it has the
+// chat's bar of actions (note-selection.js), without Comment, as no session is shown. It is
+// shown as the main area's tab, in the room of the plugins' screens, and goes when another
+// tab or a session takes its place.
 
 import { noteDocument } from './note-document.js';
 import { nameField } from './menu.js';
 import { NoteEditor } from './note-editor.js';
 import { NoteHistory } from './note-history.js';
+import { NoteSelection } from './note-selection.js';
 import { keepSeen, markBase, readSeen, unseen } from './note-model.js';
 import { pdfButton } from './note-pdf.js';
 import { noteTheme } from './note-theme.js';
@@ -88,6 +90,11 @@ export class NotePage {
     this.failure.setAttribute('role', 'alert');
     this.failure.hidden = true;
     this.node.append(head, this.banner.node, this.frame, this.failure);
+    this.selection = new NoteSelection({
+      frame: this.frame,
+      note: () => (this.node.isConnected && !this.node.hidden ? this.shown : null),
+      editing: () => this.editor?.open ?? false,
+    });
     this.history = new NoteHistory({ kernel: this.kernel, container: this.node, frame: this.frame, sessions: this.sessions, current: () => this.shown, back: () => this.shown && this.render() });
     this.edit.after(this.history.button);
     this.about.after(this.history.node);
@@ -96,6 +103,7 @@ export class NotePage {
   // Edit the note shown; Edit, History and PDF wait meanwhile.
   startEdit() {
     if (this.shown?.id !== this.id) return;
+    this.selection.hide();
     this.editor.start(this.shown);
     this.wait(true);
     this.banner.show(null);
@@ -147,6 +155,7 @@ export class NotePage {
   }
 
   leave() {
+    this.selection.hide();
     this.editor.leave();
     this.endRename();
     this.id = null;

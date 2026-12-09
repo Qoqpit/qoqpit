@@ -86,7 +86,10 @@ selectionActions.register('comment', commentAction({ canComment }));
 selectionActions.register('read-aloud', new SelectionReading({ chat, voice }).action());
 selectionActions.register('copy', copyAction());
 const selection = new ChatSelection({ chat });
-speaker.onVoices(() => selection.refresh());
+speaker.onVoices(() => {
+  selection.refresh();
+  notes.selection.refresh();
+});
 new ChatCopy({ chat });
 const terminal = new TerminalTabs({
   kernel,

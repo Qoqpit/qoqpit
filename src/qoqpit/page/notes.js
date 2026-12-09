@@ -3,9 +3,10 @@
 // (note-toolbar.js), in a frame that runs no script and loads nothing from another site,
 // with what changed since the person last had it open marked and a banner that says who
 // changed it. An open note is drawn again by itself when it is written, and Edit opens the
-// person's editor in its place (note-editor.js). A session that holds no note says there
-// what a note is for. On a telephone the note takes the whole card. The logic is in
-// note-model.js and note-document.js.
+// person's editor in its place (note-editor.js). Text selected in it has the chat's bar of
+// actions (note-selection.js), whose Comment quotes it in this session's message field. A
+// session that holds no note says there what a note is for. On a telephone the note takes
+// the whole card. The logic is in note-model.js and note-document.js.
 
 import { noteDocument } from './note-document.js';
 import { NoteEditor } from './note-editor.js';
@@ -25,6 +26,7 @@ import {
   unseen,
 } from './note-model.js';
 import { NoteBar } from './note-bar.js';
+import { NoteSelection } from './note-selection.js';
 import { icon } from './icons.js';
 import { noteTheme } from './note-theme.js';
 import { ChangeBanner, element, noteEmpty } from './note-toolbar.js';
@@ -105,6 +107,14 @@ export class NotesView {
     this.failure.hidden = true;
     this.empty = noteEmpty({ attach: () => this.openPicker(), create: () => this.newNote() });
     this.room.replaceChildren(this.head.node, this.banner.node, this.frame, this.failure, this.empty);
+    this.selection = new NoteSelection({
+      frame: this.frame,
+      note: () => (this.visible() ? this.shown : null),
+      session: () => this.session,
+      editing: () => this.editor?.open ?? false,
+      // On a telephone the note takes the chat's place: Comment goes back to the chat.
+      reveal: () => this.phone.matches && this.main.choose('chat'),
+    });
     this.history = new NoteHistory({ kernel: this.kernel, container: this.room, frame: this.frame, sessions: this.sessions, current: () => this.shown, back: () => this.redraw() });
     this.head.hold(this.history);
   }
@@ -112,6 +122,7 @@ export class NotesView {
   // Edit the note shown, from the version shown; Edit, History and PDF wait meanwhile.
   startEdit() {
     if (this.shown === null || this.shown.id !== this.current()?.id) return;
+    this.selection.hide();
     this.editor.start(this.shown);
     this.head.wait(true);
     this.banner.show(null);
@@ -229,6 +240,7 @@ export class NotesView {
   // Show the notes of `session`, or none for null.
   show(session) {
     if (this.session?.id !== session?.id) {
+      this.selection.hide();
       this.picker.close();
       this.confirmation.close();
       this.resetHeading();

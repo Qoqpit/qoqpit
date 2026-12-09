@@ -21,7 +21,7 @@ def test_the_bar_goes_above_the_selection_else_below_inside_the_chat_and_never_o
 ) -> None:
     result = page.evaluate(
         """async () => {
-            const { bubblePlace } = await import('/chat-selection.js');
+            const { bubblePlace } = await import('/selection-bar.js');
             const rect = (left, top, right, bottom) => ({ left, top, right, bottom });
             const area = rect(300, 50, 1100, 650);
             const bounds = rect(300, 50, 1100, 750);
@@ -65,7 +65,7 @@ def test_actions_show_in_their_order_only_while_they_can_work_and_text_is_tidied
     result = page.evaluate(
         """async () => {
             const { shownActions } = await import('/selection-actions.js');
-            const { tidyPassage } = await import('/chat-selection.js');
+            const { tidyPassage } = await import('/selection-text.js');
             const registered = new Map([
                 ['copy', { label: 'Copy' }],
                 ['read-aloud', { label: 'Read aloud', available: () => false }],
