@@ -42,18 +42,14 @@ class Screen(NamedTuple):
     tool_permission: bool = False
 
 
-class ScreenReader(Protocol):
-    def __call__(
-        self, raw: bytes, *, joined: bool = False
-    ) -> tuple[str | None, bool, WaitingFor | None, bool]: ...
-
-
 SCREEN = runpy.run_path(str(Path(__file__).with_name("screen.py")))
-read_screen = cast("ScreenReader", SCREEN["screen_of"])
+Read = tuple[str | None, bool, WaitingFor | None, bool]
+read_screen = cast("Callable[..., Read]", SCREEN["screen_of"])
 typed_draft = cast("Callable[[str, bytes], str]", SCREEN["typed_draft"])
 box_rows = cast("Callable[[int], int]", SCREEN["box_rows"])
 shows_end = cast("Callable[[str, str, int, int], bool]", SCREEN["shows_end"])
 same_end = cast("Callable[[str, str], bool]", SCREEN["same_end"])
+reason_of = cast("Callable[..., str | None]", SCREEN["reason_of"])
 
 
 class EventLog(Protocol):
@@ -64,6 +60,7 @@ class EventLog(Protocol):
     abort: str
     working: bool
     permissions: dict[str, tuple[str, str]]
+    titles: dict[str, tuple[str, str]]
     cancelled: set[str]
     questions: set[str]
 
@@ -76,9 +73,8 @@ class EventLog(Protocol):
     ) -> api.ChangeOutcome: ...
 
 
-Log: Callable[[Callable[[ConversationEvent], None]], EventLog] = runpy.run_path(
-    str(Path(__file__).with_name("events.py"))
-)["Log"]
+EVENTS = runpy.run_path(str(Path(__file__).with_name("events.py")))
+Log: Callable[[Callable[[ConversationEvent], None]], EventLog] = EVENTS["Log"]
 
 
 @dataclass
@@ -135,13 +131,8 @@ class Copilot(api.NativeFileHistory):
             files[f".github/agents/{agent}.agent.md"] = (profile + body + "\n").encode()
         folder = await place.prepare(request.session, files)
         fixed_id = "--session-id" if request.resume is None else "--resume"
-        command = [
-            *WRAPPER_COMMAND,
-            f"{folder}/launch.py",
-            conversation,
-            *source.options,
-            f"{fixed_id}={conversation}",
-        ]
+        options = [*source.options, f"{fixed_id}={conversation}"]
+        command = [*WRAPPER_COMMAND, f"{folder}/launch.py", conversation, *options]
         if request.instructions:
             command += ["--add-dir", folder, "--agent", agent]
         command += START.options(api.Start.of(request))
@@ -202,6 +193,8 @@ class Session:
             waiting = "permission"
         elif self.log.questions:
             waiting = "question"
+        titles = {} if self.approvals.allowed() else self.log.titles
+        reason = reason or reason_of(waiting, self.place.name, self.log.permissions, titles)
         if self.ended:
             self.history.publish("ended", at)
         elif waiting:
@@ -284,6 +277,7 @@ class Session:
             not self.screen_ready
             or self.screen.waiting is not None
             or self.draft is not None
+            or self.sent is not None
             or bool(self.log.permissions or self.log.questions)
         )
 
@@ -308,6 +302,10 @@ class Session:
         elif self.draft is not None and self.draft_visible and self.screen.draft == "":
             self.release_draft()
         self.publish(datetime.now(UTC))
+        if self.screen.waiting == "login" and self.sent is not None:
+            with suppress(OSError):
+                await self.sent.not_taken()
+            self.sent = None
         return self.screen
 
     def release_draft(self) -> None:
@@ -483,9 +481,10 @@ class Session:
                 raise api.HarnessError("GitHub Copilot's terminal end could not be confirmed")
 
 
-def stop_refused(
-    reason: str = "GitHub Copilot did not confirm the interruption. Check its terminal.",
-) -> api.RpcError:
+STOP_REFUSED = "GitHub Copilot did not confirm the interruption. Check its terminal."
+
+
+def stop_refused(reason: str = STOP_REFUSED) -> api.RpcError:
     return api.RpcError(-32004, "Refused", {"reason": reason})
 
 

@@ -53,6 +53,15 @@ HIDDEN_ABOVE = re.compile(r"─+ ↑ (\d+) more ─+")
 """The top border of the input box once a tall draft has scrolled rows out of view above."""
 ROW_MARGIN = 4
 """The input box's rows hold the terminal's width less four columns."""
+SIGN_IN = re.compile(r"\brun /login\b", re.IGNORECASE)
+"""What Claude Code adds to the error it gives for a login that is missing or no longer valid:
+`Not logged in · Please run /login`, `Invalid API key · Please run /login`."""
+LOGIN_METHOD = "Select login method"
+"""The question Claude Code asks at its start while it is not signed in."""
+SIGNED_OUT = (
+    "Sign in on {place}: run /login in Claude Code's terminal. "
+    "Messages sent meanwhile wait until then."
+)
 
 
 def person_text(text: str) -> str:
@@ -67,6 +76,8 @@ def question_on(screen: bytes) -> WaitingFor | None:
     raw = screen.replace(b"\r", b"").split(b"\n")
     lines = [" ".join(CODES.sub(b" ", line).decode(errors="replace").split()) for line in raw]
     lines = [line for line in lines if line]
+    if any(LOGIN_METHOD in line for line in lines):
+        return "login"
     title, yes, no = AUTO_MODE
     if title in lines and [line.removeprefix("\u276f ") for line in lines[-2:]] == [yes, no]:
         return "permission"
@@ -254,6 +265,19 @@ def blocks(content: object) -> list[dict[str, Any]]:
 
 def texts(content: object) -> list[str]:
     return [item["text"] for item in blocks(content) if isinstance(item.get("text"), str)]
+
+
+def signed_out(entry: dict[str, Any], *, before: bool) -> bool:
+    """Whether Claude Code is not signed in after this entry of its transcript: from the error
+    it writes itself (`isApiErrorMessage`) asking to run /login, until a later entry of the main
+    conversation, such as the record of `/login` or a reply, shows otherwise."""
+    if entry.get("isSidechain") or entry.get("type") not in ("user", "assistant"):
+        return before
+    message = entry.get("message")
+    message = message if isinstance(message, dict) else {}
+    error = entry.get("isApiErrorMessage") is True or message.get("model") == "<synthetic>"
+    asks = any(SIGN_IN.search(text) for text in texts(message.get("content")))
+    return entry.get("type") == "assistant" and error and asks
 
 
 def origin_kind(entry: dict[str, Any]) -> str | None:

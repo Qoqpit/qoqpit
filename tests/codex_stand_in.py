@@ -4,9 +4,9 @@
 gives Codex (`resume <id>`, `fork <id>`, which begins a new rollout with the forked one's lines,
 `--model`, `-c developer_instructions=...`) and draws its message
 box. It first draws the empty box Codex shows while it loads. Without `$CODEX_HOME/auth.json`
-it asks the person to sign in, and it then waits. In a Git folder its `config.toml` does not
-trust it asks whether to trust the repository's root, in Codex's words, and keeps the answer
-there; a folder outside any Git repository is not asked about. With
+it asks the person to sign in and waits until the file is there. In a Git folder its
+`config.toml` does not trust it asks whether to trust the repository's root, in Codex's words,
+and keeps the answer there; a folder outside any Git repository is not asked about. With
 `QOQPIT_FIXTURE_HOOKS_REVIEW` it then asks to review its hooks until they are trusted: Enter on
 `Trust all and continue` keeps their trust in `config.toml`, and `3` or Esc continues without
 it; set to `variant`, the review is in other words. Keys typed into either question are kept in
@@ -306,6 +306,16 @@ class StandIn:
         self.composer(f"  >_ Codex stand-in ({self.model})", *said)
 
     def loading(self) -> None:
+        if not (
+            (HOME / "auth.json").exists()
+            or (HOME / "keyring.fixture").exists()
+            or custom_provider()
+            or os.environ.get("QOQPIT_NATIVE_FIXTURE")
+        ):
+            show("  Welcome to Codex", "> 1. Sign in with ChatGPT", "  Press enter to continue")
+            while not (HOME / "auth.json").exists():
+                time.sleep(0.1)
+            sys.stdout.write("\x1b[2J\x1b[H")
         show(
             "  >_ OpenAI Codex (v0.174.0)",
             f"     {self.folder}",
@@ -317,15 +327,6 @@ class StandIn:
         time.sleep(0.3)
 
     def run(self) -> None:
-        if not (
-            (HOME / "auth.json").exists()
-            or (HOME / "keyring.fixture").exists()
-            or custom_provider()
-            or os.environ.get("QOQPIT_NATIVE_FIXTURE")
-        ):
-            show("  Welcome to Codex", "> 1. Sign in with ChatGPT", "  Press enter to continue")
-            os.read(0, 1)
-            return
         self.loading()
         if not QUESTIONS["answered"](self.folder):
             return

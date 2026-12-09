@@ -162,6 +162,7 @@ details[open] > .fold-line .chev { rotate: 90deg; }
 .chat-status[data-look="working"] > .chat-elapsed { margin-left: var(--space-2); }
 .chat-status[data-look="waiting"] { grid-template: "mark state note stop" auto / calc(var(--working-mark) + var(--space-2)) auto minmax(0, 1fr) auto; }
 .chat-status[data-look="waiting"] > .chat-state { color: var(--state-waiting-text); }
+.chat-status[data-look="waiting"] > .chat-state-note { white-space: normal; }
 .chat-status[data-look="ended"] { grid-template: "mark state new resume" auto "mark note new resume" auto / auto minmax(0, 1fr) auto auto; column-gap: var(--space-5); padding: var(--space-5) var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--surface-raised); white-space: normal; }
 .chat-status[data-look="ended"] > .chat-state { color: var(--text); font-weight: 600; }
 .chat-status[data-look="ended"] > .chat-state-note { overflow: visible; }
@@ -170,7 +171,7 @@ details[open] > .fold-line .chev { rotate: 90deg; }
 .chat-resume-text { grid-area: note; min-width: 0; }
 .chat-resume > button { grid-area: resume; }
 .chat-resume > button[aria-disabled="true"] { opacity: .5; cursor: default; }
-.chat-status:has(.chat-resume-text:not([hidden])) > .chat-state-note { display: none; }
+.chat-status[data-look="ended"]:has(.chat-resume-text:not([hidden])) > .chat-state-note { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .chat-spin[data-moving], .chat-bg-spin, [data-outcome="running"] > .fold-line :is(.tool-name, .tool-hint) { animation: none; }
 }

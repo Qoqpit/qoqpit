@@ -72,6 +72,7 @@ export class MainArea {
       if (event.code === 'Enter' || event.code === 'F2') this.rename();
     });
     this.dot = root.querySelector('#session-dot');
+    this.asks = root.querySelector('#session-asks');
     this.wake = root.querySelector('#session-wake');
     this.wakes = new Wakes({ kernel, redraw: () => this.draw(), describe: errorText });
     this.sleepMark = root.querySelector('#session-sleep-mark');
@@ -235,14 +236,20 @@ export class MainArea {
     this.mark.setAttribute('aria-label', mark === null ? '' : markWords(mark).join(', '));
   }
 
-  // The dot of the session's state before its mark, its state in words for its tooltip; a
-  // sleeping session shows Zzz in its place (session-sleep.js).
+  // The dot of the session's state before its mark, its state in words, with its reason, for
+  // its tooltip; a sleeping session shows Zzz in its place (session-sleep.js). A session whose
+  // agent is not signed in says so after its name too, with where to sign in for its tooltip.
   drawDot(session) {
+    const signedOut = session?.state === 'waiting' && session.waitingFor === 'login';
+    this.asks.hidden = !signedOut;
+    this.asks.textContent = signedOut ? stateLabel(session) : '';
+    this.asks.title = signedOut ? session.reason ?? '' : '';
     this.dot.hidden = session === null || session.state === 'sleeping';
     if (this.dot.hidden) return;
     this.dot.dataset.state = session.state;
-    this.dot.title = stateLabel(session);
-    this.dot.setAttribute('aria-label', stateLabel(session));
+    const label = stateLabel(session);
+    this.dot.title = session.reason ? `${label}: ${session.reason}` : label;
+    this.dot.setAttribute('aria-label', label);
   }
 
   // The views as the cockpit's group of icon buttons, the one shown pressed, each named in its

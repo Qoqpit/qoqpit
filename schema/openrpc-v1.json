@@ -6250,7 +6250,8 @@
               {
                 "enum": [
                   "question",
-                  "permission"
+                  "permission",
+                  "login"
                 ],
                 "type": "string"
               },

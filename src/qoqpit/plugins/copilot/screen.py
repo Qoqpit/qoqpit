@@ -8,7 +8,12 @@ from qoqpit.plugin_api import WaitingFor, columns
 ANSI = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
 PROMPT = "\u276f"
 START_PERMISSION = "confirm folder trust"
-SIGN_IN = re.compile(r"(?:please |must |to use copilot, )(?:run )?(?:/login|sign in|log in)")
+SIGN_IN = re.compile(
+    r"(?:please |must |to use copilot, )(?:run |use )?(?:/login|sign in|log in)|must be logged in"
+)
+"""What Copilot says while it is not signed in: `Please use /login to sign in to use Copilot`,
+and of a message it took none of, `✗ You must be logged in to send messages. Please run
+/login`, as Copilot 1.0.124 says them."""
 CURSOR = re.compile(rb"\x1b\[\d+;(\d+)H((?:\x1b\[\??[0-9;]*[A-Za-z]|\x1b=)*)\Z")
 MODE = re.compile(r"^(?:← open sidebar · )?(?:interactive|plan|autopilot)(?: · |…)")
 
@@ -56,7 +61,7 @@ def screen_of(raw: bytes, *, joined: bool = False) -> Screen:
                     return Screen(draft, working=True)
                 if MODE.match(footer):
                     if any(SIGN_IN.search(line.lower()) for line in lines[max(0, top - 8) : top]):
-                        return Screen(waiting="question")
+                        return Screen(waiting="login")
                     return Screen(draft)
     tail = "\n".join(lines[-24:]).lower()
     if "esc to cancel" in tail and lines[-1].lstrip().startswith("╰"):
@@ -66,7 +71,7 @@ def screen_of(raw: bytes, *, joined: bool = False) -> Screen:
         return Screen(
             waiting="permission" if is_permission else "question", tool_permission=is_permission
         )
-    return Screen(waiting="question") if SIGN_IN.search(tail) else Screen()
+    return Screen(waiting="login") if SIGN_IN.search(tail) else Screen()
 
 
 def box_rows(height: int) -> int:
@@ -108,3 +113,27 @@ def same_end(draft: str, expected: str) -> bool:
     """The draft's last row ends with as many spaces as the text it should show."""
     last, line = draft.rpartition("\n")[2], expected.rpartition("\n")[2]
     return len(last) - len(last.rstrip(" ")) == len(line) - len(line.rstrip(" "))
+
+
+SIGNED_OUT = (
+    "Sign in on {place}: run /login in GitHub Copilot's terminal. "
+    "Messages sent meanwhile wait until then."
+)
+ASKS = "GitHub Copilot asks: {title}. Allow or refuse it in its terminal."
+
+
+def reason_of(
+    waiting: WaitingFor | None,
+    place: str,
+    requests: dict[str, tuple[str, str]],
+    titles: dict[str, tuple[str, str]],
+) -> str | None:
+    """What the person is told of a wait: where to sign in, or the oldest open request whose
+    box Copilot draws for them, by its title in `titles` (its log's `intention`), which holds
+    only the requests Qoqpit leaves to them."""
+    if waiting == "login":
+        return SIGNED_OUT.format(place=place)
+    asked = [title for id in requests if (title := titles.get(id, ("", ""))[0].strip())]
+    if waiting == "permission" and asked:
+        return ASKS.format(title=asked[0].rstrip("."))
+    return None

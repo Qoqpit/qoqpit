@@ -36,6 +36,8 @@
 .bar h1[tabindex="0"] { margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); border-radius: var(--radius); cursor: text; }
 .bar h1[tabindex="0"]:hover { background: var(--hover); }
 .bar h1:focus-visible { outline: 2px solid var(--accent); }
+/* What a waiting session asks of the person, after its name: its agent is not signed in. */
+.head-state[hidden] { display: none; }
 /* Renaming in the head: the name stays where it was, on a quiet ground, as it is written. */
 .bar .rename { flex: 0 1 var(--rename-width); height: 24px; margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); border-color: transparent; background: var(--hover); font-size: var(--text-base); font-weight: 600; }
 .bar .rename:focus { box-shadow: 0 0 0 1px var(--pane-frame); }

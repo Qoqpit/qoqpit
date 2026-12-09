@@ -219,6 +219,7 @@ export function stateLine(session, capabilities = {}) {
   const notes = {
     question: 'Answer it in the terminal.',
     permission: 'Allow or refuse it in the terminal.',
+    login: 'Sign in in the terminal.',
   };
   let note = session.reason ?? null;
   if (session.state === 'waiting') note ??= notes[session.waitingFor] ?? null;

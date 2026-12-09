@@ -25,6 +25,7 @@ LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 TERMINAL = runpy.run_path(str(Path(__file__).with_name("terminal.py")))
 lines_of: Callable[[bytes], list[str]] = TERMINAL["lines_of"]
 question_on: Callable[[list[str]], WaitingFor | None] = TERMINAL["question_on"]
+SIGNED_OUT: str = TERMINAL["SIGNED_OUT"]
 read_composer: Callable[[bytes, bytes], tuple[list[str], bool]] = TERMINAL["read_composer"]
 composer_text: Callable[[bytes, list[str], str | None], str | None] = TERMINAL["composer_text"]
 matches_wrapped: Callable[[str, str, int], bool] = TERMINAL["matches_wrapped"]
@@ -165,7 +166,8 @@ class CodexSession:
             activity, waiting = "waiting", self.screen
         if self.starting and activity == "idle":
             activity = "starting"
-        self.history.publish(activity, at, waiting, reason=self.screen_reason if waiting else None)
+        why = SIGNED_OUT.format(place=self.place.name) if waiting == "login" else self.screen_reason
+        self.history.publish(activity, at, waiting, reason=why if waiting else None)
 
     async def watch_terminal(self) -> None:
         while not self.ended:

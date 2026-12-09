@@ -17,9 +17,13 @@ const STATES = {
   sleeping: 'Sleeping',
   ended: 'Ended',
 };
-const WAITING_FOR = { question: 'Waiting for an answer', permission: 'Waiting for permission' };
+const WAITING_FOR = {
+  question: 'Waiting for an answer',
+  permission: 'Waiting for permission',
+  login: 'Not signed in',
+};
 // The verb of a waiting session's pill: what the person is asked to do.
-const ASKED = { question: 'Answer', permission: 'Approve' };
+const ASKED = { question: 'Answer', permission: 'Approve', login: 'Sign in' };
 const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;

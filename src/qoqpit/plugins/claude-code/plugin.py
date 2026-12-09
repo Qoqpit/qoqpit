@@ -1,5 +1,4 @@
-"""Claude Code in a terminal. Launch hooks record state and name the transcript.
-See docs/harnesses.md for its input and question handling."""
+"""Claude Code in a terminal: hooks record state and name the transcript. See docs/harnesses.md."""
 
 import json
 import runpy
@@ -29,9 +28,9 @@ Events = AsyncIterator[ConversationEvent]
 KNOWN = (("idle", None), ("working", None), ("waiting", "question"), ("waiting", "permission"))
 USAGE = runpy.run_path(str(Path(__file__).with_name("accounting.py")))
 main_reply: Callable[[dict[str, Usage], dict[str, Any], datetime], None] = USAGE["main_reply"]
-Collector = Callable[[Place, dict[str, Usage]], Callable[[set[str]], Awaitable[list[Usage]]]]
-collect: Collector = USAGE["collector"]
+collect: Callable[..., Callable[[set[str]], Awaitable[list[Usage]]]] = USAGE["collector"]
 STOP, EXIT = b"\x1b", "/exit"
+ASKS_IN_TERMINAL = "Claude Code asks a question in its terminal; end the terminal"
 LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 MODELS = runpy.run_path(str(Path(__file__).with_name("models.py")))["MODELS"]
 START: api.StartChoices = runpy.run_path(str(Path(__file__).with_name("start.py")))["START"]
@@ -58,13 +57,11 @@ user_content: Callable[[object], Parts] = TEXT["user_content"]
 user_notice: Callable[[dict[str, Any]], str | None] = TEXT["user_notice"]
 queued_prompt: Callable[[object], tuple[list[str], str | None]] = TEXT["queued_prompt"]
 prompt_text: Callable[[list[str]], str] = TEXT["prompt_text"]
-Made = Iterator[ConversationEvent]
-Heard = Callable[[str, list[dict[str, Any]], list[str], datetime, api.InputPosition | None], Made]
-user_events: Heard = TEXT["user_events"]
-Refusal = Callable[[dict[str, Any], str | None, api.InputPosition | None], ConversationEvent | None]
-command_rejection: Refusal = TEXT["command_rejection"]
-Joined = Callable[[ConversationEvent, dict[str, Any], str | None], ConversationEvent | None]
-with_arguments: Joined = TEXT["with_arguments"]
+user_events: Callable[..., Iterator[ConversationEvent]] = TEXT["user_events"]
+command_rejection: Callable[..., ConversationEvent | None] = TEXT["command_rejection"]
+with_arguments: Callable[..., ConversationEvent | None] = TEXT["with_arguments"]
+signed_out: Callable[..., bool] = TEXT["signed_out"]
+SIGNED_OUT: str = TEXT["SIGNED_OUT"]
 IN_A_TERMINAL = api.Capabilities(
     terminal=True, resume=True, reports_state=True, login=LOGIN, workspace_trust_on_start=True
 )
@@ -160,6 +157,7 @@ class ClaudeSession:
         self.trust = api.WorkspaceTrust(running, place, WORKSPACE) if trusting else None
         self.started: datetime | None = None
         self.asking = self.prompted = self.ended = self.finished = False
+        self.signed_out = False  # Its transcript says it is not signed in (`signed_out`).
         self.reported = datetime.min.replace(tzinfo=UTC)
         """When the hooks last reported a state."""
         self.input = api.InputConfirmation()
@@ -187,11 +185,12 @@ class ClaudeSession:
 
     def _publish(self, at: datetime) -> None:
         activity, waiting = ("ended", None) if self.ended else self.base
-        if self.screen is not None and not self.ended:
-            activity, waiting = "waiting", self.screen
+        if (self.screen or self.signed_out) and not self.ended:
+            activity, waiting = "waiting", self.screen or "login"
         if self.starting and activity == "idle":
             activity = "starting"
-        self.history.publish(activity, at, waiting, reason=self.screen_reason if waiting else None)
+        why = SIGNED_OUT.format(place=self.place.name) if waiting == "login" else self.screen_reason
+        self.history.publish(activity, at, waiting, reason=why if waiting else None)
 
     def _set(self, state: State, at: datetime, *, asking: bool) -> None:
         self.base, self.asking = state, asking
@@ -262,6 +261,9 @@ class ClaudeSession:
         return joined is not None
 
     def _entry(self, entry: dict[str, Any]) -> None:
+        if (out := signed_out(entry, before=self.signed_out)) != self.signed_out:
+            self.signed_out = out
+            self._publish(moment(entry.get("timestamp")))
         message, uuid = entry.get("message"), entry.get("uuid")
         if entry.get("type") == "queue-operation" and entry.get("operation") == "enqueue":
             self._enqueue(entry)
@@ -466,7 +468,7 @@ class ClaudeSession:
                 raise api.SessionEndedError("Claude Code has ended")
             if not await self.input.confirmed(self.place, self.timing.read_timeout):
                 return None
-            if not await self._typable():
+            if self.signed_out or not await self._typable():
                 return None
             working = self.history.state.activity == "working"
             if await self._type_message(message, working=working):
@@ -486,9 +488,7 @@ class ClaudeSession:
             if not await self.input.confirmed(self.place, self.timing.read_timeout):
                 raise api.HarnessError("Confirm the pending input in the Claude Code terminal.")
             if not await self._typable():
-                raise api.HarnessError(
-                    "Claude Code asks a question in its terminal; end the terminal"
-                )
+                raise api.HarnessError(ASKS_IN_TERMINAL)
             if not await self._type_message(api.WaitingInput(EXIT), working=False):
                 raise api.HarnessError("Claude Code's terminal input could not be prepared.")
         await self.history.until(lambda: self.ended, self.timing.end)

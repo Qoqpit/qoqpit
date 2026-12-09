@@ -134,6 +134,17 @@ class WaitingInput:
         self.boundary, self.ambiguous = None, False
         return False
 
+    async def not_taken(self) -> None:
+        """The program said it took none of this attempt, as one not signed in says of a
+        message: the message waits again, to be typed anew once the program takes input."""
+        if self.state not in ("starting", "accepted", "uncertain") or self.recorded:
+            return
+        self.state = "waiting"
+        if self.changed is not None:
+            with anyio.CancelScope(shield=True):
+                await self.changed(self)
+        self.boundary, self.ambiguous, self.shown = None, False, None
+
     async def unconfirmed(self, shown: str | None = None) -> None:
         self.state, self.shown = "uncertain", shown
         if self.changed is not None:

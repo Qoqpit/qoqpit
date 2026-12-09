@@ -410,7 +410,7 @@ async def test_usage_keeps_the_native_id_once_when_the_log_repeats_a_copied_repl
     ("shown", "waiting"),
     [
         ("╭──╮\n│ Confirm folder trust │\n│ esc to cancel │\n╰──╯", "permission"),
-        ("Please run /login to sign in", "question"),
+        ("Please run /login to sign in", "login"),
     ],
 )
 async def test_start_up_waits_without_typing_into_a_native_question(

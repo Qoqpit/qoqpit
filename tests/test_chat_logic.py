@@ -212,6 +212,8 @@ def test_the_state_line_says_what_the_session_does_and_what_can_be_done(page: Pa
           session('s', { state: 'waiting', waitingFor: 'permission' }),
           session('s', { state: 'interrupted', reason: 'its terminal is gone' }),
           session('s', { state: 'ended' }),
+          session('s', { state: 'waiting', waitingFor: 'login' }),
+          session('s', { state: 'waiting', waitingFor: 'login', reason: 'Sign in on Laptop.' }),
         ];
         const capable = { stopWaitingForPermission: true };
         return [
@@ -234,6 +236,8 @@ def test_the_state_line_says_what_the_session_does_and_what_can_be_done(page: Pa
         ],
         ["interrupted", "Interrupted", "its terminal is gone", False, True],
         ["ended", "Ended", "It takes no more messages.", False, False],
+        ["waiting", "Not signed in", "Sign in in the terminal.", False, True],
+        ["waiting", "Not signed in", "Sign in on Laptop.", False, True],
         ["waiting", "Waiting for an answer", "Answer it in the terminal.", False, True],
         ["waiting", "Waiting for permission", "Allow or refuse it in the terminal.", True, True],
     ]

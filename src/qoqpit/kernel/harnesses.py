@@ -24,7 +24,7 @@ from qoqpit.kernel.start_choices import StartChoices
 from qoqpit.kernel.terminal_order import TerminalInputOrder
 
 Activity = Literal["starting", "working", "idle", "waiting", "ended"]
-WaitingFor = Literal["question", "permission"]
+WaitingFor = Literal["question", "permission", "login"]
 EventKind = Literal[
     "person", "assistant", "tool-call", "tool-result", "notice", "input-accepted", "command-result"
 ]
@@ -340,7 +340,7 @@ class AgentState:
     since: datetime
     """When the activity began."""
     waiting_for: WaitingFor | None = None
-    """What the agent waits for, while it waits for the person."""
+    """What the agent waits for from the person; `login`: its harness says it is signed out."""
     reason: str | None = field(default=None, kw_only=True)
     """A reason the harness can give for its current activity."""
 

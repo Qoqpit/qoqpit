@@ -204,7 +204,7 @@ async def test_a_start_up_question_waits_for_the_person_and_nothing_answers_it(
 
     async with harness.open(running, place) as session:
         with anyio.fail_after(10):
-            await until(session, "waiting", "permission" if question == "trust" else "question")
+            await until(session, "waiting", "permission" if question == "trust" else "login")
         assert await session.send("Hello") == "queued"
         assert next(t for t in await place.terminals() if t.name == "s2").alive
 

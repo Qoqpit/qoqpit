@@ -21,6 +21,12 @@ ASKING = re.compile(r"\benter\b\W{0,3}(?:to )?(?:confirm|continue)\b", re.IGNORE
 """The footer of a question on Codex's screen: `Press enter to confirm or esc to cancel`,
 `enter confirm · esc skip`, `enter continue · esc back`, `Press enter to continue`."""
 PERMISSION = re.compile(r"\btrust|\bapprov|\ballow\b|would you like to run", re.IGNORECASE)
+SIGN_IN = re.compile(r"\bSign in with (?:ChatGPT|Device Code)\b")
+"""A choice of the question Codex asks at its start while it is not signed in."""
+SIGNED_OUT = (
+    "Sign in on {place}: choose Sign in with ChatGPT in Codex's terminal. "
+    "Messages sent meanwhile wait until then."
+)
 BOX, RULE, FOOTER = "\u203a", "\u2500", 3
 CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
 POSITION = re.compile(rb"(\d+);(\d+)H")
@@ -48,6 +54,8 @@ def question_on(lines: list[str]) -> WaitingFor | None:
         return "question"
     if not any(ASKING.search(line) for line in lines[-2:]):
         return None
+    if any(SIGN_IN.search(line) for line in lines[-20:]):
+        return "login"
     return "permission" if any(PERMISSION.search(line) for line in lines[-20:]) else "question"
 
 

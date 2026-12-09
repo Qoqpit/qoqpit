@@ -339,7 +339,7 @@ async def test_enter_is_held_if_the_composer_disappears_after_pasting(
     [
         (
             ["  Welcome to Codex", "> 1. Sign in with ChatGPT", "  Press enter to continue"],
-            "question",
+            "login",
         ),
         (
             [

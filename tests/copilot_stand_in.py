@@ -17,6 +17,13 @@ RULE = "─" * 60
 PROMPT = "\u276f"
 COLLAPSE = 10
 IDLE = "Interactive · Manual Approval · / commands · ? help"
+SIGNED_OUT = "fixture-signed-out"
+"""With this file in `COPILOT_HOME` the stand-in is not signed in: it sends no message, says so as
+Copilot 1.0.124 does (`REFUSED`, `BANNER`), and `/login` signs it in."""
+REFUSED = "✗ You must be logged in to send messages. Please run /login"
+BANNER = "Please use /login to sign in to use Copilot"
+NOTICE: list[str] = []
+"""What the stand-in says above its box while it is not signed in."""
 WORKING = "Working ctrl+c interrupt"
 PERMISSION = (
     "╭─────────╮\n│ Do you want to run this command? │\n"
@@ -148,7 +155,7 @@ def draw(footer: str = IDLE, draft: str = "") -> None:
     shown = rows[-max(3, (size.lines - 4) // 2) :]
     REACHED[: len(shown)] = [max([len(row), *REACHED[at : at + 1]]) for at, row in enumerate(shown)]
     composed = "\r\n  ".join(row.ljust(reach) for row, reach in zip(shown, REACHED, strict=False))
-    said = "".join(SAID)
+    said = "".join(SAID + NOTICE)
     # Copilot leaves the cursor right after the text.
     last = said.count("\n") + 1 + len(shown)
     cursor = f"\x1b[{last};{len(shown[-1]) + 3}H"
@@ -167,6 +174,7 @@ class Fixture:
         self.id = flag.partition("=")[2]
         home = Path(os.environ.get("COPILOT_HOME") or Path.home() / ".copilot")
         self.replace_paste = home / "replace-next-paste"
+        self.signed_out = home / SIGNED_OUT
         self.log = home / "session-state" / self.id / "events.jsonl"
         self.log.parent.mkdir(parents=True, exist_ok=True)
         self.mode = IDLE
@@ -190,6 +198,12 @@ class Fixture:
             log.write(event(kind, data))
 
     def prompt(self, text: str) -> None:
+        if self.signed_out.exists():
+            if text == "/login":
+                self.signed_out.unlink()
+            NOTICE[:] = [] if text == "/login" else [f"{REFUSED}\r\n", f"{BANNER}\r\n"]
+            draw()
+            return
         if text.startswith("/model"):
             self.command(text.removeprefix("/model").split())
             return

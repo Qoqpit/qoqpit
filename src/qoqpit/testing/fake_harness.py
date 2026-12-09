@@ -114,6 +114,14 @@ class Finishes:
 
 
 @dataclass(frozen=True)
+class SignedOut:
+    """The harness says its agent is not signed in, with where to sign in; the agent takes no
+    message until a turn ends (`Finishes`)."""
+
+    reason: str
+
+
+@dataclass(frozen=True)
 class Interrupted:
     """The turn ends because the agent was told to stop."""
 
@@ -124,7 +132,7 @@ class Ends:
 
 
 TurnStep = Takes | Says | Asks | Calls | AsksPermission | Returns | Finishes | Interrupted | Ends
-Step = TurnStep | SideStep
+Step = TurnStep | SignedOut | SideStep
 Answer = Callable[[str], Sequence[Step]]
 """What an agent does with a message it takes, after taking it."""
 
@@ -224,9 +232,12 @@ class FakeSession(FakeSideWork):
 
     def play(self, *steps: Step) -> None:
         for step in steps:
-            self._play(step)
+            if isinstance(step, SignedOut):
+                self._states.add(AgentState("waiting", now(), "login", reason=step.reason))
+            else:
+                self._play(step)
 
-    def _play(self, step: Step) -> None:
+    def _play(self, step: TurnStep | SideStep) -> None:
         match step:
             case Takes(text, position, images):
                 if text in self.queue:
@@ -355,6 +366,8 @@ class FakeSession(FakeSideWork):
     async def try_input(self, message: WaitingInput) -> Delivery | None:
         if self.ended:
             raise SessionEndedError(self.id)
+        if self._states.items[-1].waiting_for == "login":
+            return None
         if not await message.begin_paste(
             FileBoundary(self.transcript, size=self._position().offset)
         ):

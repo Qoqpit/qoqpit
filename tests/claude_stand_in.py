@@ -12,7 +12,8 @@ does not trust it shows the trust question and waits, as Claude Code does, befor
 folder inside a Git repository it asks about the repository and keeps the trust for its root, the
 main repository's for a linked worktree, and for a folder with `.claude/settings.json` it says that
 trusting loads them. Then a session started in bypass permissions asks to accept them
-(`claude_stand_in_bypass.py`).
+(`claude_stand_in_bypass.py`). With `$HOME/.claude/fixture-signed-out` it is not signed in
+(`claude_stand_in_login.py`).
 """
 
 import hashlib
@@ -44,6 +45,7 @@ COMPACT = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_compact.p
 COMPOSER = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_composer.py")))
 STATUS = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_status.py")))
 BYPASS = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_bypass.py")))
+LOGIN = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_login.py")))
 DRAFT_FIXTURE = COMPOSER["DRAFT_FIXTURE"]
 
 
@@ -417,7 +419,8 @@ class StandIn:
 
     def echo(self) -> None:
         show_reply = not (Path.home() / DRAFT_FIXTURE).exists()
-        for number, message in enumerate(COMPOSER["composer_messages"]()):
+        messages = LOGIN["taken"](self, COMPOSER["composer_messages"](), show_prompt)
+        for number, message in enumerate(messages):
             if message == "/exit":
                 break
             if message.partition(" ")[0] == "/fixture-unsupported":
