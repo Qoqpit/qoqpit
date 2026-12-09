@@ -7,7 +7,7 @@
 
 import { Menu } from './menu.js';
 
-export const PLUS_LABEL = 'Attach a file or start a side chat';
+export const PLUS_LABEL = 'Attach a file or fork the conversation';
 export const PLUS_MENU = 'Attach or start';
 
 export class PlusMenu {

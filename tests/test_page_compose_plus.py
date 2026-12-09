@@ -53,7 +53,7 @@ def test_the_plus_opens_its_menu_over_it_and_leaves_the_focus_in_the_field(
     page = shown.page
     catch_file_choosers(page)
     field, plus = page.locator("#chat .chat-text"), page.locator("#chat .compose-attach")
-    expect(plus).to_have_attribute("aria-label", "Attach a file or start a side chat")
+    expect(plus).to_have_attribute("aria-label", "Attach a file or fork the conversation")
     field.focus()
     plus.click()
     menu = page.get_by_role("menu", name="Attach or start")
@@ -137,7 +137,7 @@ def test_the_row_stands_in_the_cockpits_order_with_the_length_as_an_icon(
     expect(tools).to_have_count(4)
     names = tools.evaluate_all("(buttons) => buttons.map((b) => b.getAttribute('aria-label'))")
     assert names == [
-        "Attach a file or start a side chat",
+        "Attach a file or fork the conversation",
         "Talk to this session",
         "Dictate",
         "Answer length: Very short, up to 500 characters",

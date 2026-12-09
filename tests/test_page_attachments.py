@@ -100,7 +100,7 @@ def test_a_chosen_file_and_a_pasted_picture_go_with_the_words_paths_first(
     page = page_opened.page
     attach = page.locator(".compose-attach")
     expect(attach).to_be_enabled()
-    expect(attach).to_have_attribute("title", "Attach a file or start a side chat")
+    expect(attach).to_have_attribute("title", "Attach a file or fork the conversation")
     attach.click()
     offered = page.get_by_role("menuitem", name=re.compile("^Attach a file"))
     expect(offered).to_have_text("Attach a fileUp to 25 MB a file")
