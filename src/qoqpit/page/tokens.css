@@ -42,7 +42,6 @@
   --state-waiting-surface: #fff1d6;
 
   --pane-frame: color-mix(in srgb, var(--accent) 55%, var(--line));
-  --pane-head-focused: color-mix(in srgb, var(--accent) 10%, var(--surface-raised));
 
   --terminal-surface: #111418;
   --terminal-text: #e6e6e6;
@@ -147,8 +146,8 @@
   --setup-mark: 16px;
   --foot-button: 24px;
   --foot-icon: 13px;
-  --terminal-tabs-height: 40px;
-  --terminal-tab-height: 30px;
+  --terminal-tabs-height: 34px;
+  --terminal-tab-height: 26px;
   --terminal-tab-min: 52px;
   --terminal-tab-width: 200px;
   --terminal-tab-close: 22px;
@@ -210,6 +209,7 @@
   --note-point: var(--accent);
   --note-point-surface: color-mix(in srgb, var(--accent) 5%, transparent);
   --property-label: 88px;
+  --files-head-height: 36px;
 }
 
 :root[data-theme="dark"] {
@@ -246,7 +246,6 @@
   --state-waiting-text: #ffc56b;
   --state-waiting-surface: #3a2a10;
 
-  --pane-head-focused: color-mix(in srgb, var(--accent) 10%, var(--surface-raised));
 
   --terminal-surface: #0b0d10;
 
@@ -306,5 +305,8 @@
     --send-button: 40px;
     --quote-remove: 40px;
     --attach-remove: 40px;
+    --terminal-tabs-height: 40px;
+    --terminal-tab-height: 30px;
+    --files-head-height: var(--bar-height);
   }
 }

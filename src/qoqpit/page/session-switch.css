@@ -1,14 +1,9 @@
-/* Switching a session's agent (session-switch.js): Switch agent in the head's right group,
-   after the notes and their Attach a note, the agents in its menu, each with its harness's mark,
-   and the card of a switch that failed, with its warning in place of the dot and its time
-   after Resume, drawn only with the tokens of tokens.css. */
-.bar button.tb.session-switch[aria-disabled="true"] { opacity: .5; cursor: default; }
-.bar button.tb.session-switch[aria-disabled="true"]:hover { background: transparent; }
-.bar button.tb.session-switch.busy { opacity: 1; }
-.bar button.tb.session-switch.busy svg { color: var(--accent); }
-/* A narrow card leaves its head no room for it beside the name; the head's menu offers it. */
-@container card (max-width: 600px) { .bar button.tb.session-switch { display: none; } }
-@media (max-width: 600px) { .bar button.tb.session-switch { display: none; } }
+/* Switching a session's agent (session-switch.js): the session's mark in the head as its
+   button (session-head.css), the agents in its menu, each with its harness's mark, and the
+   card of a switch that failed, with its warning in place of the dot and its time after
+   Resume, drawn only with the tokens of tokens.css. */
+.bar button.session-switch[aria-disabled="true"] { cursor: default; }
+.bar button.session-switch.busy .session-mark { color: var(--accent); }
 
 .switch-mark { flex: none; display: grid; place-items: center; width: 15px; height: 15px; margin-top: 2px; color: var(--text); }
 .switch-mark .harness-drawing { width: 14px; height: 14px; }

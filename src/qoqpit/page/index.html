@@ -88,13 +88,18 @@
   <header class="bar" data-slot="main-bar">
     <div class="session-heading">
       <div class="session-title">
-        <span class="dot" id="session-dot" role="img" hidden></span>
+        <span class="dot" id="session-dot" aria-hidden="true" hidden></span>
         <span class="sleep-zzz" id="session-sleep-mark" role="img" aria-label="Sleeping" hidden>Zzz</span>
         <span class="heading-mark" id="session-mark" role="img" hidden></span>
-        <h1 id="title">Choose a session</h1>
-        <span class="pill waiting head-state" id="session-asks" hidden></span>
-        <span class="session-sleep" id="session-sleep" hidden></span>
-        <button type="button" class="context-ring" id="context-ring" aria-haspopup="dialog" aria-expanded="false" aria-controls="context-panel" hidden></button>
+        <button type="button" class="heading-mark session-switch" id="session-switch" aria-haspopup="menu" aria-expanded="false" hidden></button>
+        <div class="session-names">
+          <h1 id="title">Choose a session</h1>
+          <span class="session-line">
+            <span class="pill waiting head-state" id="session-asks" hidden></span>
+            <span class="session-state" id="session-state" hidden></span>
+            <button type="button" class="context-ring" id="context-ring" aria-haspopup="dialog" aria-expanded="false" aria-controls="context-panel" hidden></button>
+          </span>
+        </div>
         <button type="button" class="session-wake" id="session-wake" aria-haspopup="menu" aria-expanded="false" hidden></button>
       </div>
       <div class="change-panel context-panel" id="context-panel" role="dialog" aria-label="Context of this session" hidden></div>
@@ -103,8 +108,8 @@
       <div class="note-tabs" id="note-tabs"></div>
       <button type="button" class="tb icon-tb" id="attach-note" aria-haspopup="dialog" aria-label="Attach a note" title="Attach a note"></button>
     </nav>
-    <button type="button" class="tb icon-tb session-switch" id="session-switch" aria-haspopup="menu" aria-expanded="false" hidden></button>
     <span class="bar-sep" aria-hidden="true"></span>
+    <span class="session-sleep" id="session-sleep" hidden></span>
     <div class="view-group" id="views" role="group" aria-label="View" hidden></div>
     <button type="button" class="tb" id="open-files" title="Files" aria-pressed="false" aria-controls="files" hidden><span class="tb-label">Files</span></button>
     <button type="button" class="icon" id="focus-mode" aria-pressed="false" hidden></button>

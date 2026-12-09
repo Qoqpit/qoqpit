@@ -1,13 +1,14 @@
-// The main area: the session's card, lit while the person works in it, under a head naming the chosen session with the dot of its
-// state, its mark, its sleep (session-sleep.js) and its wake (session-wake.js), where a click on the name renames it
-// (session-name.js), with Switch agent (session-switch.js) and its views as the cockpit's one button with their menu, and the room
-// for them;
+// The main area: the session's card, lit while the person works in it, under a quiet head naming the chosen session with the dot
+// of its state, its mark, which opens Switch agent (session-switch.js), its state in words, or a pill when its agent is not signed in, and its wake (session-wake.js), where a
+// click on the name renames it (session-name.js), with its sleep (session-sleep.js) and its views as the cockpit's one button with
+// their menu, and the room for them;
 // focus mode (focus-mode.js) follows its drawing. A view names the sections of the
 // workspace it shows: the terminal (terminal.js) when the session's harness declares one or a terminal was opened beside it, as
 // tabs (terminal-tabs.js), the chat (chat.js), or both, which a telephone, showing one thing at a time, does not offer; more
 // come with `addView`. A plain terminal (plain-terminals.js) has its
 // terminal alone: no chat. A sidebar tab's screen (screens.js) is shown in place of the session while its tab is chosen.
 
+import { duration } from './chat-activity.js';
 import { icon } from './icons.js';
 import { Menu } from './menu.js';
 import { markOf, markWords, sessionMark } from './session-mark.js';
@@ -21,6 +22,7 @@ import { hasTerminal } from './terminal.js';
 
 const VIEWS_KEY = 'qoqpit.views';
 const FALLBACKS = ['chat'];
+const SECOND = 1000;
 
 export function heading(session) {
   return session === null ? 'Choose a session' : session.name;
@@ -41,6 +43,13 @@ export function worktreeDetails(session) {
   if (session.state !== 'ended' || !tree.reason) return branch;
   if (tree.removed) return `${branch} · ${tree.reason}`;
   return `${branch} · Worktree kept at ${tree.path} because ${tree.reason}`;
+}
+
+// The session's state in words beside its name, with how long it has worked while it works.
+export function stateWords(session, now) {
+  const words = stateLabel(session);
+  const since = Date.parse(session.since);
+  return session.state === 'working' && !Number.isNaN(since) ? `${words} · ${duration(now - since)}` : words;
 }
 
 // The view chosen for each session in this browser, by the session's id.
@@ -75,6 +84,8 @@ export class MainArea {
     });
     this.dot = root.querySelector('#session-dot');
     this.asks = root.querySelector('#session-asks');
+    this.stateText = root.querySelector('#session-state');
+    this.stateTimer = null;
     this.wake = root.querySelector('#session-wake');
     this.wakes = new Wakes({ kernel, redraw: () => this.draw(), describe: errorText });
     this.sleepMark = root.querySelector('#session-sleep-mark');
@@ -200,12 +211,14 @@ export class MainArea {
   draw() {
     const tab = this.tab !== null;
     this.naming.keep(() => this.drawTitle(tab));
-    this.drawMark(tab || this.session === null || this.names === null ? null : markOf(this.session, this.names));
+    const mark = tab || this.session === null || this.names === null ? null : markOf(this.session, this.names);
+    this.drawMark(mark);
     this.drawDot(tab || this.session?.plain ? null : this.session);
+    this.drawState(tab || this.session?.plain ? null : this.session);
     this.wakes.drawButton(this.wake, tab || this.session?.plain ? null : this.session);
     this.sleeps.drawMark(this.sleepMark, tab ? null : this.session);
     this.sleeps.drawControl(this.sleepControl, tab ? null : this.session);
-    this.switcher?.draw(tab ? null : this.session);
+    this.switcher?.draw(tab ? null : this.session, mark);
     this.menuButton.hidden = tab || this.session === null;
     this.screen.hidden = !tab;
     this.workspace.hidden = tab;
@@ -249,19 +262,33 @@ export class MainArea {
   }
 
   // The dot of the session's state before its mark, its state in words, with its reason, for
-  // its tooltip; a sleeping session shows Zzz in its place (session-sleep.js). A session whose
-  // agent is not signed in says so after its name too, with where to sign in for its tooltip.
+  // its tooltip and hidden from a screen reader, which reads the words after the name; a
+  // sleeping session shows Zzz in its place (session-sleep.js).
   drawDot(session) {
-    const signedOut = session?.state === 'waiting' && session.waitingFor === 'login';
-    this.asks.hidden = !signedOut;
-    this.asks.textContent = signedOut ? stateLabel(session) : '';
-    this.asks.title = signedOut ? session.reason ?? '' : '';
     this.dot.hidden = session === null || session.state === 'sleeping';
     if (this.dot.hidden) return;
     this.dot.dataset.state = session.state;
     const label = stateLabel(session);
     this.dot.title = session.reason ? `${label}: ${session.reason}` : label;
-    this.dot.setAttribute('aria-label', label);
+  }
+
+  // The state in words after the name, told again each second while the session works; a
+  // screen reader reads it, and not the dot. A session whose agent is not signed in says so
+  // there as a pill instead, which stays in sight in the quiet head, with where to sign in for
+  // its tooltip.
+  drawState(session) {
+    const signedOut = session?.state === 'waiting' && session.waitingFor === 'login';
+    this.asks.hidden = !signedOut;
+    this.asks.textContent = signedOut ? stateLabel(session) : '';
+    this.asks.title = signedOut ? session.reason ?? '' : '';
+    this.stateText.hidden = session === null || signedOut;
+    this.stateText.textContent = session === null || signedOut ? '' : stateWords(session, Date.now());
+    const ticking = session?.state === 'working';
+    if (ticking && this.stateTimer === null) this.stateTimer = setInterval(() => this.drawState(this.tab !== null || this.session?.plain ? null : this.session), SECOND);
+    if (!ticking && this.stateTimer !== null) {
+      clearInterval(this.stateTimer);
+      this.stateTimer = null;
+    }
   }
 
   // The views as the cockpit's one button, with the icon of the view shown, its name and key
