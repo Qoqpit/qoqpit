@@ -13,7 +13,7 @@ from playwright.sync_api import Browser, Locator, Page, expect
 
 from qoqpit.kernel.harnesses import Capabilities
 from qoqpit.testing.fake_harness import FakeHarness
-from tests.head import view_button
+from tests.head import expect_view, view_button
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.places import own_tmux
@@ -168,7 +168,7 @@ def test_a_hidden_view_leaves_the_size_alone_and_fits_it_when_shown_again(
     assert hidden == beside
     assert alone[1] < beside[1]
     page.reload()
-    expect(view_button(page, "Terminal")).to_have_attribute("aria-pressed", "true")
+    expect_view(page, "Terminal")
     expect(page.locator("#chat")).to_be_hidden()
     opened.close()
 
@@ -329,7 +329,7 @@ def test_theme_text_size_views_and_sessions_change_with_the_terminal_open(
         {"harness": "shell", "place": "local", "folder": str(tmp_path / "first"), "name": "Other"},
     )
     page.click(f'.row[data-id="{second["id"]}"] .row-main')
-    expect(view_button(page, "Chat and terminal")).to_have_attribute("aria-pressed", "true")
+    expect_view(page, "Chat and terminal")
     other = settled_size(kernel, second["terminal"], changed_from=(80, 24))
     view_button(page, "Chat").click()
     expect(page.locator("#terminal")).to_be_hidden()
@@ -337,7 +337,7 @@ def test_theme_text_size_views_and_sessions_change_with_the_terminal_open(
     page.click(f'.row[data-id="{session["id"]}"] .row-main')
 
     screen(page).to_contain_text("first-2")
-    expect(view_button(page, "Chat and terminal")).to_have_attribute("aria-pressed", "true")
+    expect_view(page, "Chat and terminal")
     expect(page.locator("#chat .chat-text")).to_have_value("Draft for the first")
     assert (light["surface"], dark["surface"]) == ("rgb(17, 20, 24)", "rgb(11, 13, 16)")
     assert dark["line"] > light["line"]

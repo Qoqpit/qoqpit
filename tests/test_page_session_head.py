@@ -1,8 +1,9 @@
 """The session's card and its head in a browser against a kernel with the fake harness: the
 card on its gutter, lit while the person works in it, a head of 44 pixels with the views as
-the cockpit's icon buttons and no word cut at 900 pixels, a telephone's head of 52 pixels
-with no button under 40 and the views and notes in its menu, and the actions a session's row
-and head share: Open in a new window, Show files, Copy session ID and F2 to rename."""
+the cockpit's one button and its menu and no word cut at 900 pixels, a telephone's head of
+52 pixels with no button under 40, the views' button and the notes in its menu, and the
+actions a session's row and head share: Open in a new window, Show files, Copy session ID
+and F2 to rename."""
 
 import re
 from collections.abc import Iterator
@@ -10,10 +11,10 @@ from pathlib import Path
 from typing import Any, Literal
 
 import pytest
-from playwright.sync_api import Browser, Page, expect
+from playwright.sync_api import Browser, FloatRect, Locator, Page, expect
 
 from qoqpit.testing.fake_harness import FakeHarness
-from tests.head import head_menu, view_button
+from tests.head import expect_view, head_menu, shown_view, view_button, view_menu
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.sessions import IN_A_TERMINAL
@@ -62,6 +63,12 @@ def opened_on(
     return Opened(context, kernel.address)
 
 
+def box(element: Locator) -> FloatRect:
+    found = element.bounding_box()
+    assert found is not None
+    return found
+
+
 def chosen(opened: Opened, name: str = NAME) -> Page:
     opened.row(name).locator(".row-main").click()
     expect(opened.page.locator("#title")).to_have_text(name)
@@ -88,11 +95,10 @@ def test_the_card_sits_on_its_gutter_and_its_head_is_lit_while_the_person_works_
     edge = card.evaluate("(card) => getComputedStyle(card).borderTopColor")
     state = opened.row(NAME).locator(".dot").get_attribute("data-state")
     expect(page.locator("#session-dot")).to_have_attribute("data-state", state or "")
-    views = page.locator("#views button")
-    expect(views).to_have_count(4)
-    names = views.evaluate_all("(buttons) => buttons.map((button) => button.ariaLabel)")
-    pressed = page.locator("#views [aria-pressed=true]")
-    expect(pressed).to_have_attribute("title", re.compile("^Chat and terminal"))
+    expect_view(page, "Chat and terminal")
+    expect(shown_view(page)).to_have_attribute("title", re.compile("^Chat and terminal view"))
+    names = view_menu(page).locator(".menu-label").all_text_contents()
+    page.keyboard.press("Escape")
     expect(page.locator("#open-files")).to_have_text("Files")
     measured = page.evaluate(HEAD)
     opened.close()
@@ -104,7 +110,57 @@ def test_the_card_sits_on_its_gutter_and_its_head_is_lit_while_the_person_works_
     assert measured["cut"] == []
     assert measured["inside"] is True
     assert names == ["Terminal", "Chat", "Chat and terminal", "Chat and note"]
-    assert (measured["views"], measured["notes"]) == (4, True)
+    assert (measured["views"], measured["notes"]) == (1, True)
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_views_button_opens_their_menu_under_it_as_the_cockpit_s(
+    browser: Browser, kernel: Served, scheme: Scheme
+) -> None:
+    session(kernel)
+    opened = opened_on(browser, kernel, scheme)
+    page = chosen(opened)
+    button = shown_view(page)
+    expect(button).to_have_attribute("aria-haspopup", "menu")
+    expect(button.locator("svg")).to_have_count(2)
+    shown, chevron = box(button.locator("svg").first), box(button.locator("svg").last)
+    assert chevron["x"] >= shown["x"] + shown["width"] - 1
+    assert abs(chevron["y"] + chevron["height"] / 2 - shown["y"] - shown["height"] / 2) <= 1
+    button.click()
+    menu = page.get_by_role("menu", name="View")
+    labels = ["Terminal", "Chat", "Chat and terminal", "Chat and note"]
+    expect(menu.locator(".menu-label")).to_have_text(labels)
+    expect(menu.locator(".menu-key")).to_have_text(["Alt+G", "Alt+H", "Alt+J", "Alt+M"])
+    expect(menu.locator(".menu-row svg:first-child")).to_have_count(4)
+    current = menu.get_by_role("menuitemradio")
+    expect(current).to_have_accessible_name("Chat and terminal")
+    expect(current).to_be_focused()
+    expect(button).to_have_attribute("aria-expanded", "true")
+    under, right = box(menu), box(button)
+    assert under["y"] >= right["y"] + right["height"]
+    assert abs(under["x"] + under["width"] - right["x"] - right["width"]) <= 1
+
+    page.keyboard.press("ArrowDown")
+    expect(menu.locator(".menu-row").last).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(menu.locator(".menu-row").first).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(menu).to_be_hidden()
+    expect(button).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(current).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    page.keyboard.press("Enter")
+    expect(menu).to_be_hidden()
+    expect_view(page, "Chat")
+    expect(page.locator("#terminal")).to_be_hidden()
+
+    button.click()
+    page.locator("#chat .chat-list").click(position={"x": 20, "y": 20})
+    expect(menu).to_be_hidden()
+    page.keyboard.press("Alt+KeyG")
+    expect_view(page, "Terminal")
+    opened.close()
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -116,15 +172,15 @@ def test_at_900_pixels_the_head_keeps_its_icons_and_cuts_no_word(
     kernel.call("kernel.notes.attach", {"id": "release-checklist", "session": made["id"]})
     opened = opened_on(browser, kernel, scheme, width=900)
     page = chosen(opened, made["name"])
-    terminal = view_button(page, "Terminal")
-    expect(terminal).to_have_attribute("title", re.compile("^Terminal"))
+    expect(view_button(page, "Terminal")).to_have_attribute("aria-keyshortcuts", "Alt+G")
+    page.keyboard.press("Escape")
     measured = page.evaluate(HEAD)
     opened.close()
 
     assert measured["head"] == 44
     assert measured["cut"] == []
     assert measured["inside"] is True
-    assert measured["views"] == 4
+    assert measured["views"] == 1
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])

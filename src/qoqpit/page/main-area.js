@@ -1,6 +1,7 @@
 // The main area: the session's card, lit while the person works in it, under a head naming the chosen session with the dot of its
 // state, its mark, its sleep (session-sleep.js) and its wake (session-wake.js), where a click on the name renames it
-// (session-name.js), with Switch agent (session-switch.js) and its views as the cockpit's icon buttons, and the room for them;
+// (session-name.js), with Switch agent (session-switch.js) and its views as the cockpit's one button with their menu, and the room
+// for them;
 // focus mode (focus-mode.js) follows its drawing. A view names the sections of the
 // workspace it shows: the terminal (terminal.js) when the session's harness declares one or a terminal was opened beside it, as
 // tabs (terminal-tabs.js), the chat (chat.js), or both, which a telephone, showing one thing at a time, does not offer; more
@@ -8,11 +9,12 @@
 // terminal alone: no chat. A sidebar tab's screen (screens.js) is shown in place of the session while its tab is chosen.
 
 import { icon } from './icons.js';
+import { Menu } from './menu.js';
 import { markOf, markWords, sessionMark } from './session-mark.js';
 import { NameField } from './session-name.js';
 import { Sleeps } from './session-sleep.js';
 import { Wakes } from './session-wake.js';
-import { hint } from './shortcut-keys.js';
+import { ariaKeys, hint, keysText } from './shortcut-keys.js';
 import { errorText, FROM_CONVERSATION, stateLabel } from './sidebar.js';
 import { NARROW } from './sidebar-frame.js';
 import { hasTerminal } from './terminal.js';
@@ -92,6 +94,16 @@ export class MainArea {
     this.chatRoom = root.querySelector('#chat');
     this.workspace = root.querySelector('#workspace');
     this.switch = root.querySelector('#views');
+    this.viewButton = document.createElement('button');
+    this.viewButton.type = 'button';
+    this.viewButton.className = 'icon view-button';
+    this.viewButton.setAttribute('aria-haspopup', 'menu');
+    this.viewButton.setAttribute('aria-expanded', 'false');
+    this.viewButton.addEventListener('click', () => this.openViews());
+    this.switch.append(this.viewButton);
+    this.viewMenu = new Menu();
+    this.viewMenu.node.classList.add('view-menu');
+    this.shownViews = [];
     this.screen = root.querySelector('#screen');
     this.storage = storage;
     this.chat = chat;
@@ -252,20 +264,41 @@ export class MainArea {
     this.dot.setAttribute('aria-label', label);
   }
 
-  // The views as the cockpit's group of icon buttons, the one shown pressed, each named in its
-  // tooltip, with its key, and to a screen reader.
+  // The views as the cockpit's one button, with the icon of the view shown, its name and key
+  // in the tooltip, which opens their menu.
   drawSwitch(views, current) {
+    this.shownViews = views;
     this.switch.hidden = views.length === 0;
-    this.switch.replaceChildren(...views.map((view) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'icon view-button';
-      button.append(icon(view.icon ?? 'screen'));
-      button.setAttribute('aria-label', view.label);
-      hint(button, view.label, view.id);
-      button.setAttribute('aria-pressed', String(view.id === current));
-      button.addEventListener('click', () => this.choose(view.id));
-      return button;
+    if (views.length === 0) {
+      this.viewMenu.close(false);
+      return;
+    }
+    const view = views.find((each) => each.id === current);
+    const button = this.viewButton;
+    if (button.dataset.view !== view.id) button.replaceChildren(icon(view.icon ?? 'screen'), icon('chev-down'));
+    button.dataset.view = view.id;
+    button.setAttribute('aria-label', `View: ${view.label}`);
+    hint(button, `${view.label} view`, view.id);
+    button.title += '. Click to choose another';
+    if (this.viewMenu.open) this.viewMenu.update(this.viewItems());
+  }
+
+  // The menu under the button, ending where it ends, as the cockpit's: each view with its
+  // icon, name and key, the one shown checked and taking the focus.
+  openViews() {
+    const items = this.viewItems();
+    this.viewMenu.show({ anchor: this.viewButton, label: 'View', items, end: true, focus: 'current' });
+  }
+
+  viewItems() {
+    const shown = this.workspace.dataset.view;
+    return this.shownViews.map((view) => ({
+      label: view.label,
+      icon: view.icon ?? 'screen',
+      key: keysText(view.id) || null,
+      keys: ariaKeys(view.id) || null,
+      current: view.id === shown,
+      action: () => this.choose(view.id),
     }));
   }
 }

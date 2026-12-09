@@ -12,6 +12,7 @@ from playwright.sync_api import Browser, Page, expect
 
 from qoqpit.testing.fake_harness import FakeHarness, Finishes, Says, Takes
 from tests.chats import usage
+from tests.head import expect_view, shown_view, view_menu
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.places import own_tmux
@@ -59,17 +60,29 @@ def titles(page: Page, selector: str) -> list[str]:
 
 
 class Shown:
-    """The view whose button in the head is pressed, as `expect` waits for it."""
+    """The view the head's views button shows, as `expect` waits for it."""
 
     def __init__(self, page: Page) -> None:
-        self.pressed = page.locator("#views [aria-pressed=true]")
+        self.page = page
 
     def to_have_text(self, name: str) -> None:
-        expect(self.pressed).to_have_attribute("aria-label", name)
+        expect_view(self.page, name)
 
 
 def view(page: Page) -> Shown:
     return Shown(page)
+
+
+def offered(page: Page) -> list[str]:
+    """The views the head's menu offers, each as its name and key, with the menu closed again."""
+    menu = view_menu(page)
+    rows = menu.locator(".menu-row")
+    expect(rows).to_have_count(4)
+    expect(rows.nth(2)).to_have_attribute("aria-keyshortcuts", "Alt+J")
+    names, keys = (menu.locator(part).all_text_contents() for part in (".menu-label", ".menu-key"))
+    page.keyboard.press("Escape")
+    expect(menu).to_be_hidden()
+    return [f"{name} ({key})" for name, key in zip(names, keys, strict=True)]
 
 
 def test_a_held_key_shows_the_places_and_a_number_goes_to_its_session(
@@ -116,8 +129,10 @@ def test_the_views_the_session_alone_and_the_full_terminal_leave_the_terminal_it
         opened = open_page(browser, kernel)
         page = opened.page
         choose(page, "Shell")
-        expect(page.locator("#views button")).to_have_count(4)
-        radios = titles(page, "#views button")
+        expect(shown_view(page)).to_have_attribute(
+            "title", "Chat and terminal view (Alt+J). Click to choose another"
+        )
+        radios = offered(page)
         page.locator("#chat .chat-list").focus()
         page.keyboard.press("Alt+KeyM")
         expect(page.locator("#workspace")).to_have_attribute("data-view", "note")

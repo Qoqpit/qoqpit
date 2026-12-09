@@ -13,7 +13,7 @@ from typing import Any, Literal
 import pytest
 from playwright.sync_api import Browser, Locator, Page, expect
 
-from tests.head import head_item, view_button
+from tests.head import expect_view, head_item, view_button
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.page_modules import modules
@@ -168,7 +168,7 @@ def test_from_the_chat_a_new_terminal_shows_in_its_tab_and_beside_the_chat_the_t
     page = opened.page
     view_button(page, "Chat").click()
     head_item(page, "Open a terminal in this session's folder")
-    expect(view_button(page, "Terminal")).to_have_attribute("aria-pressed", "true")
+    expect_view(page, "Terminal")
     expect(tabs(page)).to_have_count(4)
     expect(tabs(page).nth(3)).to_have_attribute("aria-selected", "true")
     view_button(page, "Chat and terminal").click()

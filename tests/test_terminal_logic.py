@@ -342,7 +342,8 @@ def test_a_view_added_by_another_part_is_offered_and_shows_its_sections(page: Pa
         const extra = document.createElement('section');
         document.querySelector('#workspace').append(extra);
         const read = () => ({
-            views: [...document.querySelectorAll('#views button')].map((b) => b.ariaLabel),
+            views: document.querySelector('#views').hidden
+                ? [] : area.viewItems().map((item) => item.label),
             hidden: ['#chat', '#terminal'].map((s) => document.querySelector(s).hidden)
                 .concat(extra.hidden),
             view: document.querySelector('#workspace').dataset.view,
@@ -352,7 +353,8 @@ def test_a_view_added_by_another_part_is_offered_and_shows_its_sections(page: Pa
         area.addView({ id: 'screen:p.s', label: 'Board', available: (s) => s?.id === 's1',
             sections: [extra] });
         const offered = read();
-        document.querySelectorAll('#views button')[1].click();
+        document.querySelector('#views .view-button').click();
+        document.querySelectorAll('.view-menu .menu-row')[1].click();
         const chosen = read();
         area.show({ id: 's2', name: 'Two', harness: 'fake', terminal: null }, []);
         const kept = storage.getItem('qoqpit.views');

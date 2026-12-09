@@ -15,9 +15,10 @@ function element(tag, className, text) {
 
 // An item is { heading }, { line: true }, { text } (a quiet line), { node } (an element of
 // its own, such as a segmented control), or a row:
-// { label, action, icon, mark, description, value, key, danger, current, disabled, items }: an
-// icon by its name in icons.js or a drawn mark before the label, a muted line under it, a muted
-// value or a key after it, a check when it is the current choice, greyed and doing nothing when
+// { label, action, icon, mark, description, value, key, keys, danger, current, disabled, items }:
+// an icon by its name in icons.js or a drawn mark before the label, a muted line under it, a
+// muted value or a key after it (with `keys`, its `aria-keyshortcuts`, the key is not read as
+// part of the name), a check when it is the current choice, greyed and doing nothing when
 // disabled, and `items()` the further list shown in place of this one.
 export class Menu {
   constructor(root = document.body) {
@@ -41,7 +42,8 @@ export class Menu {
   // Open `items` under `anchor`, or at `at` ({ x, y }) when given, as wide as the anchor
   // with `fit`, as a select's list is; over it with `above` and ending where it ends with
   // `end`, as a menu of a field at the bottom is; the focus stays where it is without
-  // `focus`, as a phone's keyboard stays up for its field; the same anchor again closes it.
+  // `focus`, as a phone's keyboard stays up for its field, and goes to the current choice
+  // with `focus: 'current'`; the same anchor again closes it.
   show({ anchor, at = null, label, items, fit = false, above = false, end = false, focus = true }) {
     const again = this.open && this.anchor === anchor && at === null;
     this.close(false);
@@ -75,7 +77,8 @@ export class Menu {
     // The first action takes the focus or, where every row is a current choice, such as the
     // Versions of a note with one version, the first row, so that Escape and the arrows
     // reach the menu.
-    const first = this.node.querySelector('[role="menuitem"]:not([aria-disabled])') ?? this.node.querySelector('.menu-row');
+    const current = this.focus === 'current' ? this.node.querySelector('[aria-checked="true"]') : null;
+    const first = current ?? this.node.querySelector('[role="menuitem"]:not([aria-disabled])') ?? this.node.querySelector('.menu-row');
     if (this.focus || back !== null) first?.focus({ preventScroll: true });
   }
 
@@ -104,7 +107,7 @@ export class Menu {
     return row;
   }
 
-  row({ label, action, icon: name = null, mark = null, description = null, value = null, key = null, danger = false, current = false, disabled = false, items = null, stay = false }) {
+  row({ label, action, icon: name = null, mark = null, description = null, value = null, key = null, keys = null, danger = false, current = false, disabled = false, items = null, stay = false }) {
     const row = element('button', 'menu-row');
     row.type = 'button';
     row.setAttribute('role', current ? 'menuitemradio' : 'menuitem');
@@ -118,7 +121,14 @@ export class Menu {
     if (description !== null) words.append(element('span', 'muted', description));
     row.append(words);
     if (value !== null) row.append(element('span', 'menu-value', value));
-    if (key !== null) row.append(element('kbd', 'menu-key', key));
+    if (key !== null) {
+      const cap = element('kbd', 'menu-key', key);
+      if (keys !== null) {
+        row.setAttribute('aria-keyshortcuts', keys);
+        cap.setAttribute('aria-hidden', 'true');
+      }
+      row.append(cap);
+    }
     if (current) {
       const check = icon('check');
       check.classList.add('menu-check');
