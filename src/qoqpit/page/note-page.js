@@ -1,10 +1,12 @@
 // A note shown by itself in the main area, opened from the list of every note
-// (note-list.js) without choosing a session: the marks of the sessions that hold it, when it
-// changed and who wrote it, opening it beside a session that holds it, attaching it to
-// another, editing (note-editor.js), renaming and deleting it, and the note in a frame that
-// runs no script, with what changed since the person last had it open marked. It is shown as
-// the main area's tab, in the room of the plugins' screens, and goes when another tab or a
-// session takes its place.
+// (note-list.js) without choosing a session, under the same bar of one line as beside the
+// chat (note-toolbar.js): its title, the marks of the sessions that hold it and the plus that
+// attaches it to another, then opening it beside a session that holds it, Edit
+// (note-editor.js), History, PDF and More (Rename, Delete); under it who changed it last and
+// when, and the note in a frame that runs no script, with what changed since the person last
+// had it open marked and the banner that says who changed it. It is shown as the main area's
+// tab, in the room of the plugins' screens, and goes when another tab or a session takes its
+// place.
 
 import { noteDocument } from './note-document.js';
 import { nameField } from './menu.js';
@@ -13,47 +15,18 @@ import { NoteHistory } from './note-history.js';
 import { keepSeen, markBase, readSeen, unseen } from './note-model.js';
 import { pdfButton } from './note-pdf.js';
 import { noteTheme } from './note-theme.js';
+import { ChangeBanner, attachItems, drawAbout, drawHolders, element, holderMark, liveHolders, toolButton } from './note-toolbar.js';
 import { PictureViewer } from './picture-viewer.js';
-import { markOf, markWords, sessionMark } from './session-mark.js';
-import { aboutLine, NOTES_DRAWN } from './notes.js';
+import { NOTES_DRAWN } from './notes.js';
 import { errorText } from './sidebar.js';
 
 const FRAME_SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sandbox';
 
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function button(text, action, className = 'small ghost') {
-  const control = element('button', className, text);
+function button(text, action) {
+  const control = element('button', 'tb note-beside', text);
   control.type = 'button';
   control.addEventListener('click', () => action(control));
   return control;
-}
-
-// The mark of a session that holds a note, named in its tooltip and for a screen reader.
-// `sessions` has get(id) and names(), as the sidebar knows them.
-export function holderMark(id, sessions) {
-  const session = sessions.get(id);
-  const name = session === null ? 'A removed session' : session.name;
-  const ended = session?.state === 'ended';
-  const mark = markOf(session ?? { harness: '' }, sessions.names());
-  const node = sessionMark(mark);
-  node.title = [ended ? `${name} (ended)` : name, ...(session ? markWords(mark) : [])].join('\n');
-  const holder = element('span', 'holder');
-  holder.classList.toggle('ended', ended || session === null);
-  holder.setAttribute('role', 'img');
-  holder.setAttribute('aria-label', ended ? `${name}, ended` : name);
-  holder.append(node);
-  return holder;
-}
-
-// The sessions that hold the note and still run an agent, which it can open beside.
-export function liveHolders(note, sessions) {
-  return note.holders.map((id) => sessions.get(id)).filter((session) => session !== null && session.state !== 'ended');
 }
 
 export class NotePage {
@@ -66,14 +39,14 @@ export class NotePage {
     this.tab = null;
     this.shown = null;
     this.ticket = 0;
-    this.renaming = false;
+    this.field = null;
     this.build();
     this.editor = new NoteEditor({
       kernel,
       room: this.node,
       frame: this.frame,
       nameOf: (id) => sessions.get(id)?.name ?? null,
-      ended: (how) => how !== 'left' && this.actions.querySelector('[data-action="Edit"]')?.focus(),
+      ended: (how) => this.editEnded(how),
     });
     document.addEventListener('qoqpit:appearance', () => this.shown && this.render());
     document.addEventListener('visibilitychange', () => this.seenNow());
@@ -83,14 +56,30 @@ export class NotePage {
     this.node = element('section', 'note-page');
     this.node.setAttribute('aria-label', 'Note');
     this.node.hidden = true;
-    const head = element('header', 'note-page-head');
+    const head = element('header', 'note-head note-page-head');
+    const line = element('div', 'note-toolbar');
+    line.setAttribute('role', 'group');
+    line.setAttribute('aria-label', 'Note');
+    this.heading = element('h2', 'note-heading');
+    this.title = element('span', 'note-title');
+    this.heading.append(this.title);
     this.holders = element('div', 'note-holders');
-    this.about = element('p', 'note-page-about');
-    this.actions = element('div', 'note-page-actions');
+    const attach = toolButton('plus', 'Attach to a session', (control) => this.attachMenu(control, this.notes.notes.get(this.id)));
+    attach.setAttribute('aria-haspopup', 'menu');
+    this.beside = element('div', 'note-beside-slot');
+    this.edit = toolButton('pen', 'Edit', () => this.startEdit());
+    this.pdf = pdfButton({ kernel: this.kernel, note: () => this.shown, say: (text) => this.showError(text), bar: true });
+    const more = toolButton('more', 'More for this note', (control) => this.moreMenu(control));
+    more.setAttribute('aria-haspopup', 'menu');
+    this.actions = element('div', 'note-tools note-page-actions');
+    this.actions.append(this.beside, this.edit, this.pdf, more);
+    line.append(this.heading, this.holders, attach, this.actions);
+    this.about = element('p', 'note-about');
     this.error = element('p', 'error');
     this.error.setAttribute('role', 'alert');
     this.error.hidden = true;
-    head.append(this.holders, this.about, this.actions, this.error);
+    head.append(line, this.about, this.error);
+    this.banner = new ChangeBanner(() => this.hideMarks());
     this.frame = element('iframe', 'note-page-frame');
     this.frame.setAttribute('sandbox', FRAME_SANDBOX);
     this.frame.referrerPolicy = 'no-referrer';
@@ -98,10 +87,42 @@ export class NotePage {
     this.failure = element('p', 'placeholder');
     this.failure.setAttribute('role', 'alert');
     this.failure.hidden = true;
-    this.node.append(head, this.frame, this.failure);
-    const nameOf = (id) => this.sessions.get(id)?.name ?? null;
-    this.history = new NoteHistory({ kernel: this.kernel, container: this.node, frame: this.frame, nameOf, current: () => this.shown, back: () => this.shown && this.render() });
+    this.node.append(head, this.banner.node, this.frame, this.failure);
+    this.history = new NoteHistory({ kernel: this.kernel, container: this.node, frame: this.frame, sessions: this.sessions, current: () => this.shown, back: () => this.shown && this.render() });
+    this.edit.after(this.history.button);
     this.about.after(this.history.node);
+  }
+
+  // Edit the note shown; Edit, History and PDF wait meanwhile.
+  startEdit() {
+    if (this.shown?.id !== this.id) return;
+    this.editor.start(this.shown);
+    this.wait(true);
+    this.banner.show(null);
+  }
+
+  editEnded(how) {
+    this.wait(false);
+    if (this.shown !== null) this.drawBanner();
+    if (how !== 'left') this.edit.focus();
+  }
+
+  wait(on) {
+    for (const control of [this.edit, this.history.button, this.pdf]) control.disabled = on;
+  }
+
+  moreMenu(anchor) {
+    const id = this.id;
+    this.menu.show({
+      anchor,
+      end: true,
+      label: 'More for this note',
+      items: [
+        { label: 'Rename', icon: 'rename', action: () => this.startRename(this.notes.notes.get(id)) },
+        { line: true },
+        { label: 'Delete…', icon: 'remove', danger: true, action: () => this.notes.askToDelete(id, null) },
+      ],
+    });
   }
 
   // Show the note `id` by itself in the main area.
@@ -113,7 +134,7 @@ export class NotePage {
     }
     this.closeScreens();
     this.id = id;
-    this.renaming = false;
+    this.endRename();
     this.draw();
   }
 
@@ -127,6 +148,7 @@ export class NotePage {
 
   leave() {
     this.editor.leave();
+    this.endRename();
     this.id = null;
     this.tab = null;
     this.node.remove();
@@ -165,33 +187,15 @@ export class NotePage {
   }
 
   drawHead(note) {
-    const chips = note.holders.map((id) => {
-      const mark = holderMark(id, this.sessions);
-      const name = mark.getAttribute('aria-label');
-      for (const attribute of ['role', 'aria-label']) mark.removeAttribute(attribute);
-      mark.append(element('span', 'holder-name', name));
-      return mark;
-    });
-    const none = element('span', 'note-holders-none', 'No session holds this note');
-    this.holders.replaceChildren(...(chips.length ? [element('span', '', 'Held by'), ...chips] : [none]));
-    this.about.textContent = aboutLine(note, (id) => this.sessions.get(id)?.name ?? null);
-    if (this.renaming) return;
-    const focused = this.actions.contains(document.activeElement) ? document.activeElement.dataset.action : null;
+    this.title.textContent = note.title;
+    drawHolders(this.holders, note, this.sessions, (id) => holderMark(id, this.sessions));
+    drawAbout(this.about, note, this.sessions);
+    const focused = this.beside.contains(document.activeElement) ? document.activeElement.dataset.action : null;
     const live = liveHolders(note, this.sessions);
-    const controls = [
-      live.length === 1 ? button(`Open beside ${live[0].name}`, () => this.openBeside(live[0].id, note.id), 'small') : null,
-      live.length > 1 ? this.besideButton(note, live) : null,
-      button('Attach to a session', (control) => this.attachMenu(control, note)),
-      button('Edit', () => this.shown?.id === note.id && this.editor.start(this.shown)),
-      this.history.button,
-      pdfButton({ kernel: this.kernel, note: () => this.shown, say: (text) => this.showError(text) }),
-      button('Rename', () => this.startRename(note)),
-      button('Delete', () => this.notes.askToDelete(note.id, null)),
-    ].filter((control) => control !== null);
-    for (const control of controls) control.dataset.action = control.textContent;
-    controls.find((control) => control.textContent === 'Attach to a session').setAttribute('aria-haspopup', 'menu');
-    this.actions.replaceChildren(...controls);
-    if (focused) controls.find((control) => control.dataset.action === focused)?.focus();
+    const control = live.length === 1 ? button(`Open beside ${live[0].name}`, () => this.openBeside(live[0].id, note.id)) : live.length > 1 ? this.besideButton(note, live) : null;
+    if (control) control.dataset.action = 'beside';
+    this.beside.replaceChildren(...(control ? [control] : []));
+    if (focused) control?.focus();
   }
 
   besideButton(note, live) {
@@ -199,23 +203,18 @@ export class NotePage {
       anchor: control,
       label: 'Open beside a session',
       items: live.map((session) => ({ label: session.name, mark: holderMark(session.id, this.sessions), action: () => this.openBeside(session.id, note.id) })),
-    }), 'small');
+    }));
     control.setAttribute('aria-haspopup', 'menu');
     return control;
   }
 
   // The sessions the note can be attached to: those that run an agent and do not hold it.
   attachItems(note) {
-    const sessions = this.sessions.all().filter((session) => session.state !== 'ended' && !note.holders.includes(session.id));
-    if (sessions.length === 0) return [{ text: 'Every session holds this note' }];
-    return sessions.map((session) => ({
-      label: session.name,
-      mark: holderMark(session.id, this.sessions),
-      action: () => this.attach(note.id, session.id),
-    }));
+    return attachItems(note, this.sessions, (session) => this.attach(note.id, session));
   }
 
   attachMenu(anchor, note) {
+    if (note === undefined) return;
     this.menu.show({ anchor, label: 'Attach to a session', items: this.attachItems(note) });
   }
 
@@ -228,21 +227,32 @@ export class NotePage {
     }
   }
 
+  // The title becomes a field in place: Enter or leaving it keeps the title, Escape the old one.
   startRename(note) {
-    this.renaming = true;
-    const field = nameField({
+    if (note === undefined) return;
+    this.endRename();
+    this.field = nameField({
       value: note.title,
       label: 'Note title',
       limit: 200,
       done: (title) => this.rename(note.id, title),
     });
-    this.actions.replaceChildren(field);
-    field.focus();
-    field.select();
+    this.heading.hidden = true;
+    this.heading.after(this.field);
+    this.field.focus();
+    this.field.select();
+  }
+
+  endRename() {
+    this.field?.remove();
+    this.field = null;
+    this.heading.hidden = false;
   }
 
   async rename(id, title) {
-    this.renaming = false;
+    const focused = this.field?.contains(document.activeElement);
+    this.endRename();
+    if (focused) this.actions.querySelector('[aria-label="More for this note"]').focus();
     this.showError('');
     try {
       if (title !== null && title !== this.notes.notes.get(id)?.title) {
@@ -253,7 +263,6 @@ export class NotePage {
       this.showError(Array.isArray(error.data) ? error.data.map(({ msg }) => msg).join(' ') : errorText(error));
     }
     if (this.id === id) this.draw();
-    this.actions.querySelector('[data-action="Rename"]')?.focus();
   }
 
   showError(text) {
@@ -278,7 +287,8 @@ export class NotePage {
       if (ticket === this.ticket) this.reading = null;
     }
     if (ticket !== this.ticket || this.id !== note.id) return;
-    this.shown = { ...current, previous: before?.content ?? null };
+    const whileRead = this.shown?.id === note.id;
+    this.shown = { ...current, previous: before?.content ?? null, whileRead };
     this.render();
     this.seenNow();
   }
@@ -286,10 +296,26 @@ export class NotePage {
   render() {
     if (this.history.earlier) return this.history.render();
     const { name, tokens } = noteTheme();
-    this.frame.srcdoc = noteDocument(this.shown.content, { previous: this.shown.previous, theme: name, tokens }).html;
+    const { html, marked } = noteDocument(this.shown.content, { previous: this.shown.previous, theme: name, tokens });
+    this.shown.marked = marked > 0;
+    this.frame.srcdoc = html;
     this.frame.title = this.shown.title;
     this.frame.hidden = false;
     this.failure.hidden = true;
+    this.drawBanner();
+  }
+
+  // The banner while the note shown has its changes marked, not while it is edited.
+  drawBanner() {
+    const marked = this.shown?.marked && !this.editor?.open && !this.history.earlier;
+    this.banner.show(marked ? this.shown : null, (id) => this.sessions.get(id)?.name ?? null, this.shown?.whileRead);
+  }
+
+  hideMarks() {
+    if (this.shown === null) return;
+    this.shown.previous = null;
+    this.render();
+    this.edit.focus();
   }
 
   fail(text) {

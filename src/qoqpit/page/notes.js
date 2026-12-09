@@ -1,13 +1,15 @@
 // The notes of the chosen session: buttons in the head before its views, and the view "note",
-// which shows the open one beside the chat in a frame that runs no script and loads nothing
-// from another site, with what changed since the person last had it open marked. An open
-// note is drawn again by itself when it is written, and Edit opens the person's editor in
-// its place (note-editor.js). The logic is in note-model.js and note-document.js.
+// which shows the open one beside the chat in the same card, under its bar of one line
+// (note-toolbar.js), in a frame that runs no script and loads nothing from another site,
+// with what changed since the person last had it open marked and a banner that says who
+// changed it. An open note is drawn again by itself when it is written, and Edit opens the
+// person's editor in its place (note-editor.js). A session that holds no note says there
+// what a note is for. On a telephone the note takes the whole card. The logic is in
+// note-model.js and note-document.js.
 
 import { noteDocument } from './note-document.js';
 import { NoteEditor } from './note-editor.js';
 import { NoteHistory } from './note-history.js';
-import { writerName } from './note-list-model.js';
 import {
   attachChoices,
   deleteDetail,
@@ -22,9 +24,10 @@ import {
   readSeen,
   unseen,
 } from './note-model.js';
-import { pdfButton } from './note-pdf.js';
+import { NoteBar } from './note-bar.js';
 import { icon } from './icons.js';
 import { noteTheme } from './note-theme.js';
+import { ChangeBanner, element, noteEmpty } from './note-toolbar.js';
 import { PictureViewer } from './picture-viewer.js';
 import { errorText } from './sidebar.js';
 
@@ -32,40 +35,26 @@ export const NOTE_VIEW = 'note';
 // Told on the document whenever the notes or the versions seen change.
 export const NOTES_DRAWN = 'qoqpit:notes';
 const FRAME_SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sandbox';
-
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function button(text, action) {
-  const control = element('button', 'small ghost', text);
-  control.type = 'button';
-  control.addEventListener('click', action);
-  return control;
-}
+const MINUTE = 60000;
+// A telephone, where the note takes the whole card in place of the chat.
+const PHONE = '(max-width: 600px)';
 
 function showError(line, text = '') {
   line.textContent = text;
   line.hidden = !text;
 }
 
-// The line under a note's title: its version, who wrote it and when.
-export function aboutLine(note, nameOf) {
-  const writer = writerName(note, nameOf);
-  const when = note.written ? ` · ${new Date(note.written).toLocaleString()}` : '';
-  return `Version ${note.version} · written by ${writer}${when}`;
-}
-
 export class NotesView {
-  // `nameOf` gives a session's name by its id.
-  constructor({ kernel, main, root, storage, nameOf = () => null }) {
+  // `sessions` has get(id), all() and names(), as the sidebar knows them; `newNote()` opens
+  // the New note dialog for the session shown.
+  constructor({ kernel, main, root, storage, sessions, newNote = () => {} }) {
     this.kernel = kernel;
     this.main = main;
     this.storage = storage;
-    this.nameOf = nameOf;
+    this.sessions = sessions;
+    this.newNote = newNote;
+    this.nameOf = (id) => sessions.get(id)?.name ?? null;
+    this.phone = window.matchMedia(PHONE);
     this.bar = root.querySelector('#notes');
     this.tabs = root.querySelector('#note-tabs');
     this.attachButton = root.querySelector('#attach-note');
@@ -78,43 +67,34 @@ export class NotesView {
     this.shown = null;
     this.ticket = 0;
     this.reading = null;
-    this.editing = null;
     this.headingId = null;
     this.build();
-    this.editor = new NoteEditor({ kernel, room: this.room, frame: this.frame, nameOf, ended: (how) => how !== 'left' && this.editButton.focus() });
+    this.editor = new NoteEditor({ kernel, room: this.room, frame: this.frame, nameOf: this.nameOf, ended: (how) => this.editEnded(how) });
     this.setUpDialogs();
     kernel.on('kernel.notes.changed', (change) => this.changed(change));
     kernel.on('kernel.notes.removed', ({ id }) => this.removed(id));
     kernel.onReady(() => this.load());
     document.addEventListener('qoqpit:appearance', () => this.redraw());
     document.addEventListener('visibilitychange', () => this.seenNow());
+    this.phone.addEventListener('change', () => this.main.draw());
+    setInterval(() => this.visible() && this.current() && this.renderHeading(this.current()), MINUTE);
+    const room = this.room;
+    const phone = this.phone;
     main.addView({
       id: NOTE_VIEW,
       label: 'Chat and note',
       icon: 'notes',
-      available: (session) => heldBy(this.notes, session).length > 0,
-      sections: [main.chatRoom, this.room],
+      available: (session) => session !== null && !session.plain,
+      get sections() {
+        return phone.matches ? [room] : [main.chatRoom, room];
+      },
       shown: () => this.draw(true),
     });
   }
 
   build() {
-    this.head = element('header', 'note-head');
-    this.title = element('h2', 'note-title');
-    this.about = element('p', 'note-about');
-    this.editButton = button('Edit', () => this.startEdit());
-    this.rename = button('Rename', () => this.startRename());
-    this.detach = button('Detach', () => this.detachNote());
-    const remove = button('Delete', () => this.askToDelete());
-    remove.setAttribute('aria-haspopup', 'dialog');
-    this.actions = element('div', 'note-actions');
-    const pdf = pdfButton({ kernel: this.kernel, note: () => this.shown, say: (text) => showError(this.actionError, text) });
-    this.actions.append(this.editButton, pdf, this.rename, this.detach, remove);
-    this.actionError = element('p', 'error');
-    this.actionError.setAttribute('role', 'alert');
-    this.actionError.hidden = true;
-    this.buildRename();
-    this.head.append(this.title, this.renameForm, this.about, this.actions, this.actionError);
+    this.head = new NoteBar(this);
+    this.banner = new ChangeBanner(() => this.hideMarks());
     this.frame = document.createElement('iframe');
     this.frame.className = 'note-frame';
     this.frame.setAttribute('sandbox', FRAME_SANDBOX);
@@ -123,99 +103,35 @@ export class NotesView {
     this.failure = element('p', 'placeholder');
     this.failure.setAttribute('role', 'alert');
     this.failure.hidden = true;
-    this.room.replaceChildren(this.head, this.frame, this.failure);
-    this.history = new NoteHistory({ kernel: this.kernel, container: this.room, frame: this.frame, nameOf: this.nameOf, current: () => this.shown, back: () => this.redraw() });
-    this.editButton.after(this.history.button);
-    this.about.after(this.history.node);
+    this.empty = noteEmpty({ attach: () => this.openPicker(), create: () => this.newNote() });
+    this.room.replaceChildren(this.head.node, this.banner.node, this.frame, this.failure, this.empty);
+    this.history = new NoteHistory({ kernel: this.kernel, container: this.room, frame: this.frame, sessions: this.sessions, current: () => this.shown, back: () => this.redraw() });
+    this.head.hold(this.history);
   }
 
-  buildRename() {
-    this.renameForm = element('form', 'note-rename');
-    this.renameForm.hidden = true;
-    const field = element('label', 'field', 'Note title');
-    this.renameInput = document.createElement('input');
-    this.renameInput.type = 'text';
-    field.append(this.renameInput);
-    this.saveTitle = element('button', 'small primary', 'Save');
-    this.saveTitle.type = 'submit';
-    const actions = element('div', 'note-rename-actions');
-    actions.append(this.saveTitle, button('Cancel', () => this.endRename(true)));
-    this.renameForm.append(field, actions);
-    this.renameForm.addEventListener('submit', (event) => {
-      event.preventDefault();
-      this.renameNote();
-    });
-    this.renameForm.addEventListener('keydown', (event) => {
-      if (event.code === 'Escape') this.endRename(true);
-    });
-  }
-
-  // Edit the note shown, from the version shown.
+  // Edit the note shown, from the version shown; Edit, History and PDF wait meanwhile.
   startEdit() {
-    if (this.shown !== null && this.shown.id === this.current()?.id) this.editor.start(this.shown);
+    if (this.shown === null || this.shown.id !== this.current()?.id) return;
+    this.editor.start(this.shown);
+    this.head.wait(true);
+    this.banner.show(null);
   }
 
-  startRename() {
-    const note = this.current();
-    this.editing = { id: note.id };
-    showError(this.actionError);
-    this.renameInput.value = note.title;
-    this.renameInput.readOnly = this.saveTitle.disabled = false;
-    this.renameForm.hidden = false;
-    this.title.hidden = this.actions.hidden = true;
-    this.renameInput.focus();
-    this.renameInput.select();
+  editEnded(how) {
+    this.head.wait(false);
+    if (this.shown !== null) this.drawBanner();
+    if (how !== 'left') this.head.edit.focus();
   }
 
-  endRename(focus = false) {
-    this.editing = null;
-    this.renameForm.hidden = true;
-    this.title.hidden = this.actions.hidden = false;
-    if (focus) this.rename.focus();
-  }
-
-  async renameNote() {
-    const edit = this.editing;
-    if (edit === null || this.saveTitle.disabled) return;
-    const title = this.renameInput.value.trim();
-    let problem = '';
-    this.renameInput.readOnly = this.saveTitle.disabled = true;
-    try {
-      if (!title) throw new Error('Enter a note title.');
-      await this.kernel.call('kernel.notes.rename', { id: edit.id, title });
-    } catch (error) {
-      problem = Array.isArray(error.data) ? error.data.map(({ msg }) => msg).join(' ') : errorText(error);
-    }
-    if (this.editing === edit) {
-      const focused = this.renameForm.contains(document.activeElement) || document.activeElement === document.body;
-      this.endRename(focused);
-      showError(this.actionError, problem);
-    }
-  }
-
-  async detachNote() {
-    if (this.detach.getAttribute('aria-disabled') === 'true') return;
-    const { id } = this.current();
-    const session = this.session.id;
-    showError(this.actionError);
-    this.detach.setAttribute('aria-disabled', 'true');
-    try {
-      await this.kernel.call('kernel.notes.detach', { id, session });
-    } catch (error) {
-      if (this.session?.id === session && this.current()?.id === id) {
-        showError(this.actionError, errorText(error));
-      }
-    } finally {
-      this.detach.removeAttribute('aria-disabled');
-    }
+  // The Attach a note dialog, from the head's paperclip, the title's menu or an empty note.
+  openPicker() {
+    if (this.session === null || this.picker.querySelector('form').hasAttribute('aria-busy')) return;
+    this.drawPicker();
+    this.openDialog(this.picker);
   }
 
   setUpDialogs() {
-    this.attachButton.addEventListener('click', () => {
-      if (this.session === null || this.picker.querySelector('form').hasAttribute('aria-busy')) return;
-      this.drawPicker();
-      this.openDialog(this.picker);
-    });
+    this.attachButton.addEventListener('click', () => this.openPicker());
     this.setUpDialog(this.picker, async (form) => {
       const id = form.elements.note.value;
       const session = this.session.id;
@@ -235,6 +151,12 @@ export class NotesView {
     cancel.addEventListener('click', () => dialog.close());
     dialog.addEventListener('cancel', (event) => {
       if (form.hasAttribute('aria-busy')) event.preventDefault();
+    });
+    // Opened from a menu, whose row is gone: the focus goes back to the note's bar.
+    dialog.addEventListener('close', () => {
+      if (document.activeElement !== document.body) return;
+      const shown = this.visible() && this.current() !== null;
+      (shown ? (dialog === this.picker ? this.head.title : this.head.more) : this.attachButton).focus();
     });
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -351,7 +273,7 @@ export class NotesView {
     const confirming = this.confirmation.open && this.deleting === id;
     this.main.choose('chat');
     if (confirming) this.confirmation.close();
-    if (confirming || this.room.contains(focus) || focus?.dataset.id === id) {
+    if (confirming || this.room.contains(focus) || focus?.dataset.id === id || focus === document.body) {
       this.attachButton.focus();
     }
   }
@@ -405,6 +327,7 @@ export class NotesView {
   // Another note is not left in the frame while the open one is read.
   draw(opening = false) {
     const note = this.current();
+    this.room.classList.toggle('note-none', note === null);
     if (!this.visible() || note === null) {
       this.resetHeading();
       return;
@@ -421,11 +344,13 @@ export class NotesView {
       return;
     }
     if (this.reading?.id === note.id && this.reading.version === note.version) return;
+    // A newer version read while the note is open was written while the person read it.
+    const whileRead = !opening && shown?.id === note.id;
     if (shown?.id !== note.id) this.clear();
-    this.read(note, markBase(note, readSeen(this.storage)));
+    this.read(note, markBase(note, readSeen(this.storage)), whileRead);
   }
 
-  async read(note, base) {
+  async read(note, base, whileRead = false) {
     const ticket = ++this.ticket;
     this.reading = { id: note.id, version: note.version };
     const read = (version) => this.kernel.call('kernel.notes.get', version === null ? { id: note.id } : { id: note.id, version });
@@ -443,7 +368,7 @@ export class NotesView {
     if (ticket !== this.ticket) return;
     this.reading = null;
     if (this.current()?.id !== note.id) return;
-    this.shown = { ...current, previous: before?.content ?? null };
+    this.shown = { ...current, previous: before?.content ?? null, whileRead };
     this.render();
     this.seenNow();
   }
@@ -457,23 +382,39 @@ export class NotesView {
     this.headingId = id;
     this.history.leave(false);
     this.editor.leave();
-    this.endRename();
-    showError(this.actionError);
+    this.head.endRename();
+    this.head.showError();
   }
 
   render() {
     if (this.history.earlier) return this.history.render();
     const { shown } = this;
     const { name, tokens } = noteTheme();
-    const { html } = noteDocument(shown.content, { previous: shown.previous, theme: name, tokens });
+    const { html, marked } = noteDocument(shown.content, { previous: shown.previous, theme: name, tokens });
+    shown.marked = marked > 0;
     this.frame.srcdoc = html;
     this.frame.hidden = false;
     this.failure.hidden = true;
+    this.drawBanner();
+  }
+
+  // The banner while the note shown has its changes marked, not while it is edited.
+  drawBanner() {
+    const { shown } = this;
+    const marked = shown?.marked && !this.editor.open && !this.history.earlier;
+    this.banner.show(marked ? shown : null, this.nameOf, shown?.whileRead);
+  }
+
+  // Hide marks: the note shown again without them.
+  hideMarks() {
+    if (this.shown === null) return;
+    this.shown.previous = null;
+    this.render();
+    this.head.edit.focus();
   }
 
   renderHeading(note) {
-    this.title.textContent = note.title;
-    this.about.textContent = aboutLine(note, this.nameOf);
+    this.head.draw(note);
     this.frame.title = note.title;
   }
 

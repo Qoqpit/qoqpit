@@ -1,7 +1,8 @@
 // The person's editor of a note, in place of the note where it is shown: beside a session's
 // chat (notes.js) and on the note's own page (note-page.js). Edit in the note's bar opens it;
-// a click in the note never does. A small toolbar formats the text; the save key saves and
-// Esc cancels, after asking when something changed.
+// a click in the note never does. A formatting bar of one line under the note's bar formats
+// the text and ends with Editing, Cancel and Save; the save key saves and Esc cancels, after
+// asking when something changed.
 //
 // The note is edited in a frame of its own, apart from the read frame, which stays as it is.
 // The editing frame is sandboxed too: no script runs in it and it loads nothing from
@@ -81,22 +82,18 @@ function tools() {
   const shift = isMac() ? '⇧⌘' : 'Ctrl+Shift+';
   return [
     [
-      { label: 'Bold', icon: 'bold', key: `${mod}B`, run: (editor) => editor.act('bold') },
-      { label: 'Italic', icon: 'italic', key: `${mod}I`, run: (editor) => editor.act('italic') },
+      { label: 'Undo', icon: 'undo', key: `${mod}Z`, run: (editor) => editor.act('undo') },
+      { label: 'Redo', icon: 'redo', key: `${shift}Z`, run: (editor) => editor.act('redo') },
     ],
     [
       { label: 'Heading', text: 'H2', run: (editor) => editor.act('formatBlock', 'h2') },
       { label: 'Subheading', text: 'H3', run: (editor) => editor.act('formatBlock', 'h3') },
       { label: 'Paragraph', icon: 'paragraph', run: (editor) => editor.act('formatBlock', 'p') },
-    ],
-    [
+      { label: 'Bold', icon: 'bold', key: `${mod}B`, run: (editor) => editor.act('bold') },
+      { label: 'Italic', icon: 'italic', key: `${mod}I`, run: (editor) => editor.act('italic') },
       { label: 'Bulleted list', icon: 'bullets', run: (editor) => editor.act('insertUnorderedList') },
       { label: 'Numbered list', icon: 'numbers', run: (editor) => editor.act('insertOrderedList') },
       { label: 'Link', icon: 'link', run: (editor) => editor.openLink() },
-    ],
-    [
-      { label: 'Undo', icon: 'undo', key: `${mod}Z`, run: (editor) => editor.act('undo') },
-      { label: 'Redo', icon: 'redo', key: `${shift}Z`, run: (editor) => editor.act('redo') },
     ],
   ];
 }
@@ -130,14 +127,18 @@ export class NoteEditor {
       part.append(...group.map((tool) => this.tool(tool)));
       return part;
     });
+    const formatting = element('div', 'note-edit-tools');
+    formatting.append(...groups);
     const mod = isMac() ? '⌘' : 'Ctrl+';
-    this.cancelButton = button('Cancel', 'small ghost', () => this.cancel());
+    this.cancelButton = button('Cancel', 'small', () => this.cancel());
     this.cancelButton.title = 'Cancel (Esc)';
     this.saveButton = button('Save', 'small primary', () => this.save());
     this.saveButton.title = `Save (${mod}S)`;
+    const mode = element('span', 'note-edit-mode');
+    mode.append(icon('pen'), 'Editing');
     const end = element('div', 'note-edit-end');
-    end.append(this.cancelButton, this.saveButton);
-    this.bar.append(...groups, end);
+    end.append(mode, this.cancelButton, this.saveButton);
+    this.bar.append(formatting, end);
     this.hint = element('p', 'note-edit-hint');
     this.hint.setAttribute('role', 'status');
     this.hint.hidden = true;

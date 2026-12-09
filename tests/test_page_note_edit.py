@@ -5,6 +5,7 @@ the note's own page, New note in a session's notes, and nothing the note's frame
 saved from the editor."""
 
 import json
+import re
 import time
 from dataclasses import dataclass
 
@@ -99,9 +100,15 @@ def test_edit_opens_an_editor_in_place_and_the_save_key_keeps_the_persons_versio
     for name in TOOLS:
         expect(toolbar.get_by_role("button", name=name, exact=True)).to_be_visible()
     expect(toolbar.get_by_role("button", name="Bold")).to_have_attribute("title", "Bold (Ctrl+B)")
-    expect(toolbar.get_by_role("button", name="Save")).to_have_attribute("title", "Save (Ctrl+S)")
+    expect(toolbar.get_by_role("button", name="Save", exact=True)).to_have_attribute(
+        "title", "Save (Ctrl+S)"
+    )
     expect(page.locator("#note .note-frame")).to_be_hidden()
-    expect(page.locator("#note .note-actions")).to_be_hidden()
+    for tool in ("Edit", "History", "Save as PDF"):
+        expect(page.locator("#note").get_by_role("button", name=tool, exact=True)).to_be_disabled()
+    expect(toolbar.locator(".note-edit-mode")).to_have_text("Editing")
+    bar = toolbar.evaluate("(bar) => bar.getBoundingClientRect().height")
+    assert bar == 44
     expect(page.locator("#note .note-edit-frame")).to_have_attribute("sandbox", "allow-same-origin")
 
     body.locator("p", has_text="Read the login code.").dblclick(position={"x": 5, "y": 5})
@@ -115,7 +122,9 @@ def test_edit_opens_an_editor_in_place_and_the_save_key_keeps_the_persons_versio
     page.keyboard.press("Control+s")
 
     expect(page.locator(".note-editor")).to_have_count(0)
-    expect(page.locator(".note-about")).to_contain_text("Version 2 · written by you")
+    expect(page.locator(".note-about")).to_have_attribute(
+        "title", re.compile("^Version 2 · written by you · ")
+    )
     expect(shown(page).locator("p", has_text="Today.")).to_have_text("Fix the redirect. Today.")
     expect(shown(page).locator("ins.q-ins", has_text="Today.")).to_be_visible()
     expect(page.locator("#note").get_by_role("button", name="Edit", exact=True)).to_be_focused()
@@ -173,7 +182,9 @@ def test_a_save_after_the_note_moved_on_keeps_the_persons_or_reads_the_other(
     page.keyboard.press("End")
     page.keyboard.type(" mine")
     kernel.call("kernel.notes.write", {"id": note_id, "content": PLAN_2, "base": 1, "key": agent})
-    expect(page.locator(".note-about")).to_contain_text("Version 2 · written by Planner")
+    expect(page.locator(".note-about")).to_have_attribute(
+        "title", re.compile("^Version 2 · written by Planner · ")
+    )
     page.keyboard.press("Control+s")
 
     conflict = page.locator(".note-conflict")
@@ -183,7 +194,9 @@ def test_a_save_after_the_note_moved_on_keeps_the_persons_or_reads_the_other(
     )
     conflict.get_by_role("button", name="Keep mine as the newest").click()
     expect(page.locator(".note-editor")).to_have_count(0)
-    expect(page.locator(".note-about")).to_contain_text("Version 3 · written by you")
+    expect(page.locator(".note-about")).to_have_attribute(
+        "title", re.compile("^Version 3 · written by you · ")
+    )
     kept = kernel.call("kernel.notes.get", {"id": note_id})
     assert "<h1>Plan mine</h1>" in kept["content"]
     assert "Write a test." not in kept["content"]
@@ -193,7 +206,7 @@ def test_a_save_after_the_note_moved_on_keeps_the_persons_or_reads_the_other(
     body.locator("h1").click()
     page.keyboard.type("x")
     kernel.call("kernel.notes.write", {"id": note_id, "content": PLAN_2, "base": 3, "key": agent})
-    page.locator("#note").get_by_role("button", name="Save").click()
+    page.locator("#note").get_by_role("button", name="Save", exact=True).click()
     conflict.get_by_role("button", name="Drop mine and read version 4").click()
     expect(page.locator(".note-editor")).to_have_count(0)
     expect(shown(page).locator("p", has_text="Write a test.")).to_be_visible()
@@ -311,7 +324,9 @@ def test_a_late_answer_to_a_save_bases_the_same_note_opened_again_on_the_saved_v
     wire.release()
 
     expect(page.locator("#note .note-edit-hint")).to_be_hidden()
-    expect(page.locator(".note-about")).to_contain_text("Version 2 · written by you")
+    expect(page.locator(".note-about")).to_have_attribute(
+        "title", re.compile("^Version 2 · written by you · ")
+    )
     expect(page.locator("#note .note-editor")).to_have_count(1)
     type_at_end(page, body, " more")
     page.keyboard.press("Control+s")
@@ -349,7 +364,9 @@ def test_the_note_is_edited_on_its_own_page_too_and_an_edit_left_open_is_given_b
     page.keyboard.type(" alone")
     page.keyboard.press("Control+s")
     expect(page.locator(".note-page .note-editor")).to_have_count(0)
-    expect(page.locator(".note-page-head")).to_contain_text("Version 2 · written by you")
+    expect(page.locator(".note-page .note-about")).to_have_attribute(
+        "title", re.compile("^Version 2 · written by you · ")
+    )
     expect(page.frame_locator(".note-page-frame").locator("h1")).to_have_text("Plan alone")
     assert kernel.call("kernel.notes.get", {"id": note_id})["person"] is True
 
@@ -371,7 +388,9 @@ def test_new_note_starts_an_empty_note_the_session_holds_and_its_agent_is_told_o
     expect(dialog).to_be_hidden()
     expect(page.locator("#notes .note-tab[aria-current=true]")).to_have_text("Release checks")
     expect(shown(page).locator("h1")).to_have_text("Release checks", timeout=SECOND)
-    expect(page.locator(".note-about")).to_contain_text("Version 1 · written by you")
+    expect(page.locator(".note-about")).to_have_attribute(
+        "title", re.compile("^Version 1 · written by you · ")
+    )
     planner = session(kernel, "Planner")
     (note,) = kernel.call("kernel.notes.list", {"session": planner})["notes"]
     assert (note["id"], note["holders"], note["person"]) == ("release-checks", [planner], True)
@@ -443,7 +462,9 @@ def test_nothing_the_notes_frame_forbids_is_saved_from_the_editor(
         }"""
     )
     page.keyboard.press("Control+s")
-    expect(page.locator(".note-about")).to_contain_text("Version 2 · written by you")
+    expect(page.locator(".note-about")).to_have_attribute(
+        "title", re.compile("^Version 2 · written by you · ")
+    )
     saved = kernel.call("kernel.notes.get", {"id": "login-plan"})["content"]
     assert "<h1>Plan safe</h1>" in saved
     assert "script" not in saved

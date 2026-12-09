@@ -34,8 +34,13 @@ async function notesView(notes) {
   const chat = { show: (session) => shown.chat.push(session?.id ?? null) };
   const terminal = { show: (session) => shown.terminal.push(session?.id ?? null) };
   const main = new MainArea({ root: document.body, storage, chat, terminal });
-  const nameOf = (id) => id.toUpperCase();
-  const view = new NotesView({ kernel: kernel.client, main, root: document.body, storage, nameOf });
+  const sessions = {
+    get: (id) => ({ id, name: id.toUpperCase(), harness: 'fake' }),
+    all: () => [],
+    names: () => ({ harnesses: new Map([['fake', 'Fake']]) }),
+  };
+  const root = document.body;
+  const view = new NotesView({ kernel: kernel.client, main, root, storage, sessions });
   kernel.client.start();
   kernel.socket().open();
   kernel.socket().reply({ sequence: 1, reload: false, run: 'a' });
@@ -282,7 +287,7 @@ def test_a_late_reading_of_one_sessions_note_never_reaches_another_session(page:
           frame: frame().includes('Note of two') && !frame().includes('Note of one'),
           seen: model.readSeen(storage),
           title: document.querySelector('.note-title').textContent,
-          about: document.querySelector('.note-about').textContent.split(' · ').slice(0, 2),
+          about: document.querySelector('.note-about').title.split(' · ').slice(0, 2),
           tabs: tabs(),
           view: main.current.id,
         };

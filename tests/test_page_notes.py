@@ -1,8 +1,10 @@
 """Notes in a browser against a kernel with the fake harness: a note an agent's command
-creates shown beside its session's chat, a rewrite marked until it has been open, a note
-held by two sessions, and a note drawn safely in the light and the dark theme."""
+creates shown beside its session's chat under its bar of one line, a rewrite marked with a
+banner that names who made it until it has been open, a note held by two sessions, and a note
+drawn safely in the light and the dark theme."""
 
 import json
+import re
 import subprocess
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -106,6 +108,12 @@ def view(page: Page, name: str) -> None:
     page.locator("#views").get_by_role("button", name=label, exact=True).click()
 
 
+def more(page: Page, item: str) -> None:
+    """Choose `item` from the More menu of the note's bar."""
+    page.locator("#note").get_by_role("button", name="More for this note").click()
+    page.get_by_role("menu", name="More for this note").get_by_role("menuitem", name=item).click()
+
+
 def open_plan(page: Page, kernel: Served) -> str:
     planner = session(kernel, "Planner")
     created = kernel.call(
@@ -122,7 +130,7 @@ def test_a_note_an_agent_creates_is_shown_beside_its_chat_within_a_second(
 ) -> None:
     page = opened.page
     choose(page, "Planner")
-    expect(page.locator("#views")).to_be_hidden()
+    expect(page.locator("#views").get_by_role("button")).to_have_count(2)
     planner = agent(local, kernel, "Planner", tmp_path / "planner")
 
     created = note(planner, "create", "Login plan", stdin=PLAN)
@@ -132,7 +140,25 @@ def test_a_note_an_agent_creates_is_shown_beside_its_chat_within_a_second(
     expect(page.locator("#chat")).to_be_visible()
     expect(page.locator("#title")).to_have_text("Planner")
     expect(page.locator(".note-title")).to_have_text("Login plan")
-    expect(page.locator(".note-about")).to_contain_text("Version 1 · written by Planner")
+    expect(page.locator(".note-about")).to_have_text(re.compile("^Changed by.*Planner · just now$"))
+    expect(page.locator(".note-about")).to_have_attribute(
+        "title", re.compile(r"^Version 1 · written by Planner · ")
+    )
+    bar = page.locator("#note .note-toolbar")
+    assert bar.evaluate("(bar) => bar.getBoundingClientRect().height") == 44
+    tools = bar.get_by_role("button")
+    names = tools.evaluate_all("(buttons) => buttons.map((button) => button.ariaLabel)")
+    assert names == [
+        None,
+        "Attach to a session",
+        "Edit",
+        "History",
+        "Save as PDF",
+        "More for this note",
+        "Close the note",
+    ]
+    expect(page.locator("#note .note-holders .holder")).to_have_attribute("aria-label", "Planner")
+    expect(page.locator(".note-banner")).to_be_hidden()
     expect(shown(page).locator("h1")).to_have_text("Plan", timeout=SECOND)
     expect(shown(page).locator("svg circle")).to_be_visible()
     assert created["id"] == "login-plan"
@@ -173,13 +199,22 @@ def test_a_rewrite_is_marked_until_the_person_has_had_the_note_open(
     expect(frame.locator("p.q-changed")).to_have_count(1)
     expect(frame.locator("p:not([class])")).to_have_text(["Read the login code."])
     expect(tab.locator(".note-new")).to_have_count(0)
-    expect(page.locator(".note-about")).to_contain_text("Version 2")
+    expect(page.locator(".note-about")).to_have_attribute("title", re.compile("^Version 2 "))
+    banner = page.locator("#note .note-banner")
+    expect(banner).to_have_text(
+        "Planner changed this note since you last had it open. Changes are marked.Hide marks"
+    )
 
     third = PLAN_2.replace("Write a test.", "Write two tests.")
     note(planner, "write", first["id"], "--base", "2", stdin=third)
     expect(frame.locator("ins.q-ins")).to_have_text(["two tests."], timeout=SECOND)
     expect(frame.locator("del.q-del")).to_have_text(["a test. "])
     expect(frame.locator("p.q-added")).to_have_count(0)
+    expect(banner).to_contain_text("Planner changed this note while you read it.")
+    banner.get_by_role("button", name="Hide marks").click()
+    expect(banner).to_be_hidden()
+    expect(frame.locator(".q-changed, .q-added, ins, del")).to_have_count(0)
+    expect(page.locator("#note").get_by_role("button", name="Edit", exact=True)).to_be_focused()
 
     view(page, "Chat")
     expect(page.locator("#note")).to_be_hidden()
@@ -216,8 +251,7 @@ def test_renaming_in_place_updates_the_tab_and_heading_in_two_pages(
     expect(other.get_by_role("heading", name="Login plan")).to_be_visible()
 
     clock = clock.replace(hour=12)
-    rename = page.get_by_role("button", name="Rename", exact=True)
-    rename.press("Enter")
+    more(page, "Rename")
     title = page.get_by_role("textbox", name="Note title")
     expect(title).to_be_focused()
     title.fill("Sign-in plan")
@@ -227,10 +261,10 @@ def test_renaming_in_place_updates_the_tab_and_heading_in_two_pages(
         expect(window.locator("#notes .note-tab")).to_have_text("Sign-in plan")
         expect(window.get_by_role("heading", name="Sign-in plan")).to_be_visible()
         written_at = window.evaluate("() => new Date('2026-12-06T11:00:00Z').toLocaleString()")
-        expect(window.locator(".note-about")).to_have_text(
-            f"Version 2 · written by Planner · {written_at}", timeout=SECOND
+        expect(window.locator(".note-about")).to_have_attribute(
+            "title", f"Version 2 · written by Planner · {written_at}", timeout=SECOND
         )
-    expect(rename).to_be_focused()
+    expect(page.get_by_role("button", name="More for this note")).to_be_focused()
     expect(page.locator(".note-frame")).to_have_attribute("title", "Sign-in plan")
     expect(shown(page).locator("h1")).to_have_text("Plan")
 
@@ -240,25 +274,24 @@ def test_refused_titles_keep_the_old_heading_and_explain_why(
 ) -> None:
     page = opened.page
     open_plan(page, kernel)
-    rename = page.get_by_role("button", name="Rename", exact=True)
+    more_button = page.get_by_role("button", name="More for this note")
     title = page.get_by_role("textbox", name="Note title")
-    for draft, reason in (("  ", "Enter a note title."), ("a" * 201, "at most 200 characters")):
-        rename.press("Enter")
-        title.fill(draft)
-        title.press("Enter")
-        expect(page.get_by_role("alert", name="").filter(has_text=reason)).to_be_visible()
-        expect(page.get_by_role("heading", name="Login plan")).to_be_visible()
-        expect(page.locator("#notes .note-tab")).to_have_text("Login plan")
-        expect(rename).to_be_focused()
+    more(page, "Rename")
+    expect(title).to_have_attribute("maxlength", "200")
+    title.fill("  ")
+    title.press("Enter")
+    expect(
+        page.get_by_role("alert", name="").filter(has_text="Enter a note title.")
+    ).to_be_visible()
+    expect(page.get_by_role("heading", name="Login plan")).to_be_visible()
+    expect(page.locator("#notes .note-tab")).to_have_text("Login plan")
+    expect(more_button).to_be_focused()
 
-    rename.press("Enter")
+    more(page, "Rename")
     title.fill("Unsubmitted title")
-    page.keyboard.press("Tab")
-    expect(page.get_by_role("button", name="Save")).to_be_focused()
-    page.keyboard.press("Tab")
-    expect(page.get_by_role("button", name="Cancel")).to_be_focused()
-    page.keyboard.press("Space")
-    expect(rename).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(title).to_have_count(0)
+    expect(more_button).to_be_focused()
     expect(page.get_by_role("heading", name="Login plan")).to_be_visible()
 
 
@@ -282,10 +315,7 @@ def test_a_note_attached_to_a_second_session_is_listed_for_both_until_detached(
     page.locator("#notes .note-tab").click()
     expect(shown(page).locator("h1")).to_have_text("Plan")
 
-    page.get_by_role("button", name="Rename", exact=True).focus()
-    page.keyboard.press("Tab")
-    expect(page.get_by_role("button", name="Detach")).to_be_focused()
-    page.keyboard.press("Enter")
+    more(page, "Detach from this session")
     expect(page.locator("#notes .note-tab")).to_have_count(0)
     expect(page.locator("#note")).to_be_hidden()
     expect(page.locator("#chat")).to_be_visible()
@@ -369,11 +399,8 @@ def test_shared_note_requires_named_confirmation_before_disappearing_from_every_
     other.locator("#notes .note-tab").click()
     expect(shown(other).locator("h1")).to_have_text("Plan")
 
-    page.get_by_role("button", name="Detach").focus()
-    page.keyboard.press("Tab")
-    delete = page.get_by_role("button", name="Delete", exact=True)
-    expect(delete).to_be_focused()
-    page.keyboard.press("Enter")
+    more_button = page.get_by_role("button", name="More for this note")
+    more(page, "Delete…")
     dialog = page.get_by_role("dialog", name="Delete “Login plan”?")
     expect(dialog).to_be_visible()
     expect(dialog).to_have_accessible_description(
@@ -382,12 +409,12 @@ def test_shared_note_requires_named_confirmation_before_disappearing_from_every_
     )
     expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
     page.keyboard.press("Escape")
-    expect(delete).to_be_focused()
+    expect(more_button).to_be_focused()
     for window in (page, other):
         expect(window.locator("#notes .note-tab")).to_have_text("Login plan")
     assert kernel.call("kernel.notes.get", {"id": note_id})["id"] == note_id
 
-    delete.press("Enter")
+    more(page, "Delete…")
     page.keyboard.press("Tab")
     expect(dialog.get_by_role("button", name="Delete note")).to_be_focused()
     page.keyboard.press("Enter")

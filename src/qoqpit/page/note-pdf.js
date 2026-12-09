@@ -3,6 +3,7 @@
 // of the version shown on its own computer (kernel.notes.pdf), and the browser saves it
 // under the note's title; when it cannot be made, the host's line says why.
 
+import { icon } from './icons.js';
 import { errorText } from './sidebar.js';
 
 // The PDF the kernel `made`, its bytes in base64, as a file to save.
@@ -22,13 +23,20 @@ export function save(file) {
 }
 
 // The PDF button: `note()` gives the note shown, with its id and version, or null; `say`
-// shows why the PDF could not be made, and '' clears it.
-export function pdfButton({ kernel, note, say, className = 'small ghost' }) {
+// shows why the PDF could not be made, and '' clears it. With `bar`, it is an icon button of
+// the note's bar (note-toolbar.js).
+export function pdfButton({ kernel, note, say, className = 'small ghost', bar = false }) {
   const control = document.createElement('button');
   control.type = 'button';
-  control.className = className;
-  control.textContent = 'PDF';
-  control.title = 'Download as a PDF';
+  control.className = bar ? 'icon note-bar-tool' : className;
+  if (bar) {
+    control.append(icon('pdf'));
+    control.setAttribute('aria-label', 'Save as PDF');
+    control.title = 'Save as PDF';
+  } else {
+    control.textContent = 'PDF';
+    control.title = 'Download as a PDF';
+  }
   control.addEventListener('click', async () => {
     const shown = note();
     if (shown === null || control.disabled) return;

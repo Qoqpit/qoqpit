@@ -1,31 +1,34 @@
 // The list of every note, shown in the sidebar in place of the sessions by the Notes tab of
 // the sidebar's tabs, the Sessions tab showing them again; either leaves a plugin's screen:
-// a search over titles and holders' names, the kernel's groups of notes, which fold, are
-// renamed, moved and dissolved, and a row for each note with its title, the marks of the
-// sessions that hold it, when it changed and who wrote it, and a mark while it has a
-// version the person has not had open. A note is put into a group by dragging it or from
-// its row's menu, which a right click opens too. A click opens the note by itself in the
-// main area (note-page.js). The logic is in note-list-model.js.
+// under its head with New group and New note, a search over titles and holders' names, the
+// kernel's groups of notes, which fold, are renamed, moved and dissolved, and one line for
+// each note with its icon, its title, a mark while it has a version the person has not had
+// open, and when it changed, whose place its menu button takes on hover, on focus and on the
+// note shown; who wrote it and the sessions that hold it are in its tooltip and for a screen
+// reader. A note is put into a group by dragging it or from its row's menu, which a right
+// click opens too. A click opens the note by itself in the main area (note-page.js). The
+// logic is in note-list-model.js.
 
 import { icon } from './icons.js';
 import { ListDrag } from './list-drag.js';
 import { Fields, element, groupHead, iconButton } from './list-groups.js';
 import { Menu, nameField } from './menu.js';
 import { noteLanding, noteTarget } from './note-drag.js';
-import { arrange, changedLine, groupOf, searched, shownUnits, stepped } from './note-list-model.js';
+import { ago, arrange, changedLine, groupOf, searched, shownUnits, stepped } from './note-list-model.js';
 import { readSeen, unseen } from './note-model.js';
-import { NotePage, holderMark, liveHolders } from './note-page.js';
+import { NotePage } from './note-page.js';
+import { holderMark, liveHolders } from './note-toolbar.js';
 import { NOTES_DRAWN } from './notes.js';
 import { errorText } from './sidebar.js';
 
 const SHOWN = 'qoqpit.noteList';
-const MOST_MARKS = 3;
 const MINUTE = 60000;
 
 export class NoteList {
   // `sessions` has get(id), all() and names(), as the sidebar knows them.
-  constructor({ kernel, root, storage, notes, sessions, main, openBeside, closeScreens }) {
-    Object.assign(this, { kernel, root, storage, notes, sessions, closeScreens });
+  // `newNote()` asks for a note no session holds yet.
+  constructor({ kernel, root, storage, notes, sessions, main, openBeside, closeScreens, newNote = () => {} }) {
+    Object.assign(this, { kernel, root, storage, notes, sessions, closeScreens, newNote });
     this.aside = root.querySelector('.sidebar');
     this.entry = root.querySelector('#open-notes');
     this.sessionsTab = root.querySelector('#show-sessions');
@@ -68,9 +71,9 @@ export class NoteList {
     field.append(icon('search'), this.search);
     const head = element('div', 'note-list-head');
     head.append(
-      iconButton('back', 'Back to sessions', () => this.show(false)),
       element('h2', '', 'Notes'),
       iconButton('group', 'New group', () => this.newGroup([])),
+      iconButton('plus', 'New note', () => this.newNote()),
     );
     this.error = element('p', 'error');
     this.error.setAttribute('role', 'alert');
@@ -181,24 +184,22 @@ export class NoteList {
     row.draggable = this.naming?.note !== note.id;
     if (this.page.id === note.id) row.setAttribute('aria-current', 'true');
     const line = changedLine(note, (id) => this.nameOf(id));
+    const held = this.heldWords(note);
     const main = element(this.naming?.note === note.id ? 'div' : 'button', 'note-row-main');
     const title = this.naming?.note === note.id ? this.nameInput(note) : element('span', 'note-row-title', note.title);
-    const top = element('span', 'note-row-top');
-    top.append(title);
+    main.append(icon('notes'), title);
     if (unseen(note, readSeen(this.storage))) {
       const mark = element('span', 'note-row-new');
       mark.title = 'Changed since you last had it open';
-      top.append(mark, element('span', 'visually-hidden', 'changed'));
+      main.append(mark, element('span', 'visually-hidden', 'changed'));
     }
-    const facts = element('span', 'note-row-facts');
-    const when = element('span', 'note-row-when', line.text);
+    const when = element('span', 'note-row-when', ago(note.updated));
     when.title = line.title;
-    facts.append(when, this.marks(note));
-    main.append(top, facts);
+    main.append(when, element('span', 'visually-hidden', `${line.text}. ${held}`));
     if (main.tagName === 'BUTTON') {
       main.type = 'button';
       main.dataset.focus = 'open';
-      main.title = note.title;
+      main.title = [note.title, line.title, held].join('\n');
       main.addEventListener('click', () => this.open(note.id));
     }
     const more = iconButton('more', `More actions for ${note.title}`, (control) => this.rowMenu(note, control));
@@ -209,18 +210,10 @@ export class NoteList {
     return row;
   }
 
-  marks(note) {
-    const marks = element('span', 'holders');
-    if (note.holders.length === 0) marks.append(element('span', 'holders-none', 'no session'));
-    marks.append(...note.holders.slice(0, MOST_MARKS).map((id) => holderMark(id, this.sessions)));
-    const more = note.holders.slice(MOST_MARKS).map((id) => this.nameOf(id) ?? 'a removed session');
-    if (more.length) {
-      const count = element('span', 'holders-more', `+${more.length}`);
-      count.title = more.join(', ');
-      count.setAttribute('aria-label', `and ${more.length} more: ${more.join(', ')}`);
-      marks.append(count);
-    }
-    return marks;
+  // The sessions that hold the note, in words.
+  heldWords(note) {
+    if (note.holders.length === 0) return 'No session holds it';
+    return `Held by ${note.holders.map((id) => this.nameOf(id) ?? 'a removed session').join(', ')}`;
   }
 
   nameInput(note) {

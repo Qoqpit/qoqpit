@@ -66,7 +66,9 @@ def test_a_session_is_created_and_ended_from_the_sidebar_over_the_api_only(
     expect(page.locator("#chat .chat-text")).to_have_attribute(
         "placeholder", "Message Fix the login flow"
     )
-    expect(page.locator("#views")).to_be_hidden()
+    views = page.locator("#views").get_by_role("button")
+    expect(views).to_have_count(2)
+    expect(views.nth(1)).to_have_attribute("aria-label", "Chat and note")
     expect(page.locator("#terminal")).to_be_hidden()
 
     row.hover()
@@ -205,6 +207,9 @@ PAGE_FILES = (
     "note-history.js",
     "note-history.css",
     "note-pdf.js",
+    "note-bar.js",
+    "note-toolbar.js",
+    "note-toolbar.css",
     "note-theme.js",
     "picture-viewer.js",
     "picture-viewer.css",

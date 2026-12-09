@@ -1,6 +1,7 @@
-/* The list of every note in the sidebar (note-list.js) and a note shown by itself in the
-   main area (note-page.js), drawn only with the tokens of tokens.css; its groups, drag marks
-   and menus are list-groups.css. */
+/* The list of every note in the sidebar (note-list.js), one line of 32 pixels for each note,
+   and a note shown by itself in the main area (note-page.js, under the bar of
+   note-toolbar.css), drawn only with the tokens of tokens.css; its groups, drag marks and
+   menus are list-groups.css. */
 .sidebar[data-list="notes"] :is(.side-head, .sessions, .resume-places, .session-error) { display: none; }
 .sidebar:not([data-list="notes"]) .note-list { display: none; }
 
@@ -10,29 +11,31 @@
 .note-list-head button.icon, .note-row > button.icon { width: var(--small-icon-button); height: var(--small-icon-button); min-height: var(--small-icon-button); }
 .note-list-head button.icon svg, .note-row > button.icon svg { width: var(--small-icon); height: var(--small-icon); }
 .note-list-head button.icon:hover:not(:disabled), .note-row > button.icon:hover:not(:disabled) { background: var(--hover); }
-.note-search { display: flex; align-items: center; gap: var(--space-3); margin: 0 var(--space-4) var(--space-2); padding: 0 var(--space-4); min-height: var(--row-height); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--text-muted); }
+.note-search { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-2) var(--space-4) var(--space-3); padding: 0 var(--space-4); min-height: var(--row-height); border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface-raised); color: var(--text-muted); }
 .note-search:focus-within { border-color: var(--accent); }
 .note-search svg { flex: none; width: var(--small-icon); height: var(--small-icon); }
 .note-search-field { flex: 1; min-width: 0; padding: var(--space-2) 0; border: 0; background: transparent; color: var(--text); font: inherit; outline: none; }
 .note-list > .error { margin: 0 var(--space-4) var(--space-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .note-rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding: var(--space-1) var(--space-4) var(--space-4); }
 
-.note-row { display: flex; align-items: center; min-width: 0; padding-right: var(--space-2); border-radius: var(--radius); }
-.note-row:hover { background: var(--hover); --mark-tint: var(--hover); }
-.note-row[aria-current="true"] { background: var(--selected); --mark-tint: var(--selected); }
-.note-row-main { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: var(--space-1); flex: 1; min-width: 0; padding: var(--space-2) var(--space-4); border-radius: var(--radius); }
+.note-row { display: flex; align-items: center; min-width: 0; min-height: var(--row-height); padding-right: var(--space-2); border-radius: var(--radius); }
+.note-row:hover { background: var(--hover); }
+.note-row[aria-current="true"] { background: var(--selected); }
+.note-row-main { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: var(--space-4); flex: 1; min-width: 0; min-height: var(--row-height); padding: 0 var(--space-2) 0 var(--space-4); border-radius: var(--radius); }
 .note-row-main:focus-visible { outline: 2px solid var(--accent); }
-.note-row-top { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.note-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 19px; }
-.note-row[aria-current="true"] .note-row-title { font-weight: 600; }
-.note-row-facts { display: flex; align-items: center; gap: var(--space-4); min-width: 0; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
-.note-row-when { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.note-row > button.icon { opacity: 0; }
-.note-row:hover > button.icon, .note-row:focus-within > button.icon, .note-row[aria-current="true"] > button.icon, .note-row > button.icon[aria-expanded="true"] { opacity: 1; }
-@media (pointer: coarse) { .note-row > button.icon { opacity: 1; } }
+.note-row-main > svg { flex: none; width: 15px; height: 15px; color: var(--text-muted); }
+.note-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-row-main .rename { flex: 1; min-width: 0; margin: 0; }
+.note-row-when { flex: none; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
+/* The row's menu button takes the place of its time on hover, on focus and on the note shown. */
+.note-row > button.icon { display: none; }
+.note-row:is(:hover, :focus-within, [aria-current="true"]) > button.icon, .note-row > button.icon[aria-expanded="true"] { display: grid; }
+.note-row:is(:hover, :focus-within, [aria-current="true"]) .note-row-when, .note-row:has(> button.icon[aria-expanded="true"]) .note-row-when { display: none; }
+@media (pointer: coarse) {
+  .note-row > button.icon { display: grid; }
+  .note-row .note-row-when { display: none; }
+}
 
-.holders { display: inline-flex; flex: none; align-items: center; gap: var(--space-3); margin-left: auto; --mark: var(--holder-mark); }
-.note-page .holders, .note-holders { --mark-ground: var(--surface); }
 .holder { display: inline-flex; padding-right: var(--space-1); }
 .holder .session-mark { color: var(--text-muted); }
 .holder.ended { opacity: .5; }
@@ -40,15 +43,7 @@
 
 .note-group-body > .empty { padding-left: var(--space-4); }
 
-/* A note by itself in the main area: who holds it, its line and actions, then the note. */
-.note-page { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.note-page-head { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-5) var(--space-9) var(--space-4); border-bottom: 1px solid var(--line); }
-.note-holders { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); color: var(--text-muted); font-size: var(--text-sm); }
-.note-holders .holder { gap: var(--space-3); }
-.note-page-about { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
-.note-page-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1); }
-.note-page-actions + .error { margin-top: var(--space-2); }
+/* A note by itself in the main area: its bar (note-toolbar.css), then the note. */
+.note-page { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
 .note-page-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--surface); }
-.note-page-head .rename { max-width: var(--rename-width); margin: 0; }
-.holder-name { color: var(--text); }
 .note-row-new { flex: none; width: var(--dot-small); height: var(--dot-small); border-radius: 50%; background: var(--accent); }

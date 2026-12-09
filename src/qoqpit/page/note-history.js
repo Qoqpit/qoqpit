@@ -1,5 +1,7 @@
 // History in a note's bar, beside the chat (notes.js) and on the note's own page
-// (note-page.js): the note's kept versions, newest first, in a menu; one chosen is shown in
+// (note-page.js): the note's kept versions, newest first, in the Versions popover, each row
+// with who wrote it, their mark and when, the current one chosen and labelled; one chosen is
+// shown in
 // place of the note, marked as an earlier version, with what differs from the current one
 // marked the way the last change is; Back to the current note leaves it, and Restore makes
 // it the newest version, written by the person, through kernel.notes.restore, which names
@@ -11,6 +13,7 @@ import { noteDocument } from './note-document.js';
 import { writerName } from './note-list-model.js';
 import { pdfButton } from './note-pdf.js';
 import { noteTheme } from './note-theme.js';
+import { agoWords, toolButton, writerMark, writerWords } from './note-toolbar.js';
 import { errorText } from './sidebar.js';
 
 const SHOWN = 'note-earlier-shown';
@@ -39,27 +42,34 @@ export function versionLine(version, nameOf) {
   return `Version ${version.version} · ${writerName(version, nameOf)} · ${shortTime(version.written)}`;
 }
 
-// The menu's rows for the kept versions, given oldest first: newest first, the current one
-// checked and every other choosing itself.
-export function historyRows(versions, nameOf, choose) {
+// The popover's rows for the kept versions, given oldest first: under its heading, newest
+// first, who wrote each with `markOf(version)` before it and when under it, the current one
+// chosen and labelled Current, and every other choosing itself.
+export function historyRows(versions, nameOf, choose, markOf = () => null) {
   const rows = [...versions].reverse().map((version, index) => ({
-    label: versionLine(version, nameOf),
+    label: writerWords(version, nameOf),
+    description: agoWords(version.written),
+    mark: markOf(version),
+    value: index === 0 ? 'Current' : null,
     current: index === 0,
     action: () => choose(version.version),
   }));
-  return rows.length > 1 ? rows : [...rows, { text: 'No earlier version is kept yet.' }];
+  return [{ heading: 'Versions' }, ...rows, ...(rows.length > 1 ? [] : [{ text: 'No earlier version is kept yet.' }])];
 }
 
 export class NoteHistory {
-  // `container` holds the note's bar and frame; `current()` gives the note shown, with its
-  // content, or null; `back()` draws it again in the frame.
-  constructor({ kernel, container, frame, nameOf, current, back }) {
-    Object.assign(this, { kernel, container, frame, nameOf, current, back });
+  // `container` holds the note's bar and frame; `sessions` has get(id) and names(), as the
+  // sidebar knows them; `current()` gives the note shown, with its content, or null; `back()`
+  // draws it again in the frame.
+  constructor({ kernel, container, frame, sessions, current, back }) {
+    Object.assign(this, { kernel, container, frame, sessions, current, back });
+    this.nameOf = (id) => sessions.get(id)?.name ?? null;
     this.earlier = null;
     this.seen = null;
     this.ticket = 0;
     this.menu = new Menu(document.body);
-    this.button = button('History', 'small ghost', () => this.list());
+    this.menu.node.classList.add('note-versions');
+    this.button = toolButton('history', 'History', () => this.list());
     this.button.setAttribute('aria-haspopup', 'menu');
     this.strip = element('div', 'note-earlier');
     this.strip.setAttribute('role', 'region');
@@ -96,7 +106,8 @@ export class NoteHistory {
     }
     if (ticket !== this.ticket || this.current()?.id !== note.id) return;
     const choose = (version) => (version === note.version ? this.leave() : this.show(note, version));
-    this.menu.show({ anchor: this.button, label: `History of “${note.title}”`, items: historyRows(versions, this.nameOf, choose) });
+    const items = historyRows(versions, this.nameOf, choose, (version) => writerMark(version, this.sessions));
+    this.menu.show({ anchor: this.button, label: `Versions of “${note.title}”`, items, end: true });
   }
 
   // Show the version `version` of `seen`, the note as it was shown when its history was

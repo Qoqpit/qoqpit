@@ -1,0 +1,55 @@
+/* A note's bar, beside the chat (note-bar.js) and on its own page (note-page.js): one line of
+   44 pixels that never wraps, with the title, the holders' marks and the plus at its start and
+   the icon buttons at its end; under it who changed the note last; the banner of changes made
+   while it was read; and the place of a session that holds no note. On a telephone the note
+   takes the whole card, its buttons are 44 pixels and the holders' marks give the title their
+   room. Drawn only with the tokens of tokens.css. */
+
+.note { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--surface); }
+.note-head { flex: none; display: flex; flex-direction: column; min-width: 0; border-bottom: 1px solid var(--line); }
+.note-toolbar { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-3); min-width: 0; min-height: var(--bar-height); padding: 0 var(--space-4) 0 var(--space-5); }
+.note-heading { display: flex; min-width: 0; margin: 0; font: inherit; }
+.note-title { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; height: var(--tb-height); min-height: var(--tb-height); padding: 0 var(--space-3); border: 0; border-radius: var(--radius); background: transparent; color: var(--text); font-size: var(--text-md); font-weight: 600; white-space: nowrap; }
+button.note-title:hover { background: var(--hover); }
+button.note-title[aria-expanded="true"] { background: var(--selected); }
+span.note-title { display: block; overflow: hidden; line-height: var(--tb-height); text-overflow: ellipsis; }
+.note-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.note-title svg { flex: none; width: 12px; height: 12px; color: var(--text-muted); }
+.note-toolbar .rename { flex: 0 1 var(--rename-width); min-width: 0; margin: 0; }
+.note-holders { flex: none; display: flex; align-items: center; gap: var(--space-3); margin-left: var(--space-2); --mark-ground: var(--surface); }
+.note-holders .holders-none { color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
+.note-holders .holders-more { color: var(--text-muted); }
+.note-tools { flex: none; display: flex; align-items: center; gap: var(--space-1); margin-left: auto; }
+.note-toolbar button.icon[aria-expanded="true"] { background: var(--selected); color: var(--text); }
+.note-toolbar button.icon:hover:not(:disabled) { background: var(--hover); }
+.note-beside-slot { display: contents; }
+.note-beside { display: block; max-width: 220px; margin-right: var(--space-3); overflow: hidden; text-overflow: ellipsis; }
+
+.note-about { display: flex; align-items: center; gap: var(--space-3); min-width: 0; margin: 0; padding: 0 var(--space-6) var(--space-4) calc(var(--space-5) + var(--space-3)); overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
+.note-about > svg { flex: none; width: 13px; height: 13px; }
+.note-about .session-mark { --mark: 13px; --mark-ground: var(--surface); }
+.note-head > .error { margin: 0 var(--space-6) var(--space-4); font-size: var(--text-sm); }
+
+.note-banner { flex: none; display: flex; align-items: center; gap: var(--space-5); padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6); border-bottom: 1px solid var(--line); background: var(--state-waiting-surface); color: var(--state-waiting-text); font-size: var(--text-md); }
+.note-banner[hidden], .note-earlier-shown > .note-banner { display: none; }
+.note-banner > svg { flex: none; width: 16px; height: 16px; }
+.note-banner-text { flex: 1; min-width: 0; margin: 0; }
+button.note-banner-hide { flex: none; height: var(--tb-height); min-height: var(--tb-height); padding: 0 var(--space-5); border-radius: var(--radius-group); font-size: var(--text-code); }
+
+.note-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4); padding: var(--space-9); text-align: center; }
+.note-empty > svg { width: 24px; height: 24px; color: var(--text-muted); }
+.note-empty-title { margin: var(--space-3) 0 0; font-size: var(--text-lg); font-weight: 600; }
+.note-empty-text { max-width: 30em; margin: 0; color: var(--text-muted); }
+.note-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4); margin-top: var(--space-3); }
+.note.note-none > :not(.note-empty), .note:not(.note-none) > .note-empty { display: none; }
+
+@media (max-width: 600px) {
+  .note { border-left: 0; }
+  .note-toolbar { gap: 0; padding: 0 var(--space-2) 0 var(--space-3); }
+  .note-toolbar button.icon { width: var(--target); height: var(--target); min-height: var(--target); }
+  .note-title { height: var(--target); min-height: var(--target); }
+  .note-toolbar .note-holders { display: none; }
+  .note-about { padding-left: var(--space-6); }
+  .note-banner { padding-left: var(--space-5); }
+  button.note-banner-hide, .note-empty-actions button { min-height: var(--target); }
+}

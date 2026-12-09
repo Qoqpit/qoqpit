@@ -1,6 +1,8 @@
-// New note in the menu of a session's head (head-menu.js): the person types a title and the
-// note starts empty under it, theirs, held by the session, whose agent is told it exists and
-// writes it from there. The new note opens beside the chat.
+// New note in the menu of a session's head (head-menu.js), the note's bar and an empty
+// note's place (notes.js): the person types a title and the note starts empty under it,
+// theirs, held by the session, whose agent is told it exists and writes it from there. The
+// new note opens beside the chat. From the list of every note (note-list.js) the note is held
+// by no session and opens by itself.
 
 import { startedContent } from './note-edit-model.js';
 import { errorText } from './sidebar.js';
@@ -35,12 +37,17 @@ export class NewNote {
     return this.form.hasAttribute('aria-busy');
   }
 
-  show() {
-    const { session } = this.notes;
-    if (session === null || this.busy) return;
+  // Ask for the title of a note for the session shown, or with `alone` of a note no session
+  // holds, which `opened(note)` shows once it is made.
+  show({ alone = false, opened = () => {} } = {}) {
+    const session = alone ? null : this.notes.session;
+    if ((!alone && session === null) || this.busy) return;
+    this.target = { session: session?.id ?? null, opened };
     this.form.reset();
     this.showError('');
-    this.detail.textContent = `${session.name} holds the new note, and its agent is told it exists.`;
+    this.detail.textContent = session === null
+      ? 'The note is yours; attach it to a session when its agent should read it.'
+      : `${session.name} holds the new note, and its agent is told it exists.`;
     this.dialog.showModal();
     this.title.focus();
   }
@@ -52,8 +59,8 @@ export class NewNote {
 
   async create() {
     const title = this.title.value.trim();
-    const session = this.notes.session?.id;
-    if (!this.dialog.open || this.busy || session === undefined) return;
+    const { session, opened } = this.target;
+    if (!this.dialog.open || this.busy || (session !== null && this.notes.session === null)) return;
     if (!title) {
       this.showError('Enter a note title.');
       return;
@@ -62,9 +69,11 @@ export class NewNote {
     this.form.setAttribute('aria-busy', 'true');
     this.submit.disabled = this.cancel.disabled = true;
     try {
-      const note = await this.kernel.call('kernel.notes.create', { title, content: startedContent(title), session, person: true });
+      const params = { title, content: startedContent(title), person: true, ...(session === null ? {} : { session }) };
+      const note = await this.kernel.call('kernel.notes.create', params);
       this.dialog.close();
-      if (this.notes.session?.id === session) this.notes.open(note.id);
+      if (session === null) opened(note);
+      else if (this.notes.session?.id === session) this.notes.open(note.id);
     } catch (error) {
       if (this.dialog.open) this.showError(Array.isArray(error.data) ? error.data.map(({ msg }) => msg).join(' ') : errorText(error));
     } finally {

@@ -1,25 +1,29 @@
-/* The person's editor of a note (note-editor.js), in place of the read frame: a quiet
-   toolbar, the link field, the notice of a newer version, and the note in its editing frame.
-   Drawn only with the tokens of tokens.css. */
+/* The person's editor of a note (note-editor.js), in place of the read frame: a formatting
+   bar of one line of 44 pixels ending with Editing, Cancel and Save, the link field, the
+   notice of a newer version, and the note in its editing frame, framed in the accent. Drawn
+   only with the tokens of tokens.css. */
 
-.note-editing > .note-frame, .note-editing > .note-page-frame, .note-editing > .placeholder,
-.note-editing .note-actions, .note-editing .note-page-actions { display: none; }
+.note-editing > .note-frame, .note-editing > .note-page-frame, .note-editing > .placeholder { display: none; }
 
-.note-editor { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.note-editor { container: note-editor / inline-size; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .note-edit-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-4);
-  padding: var(--space-3) var(--space-9);
+  gap: var(--space-4);
+  min-height: var(--bar-height);
+  padding: 0 var(--space-4);
   border-bottom: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--surface-raised);
 }
-.note-edit-group { display: flex; align-items: center; gap: var(--space-1); padding-right: var(--space-4); border-right: 1px solid var(--line); }
-.note-edit-group:has(+ .note-edit-end) { border-right: 0; }
+.note-edit-tools { flex: 1 1 auto; display: flex; align-items: center; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.note-edit-group { flex: none; display: flex; align-items: center; gap: var(--space-1); padding-right: var(--space-3); margin-right: var(--space-3); border-right: 1px solid var(--line); }
+.note-edit-group:last-child { border-right: 0; margin-right: 0; }
 button.note-tool { color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
 button.note-tool:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.note-edit-end { display: flex; gap: var(--space-2); margin-left: auto; }
+.note-edit-end { flex: none; display: flex; align-items: center; gap: var(--space-3); }
+.note-edit-mode { display: inline-flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-3); color: var(--accent); font-size: var(--text-sm); font-weight: 600; white-space: nowrap; }
+.note-edit-mode svg { width: 14px; height: 14px; }
+@container note-editor (max-width: 520px) { .note-edit-mode { display: none; } }
 
 .note-edit-hint { margin: 0; padding: var(--space-3) var(--space-9) 0; color: var(--text-muted); font-size: var(--text-sm); }
 .note-edit-error { padding: var(--space-3) var(--space-9) 0; }
@@ -51,11 +55,15 @@ button.note-tool:hover:not(:disabled) { background: var(--hover); color: var(--t
 .note-conflict-text { flex: 1 1 240px; margin: 0; font-size: var(--text-md); }
 .note-conflict-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
-.note-edit-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--surface); }
+.note-edit-frame { flex: 1; width: 100%; min-height: 0; border: 0; outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: -2px; background: var(--surface); }
 
 @media (max-width: 640px) {
-  .note-edit-bar, .note-edit-link { padding-inline: var(--space-6); }
+  .note-edit-link { padding-inline: var(--space-6); }
   .note-edit-hint, .note-edit-error { padding-inline: var(--space-6); }
   .note-conflict { margin-inline: var(--space-6); }
-  .note-edit-group { padding-right: var(--space-2); }
+}
+@media (max-width: 600px) {
+  .note-edit-bar { padding: 0 var(--space-2); }
+  .note-edit-bar button.note-tool { width: var(--target); height: var(--target); min-height: var(--target); }
+  .note-edit-end button { min-height: var(--target); }
 }

@@ -1,7 +1,8 @@
 """The list of every note in a browser against a kernel with the fake harness: the Notes
-entry, a note opened by itself and then beside a session that holds it, the search, a
-row's menu, and groups made by dragging and from the menu, the same on two pages and in
-the light and the dark theme."""
+entry with one line of 32 pixels for each note, a note opened by itself under its bar and then
+beside a session that holds it, a new note no session holds, the search, a row's menu, and
+groups made by dragging and from the menu, the same on two pages and in the light and the
+dark theme."""
 
 import re
 from collections.abc import Iterator
@@ -86,13 +87,20 @@ def test_the_notes_entry_lists_every_note_and_opens_one_by_itself_then_beside_it
     expect(titles(page)).to_have_text(["Loose idea", "Review notes", "Login plan"])
     expect(rows).to_have_count(3)
     reviewed = row(page, "Review notes")
-    expect(reviewed.get_by_role("img")).to_have_count(2)
-    expect(reviewed.get_by_role("img", name="Reviewer")).to_be_visible()
-    expect(reviewed.get_by_role("img", name="Planner")).to_be_visible()
-    expect(reviewed.locator(".note-row-when")).to_have_text("now · Reviewer")
-    expect(row(page, "Loose idea")).to_contain_text("now · another client")
-    expect(row(page, "Loose idea")).to_contain_text("no session")
+    heights = rows.evaluate_all("(rows) => rows.map((row) => row.offsetHeight)")
+    assert heights == [32, 32, 32]
+    expect(reviewed.locator(".note-row-when")).to_have_text("now")
+    main = reviewed.locator(".note-row-main")
+    expect(main).to_have_accessible_name(
+        re.compile("^Review notes.*now · Reviewer\\. Held by Reviewer, Planner$")
+    )
+    expect(main).to_have_attribute("title", re.compile("written by Reviewer\nHeld by Reviewer"))
+    expect(row(page, "Loose idea").locator(".note-row-main")).to_have_accessible_name(
+        re.compile("now · another client\\. No session holds it$")
+    )
     expect(page.locator(".note-row-new")).to_have_count(3)
+    search = page.locator(".note-search")
+    assert search.evaluate("(field) => field.offsetHeight") == 32
 
     reviewed.locator(".note-row-main").click()
     expect(page.locator("#title")).to_have_text("Review notes")
@@ -101,8 +109,16 @@ def test_the_notes_entry_lists_every_note_and_opens_one_by_itself_then_beside_it
     expect(reviewed.locator(".note-row-new")).to_have_count(0)
     expect(page.locator(".note-row-new")).to_have_count(2)
     head = page.locator(".note-page-head")
-    expect(head).to_contain_text("Held by")
-    expect(head).to_contain_text("Version 1 · written by Reviewer")
+    expect(head.get_by_role("img", name="Reviewer")).to_be_visible()
+    expect(head.get_by_role("img", name="Planner")).to_be_visible()
+    expect(head.locator(".note-about")).to_have_text(
+        re.compile("^Changed by.*Reviewer · just now$")
+    )
+    expect(head.locator(".note-about")).to_have_attribute(
+        "title", re.compile("^Version 1 · written by Reviewer · ")
+    )
+    expect(page.locator(".note-page .note-banner")).to_be_hidden()
+    assert head.locator(".note-toolbar").evaluate("(bar) => bar.offsetHeight") == 44
     expect(page.locator("#chat")).to_be_hidden()
 
     head.get_by_role("button", name="Open beside a session").click()
@@ -136,6 +152,25 @@ def test_the_search_filters_by_title_and_holder_as_typed_and_escape_clears_it(
     expect(titles(page)).to_have_text(["Observations", "Review notes", "Login plan"])
 
 
+def test_new_note_in_the_lists_head_starts_a_note_no_session_holds(
+    opened: Opened, kernel: Served
+) -> None:
+    page = opened.page
+    notes(page)
+    page.get_by_role("region", name="Every note").get_by_role("button", name="New note").click()
+    dialog = page.get_by_role("dialog", name="New note")
+    expect(dialog).to_have_accessible_description(
+        "The note is yours; attach it to a session when its agent should read it."
+    )
+    dialog.get_by_role("textbox", name="Title").fill("Ideas")
+    page.keyboard.press("Enter")
+    expect(page.frame_locator(".note-page iframe").locator("h1")).to_have_text("Ideas")
+    expect(row(page, "Ideas")).to_have_attribute("aria-current", "true")
+    expect(page.locator(".note-page .note-holders")).to_have_text("No session holds this note")
+    (note,) = kernel.call("kernel.notes.list")["notes"]
+    assert (note["title"], note["holders"], note["person"]) == ("Ideas", [], True)
+
+
 def test_a_rows_menu_and_a_right_click_open_attach_rename_and_delete(
     opened: Opened, kernel: Served, local: FakePlace
 ) -> None:
@@ -153,9 +188,15 @@ def test_a_rows_menu_and_a_right_click_open_attach_rename_and_delete(
     expect(menu.locator(".menu-label")).to_have_text(["Back", "Reviewer", "Observer"])
     menu.get_by_role("menuitem", name="Observer").click()
     expect(menu).to_be_hidden()
-    expect(row(page, "Login plan").get_by_role("img", name="Observer")).to_be_visible()
+    expect(row(page, "Login plan").locator(".note-row-main")).to_have_accessible_name(
+        re.compile("Held by Planner, Observer$")
+    )
 
-    row(page, "Login plan").get_by_role("button", name="More actions for Login plan").click()
+    more = row(page, "Login plan").get_by_role("button", name="More actions for Login plan")
+    expect(more).to_be_hidden()
+    row(page, "Login plan").hover()
+    expect(row(page, "Login plan").locator(".note-row-when")).to_be_hidden()
+    more.click()
     page.get_by_role("menuitem", name="Rename").click()
     field = page.get_by_role("textbox", name="New title for Login plan")
     field.fill("Sign-in plan")

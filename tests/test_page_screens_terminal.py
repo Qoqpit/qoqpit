@@ -33,9 +33,9 @@ def test_a_screen_beside_the_terminal_leaves_it_working_and_follows_the_text_siz
     opened = open_terminal(browser, kernel.address)
     page = opened.page
     views = page.locator("#views").get_by_role("button")
-    expect(views).to_have_count(4)
+    expect(views).to_have_count(5)
     names = views.evaluate_all("(buttons) => buttons.map((button) => button.ariaLabel)")
-    assert names == ["Terminal", "Chat", "Chat and terminal", "Details"]
+    assert names == ["Terminal", "Chat", "Chat and terminal", "Chat and note", "Details"]
     page.locator("#chat .chat-text").fill("Draft beside the screens")
     before = settled_size(kernel, session["terminal"], changed_from=(80, 24))
 

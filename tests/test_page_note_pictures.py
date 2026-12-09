@@ -77,9 +77,9 @@ def own_page(browser: Browser, kernel: Served) -> tuple[Opened, FrameLocator]:
     return opened, frame
 
 
-def downloaded(page: Page, scope: str) -> tuple[str, bytes]:
+def downloaded(page: Page, scope: str, name: str = "Save as PDF") -> tuple[str, bytes]:
     with page.expect_download(timeout=60_000) as download:
-        page.locator(scope).get_by_role("button", name="PDF", exact=True).click()
+        page.locator(scope).get_by_role("button", name=name, exact=True).click()
     path = download.value.path()
     return download.value.suggested_filename, Path(path).read_bytes()
 
@@ -88,11 +88,11 @@ def test_pdf_saves_the_note_under_its_title_beside_the_chat_and_on_its_own_page(
     browser: Browser, kernel: Served
 ) -> None:
     opened, _ = beside(browser, kernel)
-    name, pdf = downloaded(opened.page, ".note-actions")
+    name, pdf = downloaded(opened.page, "#note .note-tools")
     page = opened.page
     page.get_by_role("button", name="History").click()
-    page.get_by_role("menu", name="History of “Login screens”").locator(".menu-row").nth(1).click()
-    earlier_name, earlier = downloaded(page, ".note-earlier")
+    page.get_by_role("menu", name="Versions of “Login screens”").locator(".menu-row").nth(1).click()
+    earlier_name, earlier = downloaded(page, ".note-earlier", "PDF")
     assert opened.console == []
     opened.close()
     opened, _ = own_page(browser, kernel)
@@ -110,12 +110,14 @@ def test_without_a_browser_for_pdfs_the_bar_says_why(browser: Browser, kernel: S
     opened, _ = own_page(browser, kernel)
     page = opened.page
 
-    page.locator(".note-page-actions").get_by_role("button", name="PDF", exact=True).click()
+    page.locator(".note-page-actions").get_by_role("button", name="Save as PDF").click()
 
     expect(page.locator(".note-page-head > .error")).to_have_text(
         "No PDF: the browser for PDFs, /nowhere/chrome, is not on this computer"
     )
-    expect(page.locator(".note-page-actions").get_by_role("button", name="PDF")).to_be_enabled()
+    expect(
+        page.locator(".note-page-actions").get_by_role("button", name="Save as PDF")
+    ).to_be_enabled()
     opened.close()
 
 
