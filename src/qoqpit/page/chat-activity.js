@@ -4,9 +4,10 @@
 // times, and from the session's state, so that a reload, a second page or a restarted
 // kernel shows the same.
 
-import { element, separator } from './chat-elements.js';
+import { clock, element, separator } from './chat-elements.js';
 import { stateLine } from './chat-model.js';
 import { icon } from './icons.js';
+import { switchFailure } from './session-switch.js';
 
 const NEAR = 10_000;
 const TICK = 1000;
@@ -154,7 +155,8 @@ export function lookOf(state, now) {
 // The session's state at the end of the conversation, which this part draws: while the agent
 // works, a pulsing mark, the turn's time, Esc to stop and what the agent does now; what a
 // waiting session waits for; a card for a session that ended, with New session and the way
-// on; nothing for an idle one. Each look keeps its height while it is shown, so that the
+// on, or for one whose switch to another agent failed, with its warning and time; nothing for
+// an idle one. Each look keeps its height while it is shown, so that the
 // chat's following of the newest message holds. And the lengths of the finished turns, each
 // as a separator under its answer.
 export class ActivityLine {
@@ -174,7 +176,9 @@ export class ActivityLine {
     this.spin = element('span', 'chat-spin');
     this.spin.append(icon('spark'));
     this.dot = element('span', 'dot');
-    mark.append(this.spin, this.dot);
+    this.warning = icon('warning');
+    this.warning.classList.add('chat-warning');
+    mark.append(this.spin, this.dot, this.warning);
     this.label = element('span', 'chat-state');
     this.elapsed = element('span', 'chat-elapsed');
     this.doing = element('span', 'chat-doing');
@@ -189,9 +193,11 @@ export class ActivityLine {
     this.create = element('button', 'small chat-new', 'New session');
     this.create.type = 'button';
     this.create.addEventListener('click', create);
+    this.when = element('span', 'chat-when');
+    this.when.hidden = true;
     this.announce = element('span', 'chat-announce');
     this.announce.setAttribute('role', 'status');
-    this.status.append(mark, this.label, this.elapsed, this.stop, this.note, this.doing, this.create, this.announce);
+    this.status.append(mark, this.label, this.elapsed, this.stop, this.note, this.doing, this.create, this.when, this.announce);
     new ResizeObserver(() => this.fit()).observe(this.status);
     kernel.on('kernel.sessions.changes.changed', (state) => this.changed(state));
     kernel.onReady(() => this.load());
@@ -242,8 +248,12 @@ export class ActivityLine {
     this.spin.toggleAttribute('data-moving', now !== null);
     this.elapsed.hidden = now === null || now.began === null || Number.isNaN(now.began);
     this.doing.hidden = now?.doing == null;
-    this.label.textContent = now?.kind === 'compacting' ? 'Compacting' : look === 'ended' ? ENDED[line.state] : line.label;
-    const note = look === 'ended' ? line.note ?? RESUME : line.note;
+    const failed = look === 'ended' ? switchFailure(this.session) : null;
+    this.status.dataset.switch = failed ? 'failed' : '';
+    this.when.hidden = !failed?.at;
+    this.when.textContent = failed?.at ? clock(failed.at) : '';
+    this.label.textContent = now?.kind === 'compacting' ? 'Compacting' : failed?.lead ?? (look === 'ended' ? ENDED[line.state] : line.label);
+    const note = failed?.rest ?? (look === 'ended' ? line.note ?? RESUME : line.note);
     this.note.textContent = note ?? '';
     this.note.hidden = note === null || look === 'working' || look === 'quiet';
     this.stop.hidden = !line.canStop;

@@ -22,13 +22,7 @@ from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.place_lifecycle import OFFLINE, machine_state
 from qoqpit.kernel.places import Place, PlaceError
 from qoqpit.kernel.record_files import Remainder
-from qoqpit.kernel.session_end import (
-    discard,
-    end_agent,
-    end_workspace,
-    remove_terminal,
-    terminal_alive,
-)
+from qoqpit.kernel.session_end import discard, end_agent, end_workspace, remove_terminal
 from qoqpit.kernel.session_isolation import in_proot, isolation_home, require_proot
 from qoqpit.kernel.session_kinds import KindSnapshot, SessionKinds
 from qoqpit.kernel.session_naming import Naming
@@ -46,8 +40,10 @@ from qoqpit.kernel.session_records import (
     now,
     refused,
 )
+from qoqpit.kernel.session_recovery import recover
 from qoqpit.kernel.session_resume import Resumes
 from qoqpit.kernel.session_sources import SessionSources, scrub
+from qoqpit.kernel.session_switch import Switches
 from qoqpit.kernel.side_chats import SideChats
 from qoqpit.kernel.terminal_launch import mark_launch
 from qoqpit.kernel.terminals import Terminals
@@ -78,6 +74,7 @@ class Sessions:
     reasons: dict[str, tuple[str, datetime]] = field(default_factory=dict)
     chats: Chats = field(init=False)
     resumes: Resumes = field(init=False)
+    switches: Switches = field(init=False)
     naming: Naming = field(init=False)
     side_chats: SideChats = field(init=False)
     record_lock: anyio.Lock = field(default_factory=anyio.Lock)
@@ -86,6 +83,7 @@ class Sessions:
     def __post_init__(self) -> None:
         self.chats = Chats(self.data, self.publish, self.writer)
         self.resumes = Resumes(self)
+        self.switches = Switches(self)
         self.naming = Naming(self)
         self.side_chats = SideChats(self)
 
@@ -99,7 +97,7 @@ class Sessions:
             self._tasks = tasks
             for record in list(self.records.values()):
                 if record.ended is None:
-                    await self._recover(record)
+                    await self.switches.recover(record)
             self.resumes.recovered()
             try:
                 yield
@@ -206,7 +204,7 @@ class Sessions:
             if launch.conversation is not None:
                 fields["conversation"] = launch.conversation
             updated = await self.update(record.id, **fields)
-            await self._open(
+            await self.open_session(
                 replace(opening, record=updated, launch=launch, replacing=record.launch is not None)
             )
         except BaseException:
@@ -223,7 +221,7 @@ class Sessions:
             raise RuntimeError("sessions are opened only while the kernel runs")
         return self._tasks
 
-    async def _open(self, opening: Opening) -> None:
+    async def open_session(self, opening: Opening) -> None:
         await self.tasks().start(self._watch, opening)
 
     async def _watch(self, opening: Opening, *, task_status: TaskStatus[None]) -> None:
@@ -249,7 +247,7 @@ class Sessions:
                     self.counting(record.id, session),
                 ):
                     if opening.notice is not None:
-                        await self.chats.notice(record.id, opening.notice)
+                        await self.chats.notice(record.id, opening.notice, key=opening.notice_key)
                     mine = Live(
                         session, await session.state(), scope, opening.replacing, opening.place
                     )
@@ -312,39 +310,6 @@ class Sessions:
                 await self.update(id, answered=model, effort=effort)
             self.changed(id)
 
-    async def _recover(self, record: SessionRecord) -> None:
-        """After a restart, or when the kernel lost it: open a session again when its
-        agent still runs, and note when it is known to have stopped."""
-        available = self.sources.available(record)
-        if isinstance(available, str):
-            self.reasons[record.id] = (available, now())
-            return
-        harness, place = available
-        if self.sources.offline(place) or session_records.asleep(record):
-            self.stopped.add(record.id)
-            return
-        if record.launch is None:
-            reason = session_records.START_UNCERTAIN
-            if record.start_operation is None or record.start_operation.finished:
-                reason = "the agent never started"
-                self.stopped.add(record.id)
-            self.reasons[record.id] = (reason, now())
-            return
-        try:
-            worker = await session_worker(self, place, record)
-            if worker is None or (
-                harness.capabilities.terminal and not await terminal_alive(record, worker)
-            ):
-                self.reasons[record.id] = ("the agent stopped", record.active)
-                self.stopped.add(record.id)
-                return
-            await self._open(Opening(record, harness, worker))
-        except PlaceError as error:
-            self.reasons[record.id] = (f"the place cannot be reached: {error}", now())
-        except Exception as error:  # noqa: BLE001 - a session that cannot be opened again leaves the others to be recovered
-            log.warning("session %s could not be opened again: %s", record.id, error)
-            self.reasons[record.id] = (f"the harness could not open it: {error}", now())
-
     def _running(self, id: str) -> Live:
         self.sources.require_place_running(self.record(id).place)
         if (live := self.live.get(id)) is None:
@@ -384,7 +349,7 @@ class Sessions:
         lost = self.unknown(record)
         for other in [record, *session_records.sharing(record, self.records.values())]:
             if self.unknown(other):
-                await self._recover(other)
+                await recover(self, other)
                 self.changed(other.id)
         return lost and record.id in self.live
 

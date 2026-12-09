@@ -31,6 +31,8 @@
 /* A dangerous row keeps the menu's ground, not a danger button's fill; hover and focus shade it. */
 .menu-row.danger { background: transparent; color: var(--danger); }
 .menu-row:hover, .menu-row:focus-visible { background: var(--hover); --mark-tint: var(--hover); }
+.menu-row[aria-disabled="true"] { cursor: default; color: var(--text-muted); }
+.menu-row[aria-disabled="true"]:hover { background: transparent; }
 .menu-row > svg { flex: none; width: 15px; height: 15px; color: var(--text-muted); }
 .menu-row.danger > svg { color: var(--danger); }
 .menu-row.two { align-items: flex-start; padding-top: var(--space-3); padding-bottom: var(--space-3); }

@@ -1,0 +1,28 @@
+/* Switching a session's agent (session-switch.js): Switch agent in the head's right group,
+   after the notes and their paperclip, the agents in its menu, each with its harness's mark,
+   and the card of a switch that failed, with its warning in place of the dot and its time
+   after Resume, drawn only with the tokens of tokens.css. */
+.bar button.tb.session-switch[aria-disabled="true"] { opacity: .5; cursor: default; }
+.bar button.tb.session-switch[aria-disabled="true"]:hover { background: transparent; }
+.bar button.tb.session-switch.busy { opacity: 1; }
+.bar button.tb.session-switch.busy svg { color: var(--accent); }
+/* A narrow card leaves its head no room for it beside the name; the head's menu offers it. */
+@container card (max-width: 600px) { .bar button.tb.session-switch { display: none; } }
+@media (max-width: 600px) { .bar button.tb.session-switch { display: none; } }
+
+.switch-mark { flex: none; display: grid; place-items: center; width: 15px; height: 15px; margin-top: 2px; color: var(--text); }
+.switch-mark .harness-drawing { width: 14px; height: 14px; }
+.switch-mark.letters { border-radius: 3px; background: var(--hover); font-size: 8px; font-weight: 700; letter-spacing: -.02em; }
+.menu-row[aria-disabled="true"] .switch-mark { opacity: .5; }
+
+.chat-warning { display: none; width: 16px; height: 16px; color: var(--warning); }
+.chat-status[data-switch="failed"] > .chat-mark .dot { display: none; }
+.chat-status[data-switch="failed"] > .chat-mark .chat-warning { display: block; }
+.chat-status[data-switch="failed"] > .chat-new { display: none; }
+.chat-status[data-look="ended"][data-switch="failed"] { grid-template: "mark state resume when" auto "mark note resume when" auto / auto minmax(0, 1fr) auto auto; }
+.chat-status[data-switch="failed"] > .chat-when { grid-area: when; color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) {
+  .chat-status[data-look="ended"][data-switch="failed"] { grid-template: "mark state when" auto "mark note note" auto ". resume resume" auto / auto minmax(0, 1fr) auto; row-gap: var(--space-2); }
+  .chat-status[data-switch="failed"] .chat-resume > button { justify-self: start; margin-top: var(--space-2); }
+}
+.chat-switched .chat-sep-text { font-variant-numeric: tabular-nums; }

@@ -17,6 +17,7 @@ from qoqpit.kernel.session_records import (
     SessionRemoved,
     refused,
 )
+from qoqpit.kernel.session_switch import declare as declare_switch
 from qoqpit.kernel.sessions import Sessions
 from qoqpit.kernel.side_chat_methods import declare as declare_side_chats
 from qoqpit.kernel.usage import UsageBook
@@ -92,6 +93,7 @@ def declare(
     declare_lengths(kernel, sessions)
     declare_commands(kernel, sessions)
     declare_side_chats(kernel, sessions, usage)
+    declare_switch(kernel, sessions.switches)
     groups = declare_groups(kernel, sessions, terminals)
     kernel.topic(
         "sessions.changed",

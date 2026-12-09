@@ -1,8 +1,8 @@
 // The menu at the end of the session's head (`#session-menu`): on a telephone first the views
 // and the notes, which its head has no room for; then a new note (note-new.js), a terminal
 // opened beside it (plain-terminals.js) and its worktree in words; then the actions of its
-// row's menu (session-groups.js), renaming in the head. The model and effort are the message
-// field's (model-menu.js).
+// row's menu (session-groups.js), renaming in the head, with Switch agent after Rename
+// (session-switch.js). The model and effort are the message field's (model-menu.js).
 
 import { icon } from './icons.js';
 import { worktreeDetails } from './main-area.js';
@@ -28,6 +28,8 @@ export class HeadMenu {
     if (session === null || this.main.tab !== null) return;
     const items = [...(this.narrow.matches ? this.crowded(session) : []), ...this.own(session)];
     const actions = this.actions(session, () => this.main.rename());
+    const switching = this.main.switcher?.menuItem(session, this.button) ?? null;
+    if (switching !== null) actions.splice(actions.findIndex((item) => item.label === 'Rename') + 1, 0, switching);
     if (actions.length) items.push(...(items.length ? [{ line: true }] : []), ...actions);
     this.menu.show({ anchor: this.button, label: `More for ${session.name}`, items });
   }

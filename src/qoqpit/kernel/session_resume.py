@@ -186,9 +186,13 @@ class Resumes:
                 self.checked.pop(record.id, None)
 
     async def opened(self, record: SessionRecord, state: AgentState) -> None:
-        """Note that the session's agent runs, once it is followed, and that a session that
-        slept is awake."""
+        """Note that the session's agent runs, once it is followed, that a session that
+        slept is awake, and that a switch of its agent that failed is over once an agent
+        runs in it again (one found already ended leaves it)."""
         fields: dict[str, object] = {"sleep": None} if asleep(record) else {}
+        failed = record.switch is not None and record.switch.state == "failed"
+        if state.activity != "ended" and failed:
+            fields["switch"] = None
         if state.activity != "ended" and not record.was_running:
             fields["was_running"] = True
         if fields:

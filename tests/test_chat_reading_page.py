@@ -232,15 +232,15 @@ def test_a_very_long_block_is_coloured_in_parts_without_holding_the_page_or_its_
 
 
 def test_another_days_messages_show_their_date_and_the_day_once_between(
-    opened: Opened, kernel: Served, monkeypatch: pytest.MonkeyPatch
+    opened: Opened, kernel: Served
 ) -> None:
     page = opened.page
     id = create(kernel, "Dated")
     earlier = datetime.now(UTC) - timedelta(days=3)
-    monkeypatch.setattr(fake_harness, "now", lambda: earlier)
-    play(kernel, id, *turns(2))
-    wait_for_events(kernel, page, id, 4)
-    monkeypatch.undo()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(fake_harness, "now", lambda: earlier)
+        play(kernel, id, *turns(2))
+        wait_for_events(kernel, page, id, 4)
     play(kernel, id, *turns(1, "today's answer."))
     choose(page, "Dated")
 

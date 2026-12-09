@@ -32,6 +32,12 @@ END_TIME = 30
 """Seconds a harness has to end an agent that runs without a terminal."""
 
 
+def handover_launch(session: str) -> str:
+    """The launch whose folder of the place holds the session's earlier conversation for the
+    agent a switch started (`session_switch.py`)."""
+    return f"{session}-handover"
+
+
 async def remove_terminal(place: Place, name: str) -> None:
     with suppress(TerminalNotFoundError):
         await place.end(name)
@@ -106,7 +112,7 @@ async def discard(place: Place, record: SessionRecord) -> None:
     settings."""
     id = record.id
     folders = [id, kind_launch(id), launch_folder(id), message_launch(id), login_folder(id)]
-    folders += [outbox_launch(id), answers_launch(id)]
+    folders += [outbox_launch(id), answers_launch(id), handover_launch(id)]
     folders.extend(attachment_launch(id, file) for file in record.attachments)
     if record.start_operation is not None and not isinstance(place, ContainerWorker):
         folders.append(witness_folder(id))

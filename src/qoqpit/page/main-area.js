@@ -1,6 +1,6 @@
 // The main area: the session's card, lit while the person works in it, under a head naming the chosen session with the dot of its
 // state, its mark, its sleep (session-sleep.js) and its wake (session-wake.js), where a click on the name renames it
-// (session-name.js), with its views as the cockpit's icon buttons, and the room for them;
+// (session-name.js), with Switch agent (session-switch.js) and its views as the cockpit's icon buttons, and the room for them;
 // focus mode (focus-mode.js) follows its drawing. A view names the sections of the
 // workspace it shows: the terminal (terminal.js) when the session's harness declares one or a terminal was opened beside it, as
 // tabs (terminal-tabs.js), the chat (chat.js), or both; more come with `addView`. A plain terminal (plain-terminals.js) has its
@@ -61,7 +61,7 @@ export function viewOf(views, session, available) {
 }
 
 export class MainArea {
-  constructor({ kernel, root, storage, chat, terminal, sleeps = new Sleeps({ kernel, describe: errorText }) }) {
+  constructor({ kernel, root, storage, chat, terminal, sleeps = new Sleeps({ kernel, describe: errorText }), switcher = null }) {
     this.title = root.querySelector('#title');
     this.mark = root.querySelector('#session-mark');
     this.naming = new NameField({ kernel, redraw: () => this.draw(), describe: errorText });
@@ -76,6 +76,7 @@ export class MainArea {
     this.sleepControl = root.querySelector('#session-sleep');
     this.sleeps = sleeps;
     sleeps.onChange(() => this.draw());
+    this.switcher = switcher;
     this.menuButton = root.querySelector('#session-menu');
     this.card = root.querySelector('.main');
     // Why: the card is lit while the person works in it, as the cockpit's pane is, and stays
@@ -174,6 +175,7 @@ export class MainArea {
     this.wakes.drawButton(this.wake, tab || this.session?.plain ? null : this.session);
     this.sleeps.drawMark(this.sleepMark, tab ? null : this.session);
     this.sleeps.drawControl(this.sleepControl, tab ? null : this.session);
+    this.switcher?.draw(tab ? null : this.session);
     this.menuButton.hidden = tab || this.session === null;
     this.screen.hidden = !tab;
     this.workspace.hidden = tab;

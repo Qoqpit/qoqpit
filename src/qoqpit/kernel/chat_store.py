@@ -198,6 +198,31 @@ class ChatStore:
             )
             chat.inputs.clear()
 
+    async def hand_over(self, id: str, chat: Chat) -> None:
+        """The agent the waiting messages were given to has ended for good, and what it took
+        is kept: the rest wait, held, for the next agent, in their order, with nothing kept
+        of its input box or its transcript."""
+        async with chat.lock:
+            kept = chat.kept
+            fresh = {"uncertain": False, "waiting_reason": None, "result": None}
+            waiting = [row.model_copy(update=fresh) for row in kept.waiting]
+            update = {
+                "waiting": waiting,
+                "input_phase": {row.id: "held" for row in waiting},
+                "checking": {},
+                "native_queue": {},
+                "expected": [],
+                "abandoned": [],
+            }
+            handed = kept.model_copy(update=update)
+            if handed != kept:
+                await self.keep(id, chat, handed)
+            chat.inputs.clear()
+            chat.interrupted.clear()
+            for before, row in zip(kept.waiting, waiting, strict=True):
+                if row != before:
+                    self.publish(CHAT_CHANGED, ChatChanged(session=id, event=row))
+
     async def record(self, id: str, chat: Chat, changes: list[Change]) -> None:
         """Keep and publish new events and new versions of events."""
         if not changes:

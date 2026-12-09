@@ -5548,6 +5548,17 @@
             "title": "State",
             "type": "string"
           },
+          "switch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwitchInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "terminal": {
             "anyOf": [
               {
@@ -7010,6 +7021,184 @@
           "run"
         ],
         "title": "Subscription",
+        "type": "object"
+      },
+      "SwitchChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "default": false,
+            "title": "Current",
+            "type": "boolean"
+          },
+          "harness": {
+            "title": "Harness",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "harness",
+          "name"
+        ],
+        "title": "SwitchChoice",
+        "type": "object"
+      },
+      "SwitchChoices": {
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/SwitchChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "id",
+          "choices"
+        ],
+        "title": "SwitchChoices",
+        "type": "object"
+      },
+      "SwitchInfo": {
+        "additionalProperties": false,
+        "description": "A switch of a session's agent to another harness (`kernel.sessions.switch`): its\nearlier agent ending, the new one starting in a new conversation, or failed, the\nsession left with its earlier agent until it is resumed or switched again.",
+        "properties": {
+          "asked": {
+            "format": "date-time",
+            "title": "Asked",
+            "type": "string"
+          },
+          "harness": {
+            "title": "Harness",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "previous": {
+            "title": "Previous",
+            "type": "string"
+          },
+          "previousName": {
+            "title": "Previousname",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "ending",
+              "starting",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "harness",
+          "name",
+          "previous",
+          "previousName",
+          "state",
+          "asked"
+        ],
+        "title": "SwitchInfo",
+        "type": "object"
+      },
+      "SwitchQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SwitchQuery",
+        "type": "object"
+      },
+      "SwitchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "harness": {
+            "title": "Harness",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "stopWork": {
+            "default": false,
+            "title": "Stopwork",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "harness"
+        ],
+        "title": "SwitchRequest",
         "type": "object"
       },
       "Task": {
@@ -10851,6 +11040,65 @@
         }
       },
       "summary": "Stop the current turn of a session's agent; nothing when it is not working."
+    },
+    {
+      "name": "kernel.sessions.switch",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "harness",
+          "required": true,
+          "schema": {
+            "title": "Harness",
+            "type": "string"
+          }
+        },
+        {
+          "name": "stopWork",
+          "required": false,
+          "schema": {
+            "default": false,
+            "title": "Stopwork",
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionInfo"
+        }
+      },
+      "summary": "Go on with a session in a new conversation of another harness: the same session, with its name, kind, folder, place, notes and place in the list."
+    },
+    {
+      "name": "kernel.sessions.switchChoices",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SwitchChoices"
+        }
+      },
+      "summary": "The harnesses a session's agent can be switched to: its own first, then every other one, with the model it would start with or why it cannot start in the session's place now, such as not installed or not signed in there."
     },
     {
       "name": "kernel.sessions.wake",

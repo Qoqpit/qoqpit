@@ -132,6 +132,19 @@ class SessionChanges:
     """Told the session's id after each change it made, so that what it reports is read anew."""
     _tasks: TaskGroup | None = None
 
+    def __post_init__(self) -> None:
+        self.sessions.switches.guards.append(self.switched)
+
+    def switched(self, id: str) -> str | None:
+        """Let go of the changes waiting for a session whose agent is switched, which were
+        meant for its earlier agent; refused while one is being made in it."""
+        if id in self.applying:
+            return "a change is being made in its agent; try again once it is done"
+        self.applied.pop(id, None)
+        if self.waiting.pop(id, None) is not None:
+            self.announce(id)
+        return None
+
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
         """Try the waiting changes while the context lasts."""

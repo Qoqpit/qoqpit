@@ -1,10 +1,10 @@
 /* The session's card (`.main`, main-area.js) on an 8 px gutter, its edge in the accent while
    the person works in it, and its head (`.bar`), the cockpit's pane head of 44 pixels: tinted
    while the card is lit, grey otherwise. The head holds the dot of the session's state, its
-   mark, its name, its Sleep (session-sleep.js) and its context ring, then its notes
-   (notes.js) with the paperclip, the views as the cockpit's icon buttons, Files (files.js)
-   Focus mode (focus-mode.js) and the menu (head-menu.js). The name gives way to the rest in
-   the cockpit's order, with room kept for Switch agent before Sleep (index.html). In a narrow card the notes and
+   mark, its name, its Sleep (session-sleep.js) and its context ring, then its notes (notes.js)
+   with the paperclip, Switch agent (session-switch.js), the views as the cockpit's icon
+   buttons, Files (files.js), Focus mode (focus-mode.js) and the menu (head-menu.js). The name
+   gives way to the rest in the cockpit's order. In a narrow card the notes and
    Files keep their icons only; on a telephone the card fills the screen, the head is 52
    pixels, and the notes and the views move into the menu. */
 .main {

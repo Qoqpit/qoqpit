@@ -17,6 +17,10 @@ INSTALL_TIME = 20
 HANDOVER = Path(__file__).parents[1] / "remote" / "harness_login.py"
 
 
+class SignedOutError(HarnessError):
+    """The harness is not signed in in the place, and no login can be carried there."""
+
+
 def login_folder(session: str) -> str:
     return f"{session}-login"
 
@@ -44,11 +48,11 @@ async def select_login(
         raise HarnessError(f"could not check whether {harness.name} is signed in in {place.name}")
     missing = f"{harness.name} is not signed in in {place.name}"
     if not enabled:
-        raise HarnessError(f"{missing} and carrying logins is disabled")
+        raise SignedOutError(f"{missing} and carrying logins is disabled")
     if not place.receives_login:
-        raise HarnessError(f"{missing} and this place cannot receive a carried login")
+        raise SignedOutError(f"{missing} and this place cannot receive a carried login")
     if login.transfer is None:
-        raise HarnessError(f"{missing} and its login cannot be carried")
+        raise SignedOutError(f"{missing} and its login cannot be carried")
     transfer = login.transfer()
     if not transfer.environment and not transfer.files:
         raise HarnessError(f"{harness.name} has no supported login on this computer")

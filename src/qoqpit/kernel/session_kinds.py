@@ -123,11 +123,15 @@ class SessionKinds:
         snapshot: KindSnapshot | None,
     ) -> tuple[LaunchRequest, dict[str, str], str | None]:
         """The launch request, with the session's start choices, the saved kind's material
-        and the command guidance."""
+        and the command guidance; a new conversation after a switch of the session's agent
+        also gets the words that point it at the earlier one."""
         environment, guidance = await self.prepare_commands(record, place)
         command_instructions = (
             guidance if record.conversation is None else record.command_instructions
         )
+        switch = record.switch
+        if record.conversation is None and switch is not None and switch.pointer is not None:
+            command_instructions = "\n\n".join(filter(None, (command_instructions, switch.pointer)))
         instructions, files = None, {}
         if snapshot is not None:
             await self._keep(snapshot.content)

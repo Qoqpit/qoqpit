@@ -142,6 +142,8 @@ PAGE_FILES = (
     "side-chat.js",
     "side-chat.css",
     "side-chat-selection.js",
+    "session-switch.js",
+    "session-switch.css",
     "model-name.js",
     "session-changes.js",
     "context-ring.js",

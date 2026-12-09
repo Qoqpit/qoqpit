@@ -3,6 +3,7 @@
 import { icon } from './icons.js';
 import { isNoteNotice, noteLine } from './note-notice.js';
 import { REFUSED_PREFIX, refusedParts } from './session-sleep.js';
+import { SWITCHED_PREFIX } from './session-switch.js';
 import { wakeText } from './session-wake.js';
 
 export function toolDetail(event) {
@@ -100,9 +101,11 @@ export function quietLine(event, waiting) {
   return event.sender.wake ? wakeLine(event, waiting) : noteLine(event, waiting, clock);
 }
 
-// A notice of the kernel's in the chat: a centred separator, and why the session cannot
-// sleep (session-sleep.js) as a quiet line with its moon, its lead and its time.
+// A notice of the kernel's in the chat: a centred separator, with its time when it says which
+// agent took over (session-switch.js), and why the session cannot sleep (session-sleep.js) as
+// a quiet line with its moon, its lead and its time.
 export function noticeLine(event) {
+  if (event.id.startsWith(SWITCHED_PREFIX)) return separator('chat-notice chat-switched', `${event.text} · ${clock(event.at)}`, 'p');
   if (!event.id.startsWith(REFUSED_PREFIX)) return separator('chat-notice', event.text, 'p');
   const line = element('p', 'chat-notice chat-sleep-refused');
   const [lead, rest] = refusedParts(event.text);

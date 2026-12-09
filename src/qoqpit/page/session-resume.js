@@ -1,9 +1,11 @@
 // Resuming an interrupted session: Resume in its row and in its chat's card, which starts its agent
-// again in its own conversation (`kernel.sessions.resume`), off with the kernel's reason when
+// again in its own conversation (`kernel.sessions.resume`), named after the earlier agent once a
+// switch to another failed (session-switch.js), off with the kernel's reason when
 // it cannot be resumed (`resumeRefused`), and one action above the list for the interrupted
 // sessions of a place. The functions above `Resumes` hold its logic and know nothing of the page.
 
 import { icon } from './icons.js';
+import { switchFailure } from './session-switch.js';
 
 const RESUMABLE = new Set(['interrupted', 'unknown']);
 
@@ -118,7 +120,7 @@ export class Resumes {
     const text = offer.refused ? `Cannot resume: ${offer.refused}` : this.errors.get(session.id) ?? '';
     if (offer.refused !== null || pending) this.chatButton.setAttribute('aria-disabled', 'true');
     else this.chatButton.removeAttribute('aria-disabled');
-    this.chatButton.lastChild.textContent = pending ? 'Resuming…' : 'Resume';
+    this.chatButton.lastChild.textContent = pending ? 'Resuming…' : switchFailure(session)?.resume ?? 'Resume';
     this.chatButton.title = 'Start the agent again in this conversation';
     this.chatText.textContent = text;
     this.chatText.title = text;

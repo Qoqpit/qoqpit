@@ -39,6 +39,7 @@
 <link rel="stylesheet" href="note-notice.css">
 <link rel="stylesheet" href="places.css">
 <link rel="stylesheet" href="side-chat.css">
+<link rel="stylesheet" href="session-switch.css">
 <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -83,7 +84,6 @@
         <span class="sleep-zzz" id="session-sleep-mark" role="img" aria-label="Sleeping" hidden>Zzz</span>
         <span class="heading-mark" id="session-mark" role="img" hidden></span>
         <h1 id="title">Choose a session</h1>
-        <!-- Switch agent (task 114) comes here, before Sleep, in the cockpit's order. -->
         <span class="session-sleep" id="session-sleep" hidden></span>
         <button type="button" class="context-ring" id="context-ring" aria-haspopup="dialog" aria-expanded="false" aria-controls="context-panel" hidden></button>
         <button type="button" class="session-wake" id="session-wake" aria-haspopup="menu" aria-expanded="false" hidden></button>
@@ -94,6 +94,7 @@
       <div class="note-tabs" id="note-tabs"></div>
       <button type="button" class="tb icon-tb" id="attach-note" aria-haspopup="dialog" aria-label="Attach a note" title="Attach a note"></button>
     </nav>
+    <button type="button" class="tb icon-tb session-switch" id="session-switch" aria-haspopup="menu" aria-expanded="false" hidden></button>
     <span class="bar-sep" aria-hidden="true"></span>
     <div class="view-group" id="views" role="group" aria-label="View" hidden></div>
     <button type="button" class="tb" id="open-files" title="Files" aria-pressed="false" aria-controls="files" hidden><span class="tb-label">Files</span></button>
@@ -200,6 +201,16 @@
     <div class="actions">
       <button type="button" value="cancel" class="cancel">Cancel</button>
       <button type="submit" class="danger">End session</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="dialog" id="switch-dialog" aria-labelledby="switch-title" aria-describedby="switch-lead">
+  <form method="dialog">
+    <h2 id="switch-title">Switch agent?</h2>
+    <p class="lead" id="switch-lead"></p>
+    <div class="actions">
+      <button type="button" class="cancel" autofocus>Cancel</button>
+      <button type="submit" class="danger" value="switch">Switch agent</button>
     </div>
   </form>
 </dialog>

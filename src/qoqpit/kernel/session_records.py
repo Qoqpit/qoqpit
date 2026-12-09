@@ -112,6 +112,63 @@ class SideOf(ApiModel):
     needs that."""
 
 
+class SwitchInfo(ApiModel):
+    """A switch of a session's agent to another harness (`kernel.sessions.switch`): its
+    earlier agent ending, the new one starting in a new conversation, or failed, the
+    session left with its earlier agent until it is resumed or switched again."""
+
+    harness: str
+    """The harness switched to."""
+    name: str
+    """Its name, as it was when the switch was asked for."""
+    previous: str
+    """The harness switched from."""
+    previous_name: str
+    state: Literal["ending", "starting", "failed"]
+    asked: datetime
+    reason: str | None = None
+    """Why it failed, in words safe to show the person."""
+
+
+class AgentRun(ApiModel):
+    """What a session runs its agent with, which a switch replaces and puts back when it
+    fails."""
+
+    harness: str
+    source: str
+    model: str | None
+    resolved_model: str | None
+    answered: str | None
+    effort: str | None
+    asked_effort: str | None
+    permission_mode: str | None
+    compact: str | None
+    conversation: str | None
+    terminal: str | None
+    launch: StoredLaunch | None
+    command_instructions: str | None
+    context: ContextSize | None
+
+
+class Switch(SwitchInfo):
+    """What is kept of a switch while it runs, and once it failed."""
+
+    id: str
+    earlier: AgentRun | None = None
+    """While the new agent starts: what the session ran with before, put back on failure."""
+    pointer: str | None = None
+    """The words that point the new agent at the earlier conversation, added to the
+    instructions of its new conversation."""
+
+    @property
+    def key(self) -> str:
+        """The key of its notice in the chat, which says which agent took over."""
+        return f"switched-{self.id}"
+
+    def shown(self) -> SwitchInfo:
+        return SwitchInfo.model_validate(self.model_dump(include=set(SwitchInfo.model_fields)))
+
+
 class StartOperation(ApiModel):
     key: OperationKey
     intent: str
@@ -194,6 +251,12 @@ class SessionRecord(Record):
     (`attachments.py`), removed when it ends."""
     side: SideOf | None = Field(default=None, exclude_if=lambda value: value is None)
     """For a side chat, whose session it is beside; None for a session."""
+    switch: Switch | None = Field(default=None, exclude_if=lambda value: value is None)
+    """A switch of its agent under way, or the last one, which failed (`session_switch.py`)."""
+
+    def run(self) -> AgentRun:
+        """What it runs its agent with now."""
+        return AgentRun.model_validate(self.model_dump(include=set(AgentRun.model_fields)))
 
 
 def repeated_start(
@@ -240,6 +303,8 @@ class Opening:
     notice: str | None = None
     """Written to the chat once the agent is open, before its state is shown and before a
     waiting message is given to it."""
+    notice_key: str | None = None
+    """Makes the notice one: written again with the same key, it is not added twice."""
 
 
 @dataclass
@@ -303,6 +368,9 @@ class SessionInfo(ApiModel):
     answer_length: AnswerLength | None = Field(default=None, exclude_if=lambda value: value is None)
     """The length of answers its typed messages ask for (`kernel.sessions.setAnswerLength`);
     absent while it follows the default, `kernel.sessions.answerLength`."""
+    switch: SwitchInfo | None = Field(default=None, exclude_if=lambda value: value is None)
+    """A switch of its agent under way (`kernel.sessions.switch`), or the last one when it
+    failed, until its agent runs again; absent otherwise."""
 
 
 DATED = r"(?:-\d{8}|-\d{4}-\d{2}-\d{2})?"
@@ -334,6 +402,7 @@ def session_info(
     fields = record.model_dump(include=set(SessionInfo.model_fields))
     fields["warning"] = warning(record)
     fields["wake"] = shown(record.wake, record.conversation, ended=record.ended is not None)
+    fields["switch"] = None if record.switch is None else record.switch.shown()
     if asleep(record) and state in ("interrupted", "unknown"):
         state = "sleeping"
     if state == "starting" and record.start_operation is not None:

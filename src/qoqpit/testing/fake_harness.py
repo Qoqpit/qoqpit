@@ -18,8 +18,7 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import astuple, dataclass, replace
 from datetime import UTC, datetime
-
-import anyio
+from typing import TYPE_CHECKING
 
 from qoqpit.kernel.event_images import EventImage
 from qoqpit.kernel.harness_commands import Command
@@ -47,6 +46,10 @@ from qoqpit.kernel.harnesses import (
 from qoqpit.kernel.input_confirmation import FileBoundary, InputPosition, WaitingInput
 from qoqpit.kernel.places import Place
 from qoqpit.kernel.start_choices import PermissionMode, Start, StartChoices
+from qoqpit.testing.fake_log import Log
+
+if TYPE_CHECKING:
+    import anyio
 
 
 @dataclass(frozen=True)
@@ -173,40 +176,6 @@ STARTING = replace(
 size."""
 
 
-class Log[T]:
-    """Items in order, read from any position and then followed as they come."""
-
-    def __init__(self) -> None:
-        self.items: list[T] = []
-        self.closed = False
-        self._changed: anyio.Event | None = None
-
-    def add(self, item: T) -> None:
-        self.items.append(item)
-        self._wake()
-
-    def close(self) -> None:
-        self.closed = True
-        self._wake()
-
-    def _wake(self) -> None:
-        if self._changed is not None:
-            self._changed.set()
-            self._changed = None
-
-    async def follow(self, start: int) -> AsyncIterator[T]:
-        index = start
-        while True:
-            while index < len(self.items):
-                yield self.items[index]
-                index += 1
-            if self.closed:
-                return
-            if self._changed is None:
-                self._changed = anyio.Event()
-            await self._changed.wait()
-
-
 def now() -> datetime:
     return datetime.now(UTC)
 
@@ -218,7 +187,8 @@ class FakeSession:
     `conversation_id` is the conversation it reports. `changed` holds every change it
     was given, and `outcomes` the outcomes it gives them in turn, `applied` after them; while
     `holding` is set, a change waits for it. `measured` is the context it reports, and
-    `offered` the commands and skills."""
+    `offered` the commands and skills. `events_named` begins the ids of its conversation's
+    events."""
 
     def __init__(
         self,
@@ -228,6 +198,7 @@ class FakeSession:
         history: Sequence[ConversationEvent] = (),
     ) -> None:
         self.id = id
+        self.events_named = id
         self.received: list[str] = []
         self.queue: list[str] = []
         self.stops = 0
@@ -294,7 +265,7 @@ class FakeSession:
                 self._states.close()
 
     def _next_id(self) -> str:
-        return f"{self.id}-{len(self._events.items) + 1}"
+        return f"{self.events_named}-{len(self._events.items) + 1}"
 
     def _position(self) -> InputPosition:
         return InputPosition(self.transcript, len(self._events.items))
@@ -424,9 +395,11 @@ class FakeHarness:
 
     `program`, when set, is what its launches run in place of `fake-agent`, with the
     same arguments, for a test whose place runs it. `setup` is what it says it found of
-    its program for the set-up checklist, which a test may change."""
+    its program for the set-up checklist, which a test may change. With `own_event_ids`,
+    its sessions' events have ids of their own, beginning with its id, as another harness's
+    conversation of the same session has; otherwise they begin with the session's id."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - its id, name and capabilities, how it answers, and two options
         self,
         id: str = "fake",
         name: str = "Fake",
@@ -434,8 +407,10 @@ class FakeHarness:
         answer: Answer | None = None,
         *,
         login: Login | None = None,
+        own_event_ids: bool = False,
     ) -> None:
         self._id, self._name = id, name
+        self.own_event_ids = own_event_ids
         self.setup = READY
         self._capabilities = capabilities if login is None else replace(capabilities, login=login)
         self._answer = answer
@@ -487,6 +462,8 @@ class FakeHarness:
             resumed = session is not None and session.conversation_id == conversation
             history = session.history if session is not None and resumed else []
             session = FakeSession(running.session, conversation, self._answer, history)
+            if self.own_event_ids:
+                session.events_named = f"{self._id}-{running.session}"
             self.sessions[running.session] = session
             self.launches[running.session] = running.launch
         yield session

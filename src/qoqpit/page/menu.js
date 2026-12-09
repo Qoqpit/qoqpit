@@ -15,10 +15,10 @@ function element(tag, className, text) {
 
 // An item is { heading }, { line: true }, { text } (a quiet line), { node } (an element of
 // its own, such as a segmented control), or a row:
-// { label, action, icon, mark, description, value, key, danger, current, items }: an icon
-// by its name in icons.js or a drawn mark before the label, a muted line under it, a muted
-// value or a key after it, a check when it is the current choice, and `items()` the
-// further list shown in place of this one.
+// { label, action, icon, mark, description, value, key, danger, current, disabled, items }: an
+// icon by its name in icons.js or a drawn mark before the label, a muted line under it, a muted
+// value or a key after it, a check when it is the current choice, greyed and doing nothing when
+// disabled, and `items()` the further list shown in place of this one.
 export class Menu {
   constructor(root = document.body) {
     this.root = root;
@@ -102,11 +102,12 @@ export class Menu {
     return row;
   }
 
-  row({ label, action, icon: name = null, mark = null, description = null, value = null, key = null, danger = false, current = false, items = null, stay = false }) {
+  row({ label, action, icon: name = null, mark = null, description = null, value = null, key = null, danger = false, current = false, disabled = false, items = null, stay = false }) {
     const row = element('button', 'menu-row');
     row.type = 'button';
     row.setAttribute('role', current ? 'menuitemradio' : 'menuitem');
     if (current) row.setAttribute('aria-checked', 'true');
+    if (disabled) row.setAttribute('aria-disabled', 'true');
     row.classList.toggle('danger', danger);
     row.classList.toggle('two', description !== null);
     if (name !== null) row.append(icon(name));
@@ -121,7 +122,7 @@ export class Menu {
       check.classList.add('menu-check');
       row.append(check);
     }
-    if (items === null) {
+    if (items === null && !disabled) {
       row.addEventListener('click', () => {
         if (!stay) this.close(false);
         action();
