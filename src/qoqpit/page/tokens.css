@@ -113,8 +113,6 @@
   --radius-composer: 12px;
 
   --sidebar-width: 260px;
-  --sidebar-over-width: 85vw;
-  --sidebar-drawer-width: 320px;
   --indicator-bar: 4px;
   --row-height: 32px;
   --target: 32px;
@@ -287,6 +285,7 @@
     --text-h2: calc(19px * var(--text-scale));
     --row-height: 44px;
     --target: 44px;
+    --control-height: 44px;
     --icon-button: 40px;
     --small-icon-button: 40px;
     --tb-height: 40px;

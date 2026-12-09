@@ -17,7 +17,7 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.testing.places import FakePlace
 from tests.kernel import free_port
 from tests.messages import answering, key, place
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, served, show_sidebar
 from tests.sessions import create
 from tests.test_voice_page import STAND_INS
 
@@ -155,18 +155,17 @@ def test_on_a_telephone_the_tabs_keep_the_drawer_open_and_a_note_chosen_closes_i
     opened = Opened(browser.new_context(viewport=PHONE, color_scheme="light"), kernel.address)
     page = opened.page
     sidebar = page.locator(".sidebar")
-    page.get_by_role("button", name="Show the sidebar").first.click()
+    show_sidebar(page)
     expect(sidebar).to_be_visible()
 
     page.locator("#open-notes").click()
     expect(page.get_by_role("region", name="Every note")).to_be_visible()
     expect(sidebar).to_be_visible()
-    expect(page.locator(".sidebar-backdrop")).to_be_visible()
     row(page, "Login plan").locator(".note-row-main").click()
     expect(page.frame_locator(".note-page iframe").locator("h1")).to_have_text("Login plan")
     expect(sidebar).to_be_hidden()
 
-    page.get_by_role("button", name="Show the sidebar").first.click()
+    show_sidebar(page)
     page.locator("#show-sessions").click()
     expect(page.locator("#sessions")).to_be_visible()
     expect(sidebar).to_be_visible()
@@ -184,7 +183,7 @@ def test_on_a_telephone_the_notes_page_keeps_its_title_readable_beside_open_besi
     context.add_init_script(STAND_INS.read_text())
     opened = Opened(context, kernel.address)
     page = opened.page
-    page.get_by_role("button", name="Show the sidebar").first.click()
+    show_sidebar(page)
     notes(page)
     row(page, LONG).locator(".note-row-main").click()
     expect(page.frame_locator(".note-page iframe").locator("h1")).to_have_text(LONG)

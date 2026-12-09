@@ -19,7 +19,7 @@ from qoqpit.testing.places import FakePlace
 from tests.chats import usage
 from tests.head import view_button
 from tests.kernel import free_port
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, served, show_sidebar
 from tests.places import own_tmux
 from tests.test_chat_images import CHART
 from tests.test_page_sleep import until
@@ -55,7 +55,7 @@ def opened(browser: Browser, kernel: Served, width: int = 1280) -> Opened:
     kernel.call("kernel.sessions.create", params)
     page = Opened(browser.new_context(viewport={"width": width, "height": 760}), kernel.address)
     if width <= 600:
-        page.page.get_by_role("button", name="Show the sidebar").first.click()
+        show_sidebar(page.page)
     page.row(NAME).locator(".row-main").click()
     expect(page.page.locator("#title")).to_have_text(NAME)
     return page

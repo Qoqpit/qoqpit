@@ -3,7 +3,8 @@
 // (session-name.js), with Switch agent (session-switch.js) and its views as the cockpit's icon buttons, and the room for them;
 // focus mode (focus-mode.js) follows its drawing. A view names the sections of the
 // workspace it shows: the terminal (terminal.js) when the session's harness declares one or a terminal was opened beside it, as
-// tabs (terminal-tabs.js), the chat (chat.js), or both; more come with `addView`. A plain terminal (plain-terminals.js) has its
+// tabs (terminal-tabs.js), the chat (chat.js), or both, which a telephone, showing one thing at a time, does not offer; more
+// come with `addView`. A plain terminal (plain-terminals.js) has its
 // terminal alone: no chat. A sidebar tab's screen (screens.js) is shown in place of the session while its tab is chosen.
 
 import { icon } from './icons.js';
@@ -13,6 +14,7 @@ import { Sleeps } from './session-sleep.js';
 import { Wakes } from './session-wake.js';
 import { hint } from './shortcut-keys.js';
 import { errorText, FROM_CONVERSATION, stateLabel } from './sidebar.js';
+import { NARROW } from './sidebar-frame.js';
 import { hasTerminal } from './terminal.js';
 
 const VIEWS_KEY = 'qoqpit.views';
@@ -101,10 +103,12 @@ export class MainArea {
     this.handlers = [];
     this.choosers = [];
     this.room = root.querySelector('#terminal');
+    this.narrow = matchMedia(NARROW);
+    this.narrow.addEventListener('change', () => this.draw());
     this.views = [
       { id: 'terminal', label: 'Terminal', icon: 'terminal', available: (session, harnesses) => this.hasTerminal(session, harnesses), sections: [this.room] },
       { id: 'chat', label: 'Chat', icon: 'chat', available: (session) => !session?.plain, sections: [this.chatRoom] },
-      { id: 'both', label: 'Chat and terminal', icon: 'split', available: (session, harnesses) => !session?.plain && this.hasTerminal(session, harnesses), sections: [this.chatRoom, this.room] },
+      { id: 'both', label: 'Chat and terminal', icon: 'split', wide: true, available: (session, harnesses) => !session?.plain && this.hasTerminal(session, harnesses), sections: [this.chatRoom, this.room] },
     ];
   }
 
@@ -120,6 +124,12 @@ export class MainArea {
     const kept = readViews(this.storage)[id];
     if (kept === undefined || this.views.find((view) => view.id === kept)?.sections.includes(this.room)) return;
     keepView(this.storage, id, 'terminal');
+  }
+
+  // The views `session` is offered now: those it has, and in a narrow window only those
+  // that are not `wide`, two sections side by side.
+  offered(session) {
+    return this.views.filter((view) => view.available(session, this.harnesses) && !(view.wide && this.narrow.matches));
   }
 
   // Offer one more view: `available(session, harnesses)` says whether the session has it,
@@ -186,7 +196,7 @@ export class MainArea {
     this.menuButton.hidden = tab || this.session === null;
     this.screen.hidden = !tab;
     this.workspace.hidden = tab;
-    const available = this.views.filter((view) => view.available(this.session, this.harnesses));
+    const available = this.offered(this.session);
     const id = viewOf(readViews(this.storage), this.session, available.map((view) => view.id));
     const view = available.find((each) => each.id === id);
     for (const section of new Set(this.views.flatMap((each) => each.sections))) {

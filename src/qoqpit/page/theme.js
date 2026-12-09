@@ -5,13 +5,16 @@
 // and hands them over with a "qoqpit:apply" event, which also serves a browser without
 // storage. Until the kernel's theme is first read, the theme the page chose before the
 // kernel kept it (qoqpit.theme) applies. After each change the page gets a
-// "qoqpit:appearance" event on its document.
+// "qoqpit:appearance" event on its document. The browser's bars, and a telephone's around
+// the page kept on its home screen as an app, take the colour of the sidebar in the theme
+// shown (`theme-color`).
 (() => {
   const THEME = 'qoqpit.themeSetting';
   const EARLIER = 'qoqpit.theme';
   const SIZE = 'qoqpit.textSize';
   const NOTE = 'qoqpit.noteTextSize';
   const BASE = 14;
+  const BARS = { light: '#f7f7f7', dark: '#171717' };
   const dark = matchMedia('(prefers-color-scheme: dark)');
   const read = (key) => {
     try { return localStorage.getItem(key); } catch { return null; }
@@ -25,6 +28,7 @@
     const root = document.documentElement;
     root.dataset.themeChoice = choice;
     root.dataset.theme = choice === 'dark' || (choice !== 'light' && dark.matches) ? 'dark' : 'light';
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', BARS[root.dataset.theme]);
     root.dataset.textSize = String(size);
     root.style.setProperty('--text-scale', String(size / BASE));
     root.dataset.noteTextSize = String(noteSize);

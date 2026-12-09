@@ -1,11 +1,11 @@
 """The sidebar's frame and status in a browser against a kernel with the fake harness: its
 edge drags its width within its bounds, a button and a key collapse it and bring it back,
-both kept across a reload; in a narrow window it starts collapsed and opens over the
-content; above Settings the indicators, the Place state plugin's disk and memory of the
-kernel's computer and another plugin's among them, with a warning in words, gone with the
-plugin; the warning sign by Settings names a place whose disk is nearly full and opens
-Settings; and Update reloads only on a press, refusing while
-a message is being written."""
+both kept across a reload; in a narrow window it takes the whole screen while nothing else
+is shown and opens over the content from the session's head; above Settings the indicators,
+the Place state plugin's disk and memory of the kernel's computer and another plugin's among
+them, with a warning in words, gone with the plugin; the warning sign by Settings names a
+place whose disk is nearly full and opens Settings; and Update reloads only on a press,
+refusing while a message is being written."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -127,37 +127,42 @@ def test_a_button_and_a_key_collapse_it_and_bring_it_back_kept_across_a_reload(
     shown.close()
 
 
-def test_in_a_narrow_window_it_starts_collapsed_and_opens_over_the_content(
+def test_in_a_narrow_window_it_takes_the_screen_until_something_else_is_shown_then_opens_over_it(
     browser: Browser, kernel: Served
 ) -> None:
     kernel.call("kernel.sessions.create", PARAMS | {"name": "Plan the trip"})
     shown = opened(browser, kernel, width=560)
     page = shown.page
-    main = page.locator(".main")
-    expect(page.locator(".sidebar")).to_be_hidden()
-    assert main.evaluate("(node) => node.getBoundingClientRect().width") == 560
-
-    page.get_by_role("button", name="Show the sidebar").click()
-    expect(page.locator(".sidebar")).to_be_visible()
-    expect(page.locator(".sidebar-backdrop")).to_be_visible()
-    assert main.evaluate("(node) => node.getBoundingClientRect().width") == 560
-    assert page.locator(".sidebar").evaluate("(node) => getComputedStyle(node).position") == "fixed"
+    sidebar = page.locator(".sidebar")
+    whole = {"x": 0, "y": 0, "width": 560, "height": 760}
+    expect(sidebar).to_be_visible()
+    assert sidebar.evaluate("(node) => getComputedStyle(node).position") == "fixed"
+    found = sidebar.evaluate("(node) => node.getBoundingClientRect().toJSON()")
+    assert {key: found[key] for key in whole} == whole
+    expect(page.locator(".side-top .sidebar-toggle")).to_be_hidden()
     page.keyboard.press("Escape")
-    expect(page.locator(".sidebar")).to_be_hidden()
+    page.keyboard.press("Alt+Backslash")
+    expect(sidebar).to_be_visible()
 
-    page.get_by_role("button", name="Show the sidebar").click()
-    page.locator(".sidebar-backdrop").click(position={"x": 540, "y": 400})
-    expect(page.locator(".sidebar")).to_be_hidden()
-
-    page.get_by_role("button", name="Show the sidebar").click()
     shown.row("Plan the trip").locator(".row-main").click()
     expect(page.locator("#title")).to_have_text("Plan the trip")
-    expect(page.locator(".sidebar")).to_be_hidden()
+    expect(sidebar).to_be_hidden()
+    main = page.locator(".main")
+    assert main.evaluate("(node) => node.getBoundingClientRect().width") == 560
+
+    page.get_by_role("button", name="Show the sidebar").click()
+    expect(sidebar).to_be_visible()
+    assert sidebar.evaluate("(node) => node.getBoundingClientRect().width") == 560
+    page.keyboard.press("Escape")
+    expect(sidebar).to_be_hidden()
+    page.get_by_role("button", name="Show the sidebar").click()
+    page.locator(".side-top").get_by_role("button", name="Hide the sidebar").click()
+    expect(sidebar).to_be_hidden()
     assert page.evaluate("localStorage.getItem('qoqpit.sidebarCollapsed')") is None
 
     page.set_viewport_size({"width": 1200, "height": 760})
-    expect(page.locator(".sidebar")).to_be_visible()
-    expect(page.locator(".sidebar-backdrop")).to_be_hidden()
+    expect(sidebar).to_be_visible()
+    assert sidebar.evaluate("(node) => getComputedStyle(node).position") == "relative"
     shown.close()
 
 

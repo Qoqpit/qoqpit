@@ -211,6 +211,33 @@ def test_the_page_is_served_with_a_policy_that_keeps_it_to_its_files_and_the_api
         assert response.headers["cache-control"] == "no-cache"
 
 
+def test_the_page_can_be_kept_on_a_home_screen_as_an_app_with_its_name_and_icons(
+    client: TestClient,
+) -> None:
+    page = client.get("/").text
+    manifest = client.get("/manifest.webmanifest")
+    worker = client.get("/notice-worker.js")
+
+    assert '<link rel="manifest" href="manifest.webmanifest">' in page
+    assert '<link rel="apple-touch-icon" href="app-icon-180.png">' in page
+    assert manifest.headers["content-type"] == "application/manifest+json"
+    assert manifest.headers["content-security-policy"] == PAGE_POLICY
+    assert "manifest-src 'self'" in PAGE_POLICY
+    assert "worker-src 'self'" in PAGE_POLICY
+    described = manifest.json()
+    assert (described["name"], described["display"], described["start_url"]) == (
+        "Qoqpit",
+        "standalone",
+        "./",
+    )
+    assert {icon["purpose"] for icon in described["icons"]} == {"any", "maskable"}
+    for icon in [*described["icons"], {"src": "app-icon-180.png", "type": "image/png"}]:
+        served = client.get(f"/{icon['src']}")
+        assert served.status_code == 200
+        assert served.headers["content-type"] == icon["type"]
+    assert worker.headers["content-type"].startswith("text/javascript")
+
+
 @pytest.mark.parametrize("path", ["/__init__.py", "/nothing.js", "/api/v2", "/__pycache__/"])
 def test_only_the_page_files_are_served(client: TestClient, path: str) -> None:
     assert client.get(path).status_code == 404

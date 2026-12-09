@@ -108,3 +108,5 @@ div.row-main { cursor: default; }
   .row:is(:hover, :focus-within, [aria-current="true"]) .wake-mark, .row .wake-mark { display: inline-flex; }
   .row .pill, .row:is(:hover, :focus-within, [aria-current="true"]) .pill { display: inline-flex; }
 }
+/* A telephone's tabs of the sidebar are a finger's height. */
+@media (max-width: 600px) { .list-tab, .screen-tab { height: var(--control-height); } }

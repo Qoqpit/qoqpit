@@ -1,5 +1,5 @@
-// The menu at the end of the session's head (`#session-menu`): on a telephone first the views
-// and the notes, which its head has no room for; then a new note (note-new.js), a terminal
+// The menu at the end of the session's head (`#session-menu`): on a telephone first the views,
+// the notes and Focus mode, which its head has no room for; then a new note (note-new.js), a terminal
 // opened beside it (plain-terminals.js) and its worktree in words; then the actions of its
 // row's menu (session-groups.js), renaming in the head, with Switch agent after Rename
 // (session-switch.js). The model and effort are the message field's (model-menu.js).
@@ -17,6 +17,7 @@ export class HeadMenu {
   constructor({ root, main, plain, newNote, notes, actions = () => [], sideChat = null }) {
     Object.assign(this, { main, plain, newNote, notes, actions, sideChat });
     this.button = root.querySelector('#session-menu');
+    this.focusButton = root.querySelector('#focus-mode');
     this.button.append(icon('more'));
     this.menu = new Menu(document.body);
     this.narrow = matchMedia(NARROW);
@@ -34,21 +35,24 @@ export class HeadMenu {
     this.menu.show({ anchor: this.button, label: `More for ${session.name}`, items });
   }
 
-  // What a telephone's head leaves out: the views, then the notes and the paperclip.
+  // What a telephone's head leaves out: the views, the notes and the paperclip, Focus mode.
   crowded(session) {
-    const views = this.main.views.filter((view) => view.available(session, this.main.harnesses));
+    const views = this.main.offered(session);
     const shown = this.main.workspace.dataset.view;
     const items = views.length > 1
       ? [{ heading: 'View' }, ...views.map((view) => ({ label: view.label, icon: view.icon ?? 'screen', current: view.id === shown, action: () => this.main.choose(view.id) }))]
       : [];
-    if (this.notes.bar.hidden) return items;
-    const tabs = [...this.notes.tabs.querySelectorAll('.note-tab')];
-    items.push(
-      { heading: 'Notes' },
-      ...tabs.map((tab) => ({ label: tab.title, icon: 'notes', current: shown === 'note' && tab.getAttribute('aria-current') === 'true', action: () => tab.click() })),
-      { label: 'Attach a note…', icon: 'paperclip', action: () => this.notes.attachButton.click() },
-      { line: true },
-    );
+    if (!this.notes.bar.hidden) {
+      const tabs = [...this.notes.tabs.querySelectorAll('.note-tab')];
+      items.push(
+        { heading: 'Notes' },
+        ...tabs.map((tab) => ({ label: tab.title, icon: 'notes', current: shown === 'note' && tab.getAttribute('aria-current') === 'true', action: () => tab.click() })),
+        { label: 'Attach a note…', icon: 'paperclip', action: () => this.notes.attachButton.click() },
+        { line: true },
+      );
+    }
+    const focus = this.focusButton;
+    if (focus !== null && !focus.hidden) items.push({ label: 'Focus mode', icon: 'focus', action: () => focus.click() }, { line: true });
     return items;
   }
 

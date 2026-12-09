@@ -26,7 +26,7 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.testing.places import FakePlace
 from tests.kernel import free_port
 from tests.messages import answering, key, place
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, served, show_sidebar
 from tests.page_modules import modules, run
 from tests.sessions import create
 from tests.test_page_notes import PLAN, PLAN_2, choose, session, view
@@ -293,7 +293,7 @@ def test_the_versions_of_a_note_of_one_version_take_the_focus_and_escape_gives_i
         opener = note.get_by_role("button", name="History")
         opener.click()
     else:
-        page.get_by_role("button", name="Show the sidebar").first.click()
+        show_sidebar(page)
         choose(page, "Planner")
         page.locator("#session-menu").click()
         page.get_by_role("menuitem", name="Risks").click()

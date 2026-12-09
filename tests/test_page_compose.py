@@ -20,7 +20,7 @@ from qoqpit.testing.fake_harness import CHANGING, COMPACTS, FakeHarness, Finishe
 from tests.chat_script import long_steps
 from tests.chats import usage
 from tests.kernel import free_port
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, served, show_sidebar
 from tests.test_page_context_ring import measured, ring_panel
 from tests.test_page_session_changes import PARAMS, Scheme, opened_on, started
 from tests.test_page_sleep import until
@@ -299,7 +299,7 @@ def opened_at(browser: Browser, kernel: Served, name: str, width: int) -> Opened
         return opened_on(browser, kernel, name, width=width)
     context = browser.new_context(viewport={"width": width, "height": 844})
     opened = Opened(context, kernel.address)
-    opened.page.get_by_role("button", name="Show the sidebar").first.click()
+    show_sidebar(opened.page)
     opened.row(name).locator(".row-main").click()
     expect(opened.page.locator("#title")).to_have_text(name)
     expect(opened.page.locator(".chat-compose")).to_be_visible()

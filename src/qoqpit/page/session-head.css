@@ -98,8 +98,9 @@
   .session-sleep .sleep-pending-text { display: none; }
 }
 
-/* A telephone: the card on the whole screen, a 52 px head of 40 px buttons with the drawer's
-   button, the dot, the mark, the name, the ring, Files and the menu. */
+/* A telephone: the card on the whole screen, a 52 px head of 40 px buttons with the list's
+   button, the dot, the mark, the name, the ring and the menu, which holds Sleep, Files and
+   the views; focus mode has nothing to hide there. */
 @media (max-width: 600px) {
   .main, .main.focused { margin: 0; border: 0; border-radius: 0; }
   .main.focused > .bar { border-bottom-color: var(--line); background: var(--surface-raised); }
@@ -108,11 +109,10 @@
   .bar > button.icon:first-child { margin-left: 0; }
   .session-heading { padding-left: var(--space-2); }
   .bar h1 { font-size: var(--text-lg); }
-  .bar > .note-bar, .bar > .bar-sep, .bar > #views { display: none; }
+  .bar > .note-bar, .bar > .bar-sep, .bar > #views, .bar > #open-files, .bar > #focus-mode { display: none; }
+  .bar .session-sleep[data-state="awake"] { display: none; }
   .context-ring { justify-content: center; min-width: var(--icon-button); height: var(--icon-button); }
   .context-ring .context-pct { display: none; }
   .bar .session-wake { min-height: var(--icon-button); }
   .bar .session-sleep button.icon.sleep-now { width: var(--icon-button); height: var(--icon-button); min-height: var(--icon-button); }
-  #open-files { width: var(--icon-button); border-color: transparent; }
-  #open-files[aria-pressed="false"] { background: transparent; }
 }

@@ -16,7 +16,7 @@ from playwright.sync_api import Browser, CDPSession, FloatRect, Page, ViewportSi
 from qoqpit.testing.fake_harness import FakeHarness
 from qoqpit.testing.places import FakePlace
 from tests.kernel import free_port
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, served, show_sidebar
 from tests.page_modules import modules
 
 Scheme = Literal["light", "dark"]
@@ -121,7 +121,7 @@ def terminal_on(
     opened = Opened(context, kernel.address)
     page = opened.page
     if touch:
-        page.get_by_role("button", name="Show the sidebar").first.click()
+        show_sidebar(page)
     opened.row("Terminal 1").locator(".row-main").click()
     rows = page.locator(f"{PANE} .xterm-rows")
     expect(rows).to_be_visible()
@@ -420,7 +420,7 @@ def test_with_the_screens_keyboard_open_the_terminal_and_the_message_field_stay_
         "kernel.sessions.create",
         {"harness": "fake", "place": "fake", "folder": "/work", "name": "Reviewer"},
     )
-    page.get_by_role("button", name="Show the sidebar").first.click()
+    show_sidebar(page)
     opened.row("Reviewer").locator(".row-main").click()
     field = page.locator("#chat .chat-text")
     expect(field).to_be_visible()

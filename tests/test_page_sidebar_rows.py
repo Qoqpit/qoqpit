@@ -15,7 +15,7 @@ from playwright.sync_api import Browser, expect
 from qoqpit.testing.fake_harness import Asks, AsksPermission, FakeHarness, Finishes, Takes
 from tests.chat_script import usage
 from tests.kernel import free_port
-from tests.page import Opened, Served, served
+from tests.page import Opened, Served, served, show_sidebar
 
 NEW = {"harness": "fake", "place": "fake", "folder": "/work"}
 ENDS = {"Build checks": "Approve", "Docs refresh": "Answer", "Release notes": "Working"}
@@ -101,9 +101,9 @@ def test_on_a_telephone_the_sidebar_is_a_drawer_whose_rows_open_their_menu(
 ) -> None:
     shown = opened(browser, kernel, width=390, height=844)
     page = shown.page
-    page.get_by_role("button", name="Show the sidebar").first.click()
+    show_sidebar(page)
     width = page.locator(".sidebar").evaluate("(node) => node.getBoundingClientRect().width")
-    assert width == 320
+    assert width == 390
     row = shown.row("Build checks")
     expect(row.locator(".pill")).to_be_visible()
     expect(shown.page.locator("#sessions .row")).to_have_count(4)

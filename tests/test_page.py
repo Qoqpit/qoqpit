@@ -275,6 +275,13 @@ PAGE_FILES = (
     "page-moves.js",
     "voice-settings.js",
     "page-commands.js",
+    "notices.js",
+    "notice-rules.js",
+    "manifest.webmanifest",
+    "app-icon.svg",
+    "app-icon-180.png",
+    "app-icon-192.png",
+    "app-icon-512.png",
 )
 
 

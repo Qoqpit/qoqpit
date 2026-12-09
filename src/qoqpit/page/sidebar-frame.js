@@ -2,10 +2,11 @@
 // there, between MIN_WIDTH and MAX_WIDTH, and whether it is collapsed to nothing, by the
 // button at the end of the sidebar's top, or at the start of the session's head while the
 // sidebar is hidden, or its key (shortcuts.js). Both are kept in this browser
-// (`qoqpit.sidebarWidth`, `qoqpit.sidebarCollapsed`). In a narrow window the sidebar starts
-// collapsed and opens over the content, and a choice in it, Escape or a click beside it
-// closes it again, while the Sessions and Notes tabs, which change only its list, leave it
-// open; that leaves what is kept for a wider window as it was.
+// (`qoqpit.sidebarWidth`, `qoqpit.sidebarCollapsed`). In a narrow window, a telephone's, the
+// page shows one thing at a time: the sidebar takes the whole screen while nothing else is
+// shown (`setEmpty`), else it opens over the content from the head's button, and a choice
+// in it, Escape or its own button closes it again, while the Sessions and Notes tabs, which
+// change only its list, leave it open; that leaves what is kept for a wider window as it was.
 
 export const MIN_WIDTH = 200;
 export const MAX_WIDTH = 480;
@@ -31,6 +32,7 @@ export class SidebarFrame {
     this.narrow = matchMedia(NARROW);
     this.kept = storage.getItem(COLLAPSED_KEY) === 'true';
     this.over = false;
+    this.empty = false;
     this.handlers = [];
     this.build();
     const width = Number(storage.getItem(WIDTH_KEY));
@@ -57,11 +59,6 @@ export class SidebarFrame {
     this.edge.addEventListener('pointerdown', (event) => this.drag(event));
     this.edge.addEventListener('keydown', (event) => this.edgeKey(event));
     this.sidebar.append(this.edge);
-    this.backdrop = document.createElement('div');
-    this.backdrop.className = 'sidebar-backdrop';
-    this.backdrop.hidden = true;
-    this.backdrop.addEventListener('click', () => this.toggle());
-    this.root.append(this.backdrop);
   }
 
   // `handler` is called after the sidebar was collapsed, brought back or moved over.
@@ -70,14 +67,25 @@ export class SidebarFrame {
   }
 
   get collapsed() {
-    return this.narrow.matches ? !this.over : this.kept;
+    return this.narrow.matches ? !(this.over || this.empty) : this.kept;
+  }
+
+  // Whether the main area shows nothing, no session and no screen; in a narrow window the
+  // sidebar then takes the screen and cannot be closed.
+  setEmpty(empty) {
+    if (empty === this.empty) return;
+    this.empty = empty;
+    if (!empty) this.over = false;
+    this.draw();
   }
 
   // Collapse the sidebar or bring it back; in a narrow window, open it over the content
-  // or close it.
+  // or close it, unless there is nothing to show in its place.
   toggle() {
-    if (this.narrow.matches) this.over = !this.over;
-    else {
+    if (this.narrow.matches) {
+      if (this.empty) return;
+      this.over = !this.over;
+    } else {
       this.kept = !this.kept;
       this.storage.setItem(COLLAPSED_KEY, String(this.kept));
     }
@@ -94,8 +102,8 @@ export class SidebarFrame {
     const body = this.root;
     body.classList.toggle('session-alone', this.collapsed);
     body.classList.toggle('sidebar-narrow', narrow);
-    body.classList.toggle('sidebar-over', narrow && this.over);
-    this.backdrop.hidden = !(narrow && this.over);
+    body.classList.toggle('sidebar-over', narrow && !this.collapsed);
+    body.classList.toggle('nothing-shown', narrow && this.empty);
     for (const handler of this.handlers) handler();
   }
 

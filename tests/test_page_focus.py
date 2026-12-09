@@ -1,8 +1,8 @@
 """Focus mode in the page against a kernel with the fake harness: the head's Focus button
 showing the session alone on the browser's full screen with a toast saying how to leave,
 left by the button, its key, Escape and leaving the full screen; a browser that refuses the
-full screen on a telephone; and a reload back to the ordinary page with the sidebar's own
-collapsed state kept."""
+full screen on a telephone, where the head's menu offers it; and a reload back to the
+ordinary page with the sidebar's own collapsed state kept."""
 
 import re
 from collections.abc import Iterator
@@ -12,6 +12,7 @@ import pytest
 from playwright.sync_api import Browser, Page, expect
 
 from qoqpit.testing.fake_harness import FakeHarness
+from tests.head import head_menu
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.test_chat_page import choose, create
@@ -130,13 +131,9 @@ def test_a_browser_that_refuses_the_full_screen_still_shows_the_session_alone(
     opened = open_page(browser, kernel, width=390, script=REFUSED)
     page = opened.page
     drawer = page.locator(".bar > .sidebar-toggle")
-    drawer.click()
     choose(page, NAME)
-    button = page.locator("#focus-mode")
-    expect(button).to_be_visible()
-    size = button.bounding_box()
-
-    button.click()
+    expect(page.locator("#focus-mode")).to_be_hidden()
+    head_menu(page).get_by_role("menuitem", name="Focus mode").click()
     expect_focus(page, on=True)
     expect(drawer).to_be_hidden()
     expect(page.locator("#chat .chat-text")).to_be_visible()
@@ -148,8 +145,6 @@ def test_a_browser_that_refuses_the_full_screen_still_shows_the_session_alone(
     expect(drawer).to_be_visible()
     opened.close()
 
-    assert size is not None
-    assert min(size["width"], size["height"]) >= 40
     assert opened.console == []
 
 

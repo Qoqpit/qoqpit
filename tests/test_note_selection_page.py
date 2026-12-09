@@ -14,7 +14,7 @@ from playwright.sync_api import Browser, Locator, Page, ViewportSize, expect
 
 from qoqpit.testing.places import FakePlace
 from tests.messages import key
-from tests.page import Opened, Served
+from tests.page import Opened, Served, show_sidebar
 from tests.test_chat_selection_page import ACTIONS, SPEECH, Scheme, bar
 from tests.test_page_notes import choose, kernel, local, session, view
 
@@ -103,7 +103,7 @@ def beside(page: Page, title: str = "Build report", *, phone: bool = False) -> N
     """Open the note `title` of the Planner beside its chat; on a telephone, from the head's
     menu, in the chat's place."""
     if phone:
-        page.get_by_role("button", name="Show the sidebar").click()
+        show_sidebar(page)
     choose(page, "Planner")
     expect(page.locator("#chat .chat-state")).to_contain_text("Idle")
     if phone:

@@ -1,6 +1,6 @@
 // The page: the API client, the sidebar with its places, the main area with its chat,
-// terminal and note views and the Files panel, the voice, the plugins' screens and the
-// settings with their Set-up checklist, put together.
+// terminal and note views and the Files panel, the voice, the plugins' screens, the
+// settings with their Set-up checklist and this device's notifications, put together.
 
 import { KernelClient, Submissions, apiAddress, deviceId, pageStorage } from './api.js';
 import { followAppearance } from './appearance.js';
@@ -28,6 +28,7 @@ import { Sleeps } from './session-sleep.js';
 import { AgentSwitch } from './session-switch.js';
 import { NOTE_TOPICS } from './note-model.js';
 import { NoteList } from './note-list.js';
+import { Notices } from './notices.js';
 import { NewNote } from './note-new.js';
 import { talkNotes } from './note-reading.js';
 import { GROUP_TOPICS } from './note-list-model.js';
@@ -80,6 +81,18 @@ const voiceSettings = new VoiceSettings({ store, window: settings, listener, spe
 settings.addPage(new DefaultSessions({ kernel, settings }).page());
 settings.addPage(new PlacesPage({ kernel, settings }).page());
 settings.addPage(voiceSettings.page());
+// A tap on a notification shows its session, alone on a telephone.
+const notices = new Notices({
+  storage,
+  settings,
+  open: (id) => {
+    if (sidebar.list.get(id) === null) return;
+    if (settings.dialog.open) settings.dialog.close();
+    sidebar.choose(id);
+    if (frame.over) frame.toggle();
+  },
+});
+settings.addPage(notices.page());
 settings.addPage(shortcutPage());
 settings.addPage(new CopySettings({ kernel, settings }).page());
 settings.addPage(new PluginList({ kernel, settings }).page());
@@ -193,6 +206,7 @@ const sidebar = new Sidebar({
     list.draw();
     places?.draw();
     moves.showing(chosen?.id ?? null);
+    notices.observe([...sidebar.list.sessions.values()]);
   },
   onPick: () => { screens.open(null); list.leave(); places?.page.close(); },
 });
@@ -219,6 +233,13 @@ addCloseButtons(document.body);
 sidebar.resumes.attachChat(chat.status);
 new MessageHistory(chat);
 const frame = new SidebarFrame({ root: document.body, storage });
+// A telephone shows one thing at a time: the list of sessions while nothing else is shown.
+const showNothing = () => {
+  frame.setEmpty(main.session === null && main.tab === null);
+  notices.showing(main.tab === null ? main.session?.id ?? null : null);
+};
+main.onChange(showNothing);
+showNothing();
 const focus = new FocusMode({ root: document.body, main, box: chat.box });
 new Shortcuts({ root: document.body, sidebar, frame, main, chat, files, voice, settings, focus });
 const local = () => voiceProblems(setup.voiceLine());

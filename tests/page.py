@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import uvicorn
-from playwright.sync_api import BrowserContext, ConsoleMessage, Locator, expect
+from playwright.sync_api import BrowserContext, ConsoleMessage, Locator, Page, expect
 
 from qoqpit.kernel.api.web import create_app
 from qoqpit.kernel.core import Kernel
@@ -150,6 +150,14 @@ class Opened:
     def close(self) -> None:
         self.context.close()
         assert self.errors == []
+
+
+def show_sidebar(page: Page) -> None:
+    """Bring the sidebar back unless it shows already, as on a telephone while nothing else is
+    shown, where it takes the whole screen."""
+    if page.locator(".sidebar").is_hidden():
+        page.get_by_role("button", name="Show the sidebar").first.click()
+    expect(page.locator(".sidebar")).to_be_visible()
 
 
 def choose_agent(dialog: Locator, harness: str) -> None:

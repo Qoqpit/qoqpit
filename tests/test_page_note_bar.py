@@ -8,7 +8,7 @@ import re
 
 from playwright.sync_api import Browser, Page, ViewportSize, expect
 
-from tests.page import Opened, Served
+from tests.page import Opened, Served, show_sidebar
 from tests.test_page_notes import (
     PLAN,
     SECOND,
@@ -108,7 +108,6 @@ def test_on_a_telephone_the_note_takes_the_whole_card_with_44_pixel_buttons(
     page = opened.page
     planner = session(kernel, "Planner")
     kernel.call("kernel.notes.create", {"title": "Login plan", "content": PLAN, "session": planner})
-    page.locator(".bar > button.icon").first.click()
     choose(page, "Planner")
     page.locator("#session-menu").click()
     page.get_by_role("menuitem", name="Login plan").click()
@@ -146,7 +145,6 @@ def test_on_a_telephone_history_and_pdf_are_in_more_and_the_title_keeps_its_room
     planner = session(kernel, "Planner")
     params = {"title": "Login plan", "content": PLAN, "session": planner}
     kernel.call("kernel.notes.create", params)
-    page.locator(".bar > button.icon").first.click()
     choose(page, "Planner")
     page.locator("#session-menu").click()
     page.get_by_role("menuitem", name="Login plan").click()
@@ -176,7 +174,7 @@ def test_on_a_telephone_history_and_pdf_are_in_more_and_the_title_keeps_its_room
     )
 
     # The note's own page.
-    page.locator(".bar > button.icon").first.click()
+    show_sidebar(page)
     page.locator("#open-notes").click()
     page.locator(".note-row", has_text="Login plan").locator(".note-row-main").click()
     expect(page.frame_locator(".note-page iframe").locator("h1")).to_have_text("Plan")

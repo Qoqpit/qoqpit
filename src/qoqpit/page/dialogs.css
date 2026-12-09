@@ -141,3 +141,20 @@ button.select > svg { flex: none; width: 16px; height: 16px; color: var(--text-m
 .toast:has(button) { padding-right: var(--space-4); }
 .toast svg { width: 15px; height: 15px; }
 .toast button { flex: none; min-height: 26px; padding: 0 var(--space-4); border: 0; border-radius: var(--radius); background: color-mix(in srgb, var(--surface) 16%, transparent); color: var(--surface); font-size: var(--text-sm); }
+
+/* A telephone: a form fills the screen and scrolls under its title, its close button kept in
+   reach; a question, such as End or Delete, stays a card. */
+@media (max-width: 600px) {
+  .dialog.new-session, .dialog.note-dialog {
+    width: 100vw;
+    max-width: none;
+    height: var(--page-height, 100dvh);
+    max-height: none;
+    margin: 0;
+    padding: var(--space-8) var(--space-7) 40px;
+    border: 0;
+    border-radius: 0;
+    overflow-y: auto;
+  }
+  .dialog.new-session > .close, .dialog.note-dialog > .close { position: fixed; top: var(--space-5); right: var(--space-5); }
+}

@@ -142,12 +142,18 @@
 .copy-omitted { margin: 0; padding-inline-start: var(--space-6); color: var(--text-muted); font-size: var(--text-sm); }
 .voice-voices > .voice-where { margin: 0; padding: var(--space-6) var(--space-8); color: var(--text-muted); font-size: var(--text-sm); }
 
+/* Notifications (notices.js): the reasons as rows that a tap anywhere ticks. */
+.notice-reasons .set-row { cursor: pointer; }
+.set-ctl:has(> .notice-reason) { width: auto; }
+.notice-reason { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); cursor: inherit; }
+
 /* A phone: the window fills the screen and shows the list or one page, with Back. */
 @media (max-width: 600px) {
   .settings-window { width: 100vw; height: 100vh; height: 100dvh; border: 0; border-radius: 0; }
   .settings-window[open] { grid-template-columns: minmax(0, 1fr); }
   .settings-window[data-view="nav"] .set-main, .settings-window:not([data-view="nav"]) .set-nav { display: none; }
   .set-nav { border-right: 0; padding-top: var(--space-7); }
+  .set-search input { align-self: stretch; }
   .set-nav h2 { padding-right: calc(var(--icon-button) + var(--space-6)); }
   .set-page { padding: var(--space-7) var(--space-7) 40px; }
   .set-head { align-items: center; gap: var(--space-3); margin-bottom: var(--space-8); padding-right: calc(var(--icon-button) + var(--space-4)); }
@@ -155,7 +161,12 @@
   .settings-window > .close { top: var(--space-5); right: var(--space-5); }
   .set-row { padding: var(--space-6) var(--space-7); }
   .set-ctl { width: 100%; justify-content: flex-start; }
-  .set-ctl:has(> .switch), .plugin .set-ctl, .set-list-head .set-ctl { width: auto; }
+  .set-ctl select, .set-ctl input:not([type="checkbox"]), .set-editor .field input { min-height: var(--control-height); }
+  .set-ctl:has(> .switch), .set-ctl:has(> .notice-reason), .plugin .set-ctl, .set-list-head .set-ctl { width: auto; }
+  /* A switch's whole row works it, through its label, for a finger. */
+  .set-row:has(> .set-ctl > .switch) { position: relative; }
+  .set-row:has(> .set-ctl > .switch) .set-label::after { content: ""; position: absolute; inset: 0; }
+  .set-row:has(> .set-ctl > .switch) :is(button, a) { position: relative; z-index: 1; }
   .plugin .set-row { flex-wrap: wrap; }
   .plugin .set-row > .set-text { flex: 1 1 calc(100% - 32px - var(--space-8)); }
   .place-row, .set-entry { flex-wrap: nowrap; gap: var(--space-6); }

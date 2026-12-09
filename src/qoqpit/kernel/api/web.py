@@ -47,18 +47,22 @@ PAGE = Path(str(files("qoqpit") / "page"))
 PAGE_POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; "
     "style-src-elem 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; "
-    "img-src 'self' data:; connect-src 'self'; frame-src 'self' blob:; base-uri 'none'; "
-    "form-action 'none'; frame-ancestors 'none'"
+    "img-src 'self' data:; connect-src 'self'; frame-src 'self' blob:; worker-src 'self'; "
+    "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 """The page loads its own files, frames the plugins' screens and a session's PDF, which it
-hands the browser's own viewer as a `blob:` address, and reaches the kernel's API only.
+hands the browser's own viewer as a `blob:` address, and reaches the kernel's API only. Its
+workers and its manifest, which lets a telephone keep the page on its home screen as an
+app, are its own files too.
 The terminal view needs inline styles, which xterm.js writes as it draws: `<style>`
 elements for its cells and the colours of its theme (`style-src-elem`), and a `style`
 attribute on every cell drawn in a 24-bit colour (`style-src-attr`). Scripts and
 connections stay the page's own."""
 OPAQUE = "null"
 """The origin a sandboxed frame, such as a plugin's screen, sends."""
-PAGE_SUFFIXES = frozenset({".html", ".css", ".js", ".svg"})
+PAGE_SUFFIXES = frozenset({".html", ".css", ".js", ".svg", ".png", ".webmanifest"})
+MANIFEST_TYPE = "application/manifest+json"
+"""What the page's web app manifest is served as, which not every system names."""
 
 
 def _native_address(host: str) -> IPv4Address | IPv6Address:
@@ -129,6 +133,9 @@ class PageFiles:
         async def send_with_policy(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = [*message.get("headers", [])]
+                if path.suffix == ".webmanifest":
+                    headers = [(k, v) for k, v in headers if k.lower() != b"content-type"]
+                    headers.append((b"content-type", MANIFEST_TYPE.encode()))
                 headers.append((b"content-security-policy", PAGE_POLICY.encode()))
                 headers.append((b"cache-control", b"no-cache"))
                 message = {**message, "headers": headers}
