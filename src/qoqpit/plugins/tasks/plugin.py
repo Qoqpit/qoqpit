@@ -1,9 +1,19 @@
-"""The Tasks sidebar, settings and public methods."""
+"""The Tasks sidebar, settings and public methods. The default kind, place and harness of a
+task are chosen from those the kernel lists now (`kinds`, `places`, `harnesses`)."""
 
-from qoqpit.plugin_api import SETUP, NoParams, Plugin, Setting
+from qoqpit.plugin_api import (
+    SETUP,
+    ItemField,
+    NoParams,
+    OfferedValue,
+    OfferedValues,
+    Plugin,
+    Setting,
+    SettingList,
+)
 
 from .queue import Settings, TaskQueue
-from .records import ListTasks, StartTask, Task, TaskList, TaskRef, configuration_error
+from .records import ListTasks, StartTask, Task, TaskList, TaskRef, configuration_error, rows
 from .setup_line import TasksSetup
 
 
@@ -14,11 +24,24 @@ async def setup(plugin: Plugin) -> None:
             value_type=str,
             default="",
             label="GitHub repositories",
-            description="Comma-separated owner/name entries. "
-            "Add =/path for a default checkout folder.",
+            description="The repositories whose issues assigned to you are tasks, each with"
+            " the folder of its checkout that a task starts in, if you give one.",
             valid=configuration_error,
+            items=SettingList(
+                item="repository",
+                fields=(
+                    ItemField(name="repository", label="Repository", example="owner/app"),
+                    ItemField(
+                        name="folder", label="Folder", optional=True, example="/home/me/src/app"
+                    ),
+                ),
+                shape="keyed",
+            ),
         )
     )
+    earlier = rows(plugin.value(repositories))
+    if earlier is not None:
+        await plugin.call("kernel.settings.set", {"key": repositories.key, "value": earlier})
     agent_kind = plugin.setting(
         Setting(
             name="agentKind",
@@ -26,6 +49,7 @@ async def setup(plugin: Plugin) -> None:
             default="general",
             label="Default agent kind",
             description="The agent kind selected when starting a task.",
+            offered="kinds",
         )
     )
     place = plugin.setting(
@@ -35,6 +59,7 @@ async def setup(plugin: Plugin) -> None:
             default="local",
             label="Default place",
             description="The place selected when starting a task.",
+            offered="places",
         )
     )
     harness = plugin.setting(
@@ -43,8 +68,8 @@ async def setup(plugin: Plugin) -> None:
             value_type=str,
             default="",
             label="Fallback harness",
-            description="Harness for an agent kind that leaves it open. "
-            "Leave empty to use the first enabled harness.",
+            description="The harness of a task whose agent kind names none.",
+            offered="harnesses",
         )
     )
     limit = plugin.setting(
@@ -60,6 +85,31 @@ async def setup(plugin: Plugin) -> None:
     queue = TaskQueue(plugin, Settings(repositories, agent_kind, place, harness, limit))
     await queue.load()
     plugin.topic("changed", NoParams, "The assigned issues, task queue or session links changed.")
+
+    @plugin.method("kinds")
+    async def kinds(_params: NoParams) -> OfferedValues:
+        """The kinds of agent a task may start as, which Default agent kind is chosen from."""
+        listed = (await plugin.call("kernel.agentKinds.list"))["agentKinds"]
+        return OfferedValues(values=[OfferedValue(value=k["id"], label=k["name"]) for k in listed])
+
+    @plugin.method("places")
+    async def places(_params: NoParams) -> OfferedValues:
+        """The places a task may start in, which Default place is chosen from."""
+        listed = (await plugin.call("kernel.terminals.list"))["places"]
+        return OfferedValues(values=[OfferedValue(value=p["id"], label=p["name"]) for p in listed])
+
+    @plugin.method("harnesses")
+    async def harnesses(_params: NoParams) -> OfferedValues:
+        """The harnesses enabled now, which Fallback harness is chosen from; first the empty
+        value, which stands for the first enabled harness and names it."""
+        listed = (await plugin.call("kernel.harnesses.list"))["harnesses"]
+        first = f"First enabled: {listed[0]['name']}" if listed else "The first harness enabled"
+        return OfferedValues(
+            values=[
+                OfferedValue(value="", label=first),
+                *(OfferedValue(value=h["id"], label=h["name"]) for h in listed),
+            ]
+        )
 
     @plugin.method("list")
     async def list_tasks(params: ListTasks) -> TaskList:

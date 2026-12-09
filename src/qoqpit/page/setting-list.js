@@ -60,7 +60,7 @@ export class SettingList {
       return;
     }
     this.rows.replaceChildren(...items.map((item, index) => this.row(item, index)));
-    if (items.length === 0) this.rows.append(element('p', 'set-list-empty', `No ${setting.items.item}s yet.`));
+    if (items.length === 0) this.rows.append(element('p', 'set-list-empty', `No ${plural(setting.items.item)} yet.`));
   }
 
   row(item, index) {
@@ -163,6 +163,10 @@ function iconButton(name, label, onClick) {
   button.append(icon(name));
   button.addEventListener('click', onClick);
   return button;
+}
+
+function plural(noun) {
+  return /[^aeiou]y$/i.test(noun) ? `${noun.slice(0, -1)}ies` : `${noun}s`;
 }
 
 function article(noun) {
