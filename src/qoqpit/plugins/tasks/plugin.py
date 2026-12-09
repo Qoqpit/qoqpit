@@ -67,8 +67,8 @@ async def setup(plugin: Plugin) -> None:
             name="harness",
             value_type=str,
             default="",
-            label="Fallback harness",
-            description="The harness of a task whose agent kind names none.",
+            label="Agent for tasks without a kind",
+            description="The agent a task runs with when its agent kind names none.",
             offered="harnesses",
         )
     )
@@ -100,8 +100,8 @@ async def setup(plugin: Plugin) -> None:
 
     @plugin.method("harnesses")
     async def harnesses(_params: NoParams) -> OfferedValues:
-        """The harnesses enabled now, which Fallback harness is chosen from; first the empty
-        value, which stands for the first enabled harness and names it."""
+        """The harnesses enabled now, which Agent for tasks without a kind is chosen from;
+        first the empty value, which stands for the first enabled harness and names it."""
         listed = (await plugin.call("kernel.harnesses.list"))["harnesses"]
         first = f"First enabled: {listed[0]['name']}" if listed else "The first harness enabled"
         return OfferedValues(

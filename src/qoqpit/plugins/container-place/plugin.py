@@ -174,7 +174,7 @@ def setup(plugin: Plugin) -> None:
             value_type=str,
             default=DEFAULT_IMAGE,
             label="Container image",
-            description="The image of Container on this computer, from those installed in Podman.",
+            description="The image new containers start from, among those installed in Podman.",
             offered="images",
         )
     )
