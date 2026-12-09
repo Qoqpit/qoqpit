@@ -7,7 +7,8 @@ session only: the kernel takes the sender from the session's key, and the comman
 way to name another. In the local place it calls the kernel at its address; elsewhere, and
 when the kernel cannot be reached there, it leaves its request in the session's outbox,
 which the kernel reads through its own connection to the place, and reads the answer the
-kernel writes back. A send, a reply or a read the kernel does not answer is kept there and
+kernel writes back; `qoqpit-page`, installed beside it, leaves its requests in the same
+outbox. A send, a reply or a read the kernel does not answer is kept there and
 given to the kernel once it can be, with the same id, and the command says it is kept. A
 send is retried with the same id when the kernel's answer is lost, and the kernel keeps
 one message per id. `wake` sets this session's own wake: the kernel gives the agent the
@@ -218,9 +219,11 @@ class Kernel:
             os.close(handle)
         staged.replace(path)
 
-    def awaited(self, id: str) -> dict[str, Any] | None:
-        """The kernel's answer to the request, once written, or None after `WAIT`."""
-        path, deadline = self.answers / f"{id}.json", time.monotonic() + WAIT
+    def awaited(self, id: str, wait: float | None = None) -> dict[str, Any] | None:
+        """The kernel's answer to the request, once written, or None after `wait` seconds,
+        `WAIT` unless given."""
+        limit = WAIT if wait is None else wait
+        path, deadline = self.answers / f"{id}.json", time.monotonic() + limit
         while True:
             with suppress(OSError, ValueError):
                 found: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))

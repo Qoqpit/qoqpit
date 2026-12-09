@@ -17,6 +17,8 @@ from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.message_envelopes import COMMAND, FOLDER_VARIABLE, IDENTITY
 from qoqpit.kernel.message_records import answers_launch, message_launch, outbox_launch
 from qoqpit.kernel.message_relay import DONE, OUTBOX
+from qoqpit.kernel.page_command_records import COMMAND as PAGE_COMMAND
+from qoqpit.kernel.page_command_records import INSTRUCTIONS as PAGE_INSTRUCTIONS
 from qoqpit.kernel.places import PLACES, PlaceState
 from qoqpit.testing.fake_harness import Ends, FakeHarness
 from qoqpit.testing.places import FakePlace
@@ -80,7 +82,7 @@ def done(far: FakePlace, session: str) -> list[str]:
     return named
 
 
-async def test_a_session_elsewhere_gets_the_message_command_without_the_kernels_address() -> None:
+async def test_a_session_elsewhere_gets_its_two_commands_without_the_kernels_address() -> None:
     harness, local, far = answering(), place(), far_place()
     async with running(None, harness, local, far) as kernel:
         session = await create(kernel, place=FAR)
@@ -96,11 +98,14 @@ async def test_a_session_elsewhere_gets_the_message_command_without_the_kernels_
     assert sorted(path for path in far.files if path.startswith(prefix)) == [
         f"{prefix}/{IDENTITY}",
         f"{prefix}/{COMMAND}",
+        f"{prefix}/{PAGE_COMMAND}",
     ]
     assert far.modes[f"{prefix}/{COMMAND}"] == 0o700
+    assert far.modes[f"{prefix}/{PAGE_COMMAND}"] == 0o700
     assert far.modes[f"{prefix}/{IDENTITY}"] == 0o600
     assert environment[FOLDER_VARIABLE] == prefix
     assert f'"${FOLDER_VARIABLE}/{COMMAND}" peers' in environment["FAKE_INSTRUCTIONS"]
+    assert PAGE_INSTRUCTIONS in environment["FAKE_INSTRUCTIONS"]
     assert "qoqpit-note" not in environment["FAKE_INSTRUCTIONS"]
     assert found["key"] not in json.dumps(kernel.sessions.records[id].model_dump(mode="json"))
 

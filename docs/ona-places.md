@@ -27,6 +27,12 @@ for the kernel's own machine, and names the sessions that would end before it as
 `kernel.places.list` lists every place with its kind and state, and
 `kernel.places.changed` tells when one appears, changes or goes.
 
+An agent on an Ona machine sends messages with `qoqpit-message` and moves the person's page
+with `qoqpit-page`, as on Qoqpit's own computer: both leave their requests in the session's
+outbox, which Qoqpit reads through its own connection to the place. When that connection
+does not answer, `qoqpit-page` says so in one line beginning `this place cannot carry
+qoqpit-page`; the move is not kept for later.
+
 ## Keeping machines awake
 
 Ona stops a machine it sees as unused, and an agent working in a terminal is not use to it.
