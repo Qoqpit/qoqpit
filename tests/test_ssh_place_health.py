@@ -196,6 +196,21 @@ async def test_a_terminal_ended_twice_is_gone_while_tmux_outlives_its_last_sessi
         assert await asyncio.to_thread(remote.tmux, "display-message", "-p", "#{pid}") == server
 
 
+async def test_a_worker_whose_tmux_has_no_socket_or_no_session_lists_no_terminals(
+    remote: Computer, tmp_path: Path
+) -> None:
+    async with connected(tmp_path / "kernel", remote) as (_, place):
+        assert not list(remote.home.glob(".local/share/qoqpit/ssh/*/tmux.sock"))
+        assert await place.terminals() == []
+        await place.start(TerminalSpec("listed", ["cat"]))
+        await asyncio.to_thread(remote.tmux, "set-option", "-g", "exit-empty", "off")
+        await place.end("listed")
+
+        assert await place.terminals() == []
+        assert await asyncio.to_thread(remote.tmux, "list-sessions") == ""
+        assert await asyncio.to_thread(remote.tmux, "display-message", "-p", "#{pid}")
+
+
 async def test_start_creates_a_nested_folder_on_the_selected_ssh_computer(
     remote: Computer, tmp_path: Path
 ) -> None:

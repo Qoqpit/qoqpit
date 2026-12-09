@@ -353,6 +353,22 @@ async def test_a_terminal_ended_twice_is_gone_while_tmux_outlives_its_last_sessi
             assert await asyncio.to_thread(tmux_on, socket_path, "list-sessions") == ""
 
 
+async def test_a_worker_whose_tmux_has_no_socket_or_no_session_lists_no_terminals(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    with own_tmux(data) as socket_path:
+        async with kernel_place(data) as place:
+            assert not socket_path.exists()
+            assert await place.terminals() == []
+            await place.start(TerminalSpec("listed", ["cat"]))
+            await asyncio.to_thread(tmux_on, socket_path, "set-option", "-g", "exit-empty", "off")
+            await place.end("listed")
+
+            assert await place.terminals() == []
+            assert await asyncio.to_thread(tmux_on, socket_path, "list-sessions") == ""
+
+
 async def test_tmux_runs_only_on_the_plugins_own_socket(tmp_path: Path) -> None:
     data = tmp_path / "data"
     with own_tmux(data):
