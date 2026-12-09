@@ -16,6 +16,7 @@ from tests.chats import usage
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.test_chat_page import choose, create, play
+from tests.test_page_sleep import until
 
 STAND_INS = Path(__file__).with_name("voice_stand_ins.js")
 NO_LISTENING = "delete window.SpeechRecognition; delete window.webkitSpeechRecognition;"
@@ -114,10 +115,10 @@ def test_dictation_fills_the_box_in_polish_and_english_and_sends_only_when_asked
 
     assert language == "pl-PL"
     assert page.evaluate("window.__voice.recognitions.at(-1).lang") == "en-US"
-    assert kernel.harness.session(id).received == [
-        "Dzień dobry, popraw test logowania.",
-        "Also check the logout form.",
-    ]
+    until(
+        lambda: kernel.harness.session(id).received,
+        ["Dzień dobry, popraw test logowania.", "Also check the logout form."],
+    )
     opened.close()
 
 
