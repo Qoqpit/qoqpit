@@ -59,14 +59,33 @@ async def given(harness: FakeHarness, session: str, count: int) -> list[str]:
 async def chat_when(
     kernel: Kernel, session: str, done: Callable[[dict[str, Any]], bool]
 ) -> dict[str, Any]:
-    """The session's conversation once `done` holds for it; the kernel keeps a turn in a
-    thread, after the agent was given its message."""
+    """The session's conversation once `done` holds for it; the kernel keeps a turn, and a
+    notice kept waiting, in a thread, which `anyio.wait_all_tasks_blocked` does not wait
+    for."""
     with anyio.fail_after(5):
         while True:
             chat: dict[str, Any] = await kernel.call("kernel.sessions.chat", {"id": session})
             if done(chat):
                 return chat
             await anyio.sleep(0.01)
+
+
+async def interrupted(kernel: Kernel, session: str) -> None:
+    """Once the session's agent ended: the kernel lets it go after it kept the end of its
+    conversation in a thread, so until then a notice would still be sent to it."""
+    with anyio.fail_after(5):
+        while True:
+            info = await kernel.call("kernel.sessions.get", {"id": session})
+            if info["state"] == "interrupted":
+                return
+            await anyio.sleep(0.01)
+
+
+async def kept(kernel: Kernel, session: str) -> list[dict[str, Any]]:
+    """The session's waiting messages, once its kept notice is among them."""
+    chat = await chat_when(kernel, session, lambda c: bool(c["waiting"]))
+    waiting: list[dict[str, Any]] = chat["waiting"]
+    return waiting
 
 
 async def test_the_persons_write_is_a_version_of_the_person_and_holders_are_told_once(
@@ -145,16 +164,12 @@ async def test_an_interrupted_holder_keeps_one_notice_its_resumed_agent_takes_on
         await notes(kernel, "attach", id="plan", session=ended)
         await kernel.call("kernel.sessions.end", {"id": ended})
         harness.session(planner).play(Ends())
-        await anyio.wait_all_tasks_blocked()
-        info = await kernel.call("kernel.sessions.get", {"id": planner})
-        assert info["state"] == "interrupted"
+        await interrupted(kernel, planner)
 
         await notes(kernel, "write", id="plan", content="<p>1</p>", base=1, person=True)
         await notes(kernel, "write", id="plan", content="<p>2</p>", base=2, person=True)
-        await anyio.wait_all_tasks_blocked()
 
-        chat = await kernel.call("kernel.sessions.chat", {"id": planner})
-        waiting = [(e["id"], e["sender"]["kind"]) for e in chat["waiting"]]
+        waiting = [(e["id"], e["sender"]["kind"]) for e in await kept(kernel, planner)]
         assert waiting == [("note-plan.2", "kernel")]
         assert (await kernel.call("kernel.sessions.chat", {"id": ended}))["waiting"] == []
 
@@ -182,12 +197,10 @@ async def test_an_agent_the_kernel_does_not_type_to_is_given_the_kept_notice_onc
         assert not isinstance(harness.session(planner), TerminalInputSession)
         await notes(kernel, "create", key=key(local, planner), title="Plan", content=PLAN)
         harness.session(planner).play(Ends())
-        await anyio.wait_all_tasks_blocked()
+        await interrupted(kernel, planner)
         await notes(kernel, "write", id="plan", content="<p>1</p>", base=1, person=True)
         await notes(kernel, "write", id="plan", content="<p>2</p>", base=2, person=True)
-        await anyio.wait_all_tasks_blocked()
-        chat = await kernel.call("kernel.sessions.chat", {"id": planner})
-        assert [e["id"] for e in chat["waiting"]] == ["note-plan.2"]
+        assert [e["id"] for e in await kept(kernel, planner)] == ["note-plan.2"]
 
         await kernel.call("kernel.sessions.resume", {"id": planner})
         first = edited(await kernel.notes.read("plan", 2))
