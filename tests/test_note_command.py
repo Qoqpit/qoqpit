@@ -1,6 +1,7 @@
 """The agents' note command, run as a program against a kernel served in the test's process
 with the fake harness, as the kernel installs it for a session beside the message command."""
 
+import asyncio
 import io
 import json
 import os
@@ -28,6 +29,7 @@ from tests.messages import answering, place
 from tests.page import Served, served
 from tests.sessions import create
 from tests.test_message_command import losing_answers, shell
+from tests.test_pages import FakePage
 
 SOURCE = Path(str(files("qoqpit.remote").joinpath("note_command.py")))
 PLAN = "<h1>Plan</h1><p>Read the code.</p>"
@@ -313,3 +315,53 @@ def _taken_meanwhile(call: Any) -> Any:
         return call(api, method, params)
 
     return answer
+
+
+def test_the_command_opens_a_note_on_the_page_points_at_a_part_and_clears_the_frame(
+    kernel: tuple[Served, FakePlace, dict[str, str]], tmp_path: Path
+) -> None:
+    serving, local, ids = kernel
+    planner = installed(local, ids["Planner"], tmp_path / "planner")
+    answer(planner, "create", "Release checklist", stdin=PLAN)
+    usage = program(planner, "--help").stdout
+    assert all(action in usage for action in ("open", "point", "clear"))
+    told = serving.harness.launches[ids["Planner"]].environment["FAKE_INSTRUCTIONS"]
+    assert all(f"`{action}`" in told for action in ("open <title>", "point <part>", "clear"))
+
+    kept = answer(planner, "open", "release checklist")
+    nowhere = run(planner, "point", "Export")
+    assert (kept["pages"], kept["kept"]) == (0, True)
+    assert (nowhere.returncode, nowhere.stderr) == (
+        1,
+        "qoqpit-note: refused: no page took it: no open page shows this session\n",
+    )
+
+    async def open_page() -> FakePage:
+        assert serving.kernel is not None
+        page = FakePage(serving.kernel, lambda move: (True, f"{move['op']} taken."))
+        await page.show(ids["Planner"])
+        return page
+
+    page: FakePage = serving.run(open_page)
+    assert serving.loop is not None
+    answering_page = asyncio.run_coroutine_threadsafe(page.serve(), serving.loop)
+    try:
+        opened = answer(planner, "open", "release-checklist")
+        pointed = answer(planner, "point", "Export", "--note", "Release checklist")
+        cleared = answer(planner, "clear")
+    finally:
+        answering_page.cancel()
+
+    assert (opened["pages"], opened["kept"]) == (1, False)
+    assert (pointed, cleared) == (
+        {"pages": 1, "said": "notePoint taken."},
+        {"pages": 1, "said": "noteClear taken."},
+    )
+    # The note kept while no page was open came to the page first, once.
+    shown = {"note": "release-checklist", "title": "Release checklist"}
+    assert [(move["op"], move["args"], move["kept"]) for move in page.moves] == [
+        ("note", shown, True),
+        ("note", shown, False),
+        ("notePoint", {"part": "Export", "note": "release-checklist"}, False),
+        ("noteClear", {}, False),
+    ]

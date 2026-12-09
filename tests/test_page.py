@@ -271,6 +271,8 @@ PAGE_FILES = (
     "voice-start.js",
     "voice-notes.js",
     "note-follow.js",
+    "note-point.js",
+    "page-moves.js",
     "voice-settings.js",
 )
 

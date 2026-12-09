@@ -20,12 +20,15 @@ from qoqpit.kernel.note_records import (
     NoteVersions,
     NoteWrite,
 )
+from qoqpit.kernel.note_showing import declare as declare_showing
 from qoqpit.kernel.notes import Notes
+from qoqpit.kernel.pages import Pages
 
 
-def declare(kernel: Namespace, notes: Notes) -> None:
+def declare(kernel: Namespace, notes: Notes, pages: Pages) -> None:
     declare_groups(kernel, notes.groups)
     declare_versions(kernel, notes)
+    declare_showing(kernel, notes, pages)
     kernel.topic(
         "notes.changed",
         NoteChanged,

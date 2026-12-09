@@ -208,6 +208,8 @@
   --terminal-key: rgb(255 255 255 / 10%);
   --terminal-raised: #2b2e33;
   --terminal-key-height: 44px;
+  --note-point: var(--accent);
+  --note-point-surface: color-mix(in srgb, var(--accent) 5%, transparent);
 }
 
 :root[data-theme="dark"] {

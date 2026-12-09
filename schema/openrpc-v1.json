@@ -3681,6 +3681,60 @@
         "title": "NoteList",
         "type": "object"
       },
+      "NoteOpen": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "note": {
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "note"
+        ],
+        "title": "NoteOpen",
+        "type": "object"
+      },
+      "NoteOpened": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kept": {
+            "title": "Kept",
+            "type": "boolean"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
+          "said": {
+            "title": "Said",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "pages",
+          "kept",
+          "said"
+        ],
+        "title": "NoteOpened",
+        "type": "object"
+      },
       "NotePdf": {
         "additionalProperties": false,
         "properties": {
@@ -3724,6 +3778,58 @@
           "note"
         ],
         "title": "NotePlace",
+        "type": "object"
+      },
+      "NotePoint": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Note"
+          },
+          "part": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Part",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "part"
+        ],
+        "title": "NotePoint",
+        "type": "object"
+      },
+      "NotePointed": {
+        "additionalProperties": false,
+        "properties": {
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
+          "said": {
+            "title": "Said",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pages",
+          "said"
+        ],
+        "title": "NotePointed",
         "type": "object"
       },
       "NoteQuery": {
@@ -3848,6 +3954,20 @@
         "title": "NoteRestore",
         "type": "object"
       },
+      "NoteUnpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "NoteUnpoint",
+        "type": "object"
+      },
       "NoteVersionInfo": {
         "additionalProperties": false,
         "properties": {
@@ -3964,6 +4084,98 @@
           "base"
         ],
         "title": "NoteWrite",
+        "type": "object"
+      },
+      "PageAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "move": {
+            "title": "Move",
+            "type": "string"
+          },
+          "said": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Said",
+            "type": "string"
+          },
+          "taken": {
+            "title": "Taken",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "move",
+          "taken"
+        ],
+        "title": "PageAnswer",
+        "type": "object"
+      },
+      "PageMove": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Args",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kept": {
+            "default": false,
+            "title": "Kept",
+            "type": "boolean"
+          },
+          "op": {
+            "title": "Op",
+            "type": "string"
+          },
+          "session": {
+            "title": "Session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "session",
+          "op"
+        ],
+        "title": "PageMove",
+        "type": "object"
+      },
+      "PageShows": {
+        "additionalProperties": false,
+        "properties": {
+          "follows": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Follows"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session"
+          }
+        },
+        "title": "PageShows",
         "type": "object"
       },
       "PageVersion": {
@@ -8589,6 +8801,27 @@
       "summary": "Let one more session hold a note: it is listed for that session too, and the session's agent is told, once."
     },
     {
+      "name": "kernel.notes.clearPoint",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "title": "Key",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/NotePointed"
+        }
+      },
+      "summary": "Take the frame of the last point away on the pages of the session the key names; refused with no page of the session open."
+    },
+    {
       "name": "kernel.notes.create",
       "paramStructure": "by-name",
       "params": [
@@ -8798,6 +9031,36 @@
       "summary": "Every note, or those a session holds, without their content, the oldest first."
     },
     {
+      "name": "kernel.notes.open",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        {
+          "name": "note",
+          "required": true,
+          "schema": {
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/NoteOpened"
+        }
+      },
+      "summary": "Open a note the session the key names holds beside its chat on the pages that show that session, and only those the person has not moved elsewhere since."
+    },
+    {
       "name": "kernel.notes.pdf",
       "paramStructure": "by-name",
       "params": [
@@ -8834,6 +9097,53 @@
         }
       },
       "summary": "A note, or a kept earlier version of it, as a PDF made on the kernel's computer by a Chromium-family browser found there, with nothing sent elsewhere: A4, the light theme, the note style without change marks, under its title and the date of its version, named after its title. Refused with the reason when it cannot be made."
+    },
+    {
+      "name": "kernel.notes.point",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        {
+          "name": "part",
+          "required": true,
+          "schema": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Part",
+            "type": "string"
+          }
+        },
+        {
+          "name": "note",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Note"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/NotePointed"
+        }
+      },
+      "summary": "Point at a part of the note shown beside the chat on the pages of the session the key names: each scrolls it into view and frames it, a heading with its whole section, until the agent's answer has ended, the next point or clear, the person's own scroll or click in the note, or a new version of the note."
     },
     {
       "name": "kernel.notes.rename",
@@ -9022,6 +9332,90 @@
         }
       },
       "summary": "The version of the page's files on the server; a page that runs older files sees another and can offer to load the newer ones."
+    },
+    {
+      "name": "kernel.pages.answer",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "move",
+          "required": true,
+          "schema": {
+            "title": "Move",
+            "type": "string"
+          }
+        },
+        {
+          "name": "taken",
+          "required": true,
+          "schema": {
+            "title": "Taken",
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "said",
+          "required": false,
+          "schema": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Said",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "Say whether this page took a move offered to it, and what it did or why not (WebSocket only); an answer to a move not offered to this page is ignored."
+    },
+    {
+      "name": "kernel.pages.show",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session"
+          }
+        },
+        {
+          "name": "follows",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Follows"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "summary": "Say which session this page shows and which session's agent moved it last, the one it follows until the person moves it by a click or a key (WebSocket only)."
     },
     {
       "name": "kernel.ping",
@@ -12182,6 +12576,13 @@
           "$ref": "#/components/schemas/NoteRemoved"
         },
         "summary": "A note was deleted."
+      },
+      {
+        "name": "kernel.pages.moves",
+        "payload": {
+          "$ref": "#/components/schemas/PageMove"
+        },
+        "summary": "A move an agent makes on the pages of its own session, sent only to the pages that belong to that session, on their own connection, and never replayed; each answers with kernel.pages.answer whether it took it."
       },
       {
         "name": "kernel.ping",

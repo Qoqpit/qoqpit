@@ -34,6 +34,8 @@ import { GROUP_TOPICS } from './note-list-model.js';
 import { SessionGroups } from './session-groups.js';
 import { SESSION_GROUP_TOPICS } from './session-groups-model.js';
 import { NotesView } from './notes.js';
+import { NotePoint } from './note-point.js';
+import { MOVE_TOPICS, PageMoves } from './page-moves.js';
 import { PlacesPage } from './places-page.js';
 import { PluginList } from './plugin-list.js';
 import { PLACE_TOPICS, Places } from './places.js';
@@ -63,7 +65,7 @@ const storage = pageStorage();
 const device = deviceId(storage);
 const kernel = new KernelClient({
   url: apiAddress(location),
-  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS, ...GROUP_TOPICS, ...SESSION_GROUP_TOPICS, ...COPY_TOPICS, ...CHANGE_TOPICS, ...STATUS_TOPICS, ...PLACE_TOPICS, ...SIDE_CHAT_TOPICS],
+  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS, ...GROUP_TOPICS, ...SESSION_GROUP_TOPICS, ...COPY_TOPICS, ...CHANGE_TOPICS, ...STATUS_TOPICS, ...PLACE_TOPICS, ...SIDE_CHAT_TOPICS, ...MOVE_TOPICS],
   device,
 });
 const submissions = new Submissions(kernel, pageStorage(() => window.sessionStorage));
@@ -139,6 +141,9 @@ new CommandList({ kernel, chat, sessions: sessions.all, names: sessions.names })
 const notes = new NotesView({ kernel, main, root: document.body, storage, sessions, voice, newNote: () => newNote.show() });
 voice.useNotes(talkNotes(notes));
 const newNote = new NewNote({ kernel, root: document.body, notes, opener: document.getElementById('session-menu') });
+// The moves agents make on the pages of their own sessions, such as showing a note.
+const moves = new PageMoves({ kernel });
+new NotePoint({ notes, moves, sessions, reader: voice.reader, show: (id) => sidebar.choose(id) });
 
 // What a screen may ask of the page. A message names the screen it comes from, so that no
 // screen speaks as the page.
@@ -186,6 +191,7 @@ const sidebar = new Sidebar({
     host.setSession(session);
     list.draw();
     places?.draw();
+    moves.showing(chosen?.id ?? null);
   },
   onPick: () => { screens.open(null); list.leave(); places?.page.close(); },
 });

@@ -60,7 +60,11 @@ INSTRUCTIONS = (
     f'Use `"${FOLDER_VARIABLE}/{COMMAND}"` with `list`, `show`, `create` or `write`. '
     f'Run `"${FOLDER_VARIABLE}/{COMMAND}" --help` for details.\n'
     "Notes use safe HTML with inline SVG. Show a note before writing it and pass the version "
-    "you read as `--base`. A write is refused if the note has changed."
+    "you read as `--base`. A write is refused if the note has changed.\n"
+    "When the person asks to see a note, `open <title>` opens one you hold beside the chat on "
+    "the person's page of this session, and while you talk about a part of it, "
+    "`point <part>` frames that part, named by `#id`, a heading or a short quote; `clear` "
+    "takes the frame away. Each says whether a page took it."
 )
 
 

@@ -35,8 +35,9 @@ from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.data_copy import COPY_CHANGED, DataCopy
 from qoqpit.kernel.data_copy import declare as declare_copies
 from qoqpit.kernel.harness_context import Context, same_size, size_of
+from qoqpit.kernel.harness_info import CapabilitiesInfo, HarnessInfo, HarnessList, ModelInfo
 from qoqpit.kernel.harness_marks import mark_address
-from qoqpit.kernel.harnesses import HARNESSES, ChangeKind
+from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.message_methods import declare as declare_messages
 from qoqpit.kernel.messages import Messages
@@ -44,6 +45,8 @@ from qoqpit.kernel.model_sources import MODEL_SOURCES, OwnLogin
 from qoqpit.kernel.note_methods import declare as declare_notes
 from qoqpit.kernel.notes import COMMAND as NOTE_COMMAND
 from qoqpit.kernel.notes import Notes
+from qoqpit.kernel.page_methods import declare as declare_pages
+from qoqpit.kernel.pages import Pages
 from qoqpit.kernel.place_lifecycle import ManagedPlace
 from qoqpit.kernel.place_methods import PHASE_CHANGED, phase_changed, phase_of, state_changed
 from qoqpit.kernel.place_methods import declare as declare_places
@@ -56,8 +59,8 @@ from qoqpit.kernel.prices import PriceSource
 from qoqpit.kernel.screens import declare as declare_screens
 from qoqpit.kernel.session_changes import SessionChanges
 from qoqpit.kernel.session_changes import declare as declare_changes
-from qoqpit.kernel.session_defaults import StartInfo, start_info
 from qoqpit.kernel.session_defaults import declare as declare_defaults
+from qoqpit.kernel.session_defaults import start_info
 from qoqpit.kernel.session_kinds import SessionKinds
 from qoqpit.kernel.session_methods import declare as declare_sessions
 from qoqpit.kernel.session_records import now
@@ -141,41 +144,6 @@ class SettingWrite(ApiModel):
     device: Device | None = None
 
 
-class ModelInfo(ApiModel):
-    id: str
-    name: str
-
-
-class CapabilitiesInfo(ApiModel):
-    terminal: bool
-    resume: bool
-    reports_state: bool
-    models: list[ModelInfo]
-    login_transfer: bool = False
-    stop_waiting_for_permission: bool = Field(default=False, exclude_if=lambda value: not value)
-    workspace_trust_on_start: bool = Field(default=False, exclude_if=lambda value: not value)
-    reads_models: bool = Field(default=False, exclude_if=lambda value: not value)
-    """Its own login's models are read on each computer and account, and listed by
-    `kernel.modelSources.list` rather than in `models`."""
-    changes: list[ChangeKind] = Field(default_factory=list, exclude_if=lambda value: not value)
-    """What its running sessions can change for themselves (`kernel.sessions.change`)."""
-    start: StartInfo | None = Field(default=None, exclude_if=lambda value: value is None)
-    """What a new session can start with besides its model (`kernel.sessions.create`)."""
-
-
-class HarnessInfo(ApiModel):
-    id: str
-    name: str
-    plugin: str
-    capabilities: CapabilitiesInfo
-    mark: str | None = Field(default=None, exclude_if=lambda value: value is None)
-    """Where the kernel serves the mark its plugin gives; absent for the letters of its name."""
-
-
-class HarnessList(ApiModel):
-    harnesses: list[HarnessInfo]
-
-
 class Kernel:
     """The kernel, with the built-in plugins and, given its data directory, the person's."""
 
@@ -238,6 +206,7 @@ class Kernel:
         self.messages.commands[NOTE_COMMAND] = "note_command.py"
         self.messages.relays.call = self.call
         self.notes = Notes(data, self.sessions, self.messages, self.events.publish, writer)
+        self.pages = Pages(self.events)
         kinds.prepare_commands = self.notes.prepare_commands
         folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])
         self.plugins = Plugins(self, folders)
@@ -349,7 +318,8 @@ class Kernel:
         declare_chats(kernel, self.sessions, self.sleeps)
         declare_sleep(kernel, self.sleeps)
         declare_messages(kernel, self.messages, self.wakes, self.sleeps)
-        declare_notes(self.table.namespace("kernel"), self.notes)
+        declare_pages(kernel, self.pages)
+        declare_notes(kernel, self.notes, self.pages)
         declare_sources(self.table.namespace("kernel"), self.sources)
         declare_defaults(self.table.namespace("kernel"), self.sources)
         declare_screens(kernel, self.contributions)

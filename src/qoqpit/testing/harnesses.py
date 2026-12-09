@@ -40,6 +40,8 @@ from qoqpit.kernel.harnesses import (
     SourceLaunch,
     Usage,
 )
+from qoqpit.kernel.message_envelopes import INSTRUCTIONS as MESSAGE_INSTRUCTIONS
+from qoqpit.kernel.notes import INSTRUCTIONS as NOTE_INSTRUCTIONS
 from qoqpit.kernel.places import Place, TerminalSpec
 from qoqpit.testing.fake_harness import (
     Asks,
@@ -170,13 +172,9 @@ class HarnessContract(
     async def test_a_launch_passes_kind_and_kernel_instructions_to_the_agent(
         self, harness: Harness, place: Place, drive: Drive, kind: str
     ) -> None:
-        text = (
-            f'{kind}Use `"$QOQPIT_MESSAGES/qoqpit-note"` to keep notes.\n\n'
-            "You can write first to another session. "
-            'Run `"$QOQPIT_MESSAGES/qoqpit-message" peers` to list sessions '
-            'and `"$QOQPIT_MESSAGES/qoqpit-message" send` to write. '
-            'Run `"$QOQPIT_MESSAGES/qoqpit-message" --help` for details.'
-        )
+        # The kernel's own guides to its commands, as a session gets them: the notes' names
+        # the moves of the person's page, `open <title>`, `point <part>` and `clear`.
+        text = f"{kind}{NOTE_INSTRUCTIONS}\n\n{MESSAGE_INSTRUCTIONS}"
         folder = await place.prepare("kind", {"instructions.md": text.encode()}) if kind else None
         request = LaunchRequest("s1", "/work/s1", instructions=text, kind_folder=folder)
         async with self.started(harness, place, drive, request) as (_, driver):

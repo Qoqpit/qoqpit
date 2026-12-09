@@ -6,7 +6,8 @@ folder `$QOQPIT_MESSAGES` names: it lists the notes this session holds, shows on
 creates or writes one from standard input, as this session. A note is HTML: headings,
 paragraphs, lists, tables, inline SVG; no script and nothing loaded from elsewhere. Show a
 note before writing it, and name the version shown with --base: a write based on an older
-version is refused, so that nobody's change is lost.
+version is refused, so that nobody's change is lost. It also opens a note on the person's
+page of this session and frames a part of it there while the agent talks about it.
 """
 
 import argparse
@@ -25,6 +26,14 @@ IDENTITY = "identity.json"
 RETRIES = (0.2, 0.5, 1.0)
 """Seconds to wait before each new attempt when the kernel does not answer."""
 TIMEOUT = 10
+MOVE_TIMEOUT = 30
+"""Seconds to wait for a move of the person's page, which waits for the pages' answers."""
+PAGE_MOVES = {
+    "open": "kernel.notes.open",
+    "point": "kernel.notes.point",
+    "clear": "kernel.notes.clearPoint",
+}
+"""The kernel's method of each move of the person's page."""
 UNDIVIDED = str.maketrans({"ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "đ": "d", "Đ": "D", "ß": "ss"})
 """Letters that are not a plain letter with a mark, as an id spells them."""
 TRIES = 20
@@ -56,7 +65,7 @@ def identity() -> dict[str, Any]:
     return found
 
 
-def call(api: str, method: str, params: dict[str, Any]) -> Any:
+def call(api: str, method: str, params: dict[str, Any], timeout: float = TIMEOUT) -> Any:
     """Call the kernel, trying again while it does not answer; a refusal is not retried."""
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
     request = urllib.request.Request(  # noqa: S310 - the address is the kernel's, as it installed it
@@ -67,7 +76,7 @@ def call(api: str, method: str, params: dict[str, Any]) -> Any:
     retried = False
     while True:
         try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT) as reply:  # noqa: S310 - the same
+            with urllib.request.urlopen(request, timeout=timeout) as reply:  # noqa: S310 - the same
                 answer = json.load(reply)
             break
         except (OSError, ValueError) as error:
@@ -143,6 +152,16 @@ def write(api: str, me: dict[str, Any], arguments: argparse.Namespace) -> Any:
         return note
 
 
+def page_move(api: str, key: str, arguments: argparse.Namespace) -> Any:
+    """Open a note on the person's page of this session, frame a part of it, or take the
+    frame away; refused, and nothing moved, when no page took it."""
+    params = {"key": key}
+    for name in ("note", "part"):
+        if getattr(arguments, name, None) is not None:
+            params[name] = getattr(arguments, name)
+    return call(api, PAGE_MOVES[arguments.command], params, MOVE_TIMEOUT)
+
+
 def run(arguments: argparse.Namespace) -> Any:
     me = identity()
     api, session = me["api"], me["session"]
@@ -155,6 +174,8 @@ def run(arguments: argparse.Namespace) -> Any:
             return call(api, "kernel.notes.versions", {"id": arguments.id})["versions"]
         case "create":
             return create(api, me["key"], arguments.title, content_of(arguments))
+        case "open" | "point" | "clear":
+            return page_move(api, me["key"], arguments)
         case _:
             return write(api, me, arguments)
 
@@ -176,6 +197,18 @@ def parser() -> argparse.ArgumentParser:
     write.add_argument("--base", type=int, required=True, help="the version shown last")
     write.add_argument("--title", help="a new title")
     write.add_argument("--file", help="read the content from this file")
+    opened = chosen.add_parser(
+        "open",
+        help="open a note this session holds beside the chat on the person's page of this "
+        "session, or once that page is next opened when none is open now",
+    )
+    opened.add_argument("note", help="the note's title or id")
+    point = chosen.add_parser(
+        "point", help="frame a part of the note open on that page while you talk about it"
+    )
+    point.add_argument("part", help="#id of an element, a heading, or a short quote of the part")
+    point.add_argument("--note", help="the note the page must show, by its title or id")
+    chosen.add_parser("clear", help="take the frame of the last point away")
     return commands
 
 

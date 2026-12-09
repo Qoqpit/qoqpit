@@ -4,7 +4,7 @@ import asyncio
 import json
 import secrets
 from collections import deque
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -112,17 +112,25 @@ class EventHub:
         while len(self.history) > count or self._history_size > size:
             self._history_size -= len(self.history.popleft().notification)
 
-    def publish(self, topic: str, payload: ApiModel, device: str | None = None) -> Event:
+    def publish(
+        self,
+        topic: str,
+        payload: ApiModel,
+        device: str | None = None,
+        to: Collection[Connection] | None = None,
+    ) -> Event:
         """Send the event to the topic's subscribers, or with `device` only to those that
-        subscribed as that device; the same holds when it is replayed."""
+        subscribed as that device; the same holds when it is replayed. With `to`, only to
+        those of the connections named, and never replayed: it is meant for them now."""
         declared = self.table.topics.get(topic)
         if declared is None or not isinstance(payload, declared.payload):
             raise ValueError(f"{topic} is not a topic declared for {type(payload).__name__}")
         self.sequence += 1
         event = Event.of(topic, self.sequence, payload.model_dump(mode="json"), device)
-        self._keep(event)
+        if to is None:
+            self._keep(event)
         for connection in list(self.connections):
-            if event.reaches(connection):
+            if event.reaches(connection) and (to is None or connection in to):
                 connection.send(event.notification)
             if connection.closed.is_set():
                 self.connections.discard(connection)
