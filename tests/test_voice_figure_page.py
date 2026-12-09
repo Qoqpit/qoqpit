@@ -2,23 +2,28 @@
 stand-ins for the browser's listening and speaking: started from the talk button's popover in
 the place chosen there, docked, floating where the person drags it, or full over the window,
 each session keeping its own place, also after a reload; a narrow window always full; Space
-on the page doing what a tap on the figure does and Esc ending it; and the figure's phase in
-words for a screen reader, its motion stopping for less motion."""
+on the page doing what a tap on the figure does and Esc ending it; the figure's phase in
+words for a screen reader, its motion stopping for less motion; and the popover and the
+figure in the light and the dark theme, wide and narrow."""
 
+import os
 from pathlib import Path
+from typing import Literal
 
+import pytest
 from playwright.sync_api import Browser, FloatRect, Locator, Page, ViewportSize, expect
 
 from qoqpit.kernel.voice import BRIEF
 from qoqpit.testing.fake_harness import FakeHarness, Finishes, Says
 from tests.chats import usage
 from tests.kernel import free_port
-from tests.page import served
+from tests.page import Opened, served
 from tests.test_chat_page import choose, create
 from tests.test_page_sleep import until
-from tests.test_voice_page import hear, open_page
+from tests.test_voice_page import STAND_INS, hear, open_page
 
 WIDE: ViewportSize = {"width": 1440, "height": 900}
+NARROW: ViewportSize = {"width": 390, "height": 844}
 
 
 def start(page: Page, name: str, place: str | None = None) -> Locator:
@@ -161,7 +166,7 @@ def test_space_taps_the_figure_esc_ends_it_and_its_phase_is_said_in_words(
         hear(page, "Describe the export", final=False)
         expect(orb).to_have_attribute("data-phase", "hearing")
         expect(state).to_have_text("Hearing you")
-        expect(keys).to_have_text("Tap or Space sends · Esc ends")
+        expect(keys).to_have_text("Tap, Space or “Over” sends · Esc ends")
         assert orb.evaluate("orb => getComputedStyle(orb, '::after').borderTopStyle") == "solid"
         page.emulate_media(reduced_motion="reduce")
         assert orb.evaluate("orb => getComputedStyle(orb).animationName") == "none"
@@ -180,4 +185,51 @@ def test_space_taps_the_figure_esc_ends_it_and_its_phase_is_said_in_words(
         page.keyboard.press("Escape")
         expect(group).to_be_hidden()
         assert page.evaluate("window.__voice.listening().length") == 0
+        opened.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("size", [WIDE, NARROW], ids=["wide", "narrow"])
+def test_the_popover_and_the_figure_look_right_in_both_themes_wide_and_narrow(
+    browser: Browser, tmp_path: Path, scheme: Literal["light", "dark"], size: ViewportSize
+) -> None:
+    """Its screenshots go to the folder `QOQPIT_SHOTS` names, for a person to look at."""
+    shots = Path(os.environ.get("QOQPIT_SHOTS") or tmp_path / "shots")
+    shots.mkdir(parents=True, exist_ok=True)
+    width = "wide" if size == WIDE else "narrow"
+    harness = FakeHarness(answer=lambda _: [Says("It fits on one page.", usage("r1")), Finishes()])
+    with served(tmp_path / "data", free_port(), harness) as kernel:
+        create(kernel, "Release notes")
+        # Why: the orb pulses; a screenshot of a figure that holds still is the same each time.
+        context = browser.new_context(
+            locale="en-US", color_scheme=scheme, viewport=size, reduced_motion="reduce"
+        )
+        context.add_init_script(f"{STAND_INS.read_text()}\nwindow.__voice.speakFor = 60000;")
+        opened = Opened(context, kernel.address)
+        page = opened.page
+        if page.locator(".sidebar").is_hidden():
+            page.get_by_role("button", name="Show the sidebar").click()
+        choose(page, "Release notes")
+        page.get_by_role("button", name="Talk to this session").click()
+        popover = page.get_by_role("dialog", name="Talk to Release notes")
+        expect(popover.get_by_role("radiogroup", name="Listening")).to_be_visible()
+        fits: bool = popover.evaluate(
+            "(node) => { const box = node.getBoundingClientRect();"
+            " return box.left >= 0 && box.right <= innerWidth && box.top >= 0; }"
+        )
+        page.screenshot(path=shots / f"popover-{scheme}-{width}.png")
+
+        popover.get_by_role("button", name="Start talking").click()
+        group = page.get_by_role("group", name="Voice conversation with Release notes")
+        orb = group.locator(".voice-orb")
+        hear(page, "Describe the export", final=False)
+        expect(orb).to_have_attribute("data-phase", "hearing")
+        page.mouse.move(size["width"] / 2, 10)
+        page.screenshot(path=shots / f"hearing-{scheme}-{width}.png")
+        page.keyboard.press("Space")
+        expect(orb).to_have_attribute("data-phase", "speaking")
+        page.screenshot(path=shots / f"speaking-{scheme}-{width}.png")
+
+        assert fits
+        assert opened.console == []
         opened.close()

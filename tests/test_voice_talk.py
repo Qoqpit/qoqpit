@@ -75,6 +75,7 @@ def test_three_turns_run_hands_free_with_each_message_sent_once_as_said(page: Pa
         "muted": False,
         "state": "Listening",
         "error": None,
+        "keys": "Tap or Space pauses · Esc ends",
     }
 
 
@@ -361,6 +362,7 @@ def test_muting_stops_listening_and_drops_what_was_heard_while_the_answer_is_sti
         "muted": True,
         "state": "Muted",
         "error": None,
+        "keys": "Tap or Space talks · Esc ends",
     }
     assert result["unmuted"] == ["listening", False, True]
     assert result["sends"] == ["Pytanie"]

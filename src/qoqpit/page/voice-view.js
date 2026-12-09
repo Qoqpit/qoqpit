@@ -2,11 +2,11 @@
 // meter of the sound it hears and the time it has listened, a control on
 // each answer that reads it aloud, new answers read by themselves when the person chose
 // so, and the conversation mode with the session shown, started from the popover of
-// voice-start.js in the place chosen there, in the figure of voice-orb.js that names it the
-// whole time; a tap on it or Space does what its press does, and Esc ends it. Reading
-// stops when the person speaks, types or presses a key; listening stops when the mode is
-// left, the session or the view changes, or the page is hidden. The logic is in
-// voice-model.js, listening and speaking behind its two interfaces.
+// voice-start.js in the way of listening and the place chosen there, in the figure of
+// voice-orb.js that names it the whole time; a tap on it or Space does what its press does,
+// and Esc ends it. Reading stops when the person speaks, types or presses a key; listening
+// stops when the mode is left, the session or the view changes, or the page is hidden. The
+// logic is in voice-model.js and voice-talk.js, listening and speaking behind interfaces.
 
 import { pageStorage } from './api.js';
 import { icon } from './icons.js';
@@ -14,7 +14,7 @@ import { hint } from './shortcut-keys.js';
 import { QUIET, Reader, dictated, listeningError, readVoices } from './voice-model.js';
 import { VoiceOrb } from './voice-orb.js';
 import { VoiceStart, keepPlace, placeOf } from './voice-start.js';
-import { Talk } from './voice-talk.js';
+import { MODES, PAUSE, Talk } from './voice-talk.js';
 import { talkView } from './voice-talk-view.js';
 
 // The meter's bars, each a share of the level it shows.
@@ -29,6 +29,9 @@ const DEFAULTS = {
   'kernel.voiceBrief': '',
   'kernel.voiceListening': '',
   'kernel.voices': '{}',
+  'kernel.voiceMode': 'auto',
+  'kernel.voicePause': PAUSE / 1000,
+  'kernel.voiceTones': true,
 };
 
 // The values the voice follows, from the settings as the kernel told them, the defaults
@@ -42,15 +45,20 @@ export function voiceOptions(get, browserLanguage) {
     instruction: value('kernel.voiceBrief'),
     language: value('kernel.voiceListening') || browserLanguage || 'en-US',
     chosen: readVoices(value('kernel.voices')),
+    mode: MODES.includes(value('kernel.voiceMode')) ? value('kernel.voiceMode') : DEFAULTS['kernel.voiceMode'],
+    pause: value('kernel.voicePause'),
+    tones: value('kernel.voiceTones'),
   };
 }
 
 export class VoiceView {
   // `send(id, text, instruction)` sends a message through the chat and gives the kernel's
-  // answer; `scope` is the document whose keys and visibility the voice follows; `storage`
-  // keeps each session's place of the figure.
-  constructor({ store, listener, speaker, send, scope = document, language = navigator.language, later, cancel, storage = pageStorage() }) {
+  // answer, `stop(id)` stops the session's agent, `tones` plays the conversation's tones
+  // (`play(kind)`); `scope` is the document whose keys and visibility the voice follows;
+  // `storage` keeps each session's way of listening and place of the figure.
+  constructor({ store, listener, speaker, send, stop = async () => {}, tones = null, scope = document, language = navigator.language, later, cancel, storage = pageStorage() }) {
     this.store = store;
+    this.tones = tones;
     this.storage = storage;
     this.listener = listener;
     this.speaker = speaker;
@@ -77,6 +85,8 @@ export class VoiceView {
       listener,
       reader: this.reader,
       send,
+      stop,
+      tone: (kind) => this.options().tones && this.tones?.play(kind),
       options: () => this.options(),
       later: this.later,
       cancel: this.cancel,
@@ -126,8 +136,8 @@ export class VoiceView {
     });
     this.start = new VoiceStart({
       anchor: this.talkButton,
-      start: (place) => {
-        if (this.session !== null) keepPlace(this.storage, this.session.id, { place });
+      start: (place, mode) => {
+        if (this.session !== null) keepPlace(this.storage, this.session.id, { place, mode });
         if (this.startTalk()) this.orb.orb.focus({ preventScroll: true });
       },
     });
@@ -241,17 +251,25 @@ export class VoiceView {
   }
 
   // The talk button: it ends the conversation under way, else offers to start one with the
-  // place of its figure to choose.
+  // way of listening and the place of its figure to choose, the ones kept chosen.
   offerTalk() {
     if (this.talk.on) {
       this.talk.leave();
       return;
     }
     if (this.start.open) this.start.close();
-    else if (this.canTalk()) this.start.show(this.session.name, placeOf(this.storage, this.session.id).place);
+    else if (this.canTalk()) this.start.show(this.session.name, this.kept());
   }
 
-  // The talk key: it ends the conversation under way, else starts one in the place kept.
+  // The way of listening and the place kept for the session shown, the way of listening of
+  // the settings while none was chosen for it, and the pause of Auto.
+  kept() {
+    const { mode, pause } = this.options();
+    const kept = placeOf(this.storage, this.session.id);
+    return { ...kept, mode: kept.mode ?? mode, pause };
+  }
+
+  // The talk key: it ends the conversation under way, else starts one as kept.
   toggleTalk() {
     if (this.talk.on) this.talk.leave();
     else this.startTalk();
@@ -267,8 +285,9 @@ export class VoiceView {
     this.stopDictation();
     this.reader.stop();
     this.problem = null;
-    this.orb?.put(placeOf(this.storage, this.session.id));
-    this.talk.start(this.session);
+    const kept = this.kept();
+    this.orb?.put(kept);
+    this.talk.start(this.session, kept.mode);
     return this.talk.on;
   }
 

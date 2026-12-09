@@ -1,33 +1,54 @@
 // What the orb (voice-orb.js) shows of the conversation mode of voice-talk.js, which knows
 // nothing of the page.
 
+import { commandWords } from './voice-commands.js';
+
+// What a tap or Space does, as the bubble's line of keys says it.
+const DOES = {
+  Talk: 'talks',
+  'Pause listening': 'pauses',
+  'Send now': 'sends',
+  'Stop reading': 'stops reading',
+  'Start your turn': 'starts your turn',
+  'Send your turn': 'sends',
+};
+
 // What the orb shows of the conversation mode: the session's name; the orb's `phase`
-// (ready while muted, listening, hearing while words come, sending, thinking while the
-// agent works on the turn, speaking); `said`, what was heard or the part being read,
-// quoted; `status`, the step in words; `state`, the phase in words for a screen reader;
-// what a press on the orb does (`press`, none while it waits); and the error.
+// (ready while muted or between turns of Manual, listening, hearing while words come,
+// sending, thinking while the agent works on the turn, speaking); `said`, what was heard or
+// the part being read, quoted; `status`, the step in words, or what was heard and done with
+// it, so that a command taken by mistake is seen; `keys`, what a tap, Space, a spoken
+// command and Esc do; `state`, the phase in words for a screen reader; what a press on the
+// orb does (`press`, none while it waits); and the error.
 export function talkView(talk) {
   const { phase, muted } = talk;
   const quote = (text) => (text === '' ? '' : `“${text}”`);
   const heard = talk.heard;
+  const manual = talk.mode === 'manual';
   const note = talk.reading?.title ?? null;
   const queued = talk.last?.delivery === 'queued';
+  const notice = talk.notice === null ? null : `Heard “${talk.notice.said}” · ${talk.notice.did}`;
   const listening = talk.held === null ? 'Listening…' : 'Paused the note. Say “go on” or “stop”';
-  const shown = {
-    listening: muted
-      ? { phase: 'ready', status: 'Muted. Press the ball to talk', press: 'Talk' }
-      : { phase: heard === '' ? 'listening' : 'hearing', status: listening, said: quote(heard), press: heard === '' ? 'Pause listening' : 'Send now' },
-    sending: { phase: 'sending', status: 'Sending…', said: quote(talk.last?.text ?? '') },
-    answering: { phase: 'thinking', status: queued ? 'Queued until the agent is free' : 'Thinking…' },
-    speaking: {
-      phase: 'speaking',
-      status: note === null ? 'Speaking. Speak or press a key to stop' : `Reading “${note}”. Speak to pause it`,
-      said: quote(talk.reader.piece ?? ''),
-      press: 'Stop reading',
-    },
-  }[phase] ?? { phase: 'ready', status: '' };
+  const send = manual ? 'Send your turn' : heard === '' ? 'Pause listening' : 'Send now';
+  const speaking = note === null
+    ? `Speaking. ${manual ? 'Press' : 'Speak or press'} a key to stop`
+    : `Reading “${note}”. ${manual ? 'Press Space' : 'Speak'} to pause it`;
+  const shown = muted && (phase === 'listening' || phase === 'ready')
+    ? { phase: 'ready', status: 'Muted. Press the ball to talk', press: 'Talk' }
+    : {
+      ready: { phase: 'ready', status: notice ?? 'Ready', press: 'Start your turn' },
+      listening: { phase: heard === '' ? 'listening' : 'hearing', status: notice ?? listening, said: quote(heard), press: send },
+      sending: { phase: 'sending', status: notice ?? 'Sending…', said: notice === null ? quote(talk.last?.text ?? '') : '' },
+      answering: {
+        phase: 'thinking',
+        status: notice ?? (queued ? 'Queued until the agent is free' : 'Thinking…'),
+        said: quote(heard),
+        press: manual ? 'Start your turn' : heard === '' ? null : 'Send now',
+      },
+      speaking: { phase: 'speaking', status: speaking, said: quote(talk.reader.piece ?? ''), press: 'Stop reading' },
+    }[phase] ?? { phase: 'ready', status: '' };
   const states = {
-    ready: 'Muted',
+    ready: muted ? 'Muted' : 'Ready for your turn',
     listening: 'Listening',
     hearing: 'Hearing you',
     sending: 'Sending your turn',
@@ -35,5 +56,22 @@ export function talkView(talk) {
     speaking: note === null ? 'Speaking the answer' : `Reading the note “${note}”`,
   };
   const state = phase === 'off' ? '' : states[shown.phase];
-  return { name: talk.session?.name ?? '', said: '', press: null, muted, ...shown, state, error: talk.error };
+  const view = { name: talk.session?.name ?? '', said: '', press: null, muted, ...shown, state, error: talk.error };
+  return { ...view, keys: keysLine(talk, view) };
+}
+
+// What a tap or Space does, with the command that does it too while words were heard, the
+// commands that act while the agent works, and Esc.
+function keysLine(talk, view) {
+  if (!talk.on) return '';
+  const { language } = talk.options();
+  const word = (id) => `“${commandWords(id, language)}”`;
+  const does = DOES[view.press] ?? null;
+  const parts = [];
+  const hearing = !talk.muted && talk.heard !== '' && (talk.phase === 'listening' || talk.phase === 'answering');
+  if (hearing && does !== null) parts.push(`Tap, Space or ${word('send')} ${does}`);
+  else if (does !== null) parts.push(`Tap or Space ${does}`);
+  const listens = !talk.muted && (talk.mode === 'auto' || talk.open) && talk.phase !== 'speaking';
+  if (listens && talk.busy && talk.heard === '') parts.push(`say ${word('add')} or ${word('stop')}`);
+  return [...parts, 'Esc ends'].join(' · ');
 }

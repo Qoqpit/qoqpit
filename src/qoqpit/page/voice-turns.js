@@ -2,22 +2,25 @@
 // sent to the session, the changes of its conversation and the session's state followed
 // until the answer is there, and the answer read; and reading a note the person asks for,
 // paused by their voice and going on or stopping as they say (voice-notes.js). Talk
-// (voice-talk.js) carries these steps, with its phase, its listening and its reader.
+// (voice-talk.js) carries these steps, with its phase and its tones, its listening and its
+// reader.
 
 import { QUIET, pieces, spokenText } from './voice-model.js';
 import { chooseNote, followUp, noteAsked } from './voice-notes.js';
 
 // The steps of a turn, which Talk extends with listening, muting and the orb's press.
 export class Turns {
-  // The person paused: what they said goes to the session, exactly as heard, with the
-  // instruction for a brief answer after it for the agent alone. Its turn starts at once,
-  // so that the conversation's changes that come before the kernel's answer are kept for
-  // it; a newer turn takes its place, and its answer is the one read.
+  // The person ended their turn: what they said goes to the session, exactly as heard, with
+  // the instruction for a brief answer after it for the agent alone. Its turn starts at
+  // once, so that the conversation's changes that come before the kernel's answer are kept
+  // for it; a newer turn takes its place, and its answer is the one read.
   async paused() {
     const text = this.heard;
+    this.cancel(this.pauseTimer);
     this.phrases = [];
     this.partial = '';
     this.pauseTimer = null;
+    this.pause = null;
     if (text === '') return;
     if (this.answeredNote(text)) return;
     const note = this.askedNote(text);
@@ -30,7 +33,7 @@ export class Turns {
     const instruction = this.options().instruction?.trim() || null;
     const turn = { id: null, early: [], taken: false, answer: null, worked: false };
     this.pending = turn;
-    this.phase = 'sending';
+    this.move('sending');
     this.last = { text, delivery: null };
     this.error = null;
     this.tell();
@@ -38,16 +41,17 @@ export class Turns {
       const sent = await this.send(id, text, instruction);
       if (ticket !== this.ticket || this.pending !== turn) return;
       this.last = { text, delivery: sent.delivery };
+      this.notice = null;
       turn.id = sent.event.id;
       for (const change of turn.early) take(turn, change);
       turn.early = [];
       // Why: a note asked for meanwhile is read first, and the answer after it.
-      if (this.phase === 'sending') this.phase = 'answering';
+      if (this.phase === 'sending') this.move(this.open ? 'listening' : 'answering');
     } catch (error) {
       if (ticket !== this.ticket || this.pending !== turn) return;
       this.pending = null;
       this.error = `Not sent: ${error.reason ?? error.message}`;
-      if (this.phase === 'sending') this.phase = 'listening';
+      if (this.phase === 'sending') this.move(this.idle());
     }
     this.tell();
     this.maybeRead();
@@ -94,12 +98,12 @@ export class Turns {
     const answer = this.pending?.answer;
     if (this.phase !== 'answering' || answer === undefined || answer === null) return;
     this.pending = null;
-    this.phase = 'speaking';
+    this.move('speaking');
     this.reader.read(answer.text, {
       key: this.readingKey(),
       onEnd: () => {
         if (ticket !== this.ticket || this.phase !== 'speaking') return;
-        this.phase = 'listening';
+        this.move(this.idle());
         this.tell();
       },
     });
@@ -154,7 +158,7 @@ export class Turns {
     const ticket = this.ticket;
     this.reading = note;
     this.held = null;
-    this.phase = 'speaking';
+    this.move('speaking');
     this.reader.read(note.text, {
       key: this.readingKey(),
       subject: { note: note.id },
@@ -168,12 +172,12 @@ export class Turns {
     this.tell();
   }
 
-  // The person spoke over a note: its reading stops at the piece being read, kept to go on
-  // from, and what they say is listened to.
+  // The person spoke over a note, or pressed for a turn of Manual: its reading stops at the
+  // piece being read, kept to go on from, and what they say is listened to.
   hold() {
     this.held = { note: this.reading, at: this.reader.at };
     this.reading = null;
-    this.phase = 'listening';
+    this.move(this.idle());
     this.reader.stop();
     this.tell();
   }

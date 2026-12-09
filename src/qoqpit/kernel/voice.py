@@ -4,6 +4,7 @@ browser's; the kernel only keeps what the person chose."""
 
 import json
 import re
+from typing import Any
 
 from qoqpit.kernel.settings import Setting
 
@@ -112,3 +113,47 @@ VOICES = Setting(
     order=25,
     listed=False,
 )
+
+MODE = Setting(
+    name="voiceMode",
+    value_type=str,
+    default="auto",
+    label="Listening",
+    description=(
+        "Manual listens after a tap or Space and sends at the next. Auto starts listening by"
+        " itself and sends after a pause."
+    ),
+    choices=("manual", "auto"),
+    choice_labels=("Manual", "Auto"),
+    order=26,
+    listed=False,
+)
+
+PAUSE = Setting(
+    name="voicePause",
+    value_type=float,
+    default=2.0,
+    label="Pause before sending",
+    description=(
+        "How long a silence ends your turn in Auto. A new value applies from the next turn."
+    ),
+    choices=(1.0, 1.5, 2.0, 3.0, 4.0, 5.0),
+    choice_labels=("1 second", "1.5 seconds", "2 seconds", "3 seconds", "4 seconds", "5 seconds"),
+    order=27,
+    listed=False,
+)
+
+TONES = Setting(
+    name="voiceTones",
+    value_type=bool,
+    default=True,
+    label="Turn tones",
+    description=(
+        "A short tone when listening starts, when your turn is sent and when the answer begins."
+    ),
+    order=28,
+    listed=False,
+)
+
+TALK: tuple[Setting[Any], ...] = (MODE, PAUSE, TONES)
+"""How the conversation mode listens and marks its turns."""

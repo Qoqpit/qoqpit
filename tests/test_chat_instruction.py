@@ -153,10 +153,18 @@ async def test_the_voice_settings_are_declared_shared_and_for_the_device() -> No
         "kernel.voiceBrief": ("shared", False),
         "kernel.voiceListening": ("device", False),
         "kernel.voices": ("device", False),
+        "kernel.voiceMode": ("shared", False),
+        "kernel.voicePause": ("shared", False),
+        "kernel.voiceTones": ("shared", False),
     }
     assert (voice["kernel.voice"]["value"], voice["kernel.voiceReadNew"]["value"]) == (True, False)
     assert voice["kernel.voiceListening"]["value"] == ""
     assert voice["kernel.voiceBrief"]["value"] == VOICE_BRIEF
+    assert (voice["kernel.voiceMode"]["value"], voice["kernel.voicePause"]["value"]) == (
+        "auto",
+        2.0,
+    )
+    assert voice["kernel.voiceMode"]["choices"] == ["manual", "auto"]
 
 
 @pytest.mark.parametrize(
@@ -169,6 +177,8 @@ async def test_the_voice_settings_are_declared_shared_and_for_the_device() -> No
         ("kernel.voiceBrief", "x" * 2001, "At most 2000"),
         ("kernel.voiceRate", 3.0, "one of 0.8"),
         ("kernel.voiceRate", 1.3, "one of 0.8"),
+        ("kernel.voiceMode", "push", "Input should be one of"),
+        ("kernel.voicePause", 2.5, "Input should be one of"),
     ],
 )
 async def test_a_voice_setting_that_does_not_fit_is_refused(

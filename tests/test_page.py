@@ -268,6 +268,7 @@ PAGE_FILES = (
     "voice-talk.js",
     "voice-turns.js",
     "voice-talk-view.js",
+    "voice-commands.js",
     "voice-view.js",
     "voice-orb.js",
     "voice-start.js",

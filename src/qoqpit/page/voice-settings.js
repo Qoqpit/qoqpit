@@ -1,13 +1,17 @@
 // The Voice page of the settings: the shared choices, drawn from their descriptions; then
+// Conversation, its way of listening, its pause and tones; its spoken commands;
 // Listening, whether this browser listens and where the sound of the person's voice goes,
 // with the listening language; then Voices, the voice this device reads each language with.
 
 import { voiceOptions } from './voice-view.js';
 import { base, chooseVoice, keepVoice, listeningNote, makerOf, voiceLanguages, voiceNote } from './voice-model.js';
+import { COMMANDS } from './voice-commands.js';
 
 export const VOICE_PAGE = 'voice';
 const KEYS = ['kernel.voice', 'kernel.voiceReadNew', 'kernel.voiceRate', 'kernel.voiceBrief'];
 const LISTENING = 'kernel.voiceListening';
+const CONVERSATION = ['kernel.voiceMode', 'kernel.voicePause', 'kernel.voiceTones'];
+const COMMANDS_LEAD = 'Say a command on its own, in Polish or English, in Auto or in your turn in Manual. Inside a longer sentence it is sent as words. A command is never sent to the agent.';
 const SAMPLES = {
   pl: 'Tak brzmi głos, który czyta odpowiedzi po polsku.',
   en: 'This is the voice that reads answers in English.',
@@ -40,7 +44,7 @@ export class VoiceSettings {
   }
 
   page() {
-    return { id: VOICE_PAGE, label: 'Voice', icon: 'mic', render: (body) => this.render(body), keys: [...KEYS, LISTENING] };
+    return { id: VOICE_PAGE, label: 'Voice', icon: 'mic', render: (body) => this.render(body), keys: [...KEYS, ...CONVERSATION, LISTENING] };
   }
 
   options() {
@@ -48,7 +52,31 @@ export class VoiceSettings {
   }
 
   render(body) {
-    body.append(this.settings.settingRows(KEYS), ...this.listening(), element('h4', 'set-section', 'Voices'), this.voices());
+    body.append(
+      this.settings.settingRows(KEYS),
+      element('h4', 'set-section', 'Conversation'),
+      this.settings.settingRows(CONVERSATION),
+      ...this.commands(),
+      ...this.listening(),
+      element('h4', 'set-section', 'Voices'),
+      this.voices(),
+    );
+  }
+
+  // The spoken commands with their words in Polish and English, said above their card.
+  commands() {
+    const card = element('div', 'set-card voice-commands');
+    for (const command of COMMANDS) {
+      const words = element('div', 'set-ctl voice-words');
+      const word = (text, lang) => {
+        const node = element('span', 'voice-word', lang === 'pl' ? `„${text}”` : `“${text}”`);
+        node.lang = lang;
+        return node;
+      };
+      words.append(...command.words.pl.map((text) => word(text, 'pl')), ...command.words.en.map((text) => word(text, 'en')));
+      card.append(row(command.label, words, null, element('p', '', command.description)));
+    }
+    return [element('h4', 'set-section', 'Spoken commands'), element('p', 'set-section-about', COMMANDS_LEAD), card];
   }
 
   // The Listening section: where the sound goes, said above its card, and the language.

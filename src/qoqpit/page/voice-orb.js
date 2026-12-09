@@ -19,8 +19,6 @@ const PHONE = '(max-width: 600px)';
 // How far an arrow key moves the floating figure, and with Shift.
 const STEP = 16;
 const LEAP = 64;
-// What a tap or Space does, as the bubble's line of keys says it.
-const DOES = { Talk: 'talks', 'Pause listening': 'pauses', 'Send now': 'sends', 'Stop reading': 'stops reading' };
 
 export class VoiceOrb {
   // `press()` is a press on the orb, `mute(muted)` turns the microphone off and on,
@@ -50,8 +48,9 @@ export class VoiceOrb {
     this.head.addEventListener('pointerdown', (event) => this.drag(event));
     this.heard = element('p', 'voice-heard');
     this.orb = button(ICONS.ready, 'voice-orb', press);
-    // The bubble: what was heard or said, else the step in words, and what a tap or Space
-    // does; a full figure shows the words above the orb and always the step under it.
+    this.orb.setAttribute('aria-keyshortcuts', 'Space');
+    // The bubble: what was heard or said, else the step in words, and what a tap, Space, a
+    // spoken command and Esc do; a full figure shows the words above the orb and always the step under it.
     this.status = element('p', 'voice-status');
     this.said = element('span', 'voice-said');
     this.step = element('span', 'voice-step');
@@ -98,7 +97,7 @@ export class VoiceOrb {
     this.heard.textContent = view.said;
     this.said.textContent = view.said;
     this.step.textContent = view.status;
-    this.drawKeys(view.press);
+    this.drawKeys(view.keys);
     if (this.state.textContent !== view.state) this.state.textContent = view.state;
     for (const node of [this.muteButton, this.callMute]) {
       node.classList.toggle('on', view.muted);
@@ -110,12 +109,10 @@ export class VoiceOrb {
     if (opened && this.group.dataset.place === 'full') this.orb.focus();
   }
 
-  // “Tap or Space sends · Esc ends”, with the keys in caps.
-  drawKeys(press) {
-    const does = DOES[press] ?? null;
-    const cap = (text) => element('kbd', '', text);
-    const parts = does === null ? [] : ['Tap or ', cap('Space'), ` ${does} · `];
-    this.keys.replaceChildren(...parts, cap('Esc'), ' ends');
+  // The line of keys, “Tap or Space sends · Esc ends”, with Space and Esc in caps.
+  drawKeys(line) {
+    const parts = line.split(/\b(Space|Esc)\b/);
+    this.keys.replaceChildren(...parts.map((part, at) => (at % 2 === 1 ? element('kbd', '', part) : part)));
   }
 
   get card() {

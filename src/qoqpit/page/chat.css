@@ -243,13 +243,14 @@ button.icon.voice-read.on { color: var(--accent); }
 @media (max-width: 600px) { .voice-keys { display: none; } }
 
 /* Starting a conversation (voice-start.js): a popover over the talk button with the figure's
-   place and Start talking. */
+   place, the way of listening and Start talking. */
 .voice-start { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: var(--space-3); box-sizing: border-box; width: var(--voice-start-width); max-width: calc(100vw - 2 * var(--space-4)); padding: var(--space-6) var(--space-6) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-dialog); background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-raised); }
 .voice-start[hidden] { display: none; }
 .voice-start-title { margin: 0 0 var(--space-2); font-size: var(--text-md); font-weight: 600; }
 .voice-start-label { margin: 0; color: var(--text-muted); font-size: var(--text-xs); }
-.voice-start-places { display: flex; }
-.voice-start-places button { flex: 1 1 0; }
-.voice-start-places button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.voice-start-modes, .voice-start-places { display: flex; }
+.voice-start-modes button, .voice-start-places button { flex: 1 1 0; }
+.voice-start-modes button:focus-visible, .voice-start-places button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.voice-start-note + .voice-start-label { margin-top: var(--space-3); }
 .voice-start-note { margin: 0; color: var(--text-muted); font-size: var(--text-xs); }
 .voice-start-actions { display: flex; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-3); }

@@ -141,6 +141,9 @@
 .copy-status .set-problem + .set-row, .copy-status .set-row + .set-problem { border-top: 1px solid var(--line); }
 .copy-omitted { margin: 0; padding-inline-start: var(--space-6); color: var(--text-muted); font-size: var(--text-sm); }
 .voice-voices > .voice-where { margin: 0; padding: var(--space-6) var(--space-8); color: var(--text-muted); font-size: var(--text-sm); }
+/* The spoken commands' words, each in its own pill, in Polish and English. */
+.voice-words { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; width: auto; max-width: 60%; gap: var(--space-3); }
+.voice-word { padding: var(--space-1) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-pill); color: var(--text); font-size: var(--text-sm); white-space: nowrap; }
 
 /* Notifications (notices.js): the reasons as rows that a tap anywhere ticks. */
 .notice-reasons .set-row { cursor: pointer; }
@@ -149,6 +152,10 @@
 
 /* A phone: the window fills the screen and shows the list or one page, with Back. */
 @media (max-width: 600px) {
+  .voice-words { justify-content: flex-start; max-width: 100%; }
+  /* A choice of a few, such as Listening's Manual and Auto, as tall as a finger. */
+  .set-ctl .segmented button { height: var(--target); min-height: var(--target); }
+  .voice-word { white-space: normal; }
   .settings-window { width: 100vw; height: 100vh; height: 100dvh; border: 0; border-radius: 0; }
   .settings-window[open] { grid-template-columns: minmax(0, 1fr); }
   .settings-window[data-view="nav"] .set-main, .settings-window:not([data-view="nav"]) .set-nav { display: none; }

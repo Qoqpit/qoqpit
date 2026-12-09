@@ -1,30 +1,39 @@
-// The conversation mode's steps, which know nothing of the page: listening, sending what
-// was said once the person pauses, reading the answer, and listening again, with the
-// listener and the reader of voice-model.js; reading a note the person asks for, paused
-// by their voice and going on or stopping as they say; and muting. A turn's own steps are
-// voice-turns.js's, and what the orb shows of it all voice-talk-view.js's.
+// The conversation mode's steps, which know nothing of the page: listening by itself (Auto)
+// or for a turn the person opens and sends (Manual), sending what was said, the spoken
+// commands of voice-commands.js, reading the answer, and listening again, with the listener
+// and the reader of voice-model.js; reading a note the person asks for, paused by their
+// voice and going on or stopping as they say; muting; and a tone for each step the person
+// hears. A turn's own steps are voice-turns.js's, and what the orb shows of it all
+// voice-talk-view.js's.
 
+import { commandOf } from './voice-commands.js';
 import { isEcho, listeningError } from './voice-model.js';
 import { Turns } from './voice-turns.js';
 
-export const PAUSE = 1200;
+// The pause that ends a turn in Auto while the settings give none, in milliseconds.
+export const PAUSE = 2000;
 export const RESTART = 250;
+export const MODES = ['manual', 'auto'];
 
-// The conversation mode with one session: it listens, sends what was heard once the person
-// pauses, reads the answer, and listens again. Everything it hears and sends belongs to
-// the session it was started with: once it is left, a late result or a late end of a
-// reading is ignored. `send(id, text, instruction)` sends through the chat and gives the
-// kernel's answer; `options()` gives `{ language, instruction }`; `later` and `cancel`
-// keep time, and `onChange` learns of every step. `notes`, when given, are the session's
-// notes it may read: `held(session)` and `open(session)`, the notes it holds
-// (`{ id, title }`) and the id of the one open beside the chat, and `read(id)`, which
-// gives `{ id, title, text }`, the note as speech reads it.
+// The conversation mode with one session. In Auto it listens the whole time and sends what
+// was heard once the person pauses or says the command to send; in Manual a tap or Space
+// opens the person's turn and the next one, or the command to send, sends it. It reads the
+// answer, and listens again. Everything it hears and sends belongs to the session it was
+// started with: once it is left, a late result or a late end of a reading is ignored.
+// `send(id, text, instruction)` sends through the chat and gives the kernel's answer,
+// `stop(id)` stops the agent and `tone(kind)` marks a step with its tone; `options()` gives
+// `{ language, instruction, mode, pause }`, the pause in seconds; `later` and `cancel` keep
+// time, and `onChange` learns of every step. `notes`, when given, are the session's notes it
+// may read: `held(session)` and `open(session)`, the notes it holds (`{ id, title }`) and the
+// id of the one open beside the chat, and `read(id)`, which gives `{ id, title, text }`, the
+// note as speech reads it.
 export class Talk extends Turns {
-  constructor({ listener, reader, send, options, notes = null, later = (run, delay) => setTimeout(run, delay), cancel = (timer) => clearTimeout(timer), onChange = () => {} }) {
+  constructor({ listener, reader, send, stop = async () => {}, tone = () => {}, options, notes = null, later = (run, delay) => setTimeout(run, delay), cancel = (timer) => clearTimeout(timer), onChange = () => {} }) {
     super();
-    Object.assign(this, { listener, reader, send, options, notes, later, cancel, onChange });
+    Object.assign(this, { listener, reader, send, stop, tone, options, notes, later, cancel, onChange });
     this.session = null;
     this.phase = 'off';
+    this.mode = 'auto';
     this.ticket = 0;
     this.ear = 0;
     this.reset();
@@ -36,14 +45,21 @@ export class Talk extends Turns {
     this.pending = null;
     this.last = null;
     this.error = null;
+    // What was heard last and what was done with it, for a command and a word taken for one.
+    this.notice = null;
     this.state = null;
     this.handle = null;
+    // Whether a turn of Manual is open, and the pause of Auto's turn under way.
+    this.open = false;
+    this.pause = null;
     this.pauseTimer = null;
     this.quietTimer = null;
     this.muted = false;
-    // The note being read, and the one the person's voice paused, with the piece to go on at.
+    // The note being read, and the one the person's voice paused, with the piece to go on at;
+    // and whether the person's voice has just stopped the answer being read.
     this.reading = null;
     this.held = null;
+    this.hushed = false;
   }
 
   get on() {
@@ -54,15 +70,28 @@ export class Talk extends Turns {
     return [...this.phrases, this.partial].map((part) => part.trim()).filter(Boolean).join(' ');
   }
 
-  // Start talking with `session` (`{ id, name, state }`).
-  start(session) {
+  // Whether the agent works on a turn: its session says so, or a turn sent awaits its answer.
+  get busy() {
+    return this.state === 'working' || this.phase === 'sending' || this.phase === 'answering';
+  }
+
+  // Start talking with `session` (`{ id, name, state }`), listening in `mode`, else in the
+  // one the settings give.
+  start(session, mode = null) {
     if (!this.listener.available) return;
     this.leave();
     this.reset();
+    const chosen = mode ?? this.options().mode;
+    this.mode = MODES.includes(chosen) ? chosen : 'auto';
     this.session = { id: session.id, name: session.name };
     this.state = session.state ?? null;
-    this.phase = 'listening';
-    this.listen(++this.ticket);
+    this.ticket += 1;
+    if (this.mode === 'auto') {
+      this.move('listening');
+      this.listen();
+    } else {
+      this.move('ready');
+    }
     this.tell();
   }
 
@@ -70,6 +99,7 @@ export class Talk extends Turns {
     if (!this.on) return;
     this.ticket += 1;
     this.phase = 'off';
+    this.open = false;
     this.cancel(this.pauseTimer);
     this.cancel(this.quietTimer);
     const handle = this.handle;
@@ -83,17 +113,69 @@ export class Talk extends Turns {
     return this.session === null ? null : `talk:${this.session.id}`;
   }
 
-  // Each listening has its own ear, so that one stopped by Mute says nothing more.
-  listen(ticket) {
-    const { language } = this.options();
+  // Each step the person hears has its tone: listening starts, the turn is sent, the
+  // answer begins.
+  move(phase) {
+    const before = this.phase;
+    this.phase = phase;
+    if (phase === before) return;
+    if (phase === 'listening' && !this.muted) this.tone('listen');
+    else if (phase === 'sending') this.tone('sent');
+    else if (phase === 'speaking') this.tone('answer');
+  }
+
+  // Where the mode rests between turns: listening in Auto and in an open turn, else ready.
+  idle() {
+    return this.mode === 'auto' || this.open ? 'listening' : 'ready';
+  }
+
+  // Each listening has its own ear, so that one stopped by Mute or by the end of a turn says
+  // nothing more.
+  listen() {
+    const { ticket } = this;
     const ear = ++this.ear;
+    const { language } = this.options();
     const mine = (run) => (...args) => ticket === this.ticket && ear === this.ear && run(...args);
     this.handle = this.listener.start({
       language,
       onPartial: mine((text) => this.heardPartial(text)),
       onPhrase: mine((text) => this.heardPhrase(text)),
-      onEnd: mine((error) => this.ended(error, ticket)),
+      onEnd: mine((error) => this.ended(error)),
     });
+  }
+
+  // Listening stops at the end of a turn of Manual.
+  closeTurn() {
+    this.open = false;
+    this.ear += 1;
+    const handle = this.handle;
+    this.handle = null;
+    handle?.stop();
+  }
+
+  // A tap or Space in Manual: it opens the person's turn, and the next one sends it; a
+  // reading stops first, a note's at the piece it was in, kept to go on from.
+  turn() {
+    if (!this.on) return;
+    if (this.muted) this.mute(false);
+    if (this.phase === 'speaking' && this.reading !== null) this.hold();
+    else if (this.phase === 'speaking') this.hush();
+    if (!this.open) {
+      this.open = true;
+      this.notice = null;
+      this.move('listening');
+      this.listen();
+      this.tell();
+      return;
+    }
+    this.closeTurn();
+    if (this.heard !== '') {
+      this.paused();
+      return;
+    }
+    this.move(this.pending === null ? 'ready' : 'answering');
+    this.tell();
+    this.maybeRead();
   }
 
   // Words heard over an answer being read stop the reading, unless they are only the
@@ -102,13 +184,17 @@ export class Talk extends Turns {
     if (this.phase !== 'speaking' || text.trim() === '') return false;
     if (isEcho(text, this.reader.spoken)) return false;
     if (this.reading !== null) this.hold();
-    else this.hush();
+    else {
+      this.hush();
+      this.hushed = true;
+    }
     return true;
   }
 
   heardPartial(text) {
     if (this.phase === 'speaking' && !this.interrupts(text)) return;
     this.partial = text;
+    if (text.trim() !== '') this.notice = null;
     this.waitForPause();
     this.tell();
   }
@@ -116,20 +202,95 @@ export class Talk extends Turns {
   heardPhrase(text) {
     if (this.phase === 'speaking' && !this.interrupts(text)) return;
     this.partial = '';
-    if (text.trim() !== '') this.phrases.push(text);
+    const command = commandOf(text, this.held !== null);
+    if (command !== null) {
+      this.command(command, text.trim());
+      this.hushed = false;
+      return;
+    }
+    this.hushed = false;
+    if (text.trim() !== '') {
+      this.phrases.push(text);
+      this.notice = null;
+    }
     this.waitForPause();
     this.tell();
+  }
+
+  // A spoken command acts at once and is never sent; the line says what was heard and what
+  // was done with it, so that a command taken by mistake is seen.
+  command(id, said) {
+    this.cancel(this.pauseTimer);
+    this.pauseTimer = null;
+    const words = this.phrases.length > 0;
+    if (id === 'on') {
+      const { note, at } = this.held;
+      this.notice = { said, did: `reading “${note.title}” on` };
+      this.phrases = [];
+      if (this.open) this.closeTurn();
+      this.readNote(note, at);
+      return;
+    }
+    if (id === 'send') {
+      this.notice = { said, did: words ? 'sending your turn' : 'nothing to send' };
+      if (words) {
+        if (this.open) this.closeTurn();
+        this.paused();
+        return;
+      }
+    } else if (id === 'add') {
+      this.notice = { said, did: this.busy ? 'what you say next joins the queue' : 'the agent is not working; what you say next is sent' };
+    } else {
+      this.notice = { said, did: this.halt() };
+    }
+    this.waitForPause();
+    this.tell();
+  }
+
+  // Stop what is happening: the note the voice paused, the answer it stopped, or the agent.
+  halt() {
+    if (this.held !== null) {
+      this.held = null;
+      this.rest();
+      return 'stopped reading the note';
+    }
+    if (this.hushed) return 'stopped reading the answer';
+    if (!this.busy) return 'nothing to stop';
+    this.stopAgent();
+    return 'stopping the agent; what you say next is the new message';
+  }
+
+  // The agent stops at once; the answer to the turn it worked on is not read.
+  stopAgent() {
+    const { id } = this.session;
+    this.pending = null;
+    this.cancel(this.quietTimer);
+    this.quietTimer = null;
+    if (this.phase === 'sending' || this.phase === 'answering') this.move(this.idle());
+    const ticket = this.ticket;
+    Promise.resolve(this.stop(id)).catch((error) => {
+      if (ticket !== this.ticket) return;
+      this.error = `Not stopped: ${error.reason ?? error.message}`;
+      this.tell();
+    });
   }
 
   waitForPause() {
     this.cancel(this.pauseTimer);
     this.pauseTimer = null;
-    if (this.partial.trim() === '' && this.phrases.length > 0) {
-      this.pauseTimer = this.later(() => this.paused(), PAUSE);
-    }
+    if (this.mode !== 'auto' || this.partial.trim() !== '' || this.phrases.length === 0) return;
+    this.pause ??= this.pauseFor();
+    this.pauseTimer = this.later(() => this.paused(), this.pause);
   }
 
-  ended(error, ticket) {
+  // The pause that ends a turn in Auto, in milliseconds: the one set when the turn's first
+  // words came, so that a change applies from the next turn.
+  pauseFor() {
+    const seconds = Number(this.options().pause);
+    return seconds > 0 ? seconds * 1000 : PAUSE;
+  }
+
+  ended(error) {
     this.handle = null;
     if (error !== null && listeningError(error) !== null) {
       this.error = listeningError(error);
@@ -137,40 +298,40 @@ export class Talk extends Turns {
       return;
     }
     if (this.partial.trim() !== '') this.heardPhrase(this.partial);
-    this.later(() => ticket === this.ticket && this.handle === null && !this.muted && this.listen(ticket), RESTART);
+    const { ticket, ear } = this;
+    const again = () => ticket === this.ticket && ear === this.ear && this.handle === null && !this.muted && this.idle() === 'listening';
+    this.later(() => again() && this.listen(), RESTART);
   }
 
-  // Mute stops listening, and drops what was heard and not yet sent; the turn under way
-  // goes on and its answer is read. Unmuted, it listens again.
+  // Mute stops listening, and drops what was heard and not yet sent, closing a turn of
+  // Manual; the turn under way goes on and its answer is read. Unmuted, it listens again
+  // where the mode listens between turns.
   mute(muted = true) {
     if (!this.on || muted === this.muted) return;
     this.muted = muted;
     if (muted) {
-      this.ear += 1;
       this.cancel(this.pauseTimer);
       this.pauseTimer = null;
+      this.pause = null;
       this.phrases = [];
       this.partial = '';
-      const handle = this.handle;
-      this.handle = null;
-      handle?.stop();
-    } else if (this.handle === null) {
-      this.listen(this.ticket);
+      this.closeTurn();
+      if (this.phase === 'listening') this.move(this.pending === null ? this.idle() : 'answering');
+    } else if (this.handle === null && this.idle() === 'listening') {
+      this.listen();
     }
     this.tell();
   }
 
-  // A press on the orb, as the cockpit's ball takes a tap: it stops the reading, sends what
-  // was heard at once, mutes while nothing was heard, and listens again once muted.
+  // A press on the orb, as the cockpit's ball takes a tap: in Manual it is the turn's key;
+  // in Auto it stops the reading, sends what was heard at once, mutes while nothing was
+  // heard, and listens again once muted.
   press() {
-    if (this.phase === 'speaking') this.hush();
+    if (this.mode === 'manual') this.turn();
+    else if (this.phase === 'speaking') this.hush();
     else if (this.muted) this.mute(false);
-    else if (this.phase !== 'listening') return;
-    else if (this.heard === '') this.mute();
-    else {
-      this.cancel(this.pauseTimer);
-      this.paused();
-    }
+    else if (this.heard !== '' && (this.phase === 'listening' || this.phase === 'answering')) this.paused();
+    else if (this.phase === 'listening') this.mute();
   }
 
   // The person pressed a key or typed: the reading stops, and listening goes on, or the
@@ -183,9 +344,10 @@ export class Talk extends Turns {
     this.rest();
   }
 
-  // Back to the turn under way, whose answer is read once it is there, or to listening.
+  // Back to the turn under way, whose answer is read once it is there and no turn of Manual
+  // is open, or to where the mode rests between turns.
   rest() {
-    this.phase = this.pending === null ? 'listening' : 'answering';
+    this.move(this.pending === null || this.open ? this.idle() : 'answering');
     this.tell();
     this.maybeRead();
   }
