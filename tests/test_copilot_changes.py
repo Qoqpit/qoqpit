@@ -126,14 +126,21 @@ async def test_a_model_copilot_does_not_confirm_is_shown_as_failed(
         failed = await change(kernel, id, "model", "fixture-other")
         shown = await kernel.call("kernel.sessions.get", {"id": id})
         await kernel.call("kernel.sessions.send", {"id": id, "text": "After"})
-        replied = (await chat(kernel, id, 4))[-1]
+        # The failure's notice is in the chat too: the answer is its fifth entry.
+        conversation = await chat(kernel, id, 5)
 
     assert (failed["outcome"], failed["reason"]) == (
         "failed",
         "GitHub Copilot did not confirm the model.",
     )
     assert shown["model"] is None
-    assert replied == ("agent", "Echo: After")
+    assert conversation == [
+        ("person", "Hello"),
+        ("agent", "Echo: Hello"),
+        ("kernel", f"Model was not set to Fixture other: {failed['reason']}"),
+        ("person", "After"),
+        ("agent", "Echo: After"),
+    ]
     assert changes(tmp_path) == []
 
 
