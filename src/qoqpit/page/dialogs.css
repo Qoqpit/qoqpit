@@ -39,6 +39,8 @@
 .field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible, button.select:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
 .field :is(input, select)[aria-invalid="true"], .field [aria-invalid="true"]:focus-visible { border-color: var(--danger); outline-color: var(--danger); }
 .field-help { color: var(--text-muted); font-size: var(--text-sm); }
+/* The folder's help says only where a session starts when that is not the path typed. */
+#folder-help:empty { display: none; }
 .field-error { margin: 0; color: var(--danger); font-size: var(--text-md); overflow-wrap: anywhere; }
 /* Every select on the page: the page's own arrow, never the system's, and an edge that reads. */
 select:not([multiple]), button.select {
@@ -81,7 +83,11 @@ button.select > svg { flex: none; width: 16px; height: 16px; color: var(--text-m
 .model-status { font-size: var(--text-sm); }
 .model-status.failed { color: var(--warning); }
 .folder-row { display: flex; gap: var(--space-3); }
-.folder-row input { flex: 1; min-width: 0; }
+.folder-field { position: relative; display: flex; flex: 1; min-width: 0; }
+.field .folder-field input { flex: 1; min-width: 0; padding-right: 34px; }
+.folder-field .folder-recent { position: absolute; top: 50%; right: 3px; translate: 0 -50%; width: 28px; height: 28px; color: var(--text-muted); }
+.folder-field .folder-recent:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.folder-field .folder-recent svg { width: 14px; height: 14px; }
 .folder-row button { flex: none; display: inline-flex; align-items: center; gap: var(--space-3); }
 .folder-row button svg { width: 15px; height: 15px; color: var(--text-muted); }
 .advanced > summary { display: flex; align-items: center; gap: var(--space-4); min-height: var(--target); color: var(--text-muted); font-size: var(--text-md); cursor: pointer; list-style: none; }
@@ -90,13 +96,19 @@ button.select > svg { flex: none; width: 16px; height: 16px; color: var(--text-m
 .advanced[open] > summary::before { rotate: 45deg; }
 .advanced > summary:hover, .advanced[open] > summary { color: var(--text); }
 .advanced-body { display: flex; flex-direction: column; gap: var(--space-7); padding-top: var(--space-4); }
+/* Advanced's summary names what the session starts with, quietly, after its title. */
+.advanced > summary { min-width: 0; }
+.advanced-title { flex: none; }
+.advanced-summary { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.advanced-summary:not(:empty)::before { content: "· "; }
+.advanced-note { font-size: var(--text-sm); }
+button.link { display: inline; min-height: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+button.link:hover { color: var(--accent); }
 .proot-option { font-size: var(--text-sm); }
 .proot-option label { display: flex; align-items: center; gap: var(--space-2); }
 .proot-option .note-text { margin-top: var(--space-2); }
 .workspace-trust, .mode-note, .plain-note { font-size: var(--text-sm); }
 .mode-note.attention { color: var(--warning); }
-.starts-as { padding: var(--space-4) var(--space-5); border-radius: var(--radius-group); background: var(--surface-code); font-size: var(--text-sm); }
-.starts-as:empty { display: none; }
 #create-form .error { overflow-wrap: anywhere; }
 /* The first message: two lines while empty, growing with its text up to eight. */
 .first-message textarea { field-sizing: content; min-height: var(--first-message-min); max-height: var(--first-message-max); resize: vertical; line-height: 1.4; }

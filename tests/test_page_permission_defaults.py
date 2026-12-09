@@ -35,9 +35,11 @@ def opened(browser: Browser, kernel: Served, scheme: Scheme = "light", width: in
 
 
 def defaults_page(page: Page) -> None:
+    """Show the fake harness's page of Settings → Default sessions."""
     if not page.locator("#settings").is_visible():
         page.click("#open-settings")
-    page.locator(".set-item", has_text="Default sessions").click()
+    page.locator(".set-item", has_text="Fake").click()
+    expect(page.locator("#settings-page-title")).to_have_text("Fake")
 
 
 def test_a_harness_opens_in_its_most_permissive_mode_and_keeps_the_one_picked(

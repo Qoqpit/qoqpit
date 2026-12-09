@@ -32,7 +32,7 @@ def opened_form(page: Page) -> Locator:
     page.click("#new-session")
     dialog = page.get_by_role("dialog", name="New session")
     choose_agent(dialog, "fake")
-    dialog.get_by_label("Place").select_option("fake")
+    unfold_advanced(dialog).get_by_label("Place").select_option("fake")
     return dialog
 
 

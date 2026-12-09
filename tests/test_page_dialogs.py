@@ -58,7 +58,7 @@ def test_new_session_offers_the_agents_as_cards_and_starts_in_the_chosen_kind(
     page = opened.page
     dialog = new_session(page)
     expect(dialog).to_have_accessible_description(
-        "Starts an agent in a folder on the computer you choose."
+        "Starts an agent in a folder, with your defaults from Settings."
     )
     agents = dialog.get_by_role("group", name="Agent").get_by_role("radio")
     expect(agents.last).to_have_accessible_name(re.compile(r"^Plain terminal\s?A shell, no agent$"))
@@ -81,11 +81,11 @@ def test_new_session_offers_the_agents_as_cards_and_starts_in_the_chosen_kind(
     assert edge == [True, True]
 
     role = dialog.get_by_role("button", name="Kind of agent")
-    expect(role).to_have_text("NoneThe agent with no kind's instructions")
+    expect(role).to_have_text("NoneNo role instructions")
     role.click()
     menu = dialog.get_by_role("menu", name="Kind of agent")
     expect(menu.get_by_role("menuitemradio")).to_have_accessible_name(
-        re.compile(r"^None\s?The agent with no kind's instructions$")
+        re.compile(r"^None\s?No role instructions$")
     )
     helper = menu.get_by_role("menuitem", name="Helpful assistant")
     expect(helper.locator(".muted")).to_have_text(
@@ -112,10 +112,7 @@ def test_a_form_sent_without_a_folder_says_so_under_the_field(
     dialog.get_by_role("button", name="Start session", exact=True).click()
     expect(folder).to_be_focused()
     expect(folder).to_have_attribute("aria-invalid", "true")
-    expect(folder).to_have_accessible_description(
-        "Enter a folder. Enter a path on the selected computer."
-        " “This computer” is where Qoqpit runs."
-    )
+    expect(folder).to_have_accessible_description("Enter a folder.")
     expect(dialog.locator("#folder-error")).to_have_text("Enter a folder.")
     folder.blur()
     colours = folder.evaluate(
@@ -261,7 +258,7 @@ def test_the_choices_of_agents_and_kinds_are_worked_out_from_what_the_kernel_gav
     assert result["none"] == [["", True], [":plain-terminal", False]]
     assert result["some"] == [["h", "/m.svg"], ["b", None], [":plain-terminal", None]]
     assert result["roles"] == [
-        ["None", "The agent with no kind's instructions", False],
+        ["None", "No role instructions", False],
         ["Kind", "Does a thing", False],
         ["Used", "When it is needed", True],
     ]

@@ -4,26 +4,22 @@
 
 import { Submissions, pageStorage } from './api.js';
 import { icon } from './icons.js';
-import { FolderPicker } from './folder-picker.js';
-import { ModelField, modelChoices } from './model-field.js';
+import { modelChoices } from './model-field.js';
 import { NameField } from './session-name.js';
-import { showFolderHelp } from './new-session-form.js';
-import { StartFields } from './start-fields.js';
 import { Resumes } from './session-resume.js';
 import { Sleeps } from './session-sleep.js';
 import { Wakes } from './session-wake.js';
 import { describe, element, refreshTimes, rowLine, rowTitle, sessionFacts } from './session-row.js';
 import { markPlace } from './shortcut-keys.js';
-import { isPlainChoice, PLAIN_TOPICS, PlainTerminals } from './plain-terminals.js';
-import { applyPlaceWorkspace, fill, fillHarnesses, newSession, placeChoices, SessionPreparation, showWorkspaceTrust, workspaceTrustFor } from './session-preparation.js';
+import { PLAIN_TOPICS, PlainTerminals } from './plain-terminals.js';
+import { SessionCreation, showError } from './session-create.js';
+import { newSession, placeChoices } from './session-preparation.js';
 
 export { modelChoices, newSession, placeChoices };
 export { describe, FROM_CONVERSATION, rowTitle, stateLabel } from './session-row.js';
 
 export const TOPICS = ['kernel.sessions.changed', 'kernel.sessions.removed', 'kernel.agentKinds.changed', ...PLAIN_TOPICS];
 const CHOSEN = 'qoqpit.session';
-const START = 'kernel.sessions.create';
-const START_FAILED = 'Could not start the session.';
 const MINUTE = 60000;
 
 // The sessions as the kernel last told them, and the plain terminals (plain-terminals.js)
@@ -84,7 +80,7 @@ export function errorText(error) {
 export class Sidebar {
   // `onChoose` learns of the session to show on every drawing; `onPick` only when the
   // person, or a screen on their behalf, picks one.
-  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), sleeps = new Sleeps({ kernel, describe: errorText }), onChoose, onPick = () => {} }) {
+  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), sleeps = new Sleeps({ kernel, describe: errorText }), settings = null, openSettings = () => {}, onChoose, onPick = () => {} }) {
     this.kernel = kernel;
     this.submissions = submissions;
     this.root = root;
@@ -111,7 +107,7 @@ export class Sidebar {
     kernel.on('kernel.sessions.removed', ({ id }) => this.changed(() => this.list.remove(id)));
     kernel.on('kernel.agentKinds.changed', (list) => this.changed(() => this.keepKinds(list)));
     kernel.onReady(({ reload }) => (reload || !this.synced) && this.load());
-    this.setUpCreating();
+    this.setUpCreating(settings, openSettings);
     this.setUpEnding();
     setInterval(() => document.visibilityState === 'visible' && refreshTimes(this.container), MINUTE);
   }
@@ -244,189 +240,22 @@ export class Sidebar {
     }
   }
 
-  setUpCreating() {
-    const dialog = document.getElementById('create-dialog');
-    this.createDialog = dialog;
-    const form = dialog.querySelector('form');
-    this.folders = new FolderPicker(this.kernel, dialog, form);
+  // The New session window (session-create.js); `openCreating` opens it, the place
+  // `place` chosen when given.
+  setUpCreating(settings, openSettings) {
+    this.creation = new SessionCreation({ sidebar: this, kernel: this.kernel, root: document, settings, openSettings });
+    this.createDialog = this.creation.dialog;
+    this.folders = this.creation.folders;
     const button = this.root.querySelector('#new-session');
-    this.preparation = new SessionPreparation(this.kernel, form.querySelector('.creation-progress'));
     button.prepend(icon('plus'));
-    button.addEventListener('click', () => this.openCreating(dialog, form));
-    form.querySelector('.cancel').addEventListener('click', () => dialog.close());
-    form.querySelector('.dismiss-retry').addEventListener('click', () => {
-      this.submissions.dismiss(START);
-      this.drawCreating(form);
-    });
-    const defaults = () => this.sessionDefaults ?? Promise.resolve(null);
-    this.models = new ModelField(this.kernel, form, () => this.harnesses, defaults);
-    this.start = new StartFields(form, { harnesses: () => this.harnesses, model: () => this.models.chosen(), defaults });
-    for (const field of [form.querySelector('.agent-cards'), form.elements.place, form.elements.runInProot]) {
-      field.addEventListener('change', () => this.loadModels(form));
-    }
-    const readWorkspace = () => {
-      clearTimeout(this.workspaceTimer);
-      this.workspaceReading = null;
-      showFolderHelp(form);
-      applyPlaceWorkspace(this.places, form);
-      this.workspaceTimer = setTimeout(() => this.loadWorkspace(dialog, form), 200);
-    };
-    form.elements.folder.addEventListener('input', readWorkspace);
-    form.elements.place.addEventListener('change', readWorkspace);
-    form.elements.workspace.addEventListener('change', () => { this.workspaceChosen = true; });
-    dialog.addEventListener('close', () => clearTimeout(this.workspaceTimer));
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      await this.createSession(dialog, form);
-    });
+    button.addEventListener('click', () => this.openCreating());
   }
 
-  async createSession(dialog, form) {
-    if (isPlainChoice(form) && !this.submissions.pending(START)) return this.plain.create(dialog, form);
-    const pending = this.submissions.pending(START);
-    const { harness, place } = form.elements;
-    if (this.creating || this.submissions.active(START) ||
-        (pending === null && (!harness.value || !place.value))) return;
-    clearTimeout(this.workspaceTimer);
-    const opening = this.opening;
-    const values = pending === null
-      ? {
-          ...Object.fromEntries(new FormData(form)),
-          pickedFolder: this.folders.selection(),
-          trustWorkspace: workspaceTrustFor(this.harnesses, harness.value),
-        }
-      : null;
-    const current = this.preparation.watch('start', dialog, (pending ?? values).place);
-    showError(form, null);
-    this.creating = true;
-    try {
-      await this.submit(dialog, form, async () => {
-        if (values !== null && applyPlaceWorkspace(this.places, form)) {
-          values.workspace = 'worktree';
-        } else if (values !== null && !this.workspaceChosen) {
-          values.workspace = await this.workspaceFor(values) ? 'worktree' : 'folder';
-        }
-        if (!dialog.open || opening !== this.opening) return null;
-        return this.submissions.run(START, START, values === null ? null : newSession(values));
-      }, (session) => {
-        if (!session) return;
-        // The first message went with the session; the next start begins without it.
-        form.elements.message.value = '';
-        this.choose(session.id);
-      }, START_FAILED);
-    } finally {
-      this.creating = false;
-      this.preparation.done('start', current);
-      this.drawCreating(form);
-    }
-  }
+  openCreating(_dialog = null, _form = null, place = null) { return this.creation.open(place); }
 
-  checkCreating() { return this.preparation.check(); }
+  checkCreating() { return this.creation.check(); }
 
-  // Open the New session form, with the place `place` chosen when given.
-  async openCreating(dialog, form, place = null) {
-    const select = form.elements.place;
-    const opening = (this.opening ?? 0) + 1;
-    this.opening = opening;
-    this.workspaceChosen = false;
-    this.workspaceReading = null;
-    form.elements.workspace.value = 'folder';
-    showFolderHelp(form);
-    this.preparation.reset();
-    this.sessionDefaults = this.kernel.call('kernel.sessionDefaults.list').catch(() => null);
-    this.start.reset();
-    fillHarnesses(form.querySelector('.agent-cards'), this.harnesses);
-    fill(select, placeChoices(this.places ?? []));
-    if (place !== null) select.value = place;
-    applyPlaceWorkspace(this.places, form);
-    const pending = this.submissions.pending(START);
-    form.elements.runInProot.checked = pending?.runInProot === true;
-    showError(form, pending ? 'The previous start is awaiting a result. Retry with its original settings.' : null);
-    this.drawCreating(form);
-    dialog.showModal();
-    this.loadModels(form);
-    select.setAttribute('aria-busy', 'true');
-    const refreshed = await this.loadPlaces().then(() => true, () => false);
-    if (this.opening !== opening) return;
-    select.removeAttribute('aria-busy');
-    if (!refreshed || !dialog.open) return;
-    const current = select.value || place;
-    const choices = placeChoices(this.places);
-    fill(select, choices);
-    if (choices.some((choice) => choice.value === current && !choice.disabled)) select.value = current;
-    this.drawCreating(form);
-    if (select.value !== current) this.loadModels(form);
-    this.loadWorkspace(dialog, form);
-  }
-
-  refreshOpenHarnesses() {
-    if (!this.createDialog.open) return;
-    const form = this.createDialog.querySelector('form');
-    const selected = form.elements.harness.value;
-    fillHarnesses(form.querySelector('.agent-cards'), this.harnesses, selected);
-    this.drawCreating(form);
-    if (form.elements.harness.value !== selected) this.loadModels(form);
-  }
-
-  async loadWorkspace(dialog, form) {
-    const { workspace, place, folder } = form.elements;
-    if (applyPlaceWorkspace(this.places, form) || this.workspaceChosen) return;
-    if (!place.value || !folder.value.trim()) {
-      workspace.value = 'folder';
-      return;
-    }
-    const typed = { place: place.value, folder: folder.value, pickedFolder: this.folders.selection() };
-    const request = this.workspaceOptions(typed);
-    const reading = this.workspaceReading;
-    const current = this.preparation.watch('workspace', dialog, place.value);
-    try {
-      const { worktree, folder: full } = await request;
-      if (!this.workspaceChosen && this.workspaceReading === reading && !applyPlaceWorkspace(this.places, form)) {
-        workspace.value = worktree ? 'worktree' : 'folder';
-        showFolderHelp(form, typed.pickedFolder ?? typed.folder, full);
-      }
-    } finally {
-      this.preparation.done('workspace', current);
-    }
-  }
-
-  workspaceFor(values) {
-    return this.workspaceOptions(values).then(({ worktree }) => worktree);
-  }
-
-  // Whether the folder can start a worktree, and the full path a session starts in there.
-  workspaceOptions({ place, folder, pickedFolder }) {
-    const params = { place, folder: pickedFolder ?? folder.trim() };
-    if (!place || !params.folder) return Promise.resolve({ worktree: false, folder: null });
-    const key = JSON.stringify(params);
-    if (this.workspaceReading?.key !== key) {
-      const request = this.kernel.call('kernel.sessions.workspaceOptions', params)
-        .then(({ worktree, folder: full }) => ({ worktree, folder: full ?? null }), () => ({ worktree: false, folder: null }));
-      this.workspaceReading = { key, request };
-    }
-    return this.workspaceReading.request;
-  }
-
-  drawCreating(form) {
-    const submission = this.submissions.pending(START);
-    const pending = submission !== null;
-    for (const field of form.querySelectorAll('input, select, textarea')) field.disabled = pending;
-    const { harness, place } = form.elements;
-    for (const card of form.querySelectorAll('[name="harness"]')) card.disabled = pending || !card.value;
-    showWorkspaceTrust(form, pending ? submission.trustWorkspace : workspaceTrustFor(this.harnesses, harness.value));
-    this.plain.drawForm(form);
-    this.folders.draw();
-    const button = form.querySelector('[type="submit"]');
-    button.textContent = pending ? 'Retry start' : 'Start session';
-    button.disabled = this.creating || this.submissions.active(START) ||
-      (!pending && (!harness.value || !place.value));
-    form.querySelector('.dismiss-retry').hidden = !this.submissions.uncertain(START);
-  }
-
-  loadModels(form) {
-    this.drawCreating(form);
-    return isPlainChoice(form) ? null : this.models.load();
-  }
+  refreshOpenHarnesses() { this.creation.refreshHarnesses(); }
 
   setUpEnding() {
     const dialog = document.getElementById('end-dialog');
@@ -474,15 +303,4 @@ function iconButton(name, label, onClick) {
   button.append(icon(name));
   button.addEventListener('click', onClick);
   return button;
-}
-
-function showError(form, text, head = null) {
-  const error = form.querySelector(':scope > .error');
-  error.hidden = text === null;
-  const heading = error.querySelector('.error-head');
-  if (heading !== null) {
-    heading.hidden = head === null || text === null;
-    heading.textContent = text === null ? '' : head ?? '';
-  }
-  (error.querySelector('.error-text') ?? error).textContent = text ?? '';
 }

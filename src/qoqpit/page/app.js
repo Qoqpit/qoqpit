@@ -46,7 +46,7 @@ import { PageCommands } from './page-commands.js';
 import { PlacesPage } from './places-page.js';
 import { PluginList } from './plugin-list.js';
 import { PLACE_TOPICS, Places } from './places.js';
-import { DefaultSessions } from './session-defaults.js';
+import { DEFAULT_SESSIONS, DefaultSessions } from './session-defaults.js';
 import { LIMITS, ScreenHost, refusalError } from './screen-host.js';
 import { SCREEN_TOPICS, Screens } from './screens.js';
 import { ScreenKeyboard } from './screen-keyboard.js';
@@ -95,7 +95,7 @@ const voice = new VoiceView({
   stop: (id) => chat.session?.id === id && chat.stopTurn(),
 });
 const voiceSettings = new VoiceSettings({ store, window: settings, listener, speaker, reader: voice.reader, engines });
-settings.addPage(new DefaultSessions({ kernel, settings }).page());
+new DefaultSessions({ kernel, settings, sessions: () => sidebar.list.sessions.values() }).addPages();
 settings.addPage(new PlacesPage({ kernel, settings }).page());
 settings.addPage(voiceSettings.page());
 // A tap on a notification shows its session, alone on a telephone.
@@ -211,6 +211,8 @@ const sidebar = new Sidebar({
   root: document.body,
   storage,
   sleeps,
+  settings: store,
+  openSettings: () => settings.open(DEFAULT_SESSIONS),
   onChoose: (chosen) => {
     // A plain terminal is shown alone, with none of a session's agent, notes or screens.
     const session = chosen?.plain ? null : chosen;

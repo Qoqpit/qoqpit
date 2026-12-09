@@ -14,13 +14,14 @@ from playwright.sync_api import Browser, Page, expect
 from qoqpit.kernel.session_files import FILES
 from qoqpit.testing.fake_harness import STARTING, FakeHarness
 from tests.kernel import free_port
-from tests.page import Opened, Served, choose_agent, served
+from tests.page import Opened, Served, choose_agent, served, unfold_advanced
 from tests.page_modules import modules, run
 from tests.test_page_start_choices import fake_models_only
 from tests.test_session_files import ProcessPlace
 
 Scheme = Literal["light", "dark"]
-PLAIN = "Enter a path on the selected computer. “This computer” is where Qoqpit runs."
+PLAIN = ""
+"""The folder's help while it says nothing: empty, and so not shown."""
 MISSING = "The session's folder is not there."
 POLL = 3000
 """How often the Files panel reads its folders again, in milliseconds (files-model.js)."""
@@ -63,7 +64,7 @@ def test_the_new_session_window_says_where_a_relative_folder_starts_and_keeps_th
     page.click("#new-session")
     dialog = page.get_by_role("dialog", name="New session")
     choose_agent(dialog, "fake")
-    dialog.get_by_label("Place").select_option("fake")
+    unfold_advanced(dialog).get_by_label("Place").select_option("fake")
     folder, hint = dialog.get_by_label("Folder", exact=True), dialog.locator("#folder-help")
     expect(hint).to_have_text(PLAIN)
     folder.fill("~/proby")
@@ -140,7 +141,7 @@ def test_it_looks_right_in_both_themes_at_a_wide_and_a_narrow_width(
     page.click("#new-session")
     dialog = page.get_by_role("dialog", name="New session")
     choose_agent(dialog, "fake")
-    dialog.get_by_label("Place").select_option("fake")
+    unfold_advanced(dialog).get_by_label("Place").select_option("fake")
     dialog.get_by_label("Folder", exact=True).fill("proby")
     expect(dialog.locator("#folder-help")).to_have_text("Starts in /fake/home/proby")
     page.screenshot(path=shots / f"new-session-{scheme}-{size}.png")

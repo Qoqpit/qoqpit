@@ -137,6 +137,7 @@ def switch_plugin(page: Page, name: str) -> None:
 def choose_setting(page: Page, key: str, option: str) -> None:
     open_settings(page, "General")
     row = page.locator(f'.set-row[data-key="{key}"]')
+    expect(row.locator("select, [role=radio]").first).to_be_attached()
     segment = row.get_by_role("radio", name=option, exact=True)
     if segment.count() > 0:
         segment.click()
@@ -164,17 +165,23 @@ def font_size(frame: FrameLocator) -> str:
 
 
 def assert_only_own_traffic(opened: Opened, kernel: Served) -> None:
-    """The page's requests were its static files, the example plugin's entries, which carry
-    the rest of its screens, and the API only."""
+    """The page's requests were its static files, the harnesses' marks Settings draws, the
+    example plugin's entries, which carry the rest of its screens, and the API only."""
     origin = kernel.address.rstrip("/")
     api = {f"{origin}/api/v1", f"ws://{origin.removeprefix('http://')}/api/v1/ws"}
     static = {f"{origin}/{name}" for name in (*PAGE_FILES, *LOADED)}
-    plugin = {request for request in opened.requests if request.startswith(f"{origin}/plugins/")}
+    harnesses = kernel.call("kernel.harnesses.list")["harnesses"]
+    marks = {f"{origin}{harness['mark']}" for harness in harnesses if harness.get("mark")}
+    plugin = {
+        request
+        for request in opened.requests
+        if request.startswith(f"{origin}/plugins/") and request not in marks
+    }
     requested = {request.split("#")[0] for request in plugin}
     entries = {f"{origin}/plugins/overview/{name}" for name in ("overview.html", "details.html")}
     assert requested >= entries
     assert not [request for request in requested if request.endswith((".js", ".css"))]
-    outside = set(opened.requests) - api - static - plugin
+    outside = set(opened.requests) - api - static - marks - plugin
     assert outside == set(), outside
     assert all(request.startswith(f"{origin}/plugins/overview/") for request in plugin)
 

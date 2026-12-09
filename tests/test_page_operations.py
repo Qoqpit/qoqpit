@@ -104,7 +104,7 @@ class LostReplies:
 def fill_start(form: Locator, folder: Path, name: str) -> None:
     """Fill the new session form for the fake agent on the fake place in `folder`."""
     choose_agent(form, "fake")
-    form.locator("select[name=place]").select_option("fake")
+    unfold_advanced(form).locator("select[name=place]").select_option("fake")
     expect(form.locator("select[name=model]")).to_have_value('{"source":"own"}')
     form.locator("input[name=folder]").fill(str(folder))
     form.locator("input[name=name]").fill(name)
@@ -216,7 +216,7 @@ def test_cancelling_new_session_does_not_create_the_folder(
         try:
             opened.page.locator("#new-session").click()
             dialog = opened.page.get_by_role("dialog", name="New session")
-            dialog.get_by_label("Place").select_option(label="This computer")
+            unfold_advanced(dialog).get_by_label("Place").select_option(label="This computer")
             dialog.get_by_role("textbox", name="Folder").fill(str(folder))
             options = kernel.call(
                 "kernel.sessions.workspaceOptions", {"place": "local", "folder": str(folder)}
@@ -248,8 +248,8 @@ def test_the_form_creates_the_folder_once_even_if_the_start_reply_is_lost(
             opened.page.locator("#new-session").click()
             dialog = opened.page.get_by_role("dialog", name="New session")
             choose_agent(dialog, "claude-code")
-            dialog.get_by_label("Place").select_option(label="This computer")
-            unfold_advanced(dialog).get_by_label("Work in").select_option(label="This folder")
+            unfold_advanced(dialog).get_by_label("Place").select_option(label="This computer")
+            dialog.get_by_label("Work in").select_option(label="This folder")
             folder = dialog.get_by_role("textbox", name="Folder")
             folder.fill(str(blocked))
             dialog.get_by_label("Name").fill("Corrected folder fixture")
@@ -258,9 +258,7 @@ def test_the_form_creates_the_folder_once_even_if_the_start_reply_is_lost(
 
             alert = dialog.get_by_role("alert")
             expect(alert).to_contain_text(f"{str(blocked)!r} is not a directory")
-            expect(folder).to_have_accessible_description(
-                "Enter a path on the selected computer. “This computer” is where Qoqpit runs."
-            )
+            expect(folder).to_have_accessible_description("")
             expect(folder).to_be_editable()
             expect(folder).to_have_value(str(blocked))
             assert blocked.read_text() == "keep this"

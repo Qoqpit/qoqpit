@@ -16,7 +16,7 @@ from qoqpit.kernel.harnesses import Usage
 from qoqpit.testing.fake_harness import FakeHarness, Finishes, Says, Takes
 from tests.head import expect_view, head_item, head_menu, view_button
 from tests.kernel import free_port
-from tests.page import Opened, Served, choose_agent, served
+from tests.page import Opened, Served, choose_agent, served, unfold_advanced
 from tests.page_modules import modules, run
 from tests.sessions import IN_A_TERMINAL
 
@@ -65,12 +65,13 @@ def test_the_form_offers_a_plain_terminal_with_only_place_folder_and_name(
     plain = dialog.get_by_role("radio", name="Plain terminal")
     expect(dialog.get_by_role("radio").last).to_have_accessible_name(re.compile("^Plain terminal"))
     choose_agent(dialog, "fake")
-    expect(dialog.get_by_label("Model")).to_be_visible()
+    expect(unfold_advanced(dialog).get_by_label("Model")).to_be_visible()
 
     plain.check()
     for hidden in ("Kind of agent", "First message", "Model", "Work in", "Run in PRoot"):
         expect(dialog.get_by_label(hidden)).to_be_hidden()
-    expect(dialog.locator("details.advanced")).to_be_hidden()
+    expect(dialog.get_by_label("Place")).to_be_visible()
+    expect(dialog.locator(".advanced-summary")).to_have_text("Fake place")
     expect(
         dialog.get_by_text("Opens the place's shell in this folder, with no agent.")
     ).to_be_visible()
@@ -92,7 +93,7 @@ def test_the_form_offers_a_plain_terminal_with_only_place_folder_and_name(
     page.click("#new-session")
     plain.check()
     choose_agent(dialog, "fake")
-    expect(dialog.get_by_label("Model")).to_be_visible()
+    expect(unfold_advanced(dialog).get_by_label("Model")).to_be_visible()
     expect(
         dialog.get_by_text("Opens the place's shell in this folder, with no agent.")
     ).to_be_hidden()

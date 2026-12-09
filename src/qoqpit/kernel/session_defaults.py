@@ -8,7 +8,12 @@ picks a permission mode, a harness starts in the one in which its agent may do t
 A harness without defaults of its own takes the source and model of the settings
 `kernel.sessions.source` and `kernel.sessions.model`, which every harness shared before;
 its first change keeps them as its own. An auto-compact size the settings do not keep is
-the harness's own default (`StartChoices.compact_default`), where it names one."""
+the harness's own default (`StartChoices.compact_default`), where it names one.
+
+Besides them, the settings the New session window opens with for every harness: the agent,
+the place, the folder, whether to work in a separate Git worktree and whether to run in
+PRoot (`WINDOW`). The page reads and writes them as any setting and draws them on Settings
+→ Default sessions; a start names each of them, so the kernel itself never reads them."""
 
 import json
 from collections.abc import Sequence
@@ -54,6 +59,52 @@ DEFAULTS = Setting(
     listed=False,
     valid=stored_defaults,
 )
+
+
+AGENT = Setting(
+    name="sessions.harness",
+    value_type=str,
+    default="",
+    label="Agent",
+    description="The agent a new session starts with; empty for the first one offered.",
+    listed=False,
+)
+PLACE = Setting(
+    name="sessions.place",
+    value_type=str,
+    default="",
+    label="Place",
+    description="Where a new session runs; empty for the first place that can be reached.",
+    listed=False,
+)
+FOLDER = Setting(
+    name="sessions.folder",
+    value_type=str,
+    default="",
+    label="Folder",
+    description="The folder a new session works in; empty for the folder of the last session.",
+    listed=False,
+)
+WORKTREE = Setting(
+    name="sessions.worktree",
+    value_type=str,
+    default="repository",
+    label="Work in",
+    description="Whether a new session in a Git repository works in a separate worktree.",
+    choices=("repository", "never"),
+    choice_labels=("A separate Git worktree where it can", "The folder itself"),
+    listed=False,
+)
+PROOT = Setting(
+    name="sessions.proot",
+    value_type=bool,
+    default=False,
+    label="Run in PRoot",
+    description="Start new sessions with separate user settings, in PRoot.",
+    listed=False,
+)
+WINDOW = (AGENT, PLACE, FOLDER, WORKTREE, PROOT)
+"""What the New session window opens with, in its order."""
 
 
 class StartMode(ApiModel):
@@ -145,6 +196,9 @@ class SessionDefaults:
 
     def __post_init__(self) -> None:
         self.setting = self.settings.declare("kernel", DEFAULTS)
+        for text in (AGENT, PLACE, FOLDER, WORKTREE):
+            self.settings.declare("kernel", text)
+        self.settings.declare("kernel", PROOT)
 
     def stored(self) -> dict[str, dict[str, Any]]:
         stored: dict[str, dict[str, Any]] = json.loads(self.settings.value(self.setting))
