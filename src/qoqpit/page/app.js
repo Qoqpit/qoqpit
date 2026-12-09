@@ -14,12 +14,14 @@ import { COPY_TOPICS, CopySettings } from './copy-settings.js';
 import { addCloseButtons } from './dialogs.js';
 import { FilesPanel } from './files.js';
 import { FocusMode } from './focus-mode.js';
+import { ForkForm } from './fork.js';
 import { HeadMenu } from './head-menu.js';
 import { MainArea } from './main-area.js';
 import { MessageHistory } from './message-history.js';
 import { CHANGE_TOPICS } from './session-changes.js';
 import { NewSessionForm } from './new-session-form.js';
 import { Sleeps } from './session-sleep.js';
+import { workspaceTrustFor } from './session-preparation.js';
 import { NOTE_TOPICS } from './note-model.js';
 import { NoteList } from './note-list.js';
 import { NewNote } from './note-new.js';
@@ -186,7 +188,18 @@ sidebar.plain.besideOpened = (info) => {
   main.showTerminal(info.beside);
 };
 const groups = new SessionGroups({ kernel, root: document.body, sidebar, files });
-new HeadMenu({ root: document.body, main, plain: sidebar.plain, newNote, notes, actions: (session, rename) => groups.sessionItems(session, rename), sideChat });
+const fork = new ForkForm({
+  kernel,
+  root: document.body,
+  harnesses: () => sideChat.harnesses,
+  names: (session) => ({
+    harness: sidebar.harnesses?.find((harness) => harness.id === session.harness)?.name ?? session.harness,
+    kind: session.kind ? sidebar.names.kinds.get(session.kind)?.name ?? session.kind : null,
+  }),
+  trusts: (session) => workspaceTrustFor(sidebar.harnesses, session.harness),
+  choose: (id) => sidebar.choose(id),
+});
+new HeadMenu({ root: document.body, main, plain: sidebar.plain, newNote, notes, actions: (session, rename) => groups.sessionItems(session, rename), sideChat, fork });
 new NewSessionForm({ kernel, root: document.body });
 addCloseButtons(document.body);
 sidebar.resumes.attachChat(chat.status);

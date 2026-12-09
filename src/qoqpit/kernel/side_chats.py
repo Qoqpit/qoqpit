@@ -5,10 +5,8 @@ launched, followed, resumed, stopped and ended as a session's is, and its conver
 read and given the person's messages through `kernel.sessions.chat`, `send` and `stop` by
 its id. It is no session of the list: `kernel.sessions.list`, the session groups, the
 agents' messaging and the idle sleep leave it out, and its changes go out as
-`kernel.sideChats.changed`. Its harness makes the copy (`CopyingHarness`) and tells it what
-it is; a harness that cannot offers none. Its first launch copies the session's
-conversation as it stands, every later one resumes the copy, never the original, so two
-agents never run one conversation. Send back has the side chat's agent write a summary and
+`kernel.sideChats.changed`. Its harness makes the copy (`copies.py`) and tells it what it
+is; a harness that cannot offers none. Send back has the side chat's agent write a summary and
 gives it to the session's agent through its waiting queue, in order with the person's
 messages, once per press. A session has one side chat open at a time; closing ends its
 agent and keeps its conversation, until the session is removed.
@@ -26,8 +24,8 @@ from qoqpit.kernel import session_start
 from qoqpit.kernel.api.table import ApiModel, RpcError
 from qoqpit.kernel.chat_records import AGENT, Outgoing, Sender
 from qoqpit.kernel.container_place import ContainerPlace
-from qoqpit.kernel.harness_copies import ConversationCopy, CopyingHarness
-from qoqpit.kernel.harnesses import HARNESSES, Harness, HarnessError, Launch, LaunchRequest
+from qoqpit.kernel.harness_copies import CopyingHarness
+from qoqpit.kernel.harnesses import HARNESSES, Harness
 from qoqpit.kernel.places import Place
 from qoqpit.kernel.session_records import (
     Opening,
@@ -121,8 +119,6 @@ async def nothing(_: str) -> None:
 class SideChats:
     def __init__(self, sessions: "Sessions") -> None:
         self.sessions = sessions
-        self.untold: set[str] = set()
-        """Side chats launched by a harness that has not told them `note`."""
         self.sending: dict[str, SendBack] = {}
         self.forget_usage: Callable[[str], Awaitable[None]] = nothing
 
@@ -156,35 +152,11 @@ class SideChats:
             ],
         )
 
-    def copied(self, id: str) -> datetime | None:
-        """When the side chat `id` began: what its conversation holds from before is the
-        copy, whose replies were counted for the session; None for a session."""
-        record = self.sessions.records.get(id)
-        return None if record is None or record.side is None else record.created
-
     def side(self, id: str) -> SessionRecord:
         record = self.sessions.record(id)
         if record.side is None:
             raise refused("this is not a side chat", id=id)
         return record
-
-    async def launch(
-        self, harness: Harness, record: SessionRecord, request: LaunchRequest, place: Place
-    ) -> Launch:
-        """The launch of a session, or of a side chat in its copy of the conversation."""
-        side = record.side
-        if side is None:
-            return await harness.launch(request, place)
-        if not isinstance(harness, CopyingHarness):
-            raise HarnessError(f"{harness.name} cannot copy a conversation")
-        if request.resume == side.conversation:
-            raise HarnessError("a side chat never resumes its session's own conversation")
-        copied = await harness.copy(request, ConversationCopy(side.conversation, side.note), place)
-        if copied.launch.conversation == side.conversation:
-            raise HarnessError(f"{harness.name} named the original conversation for its copy")
-        if not copied.told and request.resume is None:
-            self.untold.add(record.id)
-        return copied.launch
 
     def _offered(self, main: SessionRecord) -> tuple[Harness, Place, str]:
         """The session's harness, place and conversation, or why it offers no side chat."""
@@ -225,7 +197,7 @@ class SideChats:
             sessions.starting.add(record.id)
         self.changed(record)
         await session_start.start(sessions, Opening(record, harness, place), snapshot, choice, None)
-        if record.id in self.untold:
+        if record.id in sessions.copies.untold:
             await self._tell(record)
         return self.info(sessions.record(record.id))
 
@@ -268,7 +240,7 @@ class SideChats:
                 await self.sessions.end(record.id)
             raise refused(f"the side chat was not told it is a copy: {reason_of(error)}") from error
         finally:
-            self.untold.discard(record.id)
+            self.sessions.copies.untold.discard(record.id)
 
     async def send_back(self, id: str) -> SideChat:
         """Ask the side chat's agent for the summary; once it is written, give it to the

@@ -1486,6 +1486,169 @@
         "title": "FolderLocation",
         "type": "object"
       },
+      "ForkOptions": {
+        "additionalProperties": false,
+        "description": "What the Fork form offers for a session.",
+        "properties": {
+          "base": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Base"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "suggested": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Suggested"
+          },
+          "worktree": {
+            "title": "Worktree",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "folder",
+          "worktree"
+        ],
+        "title": "ForkOptions",
+        "type": "object"
+      },
+      "ForkParams": {
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Branch"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folder"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^[^\\n]*\\S[^\\n]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          },
+          "trustWorkspace": {
+            "default": false,
+            "title": "Trustworkspace",
+            "type": "boolean"
+          },
+          "workspace": {
+            "default": "folder",
+            "enum": [
+              "folder",
+              "worktree"
+            ],
+            "title": "Workspace",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ForkParams",
+        "type": "object"
+      },
+      "Forked": {
+        "additionalProperties": false,
+        "description": "Where a fork's conversation was copied from, and when: what its chat holds from\nbefore is the copy.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "session": {
+            "title": "Session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session",
+          "name",
+          "at"
+        ],
+        "title": "Forked",
+        "type": "object"
+      },
+      "ForkedSession": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ForkedSession",
+        "type": "object"
+      },
       "FormChoice": {
         "additionalProperties": false,
         "properties": {
@@ -4466,6 +4629,11 @@
         "additionalProperties": false,
         "description": "Who an event is from: the person, the session's own agent, another session's\nagent, or the kernel.",
         "properties": {
+          "fork": {
+            "default": false,
+            "title": "Fork",
+            "type": "boolean"
+          },
           "kind": {
             "enum": [
               "person",
@@ -4784,6 +4952,17 @@
           "folder": {
             "title": "Folder",
             "type": "string"
+          },
+          "fork": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Forked"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "harness": {
             "title": "Harness",
@@ -9568,6 +9747,121 @@
         }
       },
       "summary": "A file under the session's folder, with its size, kind and, for text, an image or a PDF within its limit, its content. A path or link that ends outside the folder, or in the version control's folder, is refused. Reading only."
+    },
+    {
+      "name": "kernel.sessions.fork",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "required": false,
+          "schema": {
+            "default": "folder",
+            "enum": [
+              "folder",
+              "worktree"
+            ],
+            "title": "Workspace",
+            "type": "string"
+          }
+        },
+        {
+          "name": "folder",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folder"
+          }
+        },
+        {
+          "name": "branch",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Branch"
+          }
+        },
+        {
+          "name": "name",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^[^\\n]*\\S[^\\n]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          }
+        },
+        {
+          "name": "trustWorkspace",
+          "required": false,
+          "schema": {
+            "default": false,
+            "title": "Trustworkspace",
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionInfo"
+        }
+      },
+      "summary": "Start a new session that goes on from a copy of the session's conversation as it stands, with its harness, model source, model, effort, kind of agent and place, in its folder or in a new Git worktree, named after it with \"(copy)\" unless named."
+    },
+    {
+      "name": "kernel.sessions.forkOptions",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ForkOptions"
+        }
+      },
+      "summary": "What the session's fork can go on in: its folder, shared with it, and whether a new Git worktree, with a free folder for it beside the repository and the branch it starts from. Refused where `kernel.sessions.fork` is."
     },
     {
       "name": "kernel.sessions.get",

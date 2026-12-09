@@ -111,6 +111,30 @@ class SideOf(ApiModel):
     needs that."""
 
 
+class ForkOf(ApiModel):
+    """What makes a session a fork (`forks.py`): a session of its own that went on from a
+    copy of another session's conversation."""
+
+    session: str
+    """The session it was forked from."""
+    name: str
+    """That session's name when it was forked."""
+    conversation: str
+    """That session's conversation it is a copy of."""
+    note: str
+    """What its agent was told of being a copy, again on every launch where its harness
+    needs that."""
+
+
+class Forked(ApiModel):
+    """Where a fork's conversation was copied from, and when: what its chat holds from
+    before is the copy."""
+
+    session: str
+    name: str
+    at: datetime
+
+
 class StartOperation(ApiModel):
     key: OperationKey
     intent: str
@@ -188,6 +212,8 @@ class SessionRecord(Record):
     """Its sleep, asked for or begun; None while it is awake with none asked for."""
     side: SideOf | None = Field(default=None, exclude_if=lambda value: value is None)
     """For a side chat, whose session it is beside; None for a session."""
+    fork: ForkOf | None = Field(default=None, exclude_if=lambda value: value is None)
+    """For a fork, the session it was forked from; None for one started anew."""
 
 
 def repeated_start(
@@ -294,6 +320,9 @@ class SessionInfo(ApiModel):
     sleep: Sleep | None = Field(default=None, exclude_if=lambda value: value is None)
     """Its sleep (`kernel.sessions.sleep`), pending until its agent's work has ended, or
     begun; absent while it is awake with none asked for."""
+    fork: Forked | None = Field(default=None, exclude_if=lambda value: value is None)
+    """For a fork (`kernel.sessions.fork`), the session it was forked from and when; absent
+    for one started anew."""
 
 
 DATED = r"(?:-\d{8}|-\d{4}-\d{2}-\d{2})?"
@@ -325,6 +354,8 @@ def session_info(
     fields = record.model_dump(include=set(SessionInfo.model_fields))
     fields["warning"] = warning(record)
     fields["wake"] = shown(record.wake, record.conversation, ended=record.ended is not None)
+    if (fork := record.fork) is not None:
+        fields["fork"] = Forked(session=fork.session, name=fork.name, at=record.created)
     if asleep(record) and state in ("interrupted", "unknown"):
         state = "sleeping"
     if state == "starting" and record.start_operation is not None:

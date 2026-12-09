@@ -1,10 +1,12 @@
 """A fake harness that copies its conversations (`CopyingHarness`), for side chats' tests.
 
 A copy is a new fake session whose conversation starts with every event of the original
-so far, in a conversation of its own, `copy-<session>`; the original goes on as it was.
+so far, and its replies with their usage, in a conversation of its own, `copy-<session>`;
+the original goes on as it was.
 With `told`, the copy is told its note in its instructions, as a harness that carries
 instructions on every launch tells it; without, the kernel tells it in its first message.
-`copies` holds what each copy was asked, in order.
+With `in_folder`, its copy starts only in the original's folder (`FolderBound`). `copies`
+holds what each copy was asked, in order.
 """
 
 from collections.abc import AsyncIterator
@@ -21,9 +23,12 @@ COPY_OF = "FAKE_COPY_OF"
 
 
 class CopyingFakeHarness(FakeHarness):
-    def __init__(self, *args: Any, told: bool = True, **kwargs: Any) -> None:
+    def __init__(
+        self, *args: Any, told: bool = True, in_folder: bool = False, **kwargs: Any
+    ) -> None:
         super().__init__(*args, **kwargs)
         self.told = told
+        self.copies_in_original_folder = in_folder
         self.copies: list[tuple[LaunchRequest, ConversationCopy]] = []
 
     async def copy(
@@ -51,7 +56,10 @@ class CopyingFakeHarness(FakeHarness):
             original = next((s for s in sessions if s.conversation_id == source), None)
             conversation = running.launch.conversation or f"copy-{running.session}"
             history = [] if original is None else original.history
-            copied = FakeSession(running.session, conversation, self._answer, history)
+            replies = [] if original is None else await original.usage()
+            written = {event.reply: event.at for event in history if event.reply is not None}
+            replies = [replace(usage, at=usage.at or written.get(usage.reply)) for usage in replies]
+            copied = FakeSession(running.session, conversation, self._answer, history, replies)
             self.sessions[running.session] = copied
             self.launches[running.session] = running.launch
         async with super().open(running, place) as session:

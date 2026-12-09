@@ -16,7 +16,6 @@ def declare(kernel: Namespace, sessions: Sessions, usage: UsageBook) -> None:
     """Declare `kernel.sideChats.*`, from `kernel.sessions.*` (session_methods.py)."""
     side_chats = sessions.side_chats
     side_chats.forget_usage = usage.forget
-    usage.copied = side_chats.copied
     kernel.topic(
         "sideChats.changed",
         SideChat,

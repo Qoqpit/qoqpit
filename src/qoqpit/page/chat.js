@@ -20,6 +20,7 @@ import {
   sendScope,
   stateLine,
   stopSession,
+  withCopyLine,
 } from './chat-model.js';
 import { element, iconButton, sendAlert } from './chat-elements.js';
 import { Composer } from './compose.js';
@@ -210,7 +211,8 @@ export class ChatView {
 
   draw() {
     const { conversation } = this;
-    const drawn = blocks(this.shown(conversation.events)).map((block) => this.drawn.block(block));
+    const events = withCopyLine(this.shown(conversation.events), this.session?.fork, conversation.more);
+    const drawn = blocks(events).map((block) => this.drawn.block(block));
     this.earlier.hidden = !conversation.more || this.cut;
     const kept = new Set(drawn);
     for (const node of [...this.items.children]) if (!kept.has(node)) node.remove();
@@ -224,10 +226,11 @@ export class ChatView {
     this.activity.draw(this.session, conversation, this.capabilities);
   }
 
-  // The events drawn of those read and of those waiting: all of them; a side chat's
-  // (side-chat.js) only its own. `cut` stops reading older parts.
+  // The events drawn of those read and of those waiting: all but the kernel's word to a
+  // fork's agent that it is a copy (forks.py); a side chat's (side-chat.js) only its own.
+  // `cut` stops reading older parts.
   shown(events) {
-    return events;
+    return events.filter((event) => !(event.sender?.kind === 'kernel' && event.sender.fork));
   }
 
   async removeWaiting(id, event, button) {

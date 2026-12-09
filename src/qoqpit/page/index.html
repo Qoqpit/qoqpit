@@ -34,6 +34,7 @@
 <link rel="stylesheet" href="voice.css">
 <link rel="stylesheet" href="places.css">
 <link rel="stylesheet" href="side-chat.css">
+<link rel="stylesheet" href="fork.css">
 <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -182,6 +183,32 @@
       <button type="button" value="cancel" class="cancel">Cancel</button>
       <button type="button" class="dismiss-retry" hidden>Dismiss retry</button>
       <button type="submit" class="primary">Start session</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="dialog fork-dialog" id="fork-dialog" aria-labelledby="fork-title" aria-describedby="fork-lead">
+  <form method="dialog" novalidate>
+    <h2 id="fork-title">Fork the conversation</h2>
+    <p class="lead" id="fork-lead"></p>
+    <div class="fork-refusal" role="alert" hidden></div>
+    <fieldset class="field">
+      <legend>Work in</legend>
+      <div class="agent-cards fork-cards">
+        <label class="agent-card"><input type="radio" name="workspace" value="folder" checked><span class="fork-card-name">This folder</span><span class="fork-card-sub" id="fork-shared"></span></label>
+        <label class="agent-card"><input type="radio" name="workspace" value="worktree"><span class="fork-card-name">A separate Git worktree</span><span class="fork-card-sub" id="fork-own">Its own folder and branch</span></label>
+      </div>
+    </fieldset>
+    <div class="field fork-folder" hidden>
+      <label for="fork-folder">Folder</label>
+      <input id="fork-folder" name="folder" autocomplete="off" spellcheck="false" aria-describedby="fork-folder-error fork-branch">
+      <p class="field-error" id="fork-folder-error" hidden></p>
+      <span class="field-help" id="fork-branch"></span>
+      <span class="field-help" id="fork-trust" hidden>Fork lets the harness trust the new folder on this computer and account, with its project settings and its whole repository, and the hooks it asks to review.</span>
+    </div>
+    <label class="field">Name <input name="name" autocomplete="off" maxlength="200"></label>
+    <div class="actions">
+      <button type="button" class="cancel">Cancel</button>
+      <button type="submit" class="primary">Fork</button>
     </div>
   </form>
 </dialog>

@@ -4,8 +4,9 @@ that every open page shows the same, and declared as `kernel.sessionGroups.*`, s
 agent can read them and put its session into a group.
 
 Every session and plain terminal is in the order once: in no group, or in one group. A new
-one comes after the rest, or at the end of the group it was started in; an ended session
-keeps its place, and a removed session or an ended plain terminal leaves it.
+one comes after the rest, or at the end of the group it was started in, and a fork right
+after its original; an ended session keeps its place, and a removed session or an ended
+plain terminal leaves it.
 `kernel.sessions.list` keeps listing the oldest first.
 """
 
@@ -24,6 +25,8 @@ from qoqpit.kernel.item_groups import (
     GroupName,
     GroupRef,
     ItemGroups,
+    key,
+    without,
 )
 from qoqpit.kernel.plain_terminals import PlainTerminals
 from qoqpit.kernel.sessions import Sessions
@@ -129,6 +132,17 @@ class SessionGroupStore:
             if created.id not in self.items.group(group).members:
                 await self.items.place(created.id, group)
         return created
+
+    async def after(self, item: str, original: str) -> None:
+        """Put the session `item` right after `original`, in its group or in none."""
+        await self.items.ready()
+        units = without(self.items.arranged(), [item])
+        into = next((u for u in units if isinstance(u, Grouping) and original in u.members), None)
+        order = [key(unit) for unit in units] if into is None else into.members
+        if original not in order:
+            return
+        rest = order[order.index(original) + 1 :]
+        await self.items.place(item, None if into is None else into.id, rest[0] if rest else None)
 
 
 def declare_groups(

@@ -96,6 +96,7 @@ class ClaudeCode(api.NativeFileHistory):
     folders: dict[tuple[str, str], str] = field(default_factory=dict)
     check_setup = runpy.run_path(str(Path(__file__).with_name("setup_check.py")))["check_setup"]
     copy = runpy.run_path(str(Path(__file__).with_name("conversation_copy.py")))["copy"]
+    copies_in_original_folder: bool = True
 
     async def launch(self, request: api.LaunchRequest, place: Place) -> api.Launch:
         try:

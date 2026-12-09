@@ -16,11 +16,12 @@ from qoqpit.kernel import session_records, session_start, worktrees
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
 from qoqpit.kernel.chat_records import PERSON, Sender, Sent
 from qoqpit.kernel.chats import Chats, Outgoing
+from qoqpit.kernel.copies import Copies
 from qoqpit.kernel.data import DataWriter, KeptFiles
-from qoqpit.kernel.harnesses import Harness, HarnessSession, Running, SourceLaunch
+from qoqpit.kernel.harnesses import HarnessSession, Running, SourceLaunch
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.place_lifecycle import OFFLINE, machine_state
-from qoqpit.kernel.places import Place, PlaceError
+from qoqpit.kernel.places import PlaceError
 from qoqpit.kernel.record_files import Remainder
 from qoqpit.kernel.session_end import (
     discard,
@@ -80,6 +81,7 @@ class Sessions:
     resumes: Resumes = field(init=False)
     naming: Naming = field(init=False)
     side_chats: SideChats = field(init=False)
+    copies: Copies = field(init=False)
     record_lock: anyio.Lock = field(default_factory=anyio.Lock)
     _tasks: TaskGroup | None = None
 
@@ -88,6 +90,7 @@ class Sessions:
         self.resumes = Resumes(self)
         self.naming = Naming(self)
         self.side_chats = SideChats(self)
+        self.copies = Copies(lambda: self.records)
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
@@ -182,7 +185,7 @@ class Sessions:
         if record.conversation is not None and record.terminal is not None:
             await remove_terminal(place, record.terminal)
         request = replace(request, source=source)
-        launch = await self.side_chats.launch(harness, record, request, place)
+        launch = await self.copies.launch(harness, record, request, place)
         launch = replace(launch, environment={**launch.environment, **environment})
         terminal = None
         if secret := () if source is None else source.secrets.keys():
@@ -397,7 +400,8 @@ class Sessions:
         async with self.record_lock:
             record = self.record(id)
             self.sources.require_place_running(record.place)
-            harness, place = self._resumable(record)
+            self.resumes.require(record)
+            harness, place = self.sources.harness(record.harness), self.sources.place(record.place)
             self.starting.add(id)
         self.changed(id)
         needs = None
@@ -427,10 +431,6 @@ class Sessions:
         live = self.live.get(id)
         followed = live is not None and live.state.activity != "ended"
         return followed or id in self.starting or id in self.ending
-
-    def _resumable(self, record: SessionRecord) -> tuple[Harness, Place]:
-        self.resumes.require(record)
-        return self.sources.harness(record.harness), self.sources.place(record.place)
 
     async def end(self, id: str) -> SessionInfo:
         """End the session's agent and keep its record as ended, once the end is

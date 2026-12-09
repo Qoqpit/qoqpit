@@ -4,6 +4,7 @@ from functools import partial
 
 from qoqpit.kernel import worktrees
 from qoqpit.kernel.api.table import ApiModel, Namespace, NoParams
+from qoqpit.kernel.fork_methods import declare as declare_forks
 from qoqpit.kernel.plain_terminals import PlainTerminals
 from qoqpit.kernel.session_groups import SessionGroupStore, declare_groups
 from qoqpit.kernel.session_placement import worktree_host
@@ -56,11 +57,13 @@ def declare_workspace(kernel: Namespace, sessions: Sessions) -> None:
 def declare(
     kernel: Namespace, sessions: Sessions, usage: UsageBook, terminals: PlainTerminals
 ) -> SessionGroupStore:
-    """Declare `kernel.sessions.*`, `kernel.sideChats.*`, and `kernel.sessionGroups.*`,
-    whose store it returns."""
+    """Declare `kernel.sessions.*` with forks, `kernel.sideChats.*`, and
+    `kernel.sessionGroups.*`, whose store it returns."""
     declare_workspace(kernel, sessions)
     declare_side_chats(kernel, sessions, usage)
+    usage.copied = sessions.copies.copied
     groups = declare_groups(kernel, sessions, terminals)
+    declare_forks(kernel, sessions, usage, groups)
     kernel.topic(
         "sessions.changed",
         SessionInfo,
