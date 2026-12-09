@@ -69,6 +69,7 @@ def test_three_turns_run_hands_free_with_each_message_sent_once_as_said(page: Pa
     assert result["line"] == {
         "title": "Talking with Session a",
         "step": "Listening…",
+        "keys": "Auto · say “Koniec przekazu” or pause 2 s · Esc ends",
         "error": None,
     }
 

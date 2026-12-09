@@ -1,6 +1,7 @@
 // The browser's built-in speech, as the first implementation of the two interfaces of
 // voice-model.js: listening through the Web Speech API's SpeechRecognition, where the
-// browser has it, and speaking through its speechSynthesis. No key and no paid service;
+// browser has it, speaking through its speechSynthesis, and the conversation's tones through
+// its Web Audio, made on this device. No key and no paid service;
 // a later task can give other implementations of the same two interfaces. Listening runs
 // the browser's own way; its on-device mode (`processLocally`, asked with `available()`)
 // is not used, since a browser without it can fail at the very question. The level of the
@@ -160,5 +161,44 @@ export class BrowserSpeaker {
         this.synthesis.cancel();
       },
     };
+  }
+}
+
+// The tones that mark the conversation's turns, by their notes in hertz: two rising when
+// listening starts, two falling when the turn is sent, one when the answer begins.
+const TONES = { listen: [660, 880], sent: [587, 440], answer: [740] };
+const NOTE = 0.09;
+
+export class BrowserTones {
+  constructor(scope = window) {
+    this.Context = scope.AudioContext ?? scope.webkitAudioContext;
+    this.context = null;
+  }
+
+  play(kind) {
+    const notes = TONES[kind];
+    if (this.Context === undefined || notes === undefined) return;
+    try {
+      this.context ??= new this.Context();
+      const { context } = this;
+      context.resume?.()?.catch?.(() => {});
+      const at = context.currentTime + 0.02;
+      notes.forEach((frequency, index) => {
+        const tone = context.createOscillator();
+        const level = context.createGain();
+        const from = at + index * NOTE;
+        tone.type = 'sine';
+        tone.frequency.value = frequency;
+        level.gain.setValueAtTime(0, from);
+        level.gain.linearRampToValueAtTime(0.2, from + 0.012);
+        level.gain.exponentialRampToValueAtTime(0.0001, from + NOTE + 0.02);
+        tone.connect(level);
+        level.connect(context.destination);
+        tone.start(from);
+        tone.stop(from + NOTE + 0.03);
+      });
+    } catch {
+      // Why: a browser that cannot play a tone leaves the conversation as it is.
+    }
   }
 }

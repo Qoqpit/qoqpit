@@ -228,6 +228,8 @@ PAGE_FILES = (
     "voice-talk.js",
     "voice-view.js",
     "voice-settings.js",
+    "voice-start.js",
+    "voice.css",
 )
 
 

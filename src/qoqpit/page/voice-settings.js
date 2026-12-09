@@ -1,12 +1,18 @@
 // The Voice page of the settings: the shared choices and the listening language, drawn from
-// their descriptions; whether this browser listens and where the sound of the person's
-// voice goes; and the voice this device reads each language with.
+// their descriptions; the conversation's way of listening, its pause and tones; the spoken
+// commands of Auto; whether this browser listens and where the sound of the person's voice
+// goes; and the voice this device reads each language with.
 
 import { voiceOptions } from './voice-view.js';
 import { base, chooseVoice, keepVoice, listeningNote, makerOf, voiceLanguages, voiceNote } from './voice-model.js';
+import { modeChoice } from './voice-start.js';
+import { COMMANDS } from './voice-talk.js';
 
 export const VOICE_PAGE = 'voice';
 const KEYS = ['kernel.voice', 'kernel.voiceReadNew', 'kernel.voiceRate', 'kernel.voiceBrief', 'kernel.voiceListening'];
+const MODE = 'kernel.voiceMode';
+const CONVERSATION = ['kernel.voicePause', 'kernel.voiceTones'];
+const COMMANDS_LEAD = 'Say a command on its own, in Polish or English. Inside a longer sentence it is sent as words. A command is never sent to the agent.';
 const SAMPLES = {
   pl: 'Tak brzmi głos, który czyta odpowiedzi po polsku.',
   en: 'This is the voice that reads answers in English.',
@@ -35,7 +41,9 @@ export class VoiceSettings {
   constructor({ store, window: settings, listener, speaker, reader, userAgent = navigator.userAgent, language = navigator.language }) {
     Object.assign(this, { store, settings, listener, speaker, reader, language });
     this.maker = makerOf(userAgent);
+    this.mode = null;
     speaker.onVoices?.(() => settings.refresh(VOICE_PAGE));
+    store.onChange((key) => (key === MODE || key === null) && this.mode?.set(this.options().mode));
   }
 
   page() {
@@ -47,14 +55,59 @@ export class VoiceSettings {
   }
 
   render(body) {
-    body.append(this.settings.settingRows(KEYS), this.listening(), this.voices());
+    body.append(this.settings.settingRows(KEYS), this.conversation(), this.commands(), this.listening(), this.voices());
+  }
+
+  // How the conversation listens, the pause that ends a turn in Auto and the turns' tones.
+  conversation() {
+    const card = this.settings.settingRows(CONVERSATION);
+    const setting = this.store.get(MODE);
+    if (setting !== null) {
+      const node = element('div', 'set-row');
+      node.dataset.key = MODE;
+      const text = element('div', 'set-text');
+      const name = element('span', 'set-label', setting.label);
+      name.id = 'voice-mode-label';
+      text.append(name, element('p', '', setting.description));
+      const control = element('div', 'set-ctl');
+      this.mode = modeChoice({ labelledBy: name.id, chosen: this.options().mode, onChoose: (mode) => this.chooseMode(mode) });
+      control.append(this.mode.node);
+      node.append(text, control);
+      card.prepend(node);
+    }
+    return section('Conversation', null, card);
+  }
+
+  // The spoken commands of Auto with their words in Polish and English.
+  commands() {
+    const card = element('div', 'set-card voice-commands');
+    for (const command of COMMANDS) {
+      const words = element('div', 'set-ctl voice-words');
+      const polish = element('span', 'voice-word', `„${command.words.pl}”`);
+      polish.lang = 'pl';
+      const english = element('span', 'voice-word', `“${command.words.en}”`);
+      english.lang = 'en';
+      words.append(polish, english);
+      card.append(row(command.label, words, null, element('p', '', command.description)));
+    }
+    return section('Spoken commands in Auto', COMMANDS_LEAD, card);
+  }
+
+  async chooseMode(mode) {
+    this.mode?.set(mode);
+    try {
+      this.store.put(await this.store.write(MODE, mode));
+      this.settings.saved();
+    } catch {
+      this.settings.refresh(VOICE_PAGE);
+    }
   }
 
   listening() {
     const card = element('div', 'set-card voice-listening');
     const { reason, available } = this.listener;
     const text = listeningNote({ available, reason, maker: this.maker });
-    card.append(row('Listening', null, null, element('p', 'voice-where', text)));
+    card.append(row('Speech recognition', null, null, element('p', 'voice-where', text)));
     return card;
   }
 
@@ -109,6 +162,14 @@ function row(label, control, scope = null, description = null) {
   if (scope !== null) text.append(element('span', 'set-scope', scope));
   node.append(text);
   if (control !== null) node.append(control);
+  return node;
+}
+
+function section(title, lead, card) {
+  const node = element('section', 'voice-section');
+  node.append(element('h4', 'voice-section-title', title));
+  if (lead !== null) node.append(element('p', 'voice-section-lead', lead));
+  node.append(card);
   return node;
 }
 

@@ -183,6 +183,7 @@ def test_three_turns_of_the_conversation_run_hands_free_and_stop_with_the_sessio
         expect(page.locator("#settings-saved")).to_have_text("Saved")
         page.click("#settings-close")
         page.click(".voice-talk-button")
+        page.get_by_role("button", name="Start talking").click()
         line = page.locator(".voice-line")
         expect(line.locator(".voice-title")).to_have_text("Talking with Talking")
         said = ["Co się zmieniło?", "Czy testy przechodzą?", "Dziękuję."]
@@ -248,6 +249,7 @@ def test_stopping_hands_free_resets_the_talk_button_and_allows_restart(
             assert page.evaluate("window.__voice.listening().length") == 0
 
         page.get_by_role("button", name="Talk to this session").click()
+        page.get_by_role("button", name="Start talking").click()
         hear(page, "Are you ready?", final=True)
         expect(page.locator(".msg.agent .msg-body")).to_have_text("Yes.")
         expect(line.locator(".voice-step")).to_have_text("Listening…")
@@ -256,6 +258,7 @@ def test_stopping_hands_free_resets_the_talk_button_and_allows_restart(
         expect_stopped()
 
         page.get_by_role("button", name="Talk to this session").click()
+        page.get_by_role("button", name="Start talking").click()
         expect_talking()
         talk.click()
         expect_stopped()

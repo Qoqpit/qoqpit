@@ -74,7 +74,7 @@ from qoqpit.kernel.terminals import CHANGED, RESIZED, Terminals
 from qoqpit.kernel.usage import UsageBook
 from qoqpit.kernel.usage_methods import declare as declare_usage
 from qoqpit.kernel.usage_methods import prices
-from qoqpit.kernel.voice import BRIEF_INSTRUCTION, LISTENING, RATE, READ_NEW, VOICE, VOICES
+from qoqpit.kernel.voice import BRIEF_INSTRUCTION, LISTENING, RATE, READ_NEW, TALK, VOICE, VOICES
 from qoqpit.kernel.wakes import Wakes
 
 NAME = "qoqpit"
@@ -428,7 +428,7 @@ class Kernel:
     def _declare_settings(self) -> None:
         kernel = self.table.namespace("kernel")
         known: tuple[Setting[Any], ...] = (THEME, TEXT_SIZE, COPY_ON_DRAG, VOICE, READ_NEW, RATE)
-        for setting in (*known, BRIEF_INSTRUCTION, LISTENING, VOICES):
+        for setting in (*known, BRIEF_INSTRUCTION, LISTENING, VOICES, *TALK):
             self.settings.declare("kernel", setting)
 
         kernel.topic(

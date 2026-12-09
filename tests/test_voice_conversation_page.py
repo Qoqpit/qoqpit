@@ -1,0 +1,165 @@
+"""The conversation's ways of listening in the page, against a kernel with the fake harness
+and stand-ins for the browser's listening, speaking and tones: the Voice settings of the
+conversation and its spoken commands, the window that starts a conversation, Manual turns
+by Space, Esc, and the command to send in Auto."""
+
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Browser, Page, expect
+
+from qoqpit.kernel.voice import BRIEF
+from qoqpit.testing.fake_harness import FakeHarness, Finishes, Says
+from tests.chats import usage
+from tests.kernel import free_port
+from tests.page import Served, served
+from tests.test_chat_page import choose, create
+from tests.test_voice_page import hear, open_page, voice_page
+
+
+@pytest.fixture
+def kernel(tmp_path: Path) -> Iterator[Served]:
+    harness = FakeHarness(answer=lambda _: [Says("Gotowe.", usage("r")), Finishes()])
+    with served(tmp_path / "data", free_port(), harness) as serving:
+        yield serving
+
+
+def listening(page: Page) -> int:
+    return int(page.evaluate("window.__voice.listening().length"))
+
+
+def test_the_voice_settings_set_the_way_of_listening_the_pause_and_tones_and_show_the_commands(
+    browser: Browser, kernel: Served
+) -> None:
+    opened = open_page(browser, kernel)
+    page = opened.page
+    voice_page(page)
+
+    expect(page.locator(".voice-section-title")).to_have_text(
+        ["Conversation", "Spoken commands in Auto"]
+    )
+    modes = page.get_by_role("radiogroup", name="Listening")
+    expect(modes.get_by_role("radio", name="Auto")).to_have_attribute("aria-checked", "true")
+    pause = page.get_by_label("Pause before sending")
+    expect(pause.locator("option:checked")).to_have_text("2 seconds")
+    expect(page.get_by_role("switch", name="Turn tones")).to_be_checked()
+    commands = page.locator(".voice-commands .set-row")
+    expect(commands.locator(".set-label")).to_have_text(
+        ["Send the turn now", "Add to the queue", "Stop the agent"]
+    )
+    expect(commands.locator(".voice-word")).to_have_text(
+        [
+            "„Koniec przekazu”",
+            "“Over”",
+            "„Dodaj jeszcze”",
+            "“Add more”",
+            "„Zatrzymaj przetwarzanie”",
+            "“Stop processing”",
+        ]
+    )
+
+    modes.get_by_role("radio", name="Manual").click()
+    expect(page.locator("#settings-saved")).to_have_text("Saved")
+    pause.select_option(label="3 seconds")
+    page.get_by_role("switch", name="Turn tones").uncheck()
+    expect(page.get_by_role("switch", name="Turn tones")).not_to_be_checked()
+    page.reload()
+    expect(page.locator("body")).to_have_attribute("data-connection", "connected")
+    voice_page(page)
+    expect(modes.get_by_role("radio", name="Manual")).to_have_attribute("aria-checked", "true")
+    expect(page.get_by_label("Pause before sending").locator("option:checked")).to_have_text(
+        "3 seconds"
+    )
+    expect(page.get_by_role("switch", name="Turn tones")).not_to_be_checked()
+    opened.close()
+
+    settings = {s["key"]: s["value"] for s in kernel.call("kernel.settings.list")["settings"]}
+    assert (settings["kernel.voiceMode"], settings["kernel.voicePause"]) == ("manual", 3.0)
+    assert settings["kernel.voiceTones"] is False
+
+
+def test_a_manual_conversation_chosen_at_its_start_takes_turns_by_space_and_ends_with_esc(
+    browser: Browser, kernel: Served
+) -> None:
+    id = create(kernel, "Release notes")
+    opened = open_page(browser, kernel)
+    page = opened.page
+    choose(page, "Release notes")
+
+    page.get_by_role("button", name="Talk to this session").click()
+    start = page.get_by_role("dialog", name="Talk to Release notes")
+    expect(start.get_by_role("radio", name="Auto")).to_have_attribute("aria-checked", "true")
+    expect(start.locator(".voice-start-note")).to_have_text(
+        "Manual listens after a tap or Space. Auto listens by itself and sends after a"
+        " 2-second pause."
+    )
+    start.get_by_role("radio", name="Manual").click()
+    start.get_by_role("button", name="Start talking").click()
+    expect(start).to_be_hidden()
+    line = page.locator(".voice-line")
+    expect(line.locator(".voice-step")).to_have_text("Ready")
+    expect(line.locator(".voice-keys")).to_have_text("Manual · Space starts your turn · Esc ends")
+    assert listening(page) == 0
+
+    page.keyboard.press("Space")
+    expect(line.locator(".voice-keys")).to_have_text("Manual · Space sends your turn · Esc ends")
+    assert listening(page) == 1
+    hear(page, "Opisz eksport", final=True)
+    hear(page, "dla strony wydania.", final=True)
+    time.sleep(2.5)
+    expect(page.locator(".msg.person")).to_have_count(0)
+    expect(line.locator(".voice-step")).to_have_text("Heard: “Opisz eksport dla strony wydania.”")
+    line.get_by_role("button", name="Send").click()
+    expect(page.locator(".msg.person .msg-body")).to_have_text(
+        ["Opisz eksport dla strony wydania."]
+    )
+    expect(line.locator(".voice-step")).to_have_text("Ready")
+    assert listening(page) == 0
+    spoken = page.evaluate("window.__voice.spoken.length")
+    tones = page.evaluate("window.__voice.tones")
+
+    page.locator(".chat-text").focus()
+    page.keyboard.press("Escape")
+    expect(line).to_be_hidden()
+    voice_page(page)
+    auto = page.get_by_role("radiogroup", name="Listening").get_by_role("radio", name="Auto")
+    expect(auto).to_have_attribute("aria-checked", "true")
+    opened.close()
+
+    assert kernel.harness.session(id).received == [f"Opisz eksport dla strony wydania.\n\n{BRIEF}"]
+    assert spoken == 1
+    assert tones == [660, 880, 587, 440, 740]
+
+
+def test_in_auto_the_command_to_send_sends_at_once_and_is_never_sent_itself(
+    browser: Browser, kernel: Served
+) -> None:
+    id = create(kernel, "Release notes")
+    kernel.call("kernel.settings.set", {"key": "kernel.voicePause", "value": 5.0})
+    kernel.call("kernel.settings.set", {"key": "kernel.voiceTones", "value": False})
+    opened = open_page(browser, kernel)
+    page = opened.page
+    choose(page, "Release notes")
+
+    page.keyboard.press("Alt+KeyR")
+    line = page.locator(".voice-line")
+    expect(line.locator(".voice-keys")).to_have_text("Auto · say “Over” or pause 5 s · Esc ends")
+    hear(page, "Describe the export for the release page.", final=True)
+    hear(page, "Over", final=True)
+    expect(page.locator(".msg.person .msg-body")).to_have_text(
+        ["Describe the export for the release page."]
+    )
+    expect(line.locator(".voice-step")).to_have_text("Listening…")
+    spoken = page.evaluate("window.__voice.spoken.length")
+    page.keyboard.press("Escape")
+    expect(line).to_be_hidden()
+    tones = page.evaluate("window.__voice.tones")
+    opened.close()
+
+    assert kernel.harness.session(id).received == [
+        f"Describe the export for the release page.\n\n{BRIEF}"
+    ]
+    assert spoken == 1
+    assert tones == []

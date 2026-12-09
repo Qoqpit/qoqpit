@@ -1,15 +1,17 @@
 // Voice in the chat: a microphone in the message field's row that dictates into it, with a
 // meter of the sound it hears and the time it has listened, a control on
 // each answer that reads it aloud, new answers read by themselves when the person chose
-// so, and the conversation mode with the session shown, named the whole time. Reading
-// stops when the person speaks, types or presses a key; listening stops when the mode is
-// left, the session or the view changes, or the page is hidden. The logic is in
-// voice-model.js, listening and speaking behind its two interfaces.
+// so, and the conversation mode with the session shown, named the whole time, started from
+// a small window that chooses Manual or Auto listening, ended by Esc, with Space for the
+// turn in Manual. Reading stops when the person speaks, types or presses a key; listening
+// stops when the mode is left, the session or the view changes, or the page is hidden. The
+// logic is in voice-model.js and voice-talk.js, listening and speaking behind interfaces.
 
 import { icon } from './icons.js';
 import { hint } from './shortcut-keys.js';
 import { QUIET, Reader, dictated, listeningError, readVoices } from './voice-model.js';
-import { Talk, talkLine } from './voice-talk.js';
+import { TalkStart } from './voice-start.js';
+import { MODES, PAUSE, Talk, talkLine } from './voice-talk.js';
 
 // The meter's bars, each a share of the level it shows.
 const LEVEL = [0.35, 0.6, 0.95, 0.55, 0.8, 0.3, 0.7, 1, 0.45, 0.75];
@@ -20,6 +22,9 @@ const DEFAULTS = {
   'kernel.voiceBrief': '',
   'kernel.voiceListening': '',
   'kernel.voices': '{}',
+  'kernel.voiceMode': 'auto',
+  'kernel.voicePause': PAUSE / 1000,
+  'kernel.voiceTones': true,
 };
 
 // The values the voice follows, from the settings as the kernel told them, the defaults
@@ -33,16 +38,21 @@ export function voiceOptions(get, browserLanguage) {
     instruction: value('kernel.voiceBrief'),
     language: value('kernel.voiceListening') || browserLanguage || 'en-US',
     chosen: readVoices(value('kernel.voices')),
+    mode: MODES.includes(value('kernel.voiceMode')) ? value('kernel.voiceMode') : DEFAULTS['kernel.voiceMode'],
+    pause: value('kernel.voicePause'),
+    tones: value('kernel.voiceTones'),
   };
 }
 
 export class VoiceView {
   // `send(id, text, instruction)` sends a message through the chat and gives the kernel's
-  // answer; `scope` is the document whose keys and visibility the voice follows.
-  constructor({ store, listener, speaker, send, scope = document, language = navigator.language, later, cancel }) {
+  // answer, `stop(id)` stops the session's agent, `tones` plays the conversation's tones
+  // (`play(kind)`); `scope` is the document whose keys and visibility the voice follows.
+  constructor({ store, listener, speaker, send, stop = async () => {}, tones = null, scope = document, language = navigator.language, later, cancel }) {
     this.store = store;
     this.listener = listener;
     this.speaker = speaker;
+    this.tones = tones;
     this.scope = scope;
     this.browserLanguage = language;
     this.session = null;
@@ -66,11 +76,14 @@ export class VoiceView {
       listener,
       reader: this.reader,
       send,
+      stop,
+      tone: (kind) => this.options().tones && this.tones?.play(kind),
       options: () => this.options(),
       later: this.later,
       cancel: this.cancel,
       onChange: () => this.drawTalk(),
     });
+    scope.addEventListener('keydown', (event) => this.talkKey(event), true);
     scope.addEventListener('keydown', () => this.hush(), true);
     scope.addEventListener('visibilitychange', () => scope.hidden && this.quietDown());
     store.onChange(() => this.settingsChanged());
@@ -86,8 +99,9 @@ export class VoiceView {
     this.box = box;
     this.mic = button('mic', 'Dictate', () => this.toggleDictation());
     this.mic.classList.add('voice-mic');
-    this.talkButton = button('talk', 'Talk to this session', () => this.toggleTalk());
+    this.talkButton = button('talk', 'Talk to this session', () => this.chooseTalk());
     this.talkButton.classList.add('voice-talk-button');
+    this.talkButton.setAttribute('aria-haspopup', 'dialog');
     this.listening = element('span', 'dictation');
     this.listening.hidden = true;
     this.meter = element('span', 'voice-level');
@@ -100,11 +114,18 @@ export class VoiceView {
     this.line.setAttribute('role', 'status');
     this.lineTitle = element('strong', 'voice-title');
     this.lineStep = element('span', 'voice-step');
+    this.lineKeys = element('span', 'voice-keys');
+    this.turnButton = element('button', 'small voice-turn', 'Speak');
+    this.turnButton.type = 'button';
+    this.turnButton.setAttribute('aria-keyshortcuts', 'Space');
+    this.turnButton.addEventListener('click', () => this.talk.turn());
     this.leaveButton = element('button', 'small ghost voice-leave', 'Stop talking');
     this.leaveButton.type = 'button';
+    this.leaveButton.title = 'Stop talking (Esc)';
+    this.leaveButton.setAttribute('aria-keyshortcuts', 'Escape');
     this.leaveButton.addEventListener('click', () => this.talk.leave());
-    hint(this.leaveButton, 'Stop talking', 'talk');
-    this.line.append(this.lineTitle, this.lineStep, this.leaveButton);
+    this.line.append(this.lineTitle, this.lineStep, this.turnButton, this.leaveButton, this.lineKeys);
+    this.starter = new TalkStart({ parent: foot, anchor: this.talkButton, above: before, start: (mode) => this.startTalk(mode) });
     this.note = element('p', 'voice-note');
     this.note.setAttribute('role', 'alert');
     foot.insertBefore(this.note, before);
@@ -130,6 +151,7 @@ export class VoiceView {
   show(session, visible) {
     const id = session?.id ?? null;
     if (id !== (this.session?.id ?? null) || !visible) {
+      this.starter?.close(false);
       this.stopDictation();
       this.talk.leave();
       this.problem = null;
@@ -204,6 +226,7 @@ export class VoiceView {
       if (this.auto !== null && this.reader.key === this.auto) this.reader.stop();
     }
     if (!this.offers().listen) {
+      this.starter?.close(false);
       this.stopDictation();
       this.talk.leave();
     }
@@ -216,16 +239,54 @@ export class VoiceView {
     else this.reader.read(event.text, { key: event.id });
   }
 
-  toggleTalk() {
+  // The conversation's button: it ends the conversation, or opens the window that starts
+  // one, where the way of listening can be changed for it; a reading stops there, as it
+  // does when a conversation starts.
+  chooseTalk() {
     if (this.talk.on) {
       this.talk.leave();
-      return;
+    } else if (this.starter.shown) {
+      this.starter.close();
+    } else if (this.canTalk()) {
+      this.reader.stop();
+      this.starter.open({ name: this.session.name, ...this.options() });
     }
-    if (this.session === null || !this.visible || this.session.state === 'ended') return;
+  }
+
+  // The conversation's key: it ends the conversation, or starts one as the settings say.
+  toggleTalk() {
+    if (this.talk.on) this.talk.leave();
+    else this.startTalk(null);
+  }
+
+  canTalk() {
+    return this.session !== null && this.visible && this.session.state !== 'ended';
+  }
+
+  startTalk(mode) {
+    this.starter?.close(false);
+    if (!this.canTalk()) return;
     this.stopDictation();
     this.reader.stop();
     this.problem = null;
-    this.talk.start(this.session);
+    this.talk.start(this.session, mode);
+  }
+
+  // While talking, Esc ends the conversation and Space is the turn's key, as the line says;
+  // not with a window or a menu open, nor in a field where they type, but for Esc in the
+  // message box, which would otherwise stop the agent.
+  talkKey(event) {
+    if (!this.talk.on || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
+    const escape = event.code === 'Escape';
+    if (!escape && event.code !== 'Space') return;
+    const { target } = event;
+    if (this.scope.querySelector('dialog[open]') !== null || target.closest?.('[role="menu"], [role="dialog"]')) return;
+    if (typing(target) && !(escape && target === this.box)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    if (escape) this.talk.leave();
+    else this.talk.turn();
   }
 
   // Dictate into the box: what is heard appears in it as it arrives, after what it held,
@@ -332,6 +393,11 @@ export class VoiceView {
     this.line.dataset.phase = this.talk.phase;
     this.lineTitle.textContent = line.title;
     this.lineStep.textContent = line.step;
+    this.lineKeys.textContent = line.keys;
+    this.line.dataset.mode = this.talk.mode;
+    this.turnButton.hidden = !on || this.talk.mode !== 'manual';
+    this.turnButton.textContent = this.talk.open ? 'Send' : 'Speak';
+    this.turnButton.title = `${this.talk.open ? 'Send your turn' : 'Start your turn'} (Space)`;
     const problem = line.error ?? this.problem;
     this.note.hidden = problem === null;
     this.note.textContent = problem ?? '';
@@ -358,6 +424,11 @@ export class VoiceView {
 function label(node, text, keys = null) {
   node.setAttribute('aria-label', text);
   hint(node, text, keys);
+}
+
+// Whether a key pressed in `target` types there: a field, a list or the terminal.
+function typing(target) {
+  return Boolean(target.closest?.('input, textarea, select, [contenteditable], .xterm'));
 }
 
 function element(tag, className, text) {
