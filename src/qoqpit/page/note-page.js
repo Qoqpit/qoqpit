@@ -3,14 +3,16 @@
 // chat (note-toolbar.js): its title, the marks of the sessions that hold it and the plus that
 // attaches it to another, then opening it beside a session that holds it, Read aloud
 // (note-reading.js), Edit (note-editor.js), History, PDF and More (Rename, Delete), History
-// and PDF in More on a telephone; under it who changed it last and when, and the note in a
-// frame that runs no script, with what changed since the person last had it open marked and
-// the banner that says who changed it.
+// and PDF in More on a telephone, where opening it beside a session is an icon; the title,
+// cut short, whole in its tooltip and on a tap; under it who changed it last and when, and
+// the note in a frame that runs no script, with what changed since the person last had it
+// open marked and the banner that says who changed it.
 // Text selected in it has the chat's bar of actions (note-selection.js), without Comment, as
 // no session is shown. It is shown as the main area's tab, in the room of the plugins'
 // screens, and goes when another tab or a session takes its place.
 
 import { noteDocument } from './note-document.js';
+import { icon } from './icons.js';
 import { nameField } from './menu.js';
 import { NoteEditor } from './note-editor.js';
 import { NoteHistory } from './note-history.js';
@@ -37,9 +39,12 @@ import { errorText } from './sidebar.js';
 
 const FRAME_SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sandbox';
 
+// Open beside: its words on a computer; on a telephone its icon, the words left to a screen
+// reader, so that the title keeps its room.
 function button(text, action) {
-  const control = element('button', 'tb note-beside', text);
+  const control = element('button', 'tb note-beside');
   control.type = 'button';
+  control.append(icon('split'), element('span', 'note-beside-text', text));
   control.addEventListener('click', () => action(control));
   return control;
 }
@@ -79,6 +84,7 @@ export class NotePage {
     this.heading = element('h2', 'note-heading');
     this.title = element('span', 'note-title');
     this.heading.append(this.title);
+    this.title.addEventListener('click', () => this.showWholeTitle());
     this.holders = element('div', 'note-holders');
     const attach = toolButton('plus', 'Attach to a session', (control) => this.attachMenu(control, this.notes.notes.get(this.id)));
     attach.setAttribute('aria-haspopup', 'menu');
@@ -159,6 +165,7 @@ export class NotePage {
     if (this.id !== id) {
       this.editor.leave();
       this.clear();
+      this.heading.classList.remove('note-heading-whole');
     }
     this.closeScreens();
     this.id = id;
@@ -217,6 +224,7 @@ export class NotePage {
 
   drawHead(note) {
     this.title.textContent = note.title;
+    this.title.title = note.title;
     drawHolders(this.holders, note, this.sessions, (id) => holderMark(id, this.sessions));
     drawAbout(this.about, note, this.sessions);
     this.readAloud.show(note.id);
@@ -226,6 +234,12 @@ export class NotePage {
     if (control) control.dataset.action = 'beside';
     this.beside.replaceChildren(...(control ? [control] : []));
     if (focused) control?.focus();
+  }
+
+  // A tap on a title cut short shows it whole over more lines, and a second tap cuts it again.
+  showWholeTitle() {
+    const whole = this.heading.classList.contains('note-heading-whole');
+    if (whole || this.title.scrollWidth > this.title.clientWidth) this.heading.classList.toggle('note-heading-whole', !whole);
   }
 
   besideButton(note, live) {

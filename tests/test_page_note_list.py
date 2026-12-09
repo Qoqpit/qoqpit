@@ -1,9 +1,9 @@
 """The list of every note in a browser against a kernel with the fake harness: the Notes
 entry with one line of 32 pixels for each note, a note opened by itself under its bar and then
 beside a session that holds it, on a telephone from the sidebar's drawer, which the Notes and
-Sessions tabs leave open, a new note no session holds, the search, a row's menu, and groups
-made by dragging and from the menu, the same on two pages and in the light and the dark
-theme."""
+Sessions tabs leave open, and there with its title readable beside Open beside as an icon, a
+new note no session holds, the search, a row's menu, and groups made by dragging and from the
+menu, the same on two pages and in the light and the dark theme."""
 
 import re
 from collections.abc import Iterator
@@ -19,9 +19,25 @@ from tests.kernel import free_port
 from tests.messages import answering, key, place
 from tests.page import Opened, Served, served
 from tests.sessions import create
+from tests.test_voice_page import STAND_INS
 
 SECOND = 1000
 PHONE: ViewportSize = {"width": 390, "height": 844}
+# A title of twenty characters, its first word long.
+LONG = "Retrospective of May"
+# Whether the title's first word shows whole before the ellipsis that cuts the rest.
+FIRST_WORD_SHOWN = """(title) => {
+    const text = title.firstChild;
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, text.data.indexOf(' '));
+    const word = range.getBoundingClientRect();
+    const style = getComputedStyle(title);
+    const end = title.getBoundingClientRect().right - parseFloat(style.paddingRight);
+    const measure = document.createElement('canvas').getContext('2d');
+    measure.font = style.font;
+    return word.width > 0 && word.right + measure.measureText('…').width <= end;
+}"""
 
 
 @pytest.fixture
@@ -156,6 +172,49 @@ def test_on_a_telephone_the_tabs_keep_the_drawer_open_and_a_note_chosen_closes_i
     expect(sidebar).to_be_visible()
     page.locator("#open-notes").click()
     expect(row(page, "Login plan")).to_be_visible()
+    assert opened.console == []
+    opened.close()
+
+
+def test_on_a_telephone_the_notes_page_keeps_its_title_readable_beside_open_beside_as_an_icon(
+    browser: Browser, kernel: Served, local: FakePlace
+) -> None:
+    written(kernel, local, LONG, "Planner")
+    context = browser.new_context(viewport=PHONE, color_scheme="light")
+    context.add_init_script(STAND_INS.read_text())
+    opened = Opened(context, kernel.address)
+    page = opened.page
+    page.get_by_role("button", name="Show the sidebar").first.click()
+    notes(page)
+    row(page, LONG).locator(".note-row-main").click()
+    expect(page.frame_locator(".note-page iframe").locator("h1")).to_have_text(LONG)
+    head = page.locator(".note-page-head")
+    bar = head.locator(".note-toolbar")
+    beside = head.get_by_role("button", name="Open beside Planner")
+    expect(beside).to_be_visible()
+    expect(head.get_by_role("button", name="Read aloud")).to_be_visible()
+    assert beside.evaluate("(button) => [button.offsetWidth, button.offsetHeight]") == [44, 44]
+    # One line of the head's height that nothing overflows.
+    one_line = "(bar) => bar.offsetHeight === parseFloat(getComputedStyle(bar).minHeight)"
+    assert bar.evaluate(one_line)
+    assert bar.evaluate("(bar) => bar.scrollWidth <= bar.clientWidth")
+    title = head.locator(".note-title")
+    expect(title).to_have_attribute("title", LONG)
+    assert title.evaluate(FIRST_WORD_SHOWN)
+    assert title.evaluate("(title) => title.scrollWidth > title.clientWidth")
+
+    title.click()
+    assert title.evaluate(
+        "(title) => title.scrollWidth <= title.clientWidth"
+        " && title.scrollHeight <= title.clientHeight"
+    )
+    assert bar.evaluate("(bar) => bar.scrollWidth <= bar.clientWidth")
+    title.click()
+    assert bar.evaluate(one_line)
+
+    beside.click()
+    expect(page.locator("#title")).to_have_text("Planner")
+    expect(page.locator("#note .note-title")).to_have_text(LONG)
     assert opened.console == []
     opened.close()
 
