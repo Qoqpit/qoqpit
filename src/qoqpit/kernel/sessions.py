@@ -129,6 +129,7 @@ class Sessions:
         state: SessionState = "interrupted" if id in self.stopped else "unknown"
         since, reason, waiting_for = record.active, None, None
         live = self.live.get(id)
+        work = None if live is None else live.work
         place = self.sources.place_states.get(record.place)
         machine = machine_state(self.contributions, record.place)
         if record.ended is not None:
@@ -146,7 +147,7 @@ class Sessions:
             state, since, waiting_for, reason = astuple(live.state)
         elif id in self.reasons:
             reason, since = self.reasons[id]
-        info = session_records.session_info(record, state, since, waiting_for, reason)
+        info = session_records.session_info(record, state, since, waiting_for, reason, work=work)
         return self.resumes.shown(record, info)
 
     def record(self, id: str) -> SessionRecord:

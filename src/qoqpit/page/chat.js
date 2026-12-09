@@ -91,7 +91,7 @@ export class ChatView {
     const grown = () => this.restore();
     this.activity = new ActivityLine({ kernel: this.kernel, items: this.items, stop: () => this.stopTurn(), create, grown });
     this.status = this.activity.status;
-    this.list.append(this.earlier, this.items, this.status, this.queue);
+    this.list.append(this.earlier, this.items, this.activity.background, this.status, this.queue);
     this.list.addEventListener('scroll', () => this.scrolled());
     const sized = new ResizeObserver(() => this.resized());
     sized.observe(this.list);
@@ -108,12 +108,14 @@ export class ChatView {
     this.empty = element('p', 'placeholder', NO_SESSION);
   }
 
-  // Show `session`, or none, `visible` or hidden behind another view. Shown again, it keeps
-  // its conversation and its place in it and only takes the session's new state.
-  show(session, visible = true, capabilities = {}) {
+  // Show `session`, or none, `visible` or hidden behind another view, its harness's
+  // `capabilities` and name. Shown again, it keeps its conversation and its place in it and
+  // only takes the session's new state.
+  show(session, visible = true, capabilities = {}, agent = 'the agent') {
     const before = this.session?.id ?? null;
     this.session = session;
     this.capabilities = capabilities;
+    this.agent = agent;
     this.voice?.show(session, visible);
     if (session === null) {
       this.root.replaceChildren(this.empty);
@@ -273,7 +275,7 @@ export class ChatView {
     }
     this.queue.replaceChildren(...conversation.waiting.map((event) => this.drawn.message(event, true)));
     this.drawError();
-    this.activity.draw(this.session, conversation, this.capabilities);
+    this.activity.draw(this.session, conversation, this.capabilities, this.agent);
   }
 
   async removeWaiting(id, event, button) {
@@ -300,7 +302,7 @@ export class ChatView {
     this.composer.show(this.session, line, this.capabilities);
     this.voice?.stateChanged(this.session);
     this.drawError();
-    this.activity.draw(this.session, this.conversation, this.capabilities);
+    this.activity.draw(this.session, this.conversation, this.capabilities, this.agent);
   }
 
   drawError() {

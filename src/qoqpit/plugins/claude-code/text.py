@@ -234,8 +234,6 @@ def origin_kind(entry: dict[str, Any]) -> str | None:
 
 
 def user_notice(entry: dict[str, Any]) -> str | None:
-    if entry.get("isCompactSummary"):
-        return "Claude Code compacted the conversation."
     for origin in (entry.get("turnOrigin"), origin_kind(entry)):
         if isinstance(origin, str) and origin != "human":
             return NOTICE_BY_ORIGIN.get(origin, "Claude Code started a turn.")

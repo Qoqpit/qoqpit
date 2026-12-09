@@ -22,6 +22,7 @@ CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
 START: api.StartChoices = runpy.run_path(str(Path(__file__).with_name("start.py")))["START"]
 TRUST = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))["DIALOG"]
 SKILLS = runpy.run_path(str(Path(__file__).with_name("commands.py")))["Skills"]
+SIDE = runpy.run_path(str(Path(__file__).with_name("side_work.py")))
 COMPACT_PASTE = re.compile(r"\[Paste #\d+ - (\d+) lines\]")
 ROW_MARGIN = 5
 """Copilot's input rows hold the terminal's width less five columns."""
@@ -172,6 +173,7 @@ class Session:
         self.reader = api.JsonlReader(place)
         self.log = Log(self.add)
         self.context = self.log.context
+        self.side_take, self.side_work = SIDE["reading"]()
         self.skills = SKILLS(place, launch.folder, lambda: self.path)
         self.commands = self.skills.commands
         self.screen = Screen()
@@ -216,6 +218,7 @@ class Session:
 
     def take(self, path: str, _index: int, line: api.FileLine) -> None:
         self.input.read(path, line.data, offset=line.offset)
+        self.side_take(line.data)
         if (at := self.log.take(line.data)) is not None:
             self.publish(at)
 

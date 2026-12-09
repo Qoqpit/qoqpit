@@ -251,6 +251,6 @@ def test_a_compaction_asked_for_shows_while_it_runs_with_its_time(page: Page) ->
     )
 
     assert result == [
-        ["Compacting", "12s", True, "The agent is compacting the conversation."],
+        ["Compacting the conversation", "12s", False, "The agent is compacting the conversation."],
         ["Idle", None, True, ""],
     ]

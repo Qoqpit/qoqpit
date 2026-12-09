@@ -40,6 +40,7 @@ from qoqpit.testing.harnesses import Drive
 from qoqpit.testing.places import FakeAttachment, FakePlace
 from tests import copilot_stand_in as copilot_fixture
 from tests.builtin_harnesses import BuiltInHarnessContract
+from tests.copilot_side_work import side
 from tests.copilot_stand_in import IDLE, PERMISSION, PROMPT, RULE, WORKING, event
 from tests.copilot_stand_in import MODELS as STAND_IN_MODELS
 
@@ -53,6 +54,7 @@ class Driver:
     def __init__(self, place: "CopilotPlace", name: str, command: Sequence[str]) -> None:
         self.place, self.name, self.command = place, name, command
         self.permission_agent: str | None = None
+        self.background: dict[str, str] = {}
 
     async def instructions(self) -> str:
         if "--agent" not in self.command:
@@ -155,6 +157,8 @@ class Driver:
                 with anyio.CancelScope(shield=True):
                     if self.place.terminals_by_name.get(self.name) is not None:
                         await self.place.end(self.name)
+            case _:
+                side(self, step)
 
     def finish(self) -> None:
         self.screen()
@@ -285,6 +289,12 @@ class TestCopilot(BuiltInHarnessContract):
     def login_signal(self, monkeypatch: pytest.MonkeyPatch) -> LoginTransfer:
         monkeypatch.setenv(copilot_fixture.LOGIN_VARIABLE, copilot_fixture.LOGIN_SIGNAL)
         return LoginTransfer({copilot_fixture.LOGIN_VARIABLE: copilot_fixture.LOGIN_SIGNAL})
+
+    @pytest.fixture
+    def side_work_told(self) -> frozenset[str]:
+        """A compaction and a shell, but no subagent in the background, whose end Copilot is
+        not known to note."""
+        return frozenset({"compaction", "command"})
 
     @pytest.fixture
     def place(self) -> Place:

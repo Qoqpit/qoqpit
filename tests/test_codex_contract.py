@@ -28,6 +28,11 @@ class TestCodex(BuiltInHarnessContract):
         return CodexPlace()
 
     @pytest.fixture
+    def side_work_told(self) -> frozenset[str]:
+        """A compaction, but no work in the background, whose end Codex is not known to record."""
+        return frozenset({"compaction"})
+
+    @pytest.fixture
     def drive(self, harness: Harness, place: Place) -> Drive:  # noqa: ARG002 - the driver knows the place only
         assert isinstance(place, CodexPlace)
         return lambda running: CodexDriver(place, running)

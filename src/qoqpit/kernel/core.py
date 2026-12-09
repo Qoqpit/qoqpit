@@ -68,6 +68,7 @@ from qoqpit.kernel.sessions import CHANGED as SESSIONS_CHANGED
 from qoqpit.kernel.sessions import REMOVED as SESSION_REMOVED
 from qoqpit.kernel.sessions import Sessions
 from qoqpit.kernel.settings import Device, Setting, SettingChanged, SettingInfo, Settings
+from qoqpit.kernel.side_work import following
 from qoqpit.kernel.sleep_methods import declare as declare_sleep
 from qoqpit.kernel.status_methods import declare as declare_status
 from qoqpit.kernel.terminals import CHANGED, RESIZED, Terminals
@@ -229,6 +230,7 @@ class Kernel:
         self.plain_terminals = PlainTerminals(data, self.sessions, self.events.publish, writer)
         self.messages = Messages(data, self.sessions, self.events.publish, self.settings, writer)
         self.changes = SessionChanges(self.sessions, self.events.publish, made=self.usage.again)
+        self.sessions.counting = following(self.sessions, self.changes, self.usage.counting)
         self.wakes = Wakes(self.sessions, self.messages, self.events.listen)
         self.sleeps = Sleeps(self.sessions, self.messages, self.changes, self.events.listen)
         self.sessions.chats.waiting_before = self._waiting_before
@@ -257,8 +259,7 @@ class Kernel:
             await self.sessions.answered(id, model, effort)
 
     async def _measured(self, id: str, context: Context) -> None:
-        record = self.sessions.records.get(id)
-        size = size_of(context, now())
+        record, size = self.sessions.records.get(id), size_of(context, now())
         if record is None or record.ended is not None or same_size(record.context, size):
             return
         with suppress(RpcError):
@@ -486,8 +487,7 @@ class Kernel:
                             resume=capabilities.resume,
                             reports_state=capabilities.reports_state,
                             models=models,
-                            login_transfer=capabilities.login is not None
-                            and capabilities.login.transfer is not None,
+                            login_transfer=bool(capabilities.login and capabilities.login.transfer),
                             stop_waiting_for_permission=capabilities.stop_waiting_for_permission,
                             workspace_trust_on_start=capabilities.workspace_trust_on_start,
                             reads_models=capabilities.model_reader is not None,

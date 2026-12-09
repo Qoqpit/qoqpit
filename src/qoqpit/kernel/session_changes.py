@@ -12,7 +12,8 @@ the header names until a reply names its own. Waiting changes are kept in memory
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
+from uuid import uuid4
 
 import anyio
 from anyio.abc import TaskGroup
@@ -21,6 +22,7 @@ from qoqpit.kernel.api.table import ApiModel, Namespace, RpcError
 from qoqpit.kernel.change_records import (
     COMPACT_NOW,
     COMPACTING,
+    COMPACTION_KEY,
     KINDS,
     MAKING,
     NOW,
@@ -56,6 +58,8 @@ from qoqpit.kernel.sessions import Sessions
 
 CHANGED = "kernel.sessions.changes.changed"
 POLL = 0.5
+NEAR = timedelta(minutes=1)
+"""How near a compaction asked for here one the harness reports is taken to be the same."""
 WORKING = "Waits until the agent is idle."
 EARLIER = "Waits for an earlier message to reach the agent."
 STOPPED = "The agent is not running."
@@ -392,9 +396,27 @@ class SessionChanges:
         if result == "applied":
             self.made(id)
         if notice:
-            took = None if pending.began is None else self.last[id].at - pending.began
-            await self.sessions.chats.notice(id, said(self.last[id], pending.kept, took))
+            await self.tell(id, pending)
         self.announce(id)
+
+    def compacted_on_request(self, id: str, ended: datetime) -> bool:
+        """Whether a compaction that ended at `ended` is one asked for here, being made now
+        or made near then, whose notice is this one's to give."""
+        applying, last = self.applying.get(id), self.last.get(id)
+        if applying is not None and applying.kind == "compaction":
+            return True
+        return last is not None and last.kind == "compaction" and abs(last.at - ended) <= NEAR
+
+    async def tell(self, id: str, pending: Pending) -> None:
+        """Say in the chat what became of the change; a compaction's notice is keyed, so
+        that the page adds its time, with its sizes as shares of the window when known."""
+        done, record = self.last[id], self.sessions.records.get(id)
+        took = None if pending.began is None else done.at - pending.began
+        size = None if record is None else record.context
+        text = said(done, pending.kept, took, None if size is None else size.window)
+        compaction = done.kind == "compaction" and done.outcome == "applied"
+        key = f"{COMPACTION_KEY}{uuid4().hex}" if compaction else None
+        await self.sessions.chats.notice(id, text, key=key)
 
     async def keep(self, id: str, pending: Pending, outcome: ChangeOutcome) -> None:
         if pending.kind == "compaction":

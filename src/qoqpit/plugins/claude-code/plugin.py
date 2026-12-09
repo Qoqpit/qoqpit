@@ -24,12 +24,12 @@ HOOK_SOURCES: dict[str, bytes] = FILES["HOOK_SOURCES"]
 settings: Callable[[str, str | None], bytes] = FILES["settings"]
 read: Callable[[Place, str], Awaitable[bytes]] = FILES["read"]
 State = tuple[Activity, WaitingFor | None]
+Events = AsyncIterator[ConversationEvent]
 KNOWN = (("idle", None), ("working", None), ("waiting", "question"), ("waiting", "permission"))
 USAGE = runpy.run_path(str(Path(__file__).with_name("accounting.py")))
 main_reply: Callable[[dict[str, Usage], dict[str, Any], datetime], None] = USAGE["main_reply"]
-collect: Callable[[Place, dict[str, Usage]], Callable[[set[str]], Awaitable[list[Usage]]]] = USAGE[
-    "collector"
-]
+Collector = Callable[[Place, dict[str, Usage]], Callable[[set[str]], Awaitable[list[Usage]]]]
+collect: Collector = USAGE["collector"]
 STOP, EXIT = b"\x1b", "/exit"
 LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 MODELS = runpy.run_path(str(Path(__file__).with_name("models.py")))["MODELS"]
@@ -38,6 +38,7 @@ ONE_SHOT = runpy.run_path(str(Path(__file__).with_name("one_shot.py")))["ONE_SHO
 CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
 CONTEXT = runpy.run_path(str(Path(__file__).with_name("context.py")))
 COMMANDS = runpy.run_path(str(Path(__file__).with_name("commands.py")))
+SIDE = runpy.run_path(str(Path(__file__).with_name("side_work.py")))
 TEXT = runpy.run_path(str(Path(__file__).with_name("text.py")))
 person_text: Callable[[str], str] = TEXT["person_text"]
 question_on: Callable[[bytes], WaitingFor | None] = TEXT["question_on"]
@@ -54,15 +55,13 @@ user_content: Callable[[object], Parts] = TEXT["user_content"]
 user_notice: Callable[[dict[str, Any]], str | None] = TEXT["user_notice"]
 queued_prompt: Callable[[object], tuple[list[str], str | None]] = TEXT["queued_prompt"]
 prompt_text: Callable[[list[str]], str] = TEXT["prompt_text"]
-tool_results: Callable[[str, list[dict[str, Any]], datetime], Iterator[ConversationEvent]] = TEXT[
-    "tool_results"
-]
+Results = Callable[[str, list[dict[str, Any]], datetime], Iterator[ConversationEvent]]
+tool_results: Results = TEXT["tool_results"]
 command_rejection: Callable[
     [dict[str, Any], str | None, api.InputPosition | None], ConversationEvent | None
 ] = TEXT["command_rejection"]
-with_arguments: Callable[
-    [ConversationEvent, dict[str, Any], str | None], ConversationEvent | None
-] = TEXT["with_arguments"]
+Joined = Callable[[ConversationEvent, dict[str, Any], str | None], ConversationEvent | None]
+with_arguments: Joined = TEXT["with_arguments"]
 IN_A_TERMINAL = api.Capabilities(
     terminal=True, resume=True, reports_state=True, login=LOGIN, workspace_trust_on_start=True
 )
@@ -170,6 +169,7 @@ class ClaudeSession:
         self.measure = CONTEXT["Measure"](place, running.terminal, str(launched))
         self.context = lambda: self.measure.context(self.replies)
         self.read_skills, self.commands = COMMANDS["listing"]()
+        self.side_take, self.side_hook, self.side_work = SIDE["reading"]()
 
     async def begin(self, tasks: TaskGroup) -> None:
         self.tasks = tasks
@@ -203,6 +203,7 @@ class ClaudeSession:
     def _take_hook(self, _path: str, _index: int, record: api.FileLine) -> None:
         line = parse(record.data)
         at, event, path = moment(line.get("at")), line.get("event"), line.get("transcript")
+        self.side_hook(line, at)
         if isinstance(path, str) and (event in MOVES or self.transcript is None):
             self._move(path, line.get("conversation"))
         self.reported = max(self.reported, at) if event in MOVES else self.reported
@@ -239,7 +240,8 @@ class ClaudeSession:
     def _take(self, path: str, _index: int, line: api.FileLine) -> None:
         self.input.read(path, line.data, offset=line.offset)
         entry = parse(line.data)
-        self.measure.take(entry, moment(entry.get("timestamp")))
+        self.measure.take(entry, at := moment(entry.get("timestamp")))
+        self.side_take(entry, at)
         self.read_skills(entry)
         if self._flush_rejection(entry):
             return
@@ -272,7 +274,7 @@ class ClaudeSession:
             case "user" if isinstance(message, dict):
                 if notice := user_notice(entry):
                     self._add(ConversationEvent(uuid, "notice", at, notice))
-                elif not entry.get("isMeta"):
+                elif not (entry.get("isMeta") or entry.get("isCompactSummary")):
                     self._user(uuid, message.get("content"), at)
             case "attachment":
                 words, notice = queued_prompt(attachment)
@@ -440,9 +442,7 @@ class ClaudeSession:
     def events(self, after: str | None = None) -> AsyncIterator[ConversationEvent]:
         return self._conversation(self.history.events(after, lambda: self.finished))
 
-    async def _conversation(
-        self, events: AsyncIterator[ConversationEvent]
-    ) -> AsyncIterator[ConversationEvent]:
+    async def _conversation(self, events: Events) -> Events:
         async for event in events:
             if event.kind not in ("input-accepted", "command-result"):
                 yield event

@@ -260,6 +260,40 @@
         "title": "AgentKindList",
         "type": "object"
       },
+      "BackgroundTask": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "command",
+              "subagent"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "since"
+        ],
+        "title": "BackgroundTask",
+        "type": "object"
+      },
       "BrowseFolders": {
         "additionalProperties": false,
         "properties": {
@@ -1120,6 +1154,37 @@
           "stderr"
         ],
         "title": "CommandOutcome",
+        "type": "object"
+      },
+      "Compacting": {
+        "additionalProperties": false,
+        "properties": {
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "trigger": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "manual"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger"
+          }
+        },
+        "required": [
+          "trigger",
+          "since"
+        ],
+        "title": "Compacting",
         "type": "object"
       },
       "ContextSize": {
@@ -5087,6 +5152,17 @@
             ],
             "title": "Warning"
           },
+          "work": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionWork"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "worktree": {
             "anyOf": [
               {
@@ -5396,6 +5472,32 @@
           "lastReply"
         ],
         "title": "SessionUsage",
+        "type": "object"
+      },
+      "SessionWork": {
+        "additionalProperties": false,
+        "description": "What a running agent does beside its answers to the person.",
+        "properties": {
+          "background": {
+            "items": {
+              "$ref": "#/components/schemas/BackgroundTask"
+            },
+            "title": "Background",
+            "type": "array"
+          },
+          "compacting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Compacting"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "SessionWork",
         "type": "object"
       },
       "SettingChanged": {

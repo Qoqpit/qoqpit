@@ -27,6 +27,21 @@ export function clock(at, now = new Date()) {
   return `${date.toLocaleDateString([], day)} · ${hour}`;
 }
 
+const COMPACTION_PREFIX = 'notice-compaction-';
+
+// A compaction's notice, `Compacted automatically · context 82% → 21% · took 14s`, as a
+// separator with the time it ended after its lead and the rest smaller, each part kept whole
+// on its line.
+export function compactedLine(event) {
+  const [lead, ...rest] = event.text.split(' · ');
+  const line = separator('chat-notice chat-compacted', `${lead} at ${clock(event.at)}`, 'p');
+  if (rest.length === 0) return line;
+  const sub = element('span', 'chat-sep-sub');
+  rest.forEach((part, index) => sub.append(index > 0 ? ' ' : '', element('span', '', `· ${part}`)));
+  line.firstChild.append(' ', sub);
+  return line;
+}
+
 export function element(tag, className, text) {
   const node = document.createElement(tag);
   node.className = className;
@@ -89,9 +104,11 @@ export function wakeLine(event, waiting) {
   return line;
 }
 
-// A notice of the kernel's in the chat: a centred separator, and why the session cannot
-// sleep (session-sleep.js) as a quiet line with its moon, its lead and its time.
+// A notice of the kernel's in the chat: a centred separator, a compaction's with the time it
+// ended after how it began, and why the session cannot sleep (session-sleep.js) as a quiet
+// line with its moon, its lead and its time.
 export function noticeLine(event) {
+  if (event.id.startsWith(COMPACTION_PREFIX)) return compactedLine(event);
   if (!event.id.startsWith(REFUSED_PREFIX)) return separator('chat-notice', event.text, 'p');
   const line = element('p', 'chat-notice chat-sleep-refused');
   const [lead, rest] = refusedParts(event.text);

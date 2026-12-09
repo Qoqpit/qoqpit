@@ -1,5 +1,6 @@
 """Files prepared and read for a Claude Code launch: its settings, with the hooks that record
-its state and the status line command that records its context figures (`status.py`)."""
+its state and the start of a compaction, and the status line command that records its context
+figures (`status.py`)."""
 
 import json
 import shlex
@@ -17,7 +18,10 @@ HOOK_SOURCES = {
     STATUS: Path(__file__).with_name(STATUS).read_bytes(),
     "agent_text.py": Path(getfile(asks)).read_bytes(),
 }
-HOOKED = "SessionStart UserPromptSubmit PreToolUse PermissionRequest Stop StopFailure SessionEnd"
+HOOKED = (
+    "SessionStart UserPromptSubmit PreToolUse PermissionRequest PreCompact"
+    " Stop StopFailure SessionEnd"
+)
 
 
 def settings(folder: str, reference: str | None) -> bytes:
