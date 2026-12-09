@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Browser, Page, expect
+from playwright.sync_api import Browser, Locator, Page, expect
 
 from qoqpit.kernel.harnesses import Capabilities
 from qoqpit.testing.fake_harness import FakeHarness
@@ -68,6 +68,11 @@ def open_terminal(browser: Browser, address: str, view: str = "Chat and terminal
 
 def screen(page: Page) -> Any:
     return expect(page.locator("#terminal .xterm-rows"))
+
+
+def cell(page: Page, text: str) -> Locator:
+    """The run of cells drawn in one style that shows `text` alone."""
+    return page.locator("#terminal .xterm-rows").get_by_text(text, exact=True)
 
 
 def size(kernel: Served, name: str) -> tuple[int, int]:
@@ -244,10 +249,14 @@ def test_the_terminal_draws_its_colours_and_its_styles_stay_inside_it(
     page.locator("#terminal .xterm").click()
     page.keyboard.type("printf '\\033[38;2;255;120;0mTRUE\\033[0m \\033[32mGREEN\\033[0m\\n'")
     page.keyboard.press("Enter")
+    # The next command is typed once these cells are drawn: typed ahead, its echo would come
+    # first and push the coloured words across the end of a row.
+    expect(cell(page, "TRUE")).to_have_css("color", "rgb(255, 120, 0)")
+    expect(cell(page, "GREEN")).to_have_css("color", "rgb(78, 154, 6)")
     page.keyboard.type("echo '<style>body{background:red}</style><b style=\"color:red\">x</b>'")
     page.keyboard.press("Enter")
-    screen(page).to_contain_text("TRUE GREEN")
-    screen(page).to_contain_text("<b style=")
+    # Its output, then the next prompt: the echo of the command ends in a quote.
+    screen(page).to_contain_text("x</b>$")
     after = page.evaluate(ISOLATION)
 
     assert (after["truecolor"], after["green"]) == ("rgb(255, 120, 0)", "rgb(78, 154, 6)")
