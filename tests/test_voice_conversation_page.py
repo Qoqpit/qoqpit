@@ -98,6 +98,7 @@ def test_a_manual_conversation_chosen_at_its_start_takes_turns_by_space_and_ends
     start.get_by_role("radio", name="Manual").click()
     start.get_by_role("button", name="Start talking").click()
     expect(start).to_be_hidden()
+    expect(start.get_by_role("button", name="Start talking")).not_to_be_focused()
     line = page.locator(".voice-line")
     expect(line.locator(".voice-step")).to_have_text("Ready")
     expect(line.locator(".voice-keys")).to_have_text("Manual · Space starts your turn · Esc ends")

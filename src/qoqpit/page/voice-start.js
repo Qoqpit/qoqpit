@@ -68,6 +68,9 @@ export class TalkStart {
     this.go.addEventListener('click', () => {
       const { mode } = this;
       this.close(false);
+      // The keyboard leaves the closed window at once, so the conversation's first Space is
+      // not taken for a key pressed inside it.
+      this.go.blur();
       this.start(mode);
     });
     const actions = element('div', 'voice-start-actions');
