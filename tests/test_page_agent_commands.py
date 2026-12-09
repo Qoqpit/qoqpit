@@ -1,8 +1,8 @@
 """The page command of an agent on the page, through the public API as its command calls it:
-a plain terminal opened beside its session and shown, another session and a view shown, a
-Settings page opened, the text size and the voice of the device set as Settings sets them,
-the theme followed, the person's own choice of a view ending the page's follow, and a move
-no page took failing with why."""
+a plain terminal opened beside its session and shown alone, both side by side when asked for,
+another session and a view shown, a Settings page opened, the text size and the voice of the
+device set as Settings sets them, the theme followed, the person's own choice of a view ending
+the page's follow, and a move no page took failing with why."""
 
 import json
 import time
@@ -96,12 +96,21 @@ def test_a_terminal_opens_beside_the_session_at_its_agents_request(
         "kept": False,
     }
     expect(page.locator("#terminal")).to_be_visible()
+    expect(page.locator("#chat")).to_be_hidden()
+    expect(view_button(page, "Terminal")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#terminal .terminal-tabs [role='tab']")).to_have_text(["Terminal 1"])
     expect(page.locator("#title")).to_have_text("Release notes")
     beside = serving.call("kernel.plainTerminals.list")["terminals"]
     assert [(each["beside"], each["folder"]) for each in beside] == [
         (ids["Release notes"], "/src/acme-shop")
     ]
+
+    both = ask(serving, local, ids["Release notes"], "view", value="both")
+
+    assert both["said"] == "Release notes shows chat and terminal now."
+    expect(view_button(page, "Chat and terminal")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#chat")).to_be_visible()
+    expect(page.locator("#terminal")).to_be_visible()
 
 
 def test_with_the_person_on_another_session_no_page_takes_the_move(

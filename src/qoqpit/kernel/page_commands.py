@@ -107,7 +107,8 @@ class PageCommands:
                 op(
                     "terminal",
                     "terminal",
-                    "Open a plain terminal beside this session, in its folder, and show it.",
+                    "Open a plain terminal beside this session, in its folder, and show it in "
+                    "the terminal view.",
                     [],
                 ),
                 op("rename", "rename <new name>", "Rename this session.", ["<new name>"]),

@@ -1,8 +1,8 @@
 // What the page command of an agent moves on this page (page_commands.py, Task 149), as moves
 // of the page (page-moves.js): `session` shows another session, `view` a view of a session,
 // `settings` a page of Settings, `terminal` opens a plain terminal beside the agent's own
-// session and shows it, and `textSize` and `voice` set this device's text size and voice as
-// Settings does. Each says what it did, or refuses with why, and does nothing then. The
+// session and shows it in the terminal view alone, and `textSize` and `voice` set this
+// device's text size and voice as Settings does. Each says what it did, or refuses with why, and does nothing then. The
 // functions above `PageCommands` hold its logic and know nothing of the page.
 
 import { Refusal } from './page-moves.js';
@@ -98,6 +98,9 @@ export class PageCommands {
       throw new Refusal(`The terminal did not open: ${error.reason ?? error.message}`);
     }
     this.sidebar.plain.opened(info, true);
+    // Why: the person asked for a terminal, so it is shown alone rather than beside the chat
+    // in which they asked, as the head menu's terminal beside is.
+    this.main.choose('terminal');
     return `Opened ${info.name} beside ${session.name}, in ${info.folder}.`;
   }
 

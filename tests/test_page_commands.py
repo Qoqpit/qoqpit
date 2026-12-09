@@ -308,7 +308,8 @@ async def test_the_operations_are_listed_with_the_values_they_take_now() -> None
     assert by_name["terminal"] == {
         "name": "terminal",
         "usage": "terminal",
-        "about": "Open a plain terminal beside this session, in its folder, and show it.",
+        "about": "Open a plain terminal beside this session, in its folder, and show it in "
+        "the terminal view.",
         "values": [],
     }
 
