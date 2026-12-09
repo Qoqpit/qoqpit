@@ -6,12 +6,13 @@
 // the conversation changes around it.
 
 import { lengthMark } from './answer-length.js';
+import { lookedLine, markRemote } from './chat-images.js';
 import { clock, element, messageResult, noticeLine, separator, toolDetail, wakeLine } from './chat-elements.js';
 import { dayLabel, senderLabel } from './chat-model.js';
 import { stepLanguages, stepLine } from './chat-steps.js';
 import { colourText } from './code-colours.js';
 import { icon } from './icons.js';
-import { answer, colourCode } from './markdown.js';
+import { answer, colourCode, pictureNames } from './markdown.js';
 import { drawMessageText } from './quotes.js';
 
 const QUEUED = 'Queued · sends when the agent is done';
@@ -19,9 +20,11 @@ const QUEUED = 'Queued · sends when the agent is done';
 export class ChatItems {
   // `nameOf` names a session by its id; `voice`, when given, decorates an answer's foot;
   // `removing` holds the waiting messages being removed, and `remove(session, event, button)`
-  // removes one; `session()` is the session shown.
-  constructor({ nameOf, voice, removing, remove, session }) {
+  // removes one; `session()` is the session shown; `pictures` draws the pictures
+  // (chat-images.js).
+  constructor({ nameOf, voice, removing, remove, session, pictures = null }) {
     this.nameOf = nameOf;
+    this.pictures = pictures;
     this.voice = voice;
     this.removing = removing;
     this.remove = remove;
@@ -69,7 +72,7 @@ export class ChatItems {
     } else {
       body.textContent = event.text;
     }
-    node.append(body, ...messageResult(event));
+    node.append(body, ...this.messagePictures(event, kind), ...messageResult(event));
     const queued = waiting && !event.result;
     const foot = element('div', queued ? 'msg-foot queued-tag' : 'msg-foot');
     const time = element('time', 'msg-time', clock(event.at));
@@ -107,17 +110,36 @@ export class ChatItems {
   formatted(event) {
     let html = this.texts.get(event);
     if (html === undefined) {
-      html = answer(event.text);
+      html = markRemote(answer(event.text));
       this.texts.set(event, html);
     }
     return colourCode(html.cloneNode(true));
   }
 
-  // A run of tool calls: one step under another, with no gap.
+  // The pictures under a message: those it holds, and those an answer names.
+  messagePictures(event, kind) {
+    if (this.pictures === null) return [];
+    const held = this.pictures.ofEvent(event);
+    const named = kind === 'agent' ? this.pictures.named(pictureNames(event.text)) : null;
+    return [held, named].filter((node) => node !== null);
+  }
+
+  // A run of tool calls: one step under another, with no gap, and the pictures the tools gave
+  // the agent folded in one line under them.
   steps(events) {
     const run = element('div', 'tools');
     run.append(...events.map((event) => this.step(event)));
+    const seen = events.flatMap((event) => (event.images ?? []).map((image, index) => ({ event, index, image, caption: stepLine(event).target })));
+    if (seen.length > 0 && this.pictures !== null) run.append(this.looked(events[0].id, seen));
     return run;
+  }
+
+  looked(key, seen) {
+    const node = this.foldable('tool looked', `looked:${key}`, () => [this.pictures.looked(seen)]);
+    const chevron = element('span', 'chev');
+    chevron.append(icon('chev-right'));
+    node.summary.append(icon('image'), element('span', 'tool-name', lookedLine(seen.length)), chevron);
+    return node.root;
   }
 
   step(event) {

@@ -16,6 +16,7 @@ import { ContextRing } from './context-ring.js';
 import { COPY_TOPICS, CopySettings } from './copy-settings.js';
 import { addCloseButtons } from './dialogs.js';
 import { FilesPanel } from './files.js';
+import { pathIn } from './files-model.js';
 import { FocusMode } from './focus-mode.js';
 import { HeadMenu } from './head-menu.js';
 import { MainArea } from './main-area.js';
@@ -82,6 +83,10 @@ const chat = new ChatView({
   placeOf: (id) => sidebar.names.places.get(id) ?? null,
   voice,
   settings: store,
+  openFile: (path) => {
+    const inside = pathIn(path, files.root);
+    if (inside !== null) files.open(inside);
+  },
 });
 const canComment = (passage, session) => session !== null && passage.session === session.id && !chat.box.disabled;
 selectionActions.register('comment', commentAction({ canComment }));

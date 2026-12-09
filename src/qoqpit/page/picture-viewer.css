@@ -34,3 +34,19 @@
   .picture-viewer-stage { gap: var(--space-3); }
   .picture-viewer-image { --room-width: calc(100vw - 2 * var(--icon-button) - 48px); }
 }
+/* The chat's pictures: the file's name and details at the top left, Open in files beside
+   Close, and how the view closes at the bottom. */
+.picture-viewer-name { position: absolute; left: 0; top: 50%; translate: 0 -50%; display: flex; align-items: baseline; gap: var(--space-4); max-width: calc(50% - var(--space-9)); margin: 0; font-size: var(--text-md); white-space: nowrap; }
+.picture-viewer-name[hidden], .picture-viewer-open[hidden] { display: none; }
+.picture-viewer-title { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.picture-viewer-details { color: var(--viewer-text); opacity: .75; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.picture-viewer-open { position: absolute; right: calc(var(--icon-button) + var(--space-4)); top: 0; display: inline-flex; align-items: center; gap: var(--space-3); height: var(--icon-button); padding: 0 var(--space-5); border: 0; border-radius: var(--radius-control); background: var(--viewer-control); color: var(--viewer-text); font-size: var(--text-sm); }
+.picture-viewer-open:hover { background: var(--viewer-control-hover); }
+.picture-viewer-open svg { width: var(--small-icon); height: var(--small-icon); }
+.picture-viewer-hint { margin: 0; text-align: center; color: var(--viewer-text); opacity: .75; font-size: var(--text-sm); }
+.picture-viewer-key { margin-right: var(--space-3); padding: 0 var(--space-3); border-radius: var(--radius-sm); background: var(--viewer-control); font-family: inherit; font-size: var(--text-xs); }
+@media (max-width: 640px) {
+  .picture-viewer-name { position: static; translate: none; max-width: none; }
+  .picture-viewer-top { justify-content: flex-start; padding-right: calc(2 * var(--icon-button) + var(--space-9)); }
+  .picture-viewer-details { display: none; }
+}

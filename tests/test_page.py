@@ -150,6 +150,8 @@ PAGE_FILES = (
     "chat-model.js",
     "chat-copy.css",
     "chat-copy.js",
+    "chat-images.css",
+    "chat-images.js",
     "chat-place.js",
     "chat-selection.css",
     "chat-selection.js",

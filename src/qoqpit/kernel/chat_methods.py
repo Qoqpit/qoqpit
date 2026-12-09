@@ -2,6 +2,7 @@
 
 from qoqpit.kernel import answer_lengths
 from qoqpit.kernel.api.table import Namespace
+from qoqpit.kernel.chat_pictures import ChatImageRead, ChatPicture, picture
 from qoqpit.kernel.chat_records import (
     ChatChanged,
     ChatPage,
@@ -34,6 +35,15 @@ def declare(kernel: Namespace, sessions: Sessions, sleeps: Sleeps) -> None:
         """
         sessions.record(params.id)
         return await sessions.chats.page(params.id, params.limit, params.before)
+
+    @kernel.method("sessions.chat.image")
+    async def chat_image(params: ChatImageRead) -> ChatPicture:
+        """A picture of a session's conversation: one an event holds (`images`), by the event
+        and its place among them, or an image file a message or a tool's input names, by its
+        path, read on the session's place by the rule `kernel.sessions.files.read` reads by.
+        A file outside the session's folder, one the conversation does not name and one that
+        is not an image are refused with the reason; one too large comes without its data."""
+        return await picture(sessions, params)
 
     @kernel.method("sessions.send", finish_on_disconnect=True)
     async def send(params: NewMessage) -> Sent:

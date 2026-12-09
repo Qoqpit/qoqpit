@@ -17,7 +17,7 @@ from uuid import uuid4
 import anyio
 import anyio.to_thread
 
-from qoqpit.kernel import chat_records
+from qoqpit.kernel import chat_images, chat_records
 from qoqpit.kernel.api.table import INPUT_UNCERTAIN, ApiModel, RpcError
 from qoqpit.kernel.chat_records import (
     AGENT,
@@ -165,6 +165,7 @@ class Chats:
 
     async def _take(self, id: str, chat: Chat, event: ConversationEvent, place: Place) -> None:
         changes: list[Change] = []
+        await self.store.keep_images(id, event)
         if event.kind == "input-accepted":
             await self._native(id, chat, event, place)
         elif event.kind == "tool-result":
@@ -193,6 +194,7 @@ class Chats:
             reply=event.reply,
             tool=event.tool,
             call=event.call,
+            images=chat_images.shown(event.images),
         )
 
     def _result(self, chat: Chat, event: ConversationEvent) -> list[Change]:
@@ -203,7 +205,9 @@ class Chats:
             shown = ChatEvent(id=event.id, kind="tool", at=event.at, sender=AGENT, call=event.call)
         else:
             shown = chat.events[chat.index[call]]
-        result = shown.model_copy(update={"result": event.text, "error": event.error})
+        images = chat_images.shown(event.images)
+        update = {"result": event.text, "error": event.error, "images": images}
+        result = shown.model_copy(update=update)
         if call is not None and result == shown:
             return []
         return [(result, None)]
@@ -279,6 +283,7 @@ class Chats:
             uncertain=uncertain,
             result=event.result,
             error=event.error,
+            images=chat_images.shown(event.images),
         )
         return [*changes, (shown, replaces)]
 

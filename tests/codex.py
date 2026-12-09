@@ -1,6 +1,7 @@
 """The codex plugin's modules, loaded from its folder, and a driver that plays Codex in a fake
 place as Codex 0.174.0 writes its session file and draws its screen."""
 
+import base64
 import importlib.util
 import json
 import re
@@ -13,6 +14,7 @@ from types import ModuleType
 from typing import Any
 from uuid import uuid4
 
+from qoqpit.kernel.event_images import EventImage
 from qoqpit.kernel.harnesses import Harness, Model, Running, Usage
 from qoqpit.kernel.places import CommandResult
 from qoqpit.kernel.plugins import BUILT_IN
@@ -137,6 +139,18 @@ def counts(usage: Usage) -> dict[str, int]:
     }
 
 
+def addresses(images: Sequence[EventImage], kind: str) -> list[dict[str, Any]]:
+    """Pictures as Codex writes them for the model: each a `data:` address."""
+    return [
+        {
+            "type": kind,
+            "image_url": f"data:{image.mime};base64,{base64.b64encode(image.data).decode()}",
+            "detail": "original",
+        }
+        for image in images
+    ]
+
+
 class CodexDriver:
     """Plays Codex: draws its message box, writes its session file once it takes a first
     message, which its process then holds open, and reads what was typed into its terminal.
@@ -200,19 +214,18 @@ class CodexDriver:
 
     def step(self, step: Step) -> None:
         match step:
-            case Takes(text):
+            case Takes(text, _, images):
                 if not self.working:
                     self.turn = ("", None)
                     self.event("task_started", turn_id=str(uuid4()))
-                self.line(
-                    "response_item",
-                    {
-                        "type": "message",
-                        "role": "user",
-                        "content": [{"type": "input_text", "text": text}],
-                    },
-                )
-                self.item("UserMessage", id=str(uuid4()), content=[{"type": "text", "text": text}])
+                given = [*addresses(images, "input_image"), {"type": "input_text", "text": text}]
+                self.line("response_item", {"type": "message", "role": "user", "content": given})
+                named = [
+                    {"type": "local_image", "path": f"/work/clipboard-{n}.png"}
+                    for n, _ in enumerate(images)
+                ]
+                content = [*named, {"type": "text", "text": text}]
+                self.item("UserMessage", id=str(uuid4()), content=content)
             case Says(text, usage) | Asks(text, usage):
                 self.item(
                     "AgentMessage",
@@ -226,12 +239,17 @@ class CodexDriver:
             case AsksPermission(tool, text, call, usage):
                 self.call(tool, text, call, usage)
                 self.terminal.output(APPROVAL.encode())
-            case Returns(call, output, error):
+            case Returns(call, output, error, images):
                 self.terminal.output(BOX.encode())
                 self.item("CommandExecution", id=call, status="failed" if error else "completed")
+                given = [{"type": "input_text", "text": output}, *addresses(images, "input_image")]
                 self.line(
                     "response_item",
-                    {"type": "function_call_output", "call_id": call, "output": output},
+                    {
+                        "type": "custom_tool_call_output" if images else "function_call_output",
+                        "call_id": call,
+                        "output": given if images else output,
+                    },
                 )
             case Finishes():
                 self.event("task_complete", last_agent_message=self.last or None)

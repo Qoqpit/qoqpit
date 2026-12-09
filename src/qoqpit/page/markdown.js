@@ -1,6 +1,8 @@
-// An agent's words as formatted Markdown. marked turns them into HTML, with raw HTML and
-// pictures kept as text; the result is then cleaned to the tags and attributes listed
-// here, so that nothing in a message runs, loads or styles itself on the page.
+// An agent's words as formatted Markdown. marked turns them into HTML, with raw HTML kept
+// as text and a picture as its words, or a link for one at an address of another site, which
+// is never loaded (chat-images.js shows the session's own under the text); the result is
+// then cleaned to the tags and attributes listed here, so that nothing in a message runs,
+// loads or styles itself on the page.
 
 import { Marked } from './vendor/marked.js';
 
@@ -14,9 +16,54 @@ const marked = new Marked({
   gfm: true,
   renderer: {
     html: ({ text, block }) => (block ? `<p>${escapeHtml(text.trim())}</p>\n` : escapeHtml(text)),
-    image: ({ text, href }) => escapeHtml(text || href),
+    image: ({ text, href }) => (REMOTE.test(href)
+      ? `<a href="${escapeHtml(href)}" title="${REMOTE_PICTURE}">${escapeHtml(text || href)}</a>`
+      : escapeHtml(text || href)),
   },
 });
+
+// The title of a link a picture at another site's address becomes, which the chat marks as
+// not loaded.
+export const REMOTE_PICTURE = 'Not loaded here; opens in the browser';
+const REMOTE = /^https?:/i;
+const PICTURE = /\.(png|jpe?g|gif|webp|svg|bmp)$/i;
+const SCHEME = /^[a-z][a-z\d+.-]*:/i;
+// Text that names no picture's file at all, most of a chat, is not read again.
+const NAMED = /\.(png|jpe?g|gif|webp|svg|bmp)/i;
+const BARE = /(?:^|[\s(])((?:~|\.{1,2})?\/?(?:[\w.@%+~-]+\/)+[\w.@%+~-]+\.(?:png|jpe?g|gif|webp|svg|bmp))(?=$|[\s.,;:!?)])/gi;
+
+// A path a picture of the session's computer is named by, or null for an address of a site
+// or what is not a picture: `file://` is taken off, and a link's escapes undone.
+export function localPicture(where) {
+  const path = String(where ?? '').trim().replace(/^file:\/\//i, '').split(/[?#]/)[0];
+  if (!path || /\s/.test(path) || SCHEME.test(path) || !PICTURE.test(path)) return null;
+  try {
+    return decodeURI(path);
+  } catch {
+    return path;
+  }
+}
+
+// The pictures of the session's computer an answer names, each once, in order, with the
+// words it is named by: a Markdown picture, a link, a path written as code, or a bare path
+// with a folder in it. The words of a picture or a link are not read for paths: those of a
+// picture at another site's address often are its address.
+export function pictureNames(text) {
+  if (!NAMED.test(String(text))) return [];
+  const found = new Map();
+  const add = (path, label) => path !== null && !found.has(path) && found.set(path, label || path);
+  const words = new WeakSet();
+  const hide = (tokens) => tokens?.forEach((token) => { words.add(token); hide(token.tokens); });
+  marked.walkTokens(marked.lexer(String(text)), (token) => {
+    if (words.has(token)) return;
+    if (token.type === 'image' || token.type === 'link') hide(token.tokens);
+    if (token.type === 'image') add(localPicture(token.href), token.text);
+    else if (token.type === 'link') add(localPicture(token.href), null);
+    else if (token.type === 'codespan') add(localPicture(token.text), null);
+    else if (token.type === 'text' && !token.tokens) for (const match of token.text.matchAll(BARE)) add(localPicture(match[1]), null);
+  });
+  return [...found].map(([path, label]) => ({ path, label }));
+}
 
 // The tags kept, each with the attributes it keeps; any other tag is taken off and its
 // text kept, except those whose content is never text.

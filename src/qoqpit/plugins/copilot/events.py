@@ -13,12 +13,22 @@ from typing import Any
 
 import anyio
 
-from qoqpit.plugin_api import Change, ChangeOutcome, Context, ConversationEvent, Usage
+from qoqpit.plugin_api import (
+    Change,
+    ChangeOutcome,
+    Context,
+    ConversationEvent,
+    EventImage,
+    Usage,
+    event_image,
+)
 
 FORM_TOOLS = {"ask_user", "exit_plan_mode"}
 MAIN = ("", "")
 COMPACTING, LOOK = 600.0, 0.5
 """Seconds a compaction may take, and between two looks for its end."""
+ASSETS = 64
+"""The most pictures kept for the messages and tool results that name them."""
 
 
 def obj(value: object) -> dict[str, Any]:
@@ -65,6 +75,8 @@ class Log:
         self.compactions = self.asked = 0
         self.done: dict[int, tuple[int | None, int | None, str | None]] = {}
         """Each compaction by its number: the tokens before and after it, or why it failed."""
+        self.assets: dict[str, EventImage] = {}
+        """The pictures Copilot logged (`session.binary_asset`), by their asset's id."""
 
     def take(self, raw: bytes) -> datetime | None:
         entry = decode(raw)
@@ -73,6 +85,8 @@ class Log:
             return None
         self.seen.add(id)
         data = obj(entry.get("data"))
+        if kind == "session.binary_asset" and data.get("type") == "image":
+            self.asset(data)
         if kind == "session.usage_record":
             self.usage(id, at, obj(data.get("usage")), is_subagent=bool(entry.get("agentId")))
         if not entry.get("agentId"):
@@ -103,6 +117,19 @@ class Log:
                 is_subagent=is_subagent,
                 effort=effort or None,
             )
+
+    def asset(self, data: dict[str, Any]) -> None:
+        if (image := event_image(data.get("mimeType"), data.get("data"))) is not None:
+            self.assets.pop(id := string(data.get("assetId")), None)
+            self.assets[id] = image
+            while len(self.assets) > ASSETS:
+                del self.assets[next(iter(self.assets))]
+
+    def images(self, parts: object) -> tuple[EventImage, ...]:
+        """The pictures that attachments or a tool's results name by their asset."""
+        listed = parts if isinstance(parts, list) else []
+        named = (string(obj(part).get("assetId")) for part in listed)
+        return tuple(self.assets[id] for id in named if id in self.assets)
 
     def measure(self, kind: object, data: dict[str, Any]) -> None:
         if kind == "session.usage_record":
@@ -185,7 +212,8 @@ class Log:
         text = string(data.get("content"))
         match kind:
             case "user.message" if text:
-                self.add(ConversationEvent(id, "person", at, text))
+                images = self.images(data.get("attachments"))
+                self.add(ConversationEvent(id, "person", at, text, images=images))
             case "assistant.message":
                 reply = string(data.get("messageId")) or id
                 if text:
@@ -198,9 +226,11 @@ class Log:
             case "tool.execution_complete" if isinstance(call := data.get("toolCallId"), str):
                 result, error = obj(data.get("result")), obj(data.get("error"))
                 output = string(result.get("content")) or string(error.get("message"))
+                images = self.images(result.get("binaryResultsForLlm"))
+                failed = data.get("success") is False
                 self.add(
                     ConversationEvent(
-                        id, "tool-result", at, output, call=call, error=data.get("success") is False
+                        id, "tool-result", at, output, call=call, error=failed, images=images
                     )
                 )
 

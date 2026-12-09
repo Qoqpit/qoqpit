@@ -11,9 +11,11 @@ from typing import Any
 from qoqpit.plugin_api import (
     Attachment,
     ConversationEvent,
+    EventImage,
     InputPosition,
     JoinedScreen,
     WaitingFor,
+    event_image,
     wrapped_rows_match,
 )
 
@@ -274,6 +276,20 @@ def user_content(content: object) -> tuple[list[dict[str, Any]], list[str], bool
     return parts, words, interrupted
 
 
+def user_events(
+    uuid: str,
+    parts: list[dict[str, Any]],
+    words: list[str],
+    at: datetime,
+    position: InputPosition | None,
+) -> Iterator[ConversationEvent]:
+    """The events of a user entry: its tool results, then the person's message, with the
+    pictures sent with it."""
+    yield from tool_results(uuid, parts, at)
+    if text := prompt_text(words):
+        yield ConversationEvent(uuid, "person", at, text, position=position, images=pictures(parts))
+
+
 def tool_results(
     uuid: str, parts: list[dict[str, Any]], at: datetime
 ) -> Iterator[ConversationEvent]:
@@ -282,6 +298,17 @@ def tool_results(
             result = part.get("content")
             text = result if isinstance(result, str) else "\n".join(texts(result))
             call, error = part.get("tool_use_id"), part.get("is_error") is True
+            images = pictures(result)
             yield ConversationEvent(
-                f"{uuid}:{index}", "tool-result", at, text, call=call, error=error
+                f"{uuid}:{index}", "tool-result", at, text, call=call, error=error, images=images
             )
+
+
+def pictures(content: object) -> tuple[EventImage, ...]:
+    """The pictures of a message's or a tool result's image blocks, in order."""
+    found = (
+        event_image(source.get("media_type"), source.get("data"))
+        for part in blocks(content)
+        if part.get("type") == "image" and isinstance(source := part.get("source"), dict)
+    )
+    return tuple(image for image in found if image is not None)

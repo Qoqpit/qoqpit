@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import Literal, Protocol, runtime_checkable
 from uuid import uuid4
 
+from qoqpit.kernel.event_images import EventImage
 from qoqpit.kernel.input_confirmation import InputPosition, WaitingInput
 from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.one_shot import OneShot
@@ -390,12 +391,9 @@ class BackgroundUsage(Protocol):
 
 @dataclass(frozen=True)
 class ConversationEvent:
-    """One event of a conversation.
-
-    `person`: the person's message, in `text`. `assistant`: the agent's words, in
-    `text`. `tool-call`: the agent calls `tool` with its input in `text`, as
-    JSON. `tool-result`: the output of the call `call`, in `text`.
-    """
+    """One event of a conversation: `person`, the person's message, and `assistant`, the
+    agent's words, in `text`; `tool-call`, the agent calls `tool` with its input in `text`, as
+    JSON; `tool-result`, the output of the call `call`, in `text`. Pictures are in `images`."""
 
     id: str
     """Stable: the same event has the same id every time it is read."""
@@ -413,6 +411,8 @@ class ConversationEvent:
     """For input: the start of its record in the followed transcript."""
     result: str | None = None
     """For a command result: what the harness reported about the submitted text."""
+    images: tuple[EventImage, ...] = ()
+    """For the person's message, the pictures sent with it; for a tool result, its own."""
 
 
 def uncertain_input_notice() -> ConversationEvent:

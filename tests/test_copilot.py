@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import json
 import os
 import sys
@@ -11,6 +13,7 @@ import pytest
 
 from qoqpit.kernel.api.table import REFUSED, RpcError
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.event_images import EventImage
 from qoqpit.kernel.harnesses import (
     HARNESSES,
     Harness,
@@ -126,9 +129,12 @@ class Driver:
 
     async def step(self, step: Step) -> None:
         match step:
-            case Takes(text):
+            case Takes(text, _, images):
                 self.screen(WORKING)
-                self.write("user.message", {"content": text})
+                attached = [
+                    {"type": "file", "path": "/work/a.png", **self.asset(i)} for i in images
+                ]
+                self.write("user.message", {"content": text, "attachments": attached})
             case Says(text, usage) | Asks(text, usage):
                 self.usage(usage)
                 self.write("assistant.message", {"messageId": usage.reply, "content": text})
@@ -138,15 +144,17 @@ class Driver:
                 self.request(step)
                 self.screen(PERMISSION)
                 self.write("permission.requested", {"requestId": "permission"})
-            case Returns(call, text, error):
+            case Returns(call, text, error, images):
                 self.screen(WORKING)
                 self.write(
                     "permission.completed",
                     {"requestId": "permission", "result": {"kind": "approved"}},
                 )
+                seen = [{"type": "image", **self.asset(image)} for image in images]
+                result = {"content": text, "binaryResultsForLlm": seen}
                 self.write(
                     "tool.execution_complete",
-                    {"toolCallId": call, "result": {"content": text}, "success": not error},
+                    {"toolCallId": call, "result": result, "success": not error},
                 )
             case Finishes() | Interrupted():
                 self.finish()
@@ -155,6 +163,14 @@ class Driver:
                 with anyio.CancelScope(shield=True):
                     if self.place.terminals_by_name.get(self.name) is not None:
                         await self.place.end(self.name)
+
+    def asset(self, image: EventImage) -> dict[str, object]:
+        """Log a picture as Copilot does, before what names it, and name it."""
+        named = {"assetId": f"sha256:{hashlib.sha256(image.data).hexdigest()}"}
+        encoded = base64.b64encode(image.data).decode()
+        data = {**named, "type": "image", "mimeType": image.mime, "data": encoded}
+        self.write("session.binary_asset", {**data, "byteLength": len(image.data)})
+        return {**named, "mimeType": image.mime, "byteLength": len(image.data)}
 
     def finish(self) -> None:
         self.screen()

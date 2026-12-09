@@ -843,6 +843,13 @@
             "title": "Id",
             "type": "string"
           },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ChatImage"
+            },
+            "title": "Images",
+            "type": "array"
+          },
           "kind": {
             "enum": [
               "message",
@@ -940,6 +947,105 @@
         "title": "ChatEvent",
         "type": "object"
       },
+      "ChatImage": {
+        "additionalProperties": false,
+        "description": "A picture of an event, read with `kernel.sessions.chat.image` by its event and its\nplace among the event's pictures.",
+        "properties": {
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Height"
+          },
+          "large": {
+            "default": false,
+            "title": "Large",
+            "type": "boolean"
+          },
+          "mime": {
+            "title": "Mime",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Width"
+          }
+        },
+        "required": [
+          "mime",
+          "size",
+          "digest"
+        ],
+        "title": "ChatImage",
+        "type": "object"
+      },
+      "ChatImageRead": {
+        "additionalProperties": false,
+        "description": "A picture of a session's conversation: the `index`th picture of the event `event`, or\nthe file at `path`.",
+        "properties": {
+          "event": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Event"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "index": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Path"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ChatImageRead",
+        "type": "object"
+      },
       "ChatPage": {
         "additionalProperties": false,
         "properties": {
@@ -968,6 +1074,42 @@
           "waiting"
         ],
         "title": "ChatPage",
+        "type": "object"
+      },
+      "ChatPicture": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "large": {
+            "title": "Large",
+            "type": "boolean"
+          },
+          "mime": {
+            "title": "Mime",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mime",
+          "size",
+          "large",
+          "data"
+        ],
+        "title": "ChatPicture",
         "type": "object"
       },
       "ChatRead": {
@@ -9159,6 +9301,69 @@
         }
       },
       "summary": "The latest events of a session's conversation, or those before an event."
+    },
+    {
+      "name": "kernel.sessions.chat.image",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        {
+          "name": "event",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Event"
+          }
+        },
+        {
+          "name": "index",
+          "required": false,
+          "schema": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Index",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "path",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Path"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ChatPicture"
+        }
+      },
+      "summary": "A picture of a session's conversation: one an event holds (`images`), by the event and its place among them, or an image file a message or a tool's input names, by its path, read on the session's place by the rule `kernel.sessions.files.read` reads by. A file outside the session's folder, one the conversation does not name and one that is not an image are refused with the reason; one too large comes without its data."
     },
     {
       "name": "kernel.sessions.commands",

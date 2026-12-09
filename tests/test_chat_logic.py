@@ -369,7 +369,10 @@ def test_markdown_is_formatted_and_anything_that_runs_or_loads_is_text_or_gone(p
     assert out[1] == '<pre><code class="language-python">print(1)\n</code></pre>'
     assert out[2] == "<p>&lt;script&gt;window.ran = true&lt;/script&gt;</p>"
     assert out[3] == '<p>a &lt;img src=x onerror="window.ran = true"&gt; b</p>'
-    assert out[4] == "<p>picture</p>"
+    assert out[4] == (
+        '<p><a href="https://example.com/p.png" title="Not loaded here; opens in the browser" '
+        'target="_blank" rel="noopener noreferrer">picture</a></p>'
+    )
     assert out[5] == (
         '<p><a target="_blank" rel="noopener noreferrer">link</a> '
         '<a href="https://example.com" title="Title" target="_blank" '

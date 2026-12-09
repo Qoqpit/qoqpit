@@ -8,7 +8,7 @@ from pathlib import Path
 import anyio
 import anyio.to_thread
 
-from qoqpit.kernel import chat_records
+from qoqpit.kernel import chat_images, chat_records
 from qoqpit.kernel.api.table import ApiModel
 from qoqpit.kernel.chat_records import (
     BOX_HAS_TEXT,
@@ -24,7 +24,7 @@ from qoqpit.kernel.chat_records import (
 )
 from qoqpit.kernel.chat_state import Chat
 from qoqpit.kernel.data import DataWriter, KeptFiles
-from qoqpit.kernel.harnesses import HarnessError
+from qoqpit.kernel.harnesses import ConversationEvent, HarnessError
 from qoqpit.kernel.input_confirmation import LocalResult, WaitingInput
 from qoqpit.kernel.message_records import CHAT_EVENT, attempt_of
 from qoqpit.kernel.operation_keys import fingerprint
@@ -42,6 +42,8 @@ class ChatStore:
     publish: Callable[[str, ApiModel], object]
     writer: DataWriter
     lock: anyio.Lock = field(default_factory=anyio.Lock)
+    images: dict[str, dict[str, bytes]] = field(default_factory=dict)
+    """By session, the pictures of a conversation kept in memory only, by their digest."""
 
     async def keep(self, id: str, chat: Chat, kept: Kept) -> None:
         """Keep `kept` as what is kept of the conversation, which it becomes once kept."""
@@ -214,7 +216,24 @@ class ChatStore:
         for event, replaces in changes:
             self.publish(CHAT_CHANGED, ChatChanged(session=id, event=event, replaces=replaces))
 
+    async def keep_images(self, id: str, event: ConversationEvent) -> None:
+        """Keep the pictures of an event, before the event that names them."""
+        if not (images := chat_images.kept(event.images)):
+            return
+        if self.data is None:
+            self.images.setdefault(id, {}).update(images)
+        else:
+            write = partial(chat_records.keep_images, self.data, id, images)
+            await self._write(write, lambda _: None)
+
+    async def image(self, id: str, digest: str) -> bytes | None:
+        """A picture of the conversation kept by its digest."""
+        if self.data is None:
+            return self.images.get(id, {}).get(digest)
+        return await anyio.to_thread.run_sync(chat_records.image, self.data, id, digest)
+
     async def discard(self, id: str, accept: Callable[[None], None]) -> None:
+        self.images.pop(id, None)
         if self.data is None:
             accept(None)
         else:

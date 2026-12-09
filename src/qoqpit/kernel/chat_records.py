@@ -16,6 +16,7 @@ from pydantic import Field, StringConstraints, ValidationError, model_validator
 
 from qoqpit.kernel.answer_lengths import AnswerLength, asked
 from qoqpit.kernel.api.table import ApiModel
+from qoqpit.kernel.chat_images import ChatImage
 from qoqpit.kernel.data import KeptFiles, read_object, stored_fields
 from qoqpit.kernel.harnesses import ConversationEvent, Delivery
 from qoqpit.kernel.input_confirmation import FileBoundary, InputPosition
@@ -25,6 +26,7 @@ log = logging.getLogger(__name__)
 
 CHATS_FOLDER = "chats"
 EVENTS = ".jsonl"
+IMAGES = ".images"
 DRAFT_MAY_REMAIN = "Your message may still be in the agent's input box."
 BOX_HAS_TEXT = "The agent's input box holds text."
 
@@ -98,6 +100,9 @@ class ChatEvent(ApiModel):
     answer_length: AnswerLength | None = Field(default=None, exclude_if=lambda value: value is None)
     """For a message: the length of answer it asked for (`kernel.sessions.send`'s
     `answerLength`), whose note the agent was given after it and the text leaves out."""
+    images: list[ChatImage] = Field(default_factory=list, exclude_if=lambda value: not value)
+    """For the person's message, the pictures sent with it; for a tool call, those its
+    result gave the agent."""
 
 
 class ChatPage(ApiModel):
@@ -335,10 +340,26 @@ def append(data: Path, session: str, events: list[ChatEvent], files: KeptFiles) 
     files.append(path(data, session, EVENTS), lines)
 
 
+def keep_images(data: Path, session: str, images: dict[str, bytes], files: KeptFiles) -> None:
+    """Keep pictures of the conversation by their digest, each once."""
+    for digest, content in images.items():
+        if not (kept := path(data, session, IMAGES) / digest).exists():
+            files.raw(kept, content)
+
+
+def image(data: Path, session: str, digest: str) -> bytes | None:
+    """A picture of the conversation kept by its digest."""
+    try:
+        return (path(data, session, IMAGES) / digest).read_bytes()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
 def discard(data: Path, session: str, files: KeptFiles) -> None:
     if _read_kept(data, session) is not None:
         files.remove(path(data, session))
     files.remove(path(data, session, EVENTS))
+    files.remove_tree(path(data, session, IMAGES))
 
 
 def taken(kept: Kept, waiting: ChatEvent, event: str) -> Kept:

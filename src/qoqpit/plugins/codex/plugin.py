@@ -46,8 +46,10 @@ parse: Callable[[bytes], dict[str, Any]] = ROLLOUT["parse"]
 moment: Callable[[object], datetime] = ROLLOUT["moment"]
 words: Callable[[object], str] = ROLLOUT["words"]
 tool_input: Callable[[str, dict[str, Any]], str] = ROLLOUT["tool_input"]
-output_of: Callable[[object], str] = ROLLOUT["output_of"]
-Replies = ROLLOUT["Replies"]
+tool_result: Callable[[str, dict[str, Any], datetime, set[object]], ConversationEvent] = ROLLOUT[
+    "tool_result"
+]
+Replies, Sent = ROLLOUT["Replies"], ROLLOUT["Sent"]
 State = tuple[Activity, WaitingFor | None]
 RESULTS = ("function_call_output", "custom_tool_call_output")
 STOP, EXIT = b"\x1b", "/exit"
@@ -134,6 +136,7 @@ class CodexSession:
         self.replies = Replies(command)
         self.pending: list[ConversationEvent] = []
         self.failed: set[object] = set()
+        self.sent = Sent()
         self.history = api.HarnessHistory()
         self.reader = api.JsonlReader(place)
         self.base: State = ("idle", None)
@@ -264,6 +267,7 @@ class CodexSession:
         self.input.read(path, line.data, offset=line.offset)
         activity: Activity = "idle" if self.input.offsets[path] <= self.old_bytes else "working"
         self.read_skills(entry := parse(line.data))
+        self.sent.see(entry)
         self._entry(f"{name}:{index}", entry, activity)
         self.heard = datetime.now(UTC)
         self.history.wake()
@@ -307,9 +311,9 @@ class CodexSession:
     def _item(self, id: str, item: dict[str, Any], at: datetime, activity: Activity) -> None:
         if item.get("status") == "failed":
             self.failed.add(item.get("id"))
-        if item.get("type") == "UserMessage" and (text := words(item.get("content")).strip()):
+        if item.get("type") == "UserMessage" and words(item.get("content")).strip():
             self._flush(None)
-            self._add(ConversationEvent(id, "person", at, text, position=self.input.record))
+            self._add(self.sent.person(id, item, at, self.input.record))
             self._publish(at, (activity, None))
         elif item.get("type") == "AgentMessage" and (text := words(item.get("content"))):
             self.pending.append(ConversationEvent(id, "assistant", at, text))
@@ -322,11 +326,7 @@ class CodexSession:
 
     def _result(self, id: str, payload: dict[str, Any], at: datetime) -> None:
         self._flush(None)
-        call, output = payload.get("call_id"), payload.get("output")
-        error = call in self.failed or (isinstance(output, dict) and output.get("success") is False)
-        call = call if isinstance(call, str) else None
-        text = output_of(output)
-        self._add(ConversationEvent(id, "tool-result", at, text, None, None, call, error))
+        self._add(tool_result(id, payload, at, self.failed))
 
     def _finish(self, id: str, payload: dict[str, Any], at: datetime) -> None:
         """End the turn, showing any failure as an agent message."""

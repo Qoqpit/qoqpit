@@ -2,9 +2,11 @@
 Claude Code in a fake place as Claude Code 2.1.337 writes its hooks' events and its
 transcript."""
 
+import base64
 import importlib.util
 import json
 import re
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from types import ModuleType
@@ -13,6 +15,7 @@ from uuid import uuid4
 
 import anyio
 
+from qoqpit.kernel.event_images import EventImage
 from qoqpit.kernel.harnesses import Harness, Running, Usage
 from qoqpit.kernel.plugins import BUILT_IN
 from qoqpit.plugin_api import asks
@@ -145,13 +148,14 @@ class ClaudeDriver:
 
     def step(self, step: Step) -> None:
         match step:
-            case Takes(text):
+            case Takes(text, _, images):
                 if text in self.queued:
                     self.queued.remove(text)
                     self.entry("queue-operation", operation="dequeue")
                 else:
                     self.hook("UserPromptSubmit", prompt=text)
-                self.entry("user", message={"role": "user", "content": text})
+                content = [*image_blocks(images), {"type": "text", "text": text}]
+                self.entry("user", message={"role": "user", "content": content if images else text})
             case Says(text, usage) | Asks(text, usage):
                 self.reply(usage, {"type": "text", "text": text})
                 self.last = text
@@ -161,8 +165,10 @@ class ClaudeDriver:
                 self.hook("PreToolUse", tool_name=tool, tool_input=use["input"])
                 if isinstance(step, AsksPermission):
                     self.hook("PermissionRequest", tool_name=tool)
-            case Returns(call, output, error):
-                result = {"type": "tool_result", "tool_use_id": call, "content": output}
+            case Returns(call, output, error, images):
+                given = [{"type": "text", "text": output}, *image_blocks(images)]
+                result: dict[str, Any] = {"type": "tool_result", "tool_use_id": call}
+                result["content"] = given if images else output
                 content = [result | {"is_error": error}]
                 self.entry("user", message={"role": "user", "content": content})
             case Finishes():
@@ -187,6 +193,21 @@ class ClaudeDriver:
 
     async def stops(self) -> int:
         return self.typed().replace(PASTE[0], b"").replace(PASTE[1], b"").count(b"\x1b")
+
+
+def image_blocks(images: Sequence[EventImage]) -> list[dict[str, Any]]:
+    """Pictures as Claude Code writes them in its transcript."""
+    return [
+        {
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": image.mime,
+                "data": base64.b64encode(image.data).decode(),
+            },
+        }
+        for image in images
+    ]
 
 
 async def typed(place: FakePlace, terminal: str, text: str) -> None:

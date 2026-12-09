@@ -54,9 +54,10 @@ user_content: Callable[[object], Parts] = TEXT["user_content"]
 user_notice: Callable[[dict[str, Any]], str | None] = TEXT["user_notice"]
 queued_prompt: Callable[[object], tuple[list[str], str | None]] = TEXT["queued_prompt"]
 prompt_text: Callable[[list[str]], str] = TEXT["prompt_text"]
-tool_results: Callable[[str, list[dict[str, Any]], datetime], Iterator[ConversationEvent]] = TEXT[
-    "tool_results"
-]
+user_events: Callable[
+    [str, list[dict[str, Any]], list[str], datetime, api.InputPosition | None],
+    Iterator[ConversationEvent],
+] = TEXT["user_events"]
 command_rejection: Callable[
     [dict[str, Any], str | None, api.InputPosition | None], ConversationEvent | None
 ] = TEXT["command_rejection"]
@@ -313,10 +314,9 @@ class ClaudeSession:
         if interrupted:
             self._later("idle", at)
             return
-        for event in tool_results(uuid, parts, at):
+        for event in user_events(uuid, parts, words, at, self.input.record):
             self._add(event)
             self._later("working", at)
-        self._person(uuid, words, at)
 
     def _person(self, uuid: str, words: list[str], at: datetime) -> None:
         if text := prompt_text(words):

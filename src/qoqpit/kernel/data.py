@@ -32,6 +32,10 @@ class KeptFiles:
         write_json(path, content)
         self.changed.append(path)
 
+    def raw(self, path: Path, content: bytes) -> None:
+        write_bytes(path, content)
+        self.changed.append(path)
+
     def new_json(self, path: Path, content: dict[str, Any]) -> None:
         if not path.exists():
             self.json(path, content)
@@ -186,12 +190,17 @@ def _with_new_fields(value: Any, known: Any) -> Any:
 
 def write_json(path: Path, content: dict[str, Any]) -> None:
     """Replace `path` with `content` as a whole: a reader sees the old file or the new one."""
+    write_bytes(path, json.dumps(content, indent=2, sort_keys=True).encode())
+
+
+def write_bytes(path: Path, content: bytes) -> None:
+    """Replace `path` with `content` as a whole: a reader sees the old file or the new one."""
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     temporary = Path(name)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-            json.dump(content, file, indent=2, sort_keys=True)
+        with os.fdopen(descriptor, "wb") as file:
+            file.write(content)
             file.flush()
             os.fsync(file.fileno())
         temporary.replace(path)

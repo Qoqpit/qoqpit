@@ -6,6 +6,7 @@
 
 import { Submissions, pageStorage } from './api.js';
 import { ActivityLine } from './chat-activity.js';
+import { ChatPictures } from './chat-images.js';
 import { ChatItems } from './chat-items.js';
 import {
   Conversation,
@@ -37,8 +38,9 @@ export class ChatView {
   // `voice`, when given, is the voice's view (voice-view.js), told what the chat shows;
   // `placeOf` gives a computer's name by its id, for the line under the message field;
   // `settings`, the settings as the kernel told them, give the default answer length;
-  // `quotes` keeps the drafts' quotes, the page's own in `storage` unless a test gives others.
-  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), nameOf = () => null, voice = null, placeOf, settings = null, quotes = quoteDraft }) {
+  // `quotes` keeps the drafts' quotes, the page's own in `storage` unless a test gives others;
+  // `openFile(path)` opens a picture's file in Files.
+  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), nameOf = () => null, voice = null, placeOf, settings = null, quotes = quoteDraft, openFile = null }) {
     this.kernel = kernel;
     this.quotes = quotes;
     quotes.use(storage);
@@ -67,6 +69,7 @@ export class ChatView {
       removing: this.removing,
       remove: (id, event, button) => this.removeWaiting(id, event, button),
       session: () => this.session,
+      pictures: new ChatPictures({ kernel, session: () => this.session, openFile }),
     });
     this.build();
     kernel.on('kernel.sessions.chat.changed', (change) => this.changed(change));

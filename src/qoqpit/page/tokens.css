@@ -192,6 +192,10 @@
   --quote-remove: 26px;
   --length-tag: 18px;
   --suggest-height: 320px;
+  --thumb-width: 200px;
+  --thumb-height: 130px;
+  --thumb-caption: 20px;
+  --picture-note: 32px;
 }
 
 :root[data-theme="dark"] {

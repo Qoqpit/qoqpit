@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 
 import anyio
 
+from qoqpit.kernel.event_images import EventImage
 from qoqpit.kernel.harness_commands import Command
 from qoqpit.kernel.harness_context import Context
 from qoqpit.kernel.harness_setup import HarnessSetup
@@ -54,6 +55,7 @@ class Takes:
 
     text: str
     position: InputPosition | None = None
+    images: tuple[EventImage, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -99,6 +101,7 @@ class Returns:
     call: str
     output: str
     error: bool = False
+    images: tuple[EventImage, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -250,7 +253,7 @@ class FakeSession:
 
     def _play(self, step: Step) -> None:
         match step:
-            case Takes(text, position):
+            case Takes(text, position, images):
                 if text in self.queue:
                     self.queue.remove(text)
                 self._events.add(
@@ -260,6 +263,7 @@ class FakeSession:
                         now(),
                         text,
                         position=position or self._position(),
+                        images=images,
                     )
                 )
                 self._become("working")
@@ -275,11 +279,10 @@ class FakeSession:
                 self._events.add(ConversationEvent(id, "tool-call", now(), text, reply, tool, call))
                 if isinstance(step, AsksPermission):
                     self._become("waiting", "permission")
-            case Returns(call, output, error):
+            case Returns(call, output, error, images):
                 id = self._next_id()
-                self._events.add(
-                    ConversationEvent(id, "tool-result", now(), output, call=call, error=error)
-                )
+                result = ConversationEvent(id, "tool-result", now(), output, call=call, error=error)
+                self._events.add(replace(result, images=images))
                 self._become("working")
             case Finishes() | Interrupted():
                 asked = self._asked and isinstance(step, Finishes)
