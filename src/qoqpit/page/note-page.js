@@ -1,13 +1,13 @@
 // A note shown by itself in the main area, opened from the list of every note
 // (note-list.js) without choosing a session, under the same bar of one line as beside the
 // chat (note-toolbar.js): its title, the marks of the sessions that hold it and the plus that
-// attaches it to another, then opening it beside a session that holds it, Edit
-// (note-editor.js), History, PDF and More (Rename, Delete); under it who changed it last and
-// when, and the note in a frame that runs no script, with what changed since the person last
-// had it open marked and the banner that says who changed it. Text selected in it has the
-// chat's bar of actions (note-selection.js), without Comment, as no session is shown. It is
-// shown as the main area's tab, in the room of the plugins' screens, and goes when another
-// tab or a session takes its place.
+// attaches it to another, then opening it beside a session that holds it, Read aloud
+// (note-reading.js), Edit (note-editor.js), History, PDF and More (Rename, Delete); under it
+// who changed it last and when, and the note in a frame that runs no script, with what
+// changed since the person last had it open marked and the banner that says who changed it.
+// Text selected in it has the chat's bar of actions (note-selection.js), without Comment, as
+// no session is shown. It is shown as the main area's tab, in the room of the plugins'
+// screens, and goes when another tab or a session takes its place.
 
 import { noteDocument } from './note-document.js';
 import { nameField } from './menu.js';
@@ -16,6 +16,7 @@ import { NoteHistory } from './note-history.js';
 import { NoteSelection } from './note-selection.js';
 import { keepSeen, markBase, readSeen, unseen } from './note-model.js';
 import { pdfButton } from './note-pdf.js';
+import { NoteReading } from './note-reading.js';
 import { noteTheme } from './note-theme.js';
 import { ChangeBanner, attachItems, drawAbout, drawHolders, element, holderMark, liveHolders, toolButton } from './note-toolbar.js';
 import { PictureViewer } from './picture-viewer.js';
@@ -32,8 +33,9 @@ function button(text, action) {
 }
 
 export class NotePage {
-  // `notes` is the NotesView, with every note; `menu` the list's Menu; `openBeside(session,
-  // id)` opens the note beside a session's chat; `closeScreens()` leaves a plugin's screen.
+  // `notes` is the NotesView, with every note and the page's speech; `menu` the list's Menu;
+  // `openBeside(session, id)` opens the note beside a session's chat; `closeScreens()` leaves
+  // a plugin's screen.
   constructor({ kernel, main, root, storage, notes, sessions, menu, openBeside, closeScreens, closed }) {
     Object.assign(this, { kernel, main, storage, notes, sessions, menu, openBeside, closeScreens, closed });
     this.room = root.querySelector('#screen');
@@ -81,6 +83,9 @@ export class NotePage {
     this.error.setAttribute('role', 'alert');
     this.error.hidden = true;
     head.append(line, this.about, this.error);
+    const shown = () => (this.shown?.id === this.id ? this.shown : null);
+    this.readAloud = new NoteReading({ voice: this.notes.voice, note: shown, line: this.error });
+    this.edit.before(this.readAloud.button);
     this.banner = new ChangeBanner(() => this.hideMarks());
     this.frame = element('iframe', 'note-page-frame');
     this.frame.setAttribute('sandbox', FRAME_SANDBOX);
@@ -199,6 +204,7 @@ export class NotePage {
     this.title.textContent = note.title;
     drawHolders(this.holders, note, this.sessions, (id) => holderMark(id, this.sessions));
     drawAbout(this.about, note, this.sessions);
+    this.readAloud.show(note.id);
     const focused = this.beside.contains(document.activeElement) ? document.activeElement.dataset.action : null;
     const live = liveHolders(note, this.sessions);
     const control = live.length === 1 ? button(`Open beside ${live[0].name}`, () => this.openBeside(live[0].id, note.id)) : live.length > 1 ? this.besideButton(note, live) : null;

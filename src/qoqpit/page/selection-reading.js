@@ -51,6 +51,11 @@ export function passageSource(range) {
   return source(range.cloneContents()).replace(/\n{3,}/g, '\n\n').trim();
 }
 
+// The same for the whole of `node`, as a note is read aloud (note-reading.js).
+export function nodeSource(node) {
+  return source(node).replace(/\n{3,}/g, '\n\n').trim();
+}
+
 export class SelectionReading {
   // `chat` is the chat's view (chat.js) and `voice` the page's speech (voice-view.js).
   constructor({ chat, voice, highlights = globalThis.CSS?.highlights, Highlight = globalThis.Highlight }) {

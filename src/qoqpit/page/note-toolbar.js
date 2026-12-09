@@ -2,8 +2,8 @@
 // (note-page.js), in the cockpit's order: one line of 44 pixels with the note's title, the
 // marks of the sessions that hold it and the plus that attaches it to another, then its tools
 // as icon buttons; under it who changed it last and when; and the banner that says who
-// changed the note while it was read, with Hide marks. Read aloud takes its place before
-// Edit once a note can be read aloud (task 140).
+// changed the note while it was read, with Hide marks. Read aloud (note-reading.js) has its
+// place before Edit.
 
 import { icon } from './icons.js';
 import { writerName } from './note-list-model.js';

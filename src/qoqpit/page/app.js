@@ -108,7 +108,7 @@ const main = new MainArea({ kernel, root: document.body, storage, chat, terminal
 const files = new FilesPanel({ kernel, root: document.body, storage });
 const ring = new ContextRing({ kernel, root: document.body });
 const sessions = { get: (id) => sidebar.list.get(id), all: () => sidebar.list.ordered().filter((each) => !each.plain), names: () => sidebar.names };
-const notes = new NotesView({ kernel, main, root: document.body, storage, sessions, newNote: () => newNote.show() });
+const notes = new NotesView({ kernel, main, root: document.body, storage, sessions, voice, newNote: () => newNote.show() });
 const newNote = new NewNote({ kernel, root: document.body, notes, opener: document.getElementById('session-menu') });
 
 // What a screen may ask of the page. A message names the screen it comes from, so that no

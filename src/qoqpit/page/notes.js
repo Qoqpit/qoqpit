@@ -48,9 +48,10 @@ function showError(line, text = '') {
 
 export class NotesView {
   // `sessions` has get(id), all() and names(), as the sidebar knows them; `newNote()` opens
-  // the New note dialog for the session shown.
-  constructor({ kernel, main, root, storage, sessions, newNote = () => {} }) {
+  // the New note dialog for the session shown; `voice` is the page's speech (voice-view.js).
+  constructor({ kernel, main, root, storage, sessions, voice, newNote = () => {} }) {
     this.kernel = kernel;
+    this.voice = voice;
     this.main = main;
     this.storage = storage;
     this.sessions = sessions;

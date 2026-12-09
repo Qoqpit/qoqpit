@@ -223,6 +223,7 @@ PAGE_FILES = (
     "note-history.css",
     "note-pdf.js",
     "note-bar.js",
+    "note-reading.js",
     "note-toolbar.js",
     "note-toolbar.css",
     "note-theme.js",

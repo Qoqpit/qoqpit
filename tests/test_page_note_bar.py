@@ -1,7 +1,7 @@
 """The bar of a note beside the chat in a browser against a kernel with the fake harness: a
 session that holds no note saying what one is for, the title's menu of the session's notes, the
 plus that attaches the note to another session, Close, and the whole card with 44 pixel buttons
-on a telephone."""
+on a telephone, Read aloud among them where the browser speaks."""
 
 import re
 
@@ -20,6 +20,7 @@ from tests.test_page_notes import (
     shown,
     view,
 )
+from tests.test_voice_page import STAND_INS
 
 __all__ = ["kernel", "local", "opened"]
 
@@ -81,6 +82,7 @@ def test_on_a_telephone_the_note_takes_the_whole_card_with_44_pixel_buttons(
     browser: Browser, kernel: Served
 ) -> None:
     context = browser.new_context(viewport={"width": 390, "height": 844}, color_scheme="light")
+    context.add_init_script(STAND_INS.read_text())
     opened = Opened(context, kernel.address)
     page = opened.page
     planner = session(kernel, "Planner")
@@ -98,7 +100,7 @@ def test_on_a_telephone_the_note_takes_the_whole_card_with_44_pixel_buttons(
     sizes = page.locator("#note .note-toolbar button.icon").evaluate_all(
         "(buttons) => buttons.map((b) => [b.offsetWidth, b.offsetHeight])"
     )
-    assert sizes
+    assert len(sizes) == 7
     assert all(size == [44, 44] for size in sizes)
     page.locator("#note").get_by_role("button", name="Close the note").click()
     expect(page.locator("#chat")).to_be_visible()

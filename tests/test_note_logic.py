@@ -40,7 +40,14 @@ async function notesView(notes) {
     names: () => ({ harnesses: new Map([['fake', 'Fake']]) }),
   };
   const root = document.body;
-  const view = new NotesView({ kernel: kernel.client, main, root, storage, sessions });
+  const voice = {
+    reader: { key: null, onChange: () => {} },
+    store: { onChange: () => {} },
+    speaker: { available: false, voices: () => [] },
+    offers: () => ({ read: false, listen: false }),
+    talk: { on: false },
+  };
+  const view = new NotesView({ kernel: kernel.client, main, root, storage, sessions, voice });
   kernel.client.start();
   kernel.socket().open();
   kernel.socket().reply({ sequence: 1, reload: false, run: 'a' });

@@ -1,7 +1,8 @@
 // The bar of the note beside the chat (notes.js), one line in the cockpit's order: the note's
 // title, which picks another of the session's notes or starts or attaches one; the marks of
-// the sessions that hold it and the plus that attaches it to another; then Edit, History,
-// PDF, More (Rename, Detach, Delete) and Close as icon buttons (note-toolbar.js). Under it,
+// the sessions that hold it and the plus that attaches it to another; then Read aloud
+// (note-reading.js), Edit, History, PDF, More (Rename, Detach, Delete) and Close as icon
+// buttons (note-toolbar.js). Under it,
 // who changed the note last and when, and a line that says why an action failed. Renaming
 // turns the title into a field in place.
 
@@ -9,6 +10,7 @@ import { icon } from './icons.js';
 import { Menu, nameField } from './menu.js';
 import { heldBy } from './note-model.js';
 import { pdfButton } from './note-pdf.js';
+import { NoteReading } from './note-reading.js';
 import { agoWords, attachItems, drawAbout, drawHolders, element, holderMark, toolButton } from './note-toolbar.js';
 import { errorText } from './sidebar.js';
 
@@ -17,7 +19,8 @@ function problemOf(error) {
 }
 
 export class NoteBar {
-  // `view` is the NotesView: its kernel, sessions, notes, the session and the note shown.
+  // `view` is the NotesView: its kernel, sessions, notes, the session and the note shown, and
+  // the page's speech.
   constructor(view) {
     this.view = view;
     this.menu = new Menu(document.body);
@@ -52,6 +55,9 @@ export class NoteBar {
     this.error.setAttribute('role', 'alert');
     this.error.hidden = true;
     this.node.append(line, this.about, this.error);
+    const shown = () => (view.shown?.id === view.current()?.id ? view.shown : null);
+    this.readAloud = new NoteReading({ voice: view.voice, note: shown, line: this.error });
+    this.edit.before(this.readAloud.button);
   }
 
   // Put History's button after Edit and its strip under the line of who changed it.
@@ -67,6 +73,7 @@ export class NoteBar {
     this.title.title = `${note.title}: the notes of this session`;
     drawHolders(this.holders, note, sessions, (id) => holderMark(id, sessions));
     drawAbout(this.about, note, sessions);
+    this.readAloud.show(note.id);
   }
 
   showError(text = '') {
