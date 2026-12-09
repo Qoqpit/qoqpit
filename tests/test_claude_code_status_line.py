@@ -16,7 +16,7 @@ from tests.test_claude_code_changes import change
 from tests.test_claude_code_context import context
 from tests.test_claude_code_local import Machine, machine
 from tests.test_claude_code_local import pytestmark as claude_marks
-from tests.test_codex_local import call, chat
+from tests.test_codex_local import call, chat, state
 
 pytestmark = claude_marks
 claude_machine = machine
@@ -77,6 +77,10 @@ async def test_on_auto_claude_code_s_own_share_shows_from_the_first_reply_until_
         await call(kernel, "kernel.sessions.send", id=id, text="Hello")
         await chat(kernel, id, 2, messages_only=True)
         shown = await context(kernel, id, share=15)
+        # Why: the stand-in writes the reply and runs the status line before its Stop hook,
+        # so the share may show while the session is still working, and a compaction given
+        # then waits for the agent to be idle.
+        await state(kernel, id, "idle")
         compacted = await change(kernel, id, "compaction", "now")
         after = await gone(kernel, id)
         command = stored_command(machine.data, id)
