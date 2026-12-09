@@ -2486,11 +2486,16 @@
             },
             "title": "Options",
             "type": "array"
+          },
+          "spoken": {
+            "title": "Spoken",
+            "type": "string"
           }
         },
         "required": [
           "options",
-          "default"
+          "default",
+          "spoken"
         ],
         "title": "LengthOptions",
         "type": "object"

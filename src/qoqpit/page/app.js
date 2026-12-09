@@ -72,7 +72,10 @@ followAppearance(store, storage);
 const settings = new SettingsWindow({ store, root: document.body, opener: document.getElementById('open-settings') });
 const listener = new BrowserListener();
 const speaker = new BrowserSpeaker();
-const voice = new VoiceView({ store, listener, speaker, storage, send: (id, text, instruction) => chat.say(id, text, instruction) });
+// The note the kernel gives after a message said aloud (`kernel.answerLengths.list`).
+let spoken = '';
+kernel.onReady(() => kernel.call('kernel.answerLengths.list').then((lengths) => { spoken = lengths.spoken; }, () => {}));
+const voice = new VoiceView({ store, listener, speaker, storage, spoken: () => spoken, send: (id, text, instruction) => chat.say(id, text, instruction) });
 const voiceSettings = new VoiceSettings({ store, window: settings, listener, speaker, reader: voice.reader });
 new DefaultSessions({ kernel, settings, sessions: () => sidebar.list.sessions.values() }).addPages();
 settings.addPage(new PlacesPage({ kernel, settings }).page());

@@ -1,13 +1,16 @@
 // The Voice page of the settings: the shared choices, drawn from their descriptions; then
 // Listening, whether this browser listens and where the sound of the person's voice goes,
-// with the listening language; then Voices, the voice this device reads each language with.
+// with the listening language chosen from a list whose first entry follows the browser;
+// then Voices, the voice this device reads each language with.
 
 import { voiceOptions } from './voice-view.js';
 import { base, chooseVoice, keepVoice, listeningNote, makerOf, voiceLanguages, voiceNote } from './voice-model.js';
 
 export const VOICE_PAGE = 'voice';
-const KEYS = ['kernel.voice', 'kernel.voiceReadNew', 'kernel.voiceRate', 'kernel.voiceBrief'];
+const KEYS = ['kernel.voice', 'kernel.voiceReadNew', 'kernel.voiceRate', 'kernel.voiceBriefAnswers'];
 const LISTENING = 'kernel.voiceListening';
+// The languages offered for listening besides the browser's own.
+const SPOKEN = ['pl-PL', 'en-US', 'en-GB', 'de-DE', 'fr-FR', 'es-ES', 'it-IT', 'uk-UA', 'cs-CZ', 'nl-NL', 'pt-PT', 'pt-BR', 'sv-SE', 'ja-JP', 'zh-CN'];
 const SAMPLES = {
   pl: 'Tak brzmi głos, który czyta odpowiedzi po polsku.',
   en: 'This is the voice that reads answers in English.',
@@ -19,6 +22,16 @@ export function languageName(language, display = 'en') {
   } catch {
     return language;
   }
+}
+
+// The choices of the listening language: the browser's own first, named, then each common
+// language; a chosen language not among them is offered too.
+export function listeningChoices(browserLanguage, chosen = '') {
+  const tags = SPOKEN.includes(chosen) || !chosen ? SPOKEN : [...SPOKEN, chosen];
+  return [
+    { id: '', label: `Browser's language (${languageName(browserLanguage.split('-')[0])})` },
+    ...tags.map((tag) => ({ id: tag, label: languageName(tag) })),
+  ].map((choice) => ({ ...choice, chosen: choice.id === chosen }));
 }
 
 // The choices of a language's voice: automatic, naming the voice it picks now, then every
@@ -55,9 +68,27 @@ export class VoiceSettings {
   listening() {
     const { reason, available } = this.listener;
     const text = listeningNote({ available, reason, maker: this.maker });
-    const card = this.settings.settingRows([LISTENING]);
-    card.classList.add('voice-listening');
+    const card = element('div', 'set-card voice-listening');
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', 'Listening language');
+    const chosen = this.store.get(LISTENING)?.value ?? '';
+    for (const choice of listeningChoices(this.language, chosen)) {
+      select.append(new Option(choice.label, choice.id, choice.chosen, choice.chosen));
+    }
+    select.addEventListener('change', () => this.listen(select.value));
+    const control = element('div', 'set-ctl');
+    control.append(select);
+    card.append(row('Listening language', control, 'This device only', element('p', '', 'The language you speak.')));
     return [element('h4', 'set-section', 'Listening'), element('p', 'set-section-about voice-where', text), card];
+  }
+
+  async listen(language) {
+    try {
+      this.store.put(await this.store.write(LISTENING, language));
+      this.settings.saved();
+    } catch {
+      this.settings.refresh(VOICE_PAGE);
+    }
   }
 
   voices() {

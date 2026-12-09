@@ -67,9 +67,7 @@ def voice_page(page: Page) -> None:
 
 def set_listening(page: Page, language: str) -> None:
     voice_page(page)
-    field = page.locator(".set-row[data-key='kernel.voiceListening'] input")
-    field.fill(language)
-    field.dispatch_event("change")
+    page.get_by_label("Listening language").select_option(language)
     expect(page.locator("#settings-saved")).to_have_text("Saved")
     page.click("#settings-close")
 

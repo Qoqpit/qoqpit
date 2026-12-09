@@ -25,20 +25,21 @@ const DEFAULTS = {
   'kernel.voice': true,
   'kernel.voiceReadNew': false,
   'kernel.voiceRate': 1,
-  'kernel.voiceBrief': '',
+  'kernel.voiceBriefAnswers': true,
   'kernel.voiceListening': '',
   'kernel.voices': '{}',
 };
 
 // The values the voice follows, from the settings as the kernel told them, the defaults
-// until then, and the browser's language for listening while none is chosen.
-export function voiceOptions(get, browserLanguage) {
+// until then, and the browser's language for listening while none is chosen; the note for
+// a brief answer is the kernel's own (`spoken`), given while Brief spoken answers is on.
+export function voiceOptions(get, browserLanguage, spoken = '') {
   const value = (key) => get(key)?.value ?? DEFAULTS[key];
   return {
     on: value('kernel.voice'),
     readNew: value('kernel.voiceReadNew'),
     rate: value('kernel.voiceRate'),
-    instruction: value('kernel.voiceBrief'),
+    instruction: value('kernel.voiceBriefAnswers') ? spoken : '',
     language: value('kernel.voiceListening') || browserLanguage || 'en-US',
     chosen: readVoices(value('kernel.voices')),
   };
@@ -48,7 +49,8 @@ export class VoiceView {
   // `send(id, text, instruction)` sends a message through the chat and gives the kernel's
   // answer; `scope` is the document whose keys and visibility the voice follows; `storage`
   // keeps each session's place of the figure.
-  constructor({ store, listener, speaker, send, scope = document, language = navigator.language, later, cancel, storage = pageStorage() }) {
+  constructor({ store, listener, speaker, send, scope = document, language = navigator.language, later, cancel, storage = pageStorage(), spoken = () => '' }) {
+    this.spoken = spoken;
     this.store = store;
     this.storage = storage;
     this.listener = listener;
@@ -87,7 +89,7 @@ export class VoiceView {
   }
 
   options() {
-    return voiceOptions((key) => this.store.get(key), this.browserLanguage);
+    return voiceOptions((key) => this.store.get(key), this.browserLanguage, this.spoken());
   }
 
   // The session's notes the conversation may read (Talk's `notes`).

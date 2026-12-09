@@ -144,19 +144,21 @@ async def test_an_empty_instruction_is_refused() -> None:
 async def test_the_voice_settings_are_declared_shared_and_for_the_device() -> None:
     kernel = Kernel()
     listed = (await kernel.call("kernel.settings.list", {"device": "phone"}))["settings"]
+    lengths = await kernel.call("kernel.answerLengths.list")
     voice = {s["key"]: s for s in listed if s["key"].startswith("kernel.voice")}
 
     assert {key: (s["scope"], s["listed"]) for key, s in voice.items()} == {
         "kernel.voice": ("shared", False),
         "kernel.voiceReadNew": ("shared", False),
         "kernel.voiceRate": ("shared", False),
-        "kernel.voiceBrief": ("shared", False),
+        "kernel.voiceBriefAnswers": ("shared", False),
         "kernel.voiceListening": ("device", False),
         "kernel.voices": ("device", False),
     }
     assert (voice["kernel.voice"]["value"], voice["kernel.voiceReadNew"]["value"]) == (True, False)
     assert voice["kernel.voiceListening"]["value"] == ""
-    assert voice["kernel.voiceBrief"]["value"] == VOICE_BRIEF
+    assert voice["kernel.voiceBriefAnswers"]["value"] is True
+    assert lengths["spoken"] == VOICE_BRIEF
 
 
 @pytest.mark.parametrize(
@@ -166,7 +168,6 @@ async def test_the_voice_settings_are_declared_shared_and_for_the_device() -> No
         ("kernel.voices", "[]", "An object"),
         ("kernel.voices", "{not json", "An object"),
         ("kernel.voices", '{"pl": 3}', "An object"),
-        ("kernel.voiceBrief", "x" * 2001, "At most 2000"),
         ("kernel.voiceRate", 3.0, "one of 0.8"),
         ("kernel.voiceRate", 1.3, "one of 0.8"),
     ],

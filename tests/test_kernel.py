@@ -10,7 +10,6 @@ from unittest import mock
 import pytest
 from websockets.sync.client import connect
 
-from qoqpit.kernel.voice import BRIEF
 from tests.kernel import StartKernel, free_port, wait_until_listening
 
 
@@ -212,7 +211,7 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         ("kernel.voice", True),
         ("kernel.voiceReadNew", False),
         ("kernel.voiceRate", 1.0),
-        ("kernel.voiceBrief", BRIEF),
+        ("kernel.voiceBriefAnswers", True),
         ("kernel.voiceListening", ""),
         ("kernel.voices", "{}"),
         ("kernel.sessions.answerLength", "veryShort"),
