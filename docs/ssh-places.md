@@ -26,16 +26,14 @@ on the SSH computer. Relative paths start at the configured folder. The optional
 `user`, `port` and `key` are passed to OpenSSH as `-l`, `-p` and `-i` with
 `IdentitiesOnly`.
 
-After editing the list by hand, restart Qoqpit or disable and enable SSH places. The
-plugin reads the list when it is enabled, and a running session keeps its place until
-the kernel restarts.
+A change of the list applies at once: a place whose row is removed or changed goes, a new
+row gets its place, and the others are left as they are.
 
 An agent in this place sends messages with `qoqpit-message` and moves the person's page
 with `qoqpit-page`, as on Qoqpit's own computer: both leave their requests in the session's
 outbox, which Qoqpit reads through its own connection to the place. When that connection
 does not answer, `qoqpit-page` says so in one line beginning `this place cannot carry
-qoqpit-page`; the move is not kept for later.
-Qoqpit uses your OpenSSH configuration, keys and agent to authenticate locally.
+qoqpit-page`; the move is not kept for later.Qoqpit uses your OpenSSH configuration, keys and agent to authenticate locally.
 Verify and enroll the SSH server's host key with OpenSSH first. Qoqpit uses
 strict host key checking and noninteractive authentication. It keeps no SSH
 password, private key or separately saved host key.

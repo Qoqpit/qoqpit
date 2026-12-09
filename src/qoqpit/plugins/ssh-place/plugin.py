@@ -2,8 +2,10 @@
 its user, port and key file, kept in the plugin's setting and added from the page's New
 place form, which this plugin supplies."""
 
+import asyncio
 import json
 import re
+from contextlib import suppress
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -35,8 +37,8 @@ HOSTS = Setting(
     value_type=str,
     default="[]",
     label="SSH places",
-    description="New place adds to it at once; a change made here applies on restart or after "
-    "disabling and enabling SSH places.",
+    description="The computers you reach over SSH; New place adds to them, and a change here "
+    "applies at once.",
     items=SettingList(
         item="place",
         fields=(
@@ -175,12 +177,17 @@ class Provider:
         a kernel without SSH places writes nothing of the plugin's."""
         self.worker = b""
         self.places: dict[str, HostPlace] = {}
+        self.lock = asyncio.Lock()
+        self.closed = False
+        self.changes: set[asyncio.Task[None]] = set()
 
     async def add(self, host: Host) -> HostPlace:
         if not self.worker:
             self.worker = await ssh_worker()
         if self.machine is None:
             self.machine = await self.plugin.store.machine_id()
+        if self.closed:
+            raise LifecycleError("SSH places are being set up again; try once more.")
         place = HostPlace(self, host, self.machine)
         self.plugin.contribute(PLACES, place)
         self.plugin.on_close(place.close)
@@ -194,23 +201,55 @@ class Provider:
         )
 
     async def create(self, description: MachineDescription) -> HostPlace:
-        hosts = read_hosts(self.plugin.value(self.setting))
-        host = host_of(description, {each.id for each in hosts} | set(self.places))
-        await self.keep([*hosts, host])
-        return await self.add(host)
+        async with self.lock:
+            hosts = read_hosts(self.plugin.value(self.setting))
+            host = host_of(description, {each.id for each in hosts} | set(self.places))
+            await self.keep([*hosts, host])
+            return await self.add(host)
 
     async def forget(self, place: HostPlace) -> None:
-        hosts = read_hosts(self.plugin.value(self.setting))
-        await self.keep([each for each in hosts if each.id != place.host.id])
+        async with self.lock:
+            hosts = read_hosts(self.plugin.value(self.setting))
+            await self.keep([each for each in hosts if each.id != place.host.id])
+            await self.drop(place)
+
+    async def drop(self, place: HostPlace) -> None:
         if self.places.pop(place.host.id, None) is not None:
             self.plugin.uncontribute(PLACES, place)
         await place.close()
+
+    def changed(self, _value: str, _device: str | None) -> None:
+        """Apply a change of the list at once, in a task of its own."""
+        task = asyncio.get_running_loop().create_task(self.follow())
+        self.changes.add(task)
+        task.add_done_callback(self.changes.discard)
+
+    async def follow(self) -> None:
+        """Make the places what the list holds: a place whose entry went or changed goes,
+        and an entry without a place gets one; the others are left as they are."""
+        async with self.lock:
+            try:
+                wanted = {host.id: host for host in read_hosts(self.plugin.value(self.setting))}
+            except ValueError:
+                return
+            for id, place in list(self.places.items()):
+                if wanted.get(id) != place.host and not self.closed:
+                    await self.drop(place)
+            for id, host in wanted.items():
+                if id not in self.places and not self.closed:
+                    with suppress(LifecycleError):
+                        await self.add(host)
+
+    async def close(self) -> None:
+        self.closed = True
 
 
 async def setup(plugin: Plugin) -> None:
     setting = plugin.setting(HOSTS)
     hosts = read_hosts(plugin.value(setting))
     provider = Provider(plugin, setting)
+    plugin.on_close(provider.close)
+    plugin.watch(setting, provider.changed)
     plugin.contribute(LIFECYCLE_PROVIDERS, provider)
     for host in hosts:
         await provider.add(host)

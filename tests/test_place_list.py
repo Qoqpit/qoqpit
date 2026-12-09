@@ -2,6 +2,7 @@
 API, with stand-in places: what each says of itself, a refusal with its figures, a place
 with sessions, the kernel's own computer, and the SSH and container plugins' forms."""
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -219,6 +220,30 @@ async def test_an_ssh_place_is_added_from_its_form_kept_and_forgotten(
     await stand.kernel.call("kernel.places.delete", {"id": "ssh-build-box"})
     assert await setting(stand.kernel, "ssh-place.hosts") == []
     assert "ssh-build-box" not in await stand.places()
+
+
+async def test_a_change_of_the_ssh_list_applies_at_once_and_keeps_the_unchanged_places(
+    stand: Stand,
+) -> None:
+    provider: Any = stand.kernel.contributions.of(LIFECYCLE_PROVIDERS)["ssh-place"].implementation
+
+    async def keep(*hosts: dict[str, str]) -> dict[str, dict[str, Any]]:
+        value = json.dumps(list(hosts))
+        await stand.kernel.call("kernel.settings.set", {"key": "ssh-place.hosts", "value": value})
+        while provider.changes:
+            await asyncio.gather(*provider.changes)
+        return {id: place for id, place in (await stand.places()).items() if id.startswith("ssh-")}
+
+    lab = {"id": "lab", "name": "Lab", "host": "stand-in"}
+    added = await keep({"id": "work", "name": "Work", "host": "stand-in"}, lab)
+    kept = stand.kernel.contributions.of(PLACES)["ssh-lab"].implementation
+    renamed = await keep({"id": "work", "name": "Work computer", "host": "stand-in"}, lab)
+    same = stand.kernel.contributions.of(PLACES)["ssh-lab"].implementation
+    gone = await keep()
+
+    assert sorted(added) == ["ssh-lab", "ssh-work"]
+    assert (renamed["ssh-work"]["name"], same is kept) == ("Work computer", True)
+    assert gone == {}
 
 
 async def test_a_container_place_is_added_with_its_image_and_forgotten(stand: Stand) -> None:
