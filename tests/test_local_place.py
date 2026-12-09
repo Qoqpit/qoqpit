@@ -3,8 +3,10 @@
 import asyncio
 import json
 import os
+import shutil
 import socket
 import stat
+import subprocess
 import sys
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import aclosing, suppress
@@ -18,7 +20,13 @@ from qoqpit.kernel.api.table import REFUSED
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.local_worker import LocalTransport
-from qoqpit.kernel.places import PLACES, Place, PlaceUnreachableError, TerminalSpec
+from qoqpit.kernel.places import (
+    PLACES,
+    Place,
+    PlaceUnreachableError,
+    TerminalNotFoundError,
+    TerminalSpec,
+)
 from qoqpit.testing.fake_harness import FakeHarness
 from qoqpit.testing.place_reading import POLISH, WAIT, read_until
 from tests.places import kernel_place, own_tmux, socket_of
@@ -319,6 +327,30 @@ async def test_launch_files_are_the_owners_alone(tmp_path: Path) -> None:
             assert mode_of(folder / "secret" / "token") == 0o600
             result = await place.run([str(folder / "run.sh")], time_limit=WAIT)
             assert result.stdout == b"ran\n"
+
+
+def tmux_on(socket_path: Path, *args: str) -> str:
+    tmux = shutil.which("tmux")
+    assert tmux is not None
+    command = [tmux, "-S", socket_path.name, *args]
+    return subprocess.run(
+        command, cwd=socket_path.parent, capture_output=True, text=True, check=True
+    ).stdout
+
+
+async def test_a_terminal_ended_twice_is_gone_while_tmux_outlives_its_last_session(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    with own_tmux(data) as socket_path:
+        async with kernel_place(data) as place:
+            await place.start(TerminalSpec("twice", ["cat"]))
+            await asyncio.to_thread(tmux_on, socket_path, "set-option", "-g", "exit-empty", "off")
+            await place.end("twice")
+
+            with pytest.raises(TerminalNotFoundError):
+                await place.end("twice")
+            assert await asyncio.to_thread(tmux_on, socket_path, "list-sessions") == ""
 
 
 async def test_tmux_runs_only_on_the_plugins_own_socket(tmp_path: Path) -> None:

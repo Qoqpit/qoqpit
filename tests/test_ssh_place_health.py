@@ -20,7 +20,13 @@ from qoqpit.kernel.api.rpc import answer
 from qoqpit.kernel.api.table import INPUT_UNCERTAIN, REFUSED, Caller, RpcError
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES
-from qoqpit.kernel.places import PLACES, PlaceState, PlaceUnreachableError, TerminalSpec
+from qoqpit.kernel.places import (
+    PLACES,
+    PlaceState,
+    PlaceUnreachableError,
+    TerminalNotFoundError,
+    TerminalSpec,
+)
 from qoqpit.kernel.ssh_place import CONNECT, SshEndpoint, SshPlace
 from qoqpit.kernel.ssh_transport import Transport
 from qoqpit.testing.fake_harness import FakeHarness
@@ -173,6 +179,21 @@ async def test_a_harness_installed_in_local_bin_starts_over_ssh(
         await place.start(TerminalSpec("harness", ["qoqpit-test-harness"]))
         async with place.attach("harness") as attachment:
             await read_until(attachment, "ready from local bin")
+
+
+async def test_a_terminal_ended_twice_is_gone_while_tmux_outlives_its_last_session(
+    remote: Computer, tmp_path: Path
+) -> None:
+    async with connected(tmp_path / "kernel", remote) as (_, place):
+        await place.start(TerminalSpec("twice", ["cat"]))
+        await asyncio.to_thread(remote.tmux, "set-option", "-g", "exit-empty", "off")
+        server = await asyncio.to_thread(remote.tmux, "display-message", "-p", "#{pid}")
+        await place.end("twice")
+
+        with pytest.raises(TerminalNotFoundError):
+            await place.end("twice")
+        assert await asyncio.to_thread(remote.tmux, "list-sessions") == ""
+        assert await asyncio.to_thread(remote.tmux, "display-message", "-p", "#{pid}") == server
 
 
 async def test_start_creates_a_nested_folder_on_the_selected_ssh_computer(

@@ -22,6 +22,7 @@ CHUNK = 1 << 16
 FRAME = 1 << 27
 TMUX = ("tmux", "-u", "-f", "/dev/null", "-S", "tmux.sock")
 LIST = "#{session_name}\t#{pane_dead}\t#{window_width}\t#{window_height}\t#{pane_pid}"
+GONE = ("error connecting to tmux.sock (No such file or directory)", "no current target")
 HANDOVER_TIME = 5
 DRAIN = 0.1
 FOLLOW_WAIT = 20.0
@@ -299,8 +300,7 @@ class Worker:
         try:
             await self.tmux("kill-session", "-t", f"={name}")
         except WorkerError as error:
-            missing = error.reason == "error connecting to tmux.sock (No such file or directory)"
-            if missing or "session" in error.reason or "server" in error.reason:
+            if error.reason in GONE or "session" in error.reason or "server" in error.reason:
                 raise WorkerError("terminal", name) from None
             raise
 
