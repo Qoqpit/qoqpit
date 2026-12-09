@@ -1,8 +1,8 @@
 """The Files panel's head, Open a file… and rows in a browser: the cockpit's 44 pixel head
-with Refresh and Close inside the session's card, Open a file… with its key finding a file
-by words of its path and opening it, the rows' 32 pixels and 14 pixel chevron, and an empty
-folder saying what shows there. The place runs the kernel's program for files as a process,
-on a synthetic folder of the test's own."""
+with Refresh, a menu with Properties and Close and no folder name inside the session's card,
+Open a file… with its key finding a file by words of its path and opening it, the rows' 32
+pixels and 14 pixel chevron, and an empty folder saying what shows there. The place runs the
+kernel's program for files as a process, on a synthetic folder of the test's own."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -61,9 +61,10 @@ def test_the_head_and_the_rows_have_the_cockpits_sizes_inside_the_card(
     assert panel["x"] + panel["width"] <= card["x"] + card["width"]
     assert abs(chat["x"] + chat["width"] - panel["x"]) <= 2
     assert height(files.locator(".files-head")) == 44
+    expect(files.locator(".files-head")).to_have_text("Files")
     tools = files.locator(".files-head button:visible")
     names = tools.evaluate_all("(buttons) => buttons.map((button) => button.ariaLabel)")
-    assert names == ["Refresh", "Close the files panel"]
+    assert names == ["Refresh", "More for the files panel", "Close the files panel"]
     search = files.get_by_role("combobox", name="Open a file of the session's folder")
     expect(search).to_have_attribute("placeholder", "Open a file…")
     expect(search).to_have_attribute("title", "Open a file (Alt+Q)")

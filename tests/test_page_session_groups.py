@@ -232,7 +232,7 @@ def test_the_keyboard_moves_a_focused_row_or_group_and_opens_its_menu(
             "Move up",
             "Move down",
             "Show files",
-            "Copy session ID",
+            "Properties",
             "End…",
         ]
     )
@@ -284,7 +284,7 @@ def test_a_rows_menu_moves_the_session_into_a_group_and_out_renames_and_ends_it(
             "Move up",
             "Move down",
             "Show files",
-            "Copy session ID",
+            "Properties",
             "End…",
         ]
     )
@@ -423,7 +423,7 @@ def test_a_plain_terminal_is_ordered_grouped_and_started_in_a_group_like_a_sessi
             "Open in a new window",
             "Move to a group",
             "Move up",
-            "Copy session ID",
+            "Properties",
             "End…",
         ]
     )

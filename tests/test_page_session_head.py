@@ -2,8 +2,8 @@
 card on its gutter, lit while the person works in it, a head of 44 pixels with the views as
 the cockpit's one button and its menu and no word cut at 900 pixels, a telephone's head of
 52 pixels with no button under 40, the views' button and the notes in its menu, and the
-actions a session's row and head share: Open in a new window, Show files, Copy session ID
-and F2 to rename."""
+actions a session's row and head share: Open in a new window, Show files, Properties, which
+copies the session's id, and F2 to rename."""
 
 import re
 from collections.abc import Iterator
@@ -208,7 +208,7 @@ def test_on_a_telephone_the_head_is_52_pixels_and_its_menu_holds_the_views_and_n
     assert (measured["views"], measured["notes"]) == (0, False)
 
 
-def test_a_rows_menu_opens_the_session_in_a_new_window_shows_its_files_and_copies_its_id(
+def test_a_rows_menu_opens_the_session_in_a_new_window_shows_its_files_and_its_properties(
     browser: Browser, kernel: Served
 ) -> None:
     made = session(kernel)
@@ -220,7 +220,7 @@ def test_a_rows_menu_opens_the_session_in_a_new_window_shows_its_files_and_copie
     row.click(button="right")
     menu = page.get_by_role("menu", name=f"Actions for {NAME}")
     expect(menu.locator(".menu-row")).to_contain_text(
-        ["Rename", "Open in a new window", "Move to a group", "Show files", "Copy session ID"]
+        ["Rename", "Open in a new window", "Move to a group", "Show files", "Properties", "End…"]
     )
     expect(menu.get_by_role("menuitem", name=re.compile("^Rename"))).to_contain_text("F2")
     with opened.context.expect_page() as opening:
@@ -230,9 +230,14 @@ def test_a_rows_menu_opens_the_session_in_a_new_window_shows_its_files_and_copie
     assert "session=" not in other.url
 
     row.click(button="right")
-    menu.get_by_role("menuitem", name="Copy session ID").click()
-    expect(page.locator("#toast")).to_have_text("Copied the session ID")
+    menu.get_by_role("menuitem", name="Properties").click()
+    properties = page.get_by_role("dialog", name="Properties")
+    properties.get_by_role("button", name="Copy session ID").click()
+    expect(properties.get_by_role("status")).to_have_text("Session ID copied")
     assert page.evaluate("window.copied") == made["id"]
+    page.keyboard.press("Escape")
+    expect(properties).to_be_hidden()
+    expect(row.locator(".row-main")).to_be_focused()
 
     row.click(button="right")
     menu.get_by_role("menuitem", name="Show files").click()

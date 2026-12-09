@@ -118,6 +118,28 @@ button.select > svg { flex: none; width: 16px; height: 16px; color: var(--text-m
 .folder-entries button { text-align: left; overflow-wrap: anywhere; }
 .note-dialog select { width: 100%; min-width: 0; }
 
+/* A session's Properties (session-properties.js): a label and its value on each line, a
+   path or an id in the code font and wrapped anywhere, a muted line under a value, and the
+   value's copy button at the end, which shows a check once it copied. On a telephone the
+   label sits over its value. */
+.properties { display: flex; flex-direction: column; margin: 0; border-top: 1px solid var(--line); }
+.property { display: grid; grid-template-columns: var(--property-label) minmax(0, 1fr); column-gap: var(--space-6); align-items: start; padding: var(--space-4) 0; border-bottom: 1px solid var(--line); }
+.property-label { padding-top: var(--space-2); color: var(--text-muted); font-size: var(--text-md); }
+.property-detail { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; margin: 0; }
+.property-words { flex: 1; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-3); row-gap: var(--space-1); min-width: 0; padding-top: var(--space-2); font-size: var(--text-base); }
+.property-value { min-width: 0; overflow-wrap: anywhere; }
+.property-value.mono { font: var(--text-code) / var(--leading) var(--font-mono); word-break: break-all; }
+.property-help { flex-basis: 100%; color: var(--text-muted); font-size: var(--text-sm); }
+.property-words .agent-glyph { flex: none; }
+.property-copy { margin: calc(-1 * var(--space-1)) 0; }
+.property-copy:hover:not(:disabled) { background: var(--hover); }
+.property-copy.done { color: var(--state-idle); }
+.property-copy.refused { color: var(--warning); }
+@media (max-width: 600px) {
+  .property { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); }
+  .property-label { padding-top: 0; font-size: var(--text-sm); }
+}
+
 /* The toast: the cockpit's ink pill at the bottom centre, an icon, a few words and Undo. */
 .toast {
   position: fixed;

@@ -6,11 +6,11 @@
 // urgent state of its sessions and how many wait for the person; it is renamed in place,
 // moved and dissolved, and starts a new session in itself. A right click, the menu key, or
 // on a telephone the row's button, opens the actions of a row, of a group or of the list;
-// a session's are also its head's (head-menu.js), and F2 on its row renames it.
+// a session's are also its head's (head-menu.js), with its Properties
+// (session-properties.js), and F2 on its row renames it.
 // The rows are the sidebar's (sidebar.js), a plain terminal's among them
 // (plain-terminals.js); the logic is in session-groups-model.js.
 
-import { copyText } from './chat-selection.js';
 import { icon } from './icons.js';
 import { ListDrag } from './list-drag.js';
 import { Fields, element, groupHead, iconButton } from './list-groups.js';
@@ -18,15 +18,8 @@ import { Menu, nameField } from './menu.js';
 import { arrange, flat, groupOf, keyOf, landing, shown, step, urgentState, withDraft } from './session-groups-model.js';
 import { resumeOf } from './session-resume.js';
 import { errorText, stateLabel } from './sidebar.js';
-import { showToast } from './toast.js';
 
 const PLACE = 'kernel.sessionGroups.place';
-
-// Copy a session's id, saying in the toast whether the browser took it.
-async function copyId(id) {
-  const made = await copyText(id);
-  showToast(made ? 'Copied the session ID' : 'The browser did not copy the session ID', { icon: made ? 'check' : 'warning' });
-}
 
 // The page's address that opens on the session `id` (sidebar.js reads it).
 export function windowAddress(id) {
@@ -40,9 +33,10 @@ function fraction(node, event) {
 }
 
 export class SessionGroups {
-  // `files` is the Files panel, which Show files opens.
-  constructor({ kernel, root, sidebar, files = null }) {
-    Object.assign(this, { kernel, root, sidebar, files });
+  // `files` is the Files panel, which Show files opens, and `properties` the session's
+  // Properties (session-properties.js).
+  constructor({ kernel, root, sidebar, files = null, properties = null }) {
+    Object.assign(this, { kernel, root, sidebar, files, properties });
     this.units = [];
     this.arranged = [];
     this.draft = null;
@@ -308,12 +302,18 @@ export class SessionGroups {
   }
 
   sessionMenu(session, anchor, at) {
-    this.menu.show({ anchor, at, label: `Actions for ${session.name}`, items: this.sessionItems(session) });
+    this.menu.show({ anchor, at, label: `Actions for ${session.name}`, items: this.sessionItems(session, undefined, anchor) });
+  }
+
+  // The name of the group the session `id` is in, or null.
+  groupOfSession(id) {
+    return groupOf(this.arranged, id)?.name ?? null;
   }
 
   // The actions of a session, in its row's menu and its head's, where `rename` opens the
-  // field; the session is chosen before its files are shown.
-  sessionItems(session, rename = () => this.sidebar.naming.open(session)) {
+  // field and `opener` takes the focus back from Properties; the session is chosen before
+  // its files are shown.
+  sessionItems(session, rename = () => this.sidebar.naming.open(session), opener = null) {
     const offer = session.plain ? null : resumeOf(session);
     const resumable = offer !== null && offer.refused === null && !this.sidebar.resumes.pending.has(session.id);
     const end = session.plain ? () => this.sidebar.plain.askToEnd(session) : () => this.sidebar.askToEnd(session);
@@ -330,8 +330,7 @@ export class SessionGroups {
       ...this.moves({ session: session.id }),
       ...(session.plain || this.files === null ? [] : [{ label: 'Show files', icon: 'files', action: files }]),
       { line: true },
-      { label: 'Copy session ID', icon: 'copy', action: () => copyId(session.id) },
-      { line: true },
+      ...(this.properties === null ? [] : [{ label: 'Properties', icon: 'settings', action: () => this.properties.show(session, opener) }, { line: true }]),
       session.state === 'ended'
         ? { label: 'Remove', icon: 'remove', danger: true, action: () => this.sidebar.remove(session) }
         : { label: 'End…', icon: 'close', danger: true, action: end },

@@ -209,6 +209,7 @@
   --terminal-key-height: 44px;
   --note-point: var(--accent);
   --note-point-surface: color-mix(in srgb, var(--accent) 5%, transparent);
+  --property-label: 88px;
 }
 
 :root[data-theme="dark"] {

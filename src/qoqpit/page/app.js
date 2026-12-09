@@ -37,6 +37,7 @@ import { NewNote } from './note-new.js';
 import { talkNotes } from './note-reading.js';
 import { GROUP_TOPICS } from './note-list-model.js';
 import { SessionGroups } from './session-groups.js';
+import { SessionProperties } from './session-properties.js';
 import { SESSION_GROUP_TOPICS } from './session-groups-model.js';
 import { NotesView } from './notes.js';
 import { NotePoint } from './note-point.js';
@@ -167,7 +168,8 @@ sleeps.attachChat(chat);
 sleeps.watchDrafts(chat.drafts, device, chat.quotes);
 const switcher = new AgentSwitch({ kernel, root: document.body, names: () => sidebar.names });
 const main = new MainArea({ kernel, root: document.body, storage, chat, terminal, sleeps, switcher });
-const files = new FilesPanel({ kernel, root: document.body, storage });
+const properties = new SessionProperties({ root: document.body, names: () => sidebar.names, group: (id) => groups.groupOfSession(id) });
+const files = new FilesPanel({ kernel, root: document.body, storage, properties });
 const ring = new ContextRing({ kernel, root: document.body });
 const sessions = { get: (id) => sidebar.list.get(id), all: () => sidebar.list.ordered().filter((each) => !each.plain), names: () => sidebar.names };
 new CommandList({ kernel, chat, sessions: sessions.all, names: sessions.names });
@@ -246,7 +248,8 @@ sidebar.plain.besideOpened = (info) => {
 // What an agent's page command moves here; the person's own choice of a view ends a follow.
 new PageCommands({ kernel, moves, sidebar, main, settings, store, speaker, chosenVoices: () => voiceSettings.options().voices });
 main.onChoose(() => moves.personMoved());
-const groups = new SessionGroups({ kernel, root: document.body, sidebar, files });
+const groups = new SessionGroups({ kernel, root: document.body, sidebar, files, properties });
+const more = document.getElementById('session-menu');
 const fork = new ForkForm({
   kernel,
   root: document.body,
@@ -259,7 +262,7 @@ const fork = new ForkForm({
   choose: (id) => sidebar.choose(id),
 });
 const approvals = new SessionApprovals({ store, harnesses: () => sidebar.harnesses });
-new HeadMenu({ root: document.body, main, plain: sidebar.plain, newNote, notes, actions: (session, rename) => groups.sessionItems(session, rename), sideChat, fork, approvals });
+new HeadMenu({ root: document.body, main, plain: sidebar.plain, newNote, notes, actions: (session, rename) => groups.sessionItems(session, rename, more), sideChat, fork, approvals });
 new NewSessionForm({ kernel, root: document.body });
 addCloseButtons(document.body);
 sidebar.resumes.attachChat(chat.status);

@@ -1,6 +1,7 @@
 /* The Files panel (files.js, file-view.js, file-editor.js): beside the chat or the terminal inside the
    session's card, on the page's own surface, its tree on the side's quieter one; the left
-   edge drags its width. Its head is the cockpit's, 44 pixels, with Refresh and Close; under it
+   edge drags its width. Its head is the cockpit's, 44 pixels, with Refresh, a small menu with
+   the session's Properties and Close, and no folder name; under it
    Open a file… (files-search.js) with its key. Below the page's narrow width it takes the
    whole room, with Back in its head. */
 .main:has(> .screen:not([hidden])) #open-files { display: none; }
@@ -19,8 +20,7 @@
 .files-resizing iframe { pointer-events: none; }
 
 .files-head { flex: none; display: flex; align-items: center; gap: var(--space-2); height: var(--bar-height); padding: 0 var(--space-4) 0 var(--space-6); border-bottom: 1px solid var(--line); }
-.files-heading { margin: 0 var(--space-2) 0 0; font-size: var(--text-md); font-weight: 600; }
-.files-root { flex: 1; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.files-heading { flex: 1; min-width: 0; margin: 0 var(--space-2) 0 0; font-size: var(--text-md); font-weight: 600; }
 .files-head .files-back { display: none; }
 
 /* Open a file…: a field with the search icon and the key, and over the tree what it finds. */

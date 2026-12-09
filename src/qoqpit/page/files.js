@@ -9,7 +9,8 @@
 // not there, the panel says so once, above no tree, and reads it again only on Refresh. Its
 // left edge drags its width; below
 // the page's narrow width it takes the whole room, with a way back. Its head is the
-// cockpit's, 44 pixels: Files and the folder's name, Refresh and Close; under it Open a
+// cockpit's, 44 pixels: Files, Refresh, a small menu with the session's Properties
+// (session-properties.js), where its folder's whole path is, and Close; under it Open a
 // file… (files-search.js). Whether it is open, its width, the open file and the folders unfolded are kept per
 // session in this browser (`qoqpit.files`). A path in the agent's answer (`code` in
 // `.msg.agent`) that names a file under the folder opens it here. A text file is edited in
@@ -36,6 +37,7 @@ import {
   withoutGone,
 } from './files-model.js';
 import { icon } from './icons.js';
+import { Menu } from './menu.js';
 
 const LIST = 'kernel.sessions.files.list';
 const READ = 'kernel.sessions.files.read';
@@ -65,9 +67,11 @@ function sentence(error) {
 }
 
 export class FilesPanel {
-  constructor({ kernel, root, storage }) {
+  // `properties` is the session's Properties, which the head's menu opens.
+  constructor({ kernel, root, storage, properties = null }) {
     this.kernel = kernel;
     this.storage = storage;
+    this.properties = properties;
     this.button = root.querySelector('#open-files');
     this.button.prepend(icon('files'));
     this.button.addEventListener('click', () => this.toggle());
@@ -108,8 +112,17 @@ export class FilesPanel {
     const close = iconButton('files-close', 'close', 'Close the files panel');
     back.addEventListener('click', () => this.toggle(false));
     close.addEventListener('click', () => this.toggle(false));
-    this.folder = element('span', 'files-root');
-    head.append(back, element('h2', 'files-heading', 'Files'), this.folder, reload, close);
+    head.append(back, element('h2', 'files-heading', 'Files'), reload);
+    if (this.properties !== null) {
+      const more = iconButton('files-more', 'more', 'More for the files panel');
+      more.setAttribute('aria-haspopup', 'menu');
+      more.setAttribute('aria-expanded', 'false');
+      const menu = new Menu(document.body);
+      const items = [{ label: 'Properties', icon: 'settings', action: () => this.properties.show(this.session, more) }];
+      more.addEventListener('click', () => this.session && menu.show({ anchor: more, label: 'Files', items, end: true }));
+      head.append(more);
+    }
+    head.append(close);
     this.search = new FileSearch({
       kernel: this.kernel,
       session: () => this.session,
@@ -193,8 +206,6 @@ export class FilesPanel {
     this.aside.hidden = !this.shown;
     this.aside.style.width = this.state.width === null ? '' : `${this.state.width}px`;
     this.edge.setAttribute('aria-valuenow', String(Math.round(this.aside.getBoundingClientRect().width)));
-    this.folder.textContent = this.root === null ? '' : nameOf(this.root.replace(/\/+$/, '')) || this.root;
-    this.folder.title = this.root ?? '';
     this.drawTree();
   }
 
@@ -363,7 +374,8 @@ export class FilesPanel {
   emptyFolder() {
     const box = element('div', 'files-blank');
     box.append(icon('folder'), element('p', 'files-blank-title', 'This folder is empty'));
-    box.append(element('p', 'files-blank-about', `Files the agent creates in ${this.folder.textContent} show up here.`));
+    const name = nameOf(this.root.replace(/\/+$/, '')) || this.root;
+    box.append(element('p', 'files-blank-about', `Files the agent creates in ${name} show up here.`));
     return box;
   }
 

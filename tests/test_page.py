@@ -248,6 +248,7 @@ PAGE_FILES = (
     "toast.js",
     "session-groups.js",
     "session-groups-model.js",
+    "session-properties.js",
     "note-editor.js",
     "note-edit-model.js",
     "note-new.js",
