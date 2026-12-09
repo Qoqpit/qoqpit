@@ -3,6 +3,7 @@ created, or else each harness's own defaults in Settings, given through the harn
 options for that session only, kept in its record for a resume, and refused where the
 harness or the model does not take them."""
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -114,6 +115,28 @@ async def test_each_harness_s_defaults_start_its_new_sessions_where_they_are_tak
     assert (named["effort"], named["permissionMode"], named["compact"]) == ("high", "ask", "200k")
 
 
+async def test_a_harness_s_own_auto_compact_size_starts_a_session_nobody_names_one_for() -> None:
+    assert STARTING.start is not None
+    harness = changing(replace(STARTING, start=replace(STARTING.start, compact_default="200k")))
+    async with running(None, harness) as kernel:
+        start = (await kernel.call("kernel.harnesses.list"))["harnesses"]
+        listed = ours(await kernel.call("kernel.sessionDefaults.list"))
+        by_default = await create(kernel)
+        own = await kernel.call("kernel.sessions.create", {**where(), "useDefaults": False})
+        named = await create(kernel, compact="auto")
+        low = await defaults(kernel, effort="low")
+        kept = await defaults(kernel, effort="low", compact="auto")
+        from_settings = await create(kernel)
+
+    (fake,) = (h["capabilities"]["start"] for h in start if h["id"] == "fake")
+    assert fake["compactDefault"] == "200k"
+    assert (listed[0]["compact"], low["compact"]) == ("200k", "200k")
+    assert harness.launches[by_default["id"]].command[-2:] == ["--compact", "200k"]
+    assert by_default["compact"] == "200k"
+    assert "--compact" not in harness.launches[own["id"]].command
+    assert (named["compact"], from_settings["compact"], kept["compact"]) == ("auto",) * 3
+
+
 async def test_the_shared_source_and_model_become_each_harness_s_own_without_asking() -> None:
     other = FakeHarness("other", "Other", capabilities=STARTING)
     async with running(None, starting(), FakeModelSource()) as kernel:
@@ -198,6 +221,7 @@ async def test_the_harness_list_names_what_a_session_can_start_with() -> None:
         ],
         "compact": ["auto", "200k"],
         "permissionDefault": None,
+        "compactDefault": None,
     }
     assert "start" not in plain_fake["capabilities"]
 

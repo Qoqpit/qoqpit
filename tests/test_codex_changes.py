@@ -132,6 +132,7 @@ async def test_without_a_choice_for_this_session_codex_is_left_unchanged(
 async def test_codex_starts_with_an_effort_and_a_permission_mode_for_this_session_only(
     codex_machine: Machine,
 ) -> None:
+    """The auto-compact limit nobody names is Codex's default for a new session, 350k."""
     machine = codex_machine
     config = machine.digest()
     kernel = Kernel(machine.data)
@@ -151,7 +152,12 @@ async def test_codex_starts_with_an_effort_and_a_permission_mode_for_this_sessio
         command = stored_command(machine.data, made["id"])
         assert machine.digest() == config
 
-    assert (made["effort"], made["permissionMode"]) == ("xhigh", "never-ask")
+    assert (made["effort"], made["permissionMode"], made["compact"]) == (
+        "xhigh",
+        "never-ask",
+        "350k",
+    )
     assert replied == ("model-sol", "xhigh")
     assert holds(command, ["-c", 'model_reasoning_effort="xhigh"'])
     assert holds(command, ["--sandbox", "workspace-write", "--ask-for-approval", "never"])
+    assert holds(command, ["-c", "model_auto_compact_token_limit=350000"])

@@ -7,7 +7,8 @@ picks a permission mode, a harness starts in the one in which its agent may do t
 
 A harness without defaults of its own takes the source and model of the settings
 `kernel.sessions.source` and `kernel.sessions.model`, which every harness shared before;
-its first change keeps them as its own."""
+its first change keeps them as its own. An auto-compact size the settings do not keep is
+the harness's own default (`StartChoices.compact_default`), such as Claude Code's 400k."""
 
 import json
 from collections.abc import Sequence
@@ -76,6 +77,9 @@ class StartInfo(ApiModel):
     permission_default: str | None = None
     """The permission mode a new session starts in until the person picks another, the one
     in which the agent may do the most; null where the harness's own is the default."""
+    compact_default: str | None = None
+    """The size a new session starts with where nothing names one; None for the program's
+    own."""
 
 
 def start_info(choices: StartChoices | None) -> StartInfo | None:
@@ -89,6 +93,7 @@ def start_info(choices: StartChoices | None) -> StartInfo | None:
         ],
         compact=list(choices.compact),
         permission_default=choices.permission_default,
+        compact_default=choices.compact_default,
     )
 
 
@@ -106,6 +111,7 @@ class HarnessDefaults(ApiModel):
     """Listed as the harness's `permissionDefault` until the person picks another; null
     kept, or set, goes back to it."""
     compact: str | None = None
+    """None for the harness's own default size (`StartChoices.compact_default`)."""
 
 
 class DefaultsList(ApiModel):
@@ -146,7 +152,8 @@ class SessionDefaults:
 
     def of(self, harness: str, start: StartChoices | None = None) -> HarnessDefaults:
         """The harness's defaults; with its start choices, the permission mode not picked
-        is the one in which its agent may do the most."""
+        is the one in which its agent may do the most, and the auto-compact size not
+        picked is the one its sessions start with."""
         entry = self.stored().get(harness)
         if entry is None:
             model = self.settings.value(self.model) or None
@@ -155,9 +162,13 @@ class SessionDefaults:
             defaults = HarnessDefaults(
                 harness=harness, **{name: entry.get(name) for name in FIELDS}
             )
-        if defaults.permission_mode is None and start is not None:
-            return defaults.model_copy(update={"permission_mode": start.permission_default})
-        return defaults
+        if start is None:
+            return defaults
+        own = {
+            "permission_mode": defaults.permission_mode or start.permission_default,
+            "compact": defaults.compact or start.compact_default,
+        }
+        return defaults.model_copy(update=own)
 
     def starting(
         self, params: NewSession, harness: Harness, model_efforts: Sequence[str]

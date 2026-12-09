@@ -57,6 +57,9 @@ class StartChoices:
     permission_default: str | None = None
     """The permission mode a new session starts in until the person picks another in
     Settings → Default sessions: the one in which the agent may do the most."""
+    compact_default: str | None = None
+    """The one of `compact` a new session starts with where neither the person nor the
+    settings name one; None leaves it to the program."""
 
     def __post_init__(self) -> None:
         modes = [mode.id for mode in self.permission_modes]

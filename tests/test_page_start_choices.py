@@ -1,7 +1,8 @@
 """The New session form's Effort and Permission mode beside its Model, and Settings → Default
 sessions: each offers only what the harness and the chosen model take, opens with the
-harness's defaults, names a mode in which the agent acts without asking, and says in one
-quiet line what the session will start as."""
+harness's defaults, Claude Code's and Codex's auto-compact sizes the Ona cockpit's, names a
+mode in which the agent acts without asking, and says in one quiet line what the session
+will start as."""
 
 import json
 from collections.abc import Iterator
@@ -136,6 +137,29 @@ def test_settings_keep_each_harness_s_defaults(page: Page, kernel: Served) -> No
     assert (kept["model"], kept["effort"], kept["permissionMode"]) == ("fake-small", "low", "auto")
 
 
+def test_claude_code_and_codex_start_at_the_ona_cockpit_s_auto_compact_sizes(
+    page: Page,
+) -> None:
+    page.click("#open-settings")
+    page.locator(".set-item", has_text="Default sessions").click()
+    for name, size in (("Claude Code", "400k"), ("Codex", "350k")):
+        compact = page.get_by_role("region", name=name).get_by_label("Auto-compact")
+        expect(compact).to_have_value(size)
+        expect(compact.locator("option").first).not_to_have_text("Default")
+    copilot = page.get_by_role("region", name="GitHub Copilot")
+    expect(copilot.get_by_label("Effort")).to_be_attached()
+    expect(copilot.get_by_label("Auto-compact")).to_be_hidden()
+    page.click("#settings-close")
+
+    page.click("#new-session")
+    dialog = page.get_by_role("dialog", name="New session")
+    choose_agent(dialog, "claude-code")
+    unfold_advanced(dialog)
+    expect(dialog.get_by_label("Auto-compact")).to_have_value("400k")
+    choose_agent(dialog, "codex")
+    expect(dialog.get_by_label("Auto-compact")).to_have_value("350k")
+
+
 def test_the_choices_and_the_line_are_drawn_from_the_harness_and_the_model(
     browser: Browser,
 ) -> None:
@@ -152,8 +176,12 @@ def test_the_choices_and_the_line_are_drawn_from_the_harness_and_the_model(
             const model = start.startChoices(harness, small, { effort: 'xhigh' });
             const values = {
                 harness, model: 'm', effort: 'xhigh', permissionMode: 'yes', compact: '' };
+            const sized = { capabilities: { start: { efforts: [], permissionModes: [],
+                compact: ['auto', '400k', '1m'], compactDefault: '400k' } } };
             return {
                 choices,
+                sized: start.startChoices(sized, null).compact,
+                kept: start.startChoices(sized, null, { compact: '1m' }).compact.chosen,
                 model: model.effort,
                 none: start.startChoices({ capabilities: {} }, null).effort,
                 note: start.modeNote(choices, 'yes'),
@@ -173,6 +201,15 @@ def test_the_choices_and_the_line_are_drawn_from_the_harness_and_the_model(
         "chosen": "xhigh",
     }
     assert result["choices"]["compact"] == {"choices": [], "chosen": ""}
+    assert result["sized"] == {
+        "choices": [
+            {"value": "auto", "label": "Auto"},
+            {"value": "400k", "label": "400k"},
+            {"value": "1m", "label": "1m"},
+        ],
+        "chosen": "400k",
+    }
+    assert result["kept"] == "1m"
     assert result["model"]["chosen"] == ""
     assert result["none"] == {"choices": [], "chosen": ""}
     assert result["note"] == {"text": "Acts alone.", "unattended": True}
