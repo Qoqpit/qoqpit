@@ -256,6 +256,20 @@ async def test_the_side_chat_writes_the_sessions_notes_and_sends_no_messages() -
     assert to_side.data["reason"] == f"there is no session {side['id']}"
 
 
+async def test_a_side_chat_copies_the_conversation_its_agent_names_before_it_is_kept() -> None:
+    agent, local = CopyingFakeHarness(answer=answer), place()
+    async with running(None, agent, local) as kernel:
+        main = await main_session(kernel)
+        # Why: the agent's new state is shown before the kernel keeps its conversation.
+        await kernel.sessions.update(main["id"], conversation=None)
+        side = (await kernel.call("kernel.sideChats.open", {"id": main["id"]}))["chat"]
+        after = await kernel.call("kernel.sessions.get", {"id": main["id"]})
+
+    [(_, copy)] = agent.copies
+    assert copy.conversation == after["conversation"] == f"conversation-{main['id']}"
+    assert side["conversation"] == f"copy-{side['id']}"
+
+
 class Failing(CopyingFakeHarness):
     """Copies whose agent fails once the copy is made: at `start`, it does not open; at
     `notice`, it ends before the kernel tells it what it is."""

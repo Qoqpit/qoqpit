@@ -25,9 +25,8 @@ from qoqpit.kernel import session_start
 from qoqpit.kernel.api.table import ApiModel, RpcError
 from qoqpit.kernel.chat_records import AGENT, Outgoing, Sender
 from qoqpit.kernel.container_place import ContainerPlace
-from qoqpit.kernel.copies import running_conversation
+from qoqpit.kernel.copies import running_conversation, to_copy
 from qoqpit.kernel.copy_records import SideOf
-from qoqpit.kernel.full_folders import full_record
 from qoqpit.kernel.harness_copies import CopyingHarness
 from qoqpit.kernel.harnesses import HARNESSES, Harness
 from qoqpit.kernel.places import Place
@@ -185,7 +184,7 @@ class SideChats:
         sessions = self.sessions
         if (existing := self.open_of(id)) is not None:
             return self.info(existing)
-        main = await full_record(sessions, id)
+        main = await to_copy(sessions, id)
         harness, place, conversation = self._offered(main)
         try:
             snapshot = await sessions.kinds.started_with(main)

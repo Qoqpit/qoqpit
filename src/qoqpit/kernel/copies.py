@@ -18,6 +18,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from qoqpit.kernel.copy_records import ForkOf, SideOf
+from qoqpit.kernel.full_folders import full_record
 from qoqpit.kernel.harness_copies import ConversationCopy, CopyingHarness, DiscardingHarness
 from qoqpit.kernel.harnesses import Harness, HarnessError, Launch, LaunchRequest
 from qoqpit.kernel.native_history import NativeConversation
@@ -115,6 +116,27 @@ async def running_conversation(sessions: "Sessions", id: str) -> str | None:
         return await live.session.conversation()
     except (HarnessError, PlaceError, OSError):
         return None
+
+
+async def to_copy(sessions: "Sessions", id: str) -> SessionRecord:
+    """The record of the session `id` to copy: its folder a full path (`full_record`), and
+    its conversation kept as its running agent names it where the record has none yet. The
+    agent's new state is shown before its conversation is kept, so a session shown working
+    in a conversation may not have it in its record yet."""
+    record = await full_record(sessions, id)
+    if record.conversation is not None:
+        return record
+    conversation = await running_conversation(sessions, id)
+    if conversation is None:
+        return record
+    async with sessions.record_lock:
+        record = sessions.record(id)
+        if record.conversation is not None:
+            return record
+        record = record.model_copy(update={"conversation": conversation})
+        await sessions.keep_records({**sessions.records, id: record})
+    sessions.changed(id)
+    return record
 
 
 async def no_notes(_: str, __: str) -> None:

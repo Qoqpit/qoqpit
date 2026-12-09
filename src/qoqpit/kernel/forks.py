@@ -24,9 +24,8 @@ from qoqpit.kernel import session_start, worktrees
 from qoqpit.kernel.api.table import ApiModel, RpcError
 from qoqpit.kernel.chat_records import Outgoing, Sender
 from qoqpit.kernel.container_place import ContainerPlace
-from qoqpit.kernel.copies import running_conversation
+from qoqpit.kernel.copies import running_conversation, to_copy
 from qoqpit.kernel.copy_records import ForkOf
-from qoqpit.kernel.full_folders import full_record
 from qoqpit.kernel.harness_copies import CopyingHarness, folder_bound
 from qoqpit.kernel.harnesses import Harness
 from qoqpit.kernel.operation_keys import OperationKey, StartOperation, fingerprint
@@ -150,7 +149,7 @@ class Forks:
         return harness, place, main.conversation
 
     async def options(self, id: str) -> ForkOptions:
-        main = await full_record(self.sessions, id)
+        main = await to_copy(self.sessions, id)
         harness, place, _ = self._offered(main)
         if folder_bound(harness):
             reason = BOUND.format(harness=harness.name)
@@ -185,7 +184,7 @@ class Forks:
         operation = params.operation()
         if previous := self._repeated(operation):
             return previous
-        main = await full_record(sessions, params.id)
+        main = await to_copy(sessions, params.id)
         harness, place, _ = self._offered(main)
         if params.workspace == "worktree" and folder_bound(harness):
             raise failed(BOUND.format(harness=harness.name), "worktree")
