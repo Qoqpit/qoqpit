@@ -380,7 +380,7 @@ class Messages:
 
     def _recipient(self, id: str, sender: SessionRecord) -> SessionRecord:
         record = self.sessions.records.get(id)
-        if record is None:
+        if record is None or record.side is not None:
             raise refused(f"there is no session {id}", to=id)
         if record.ended is not None:
             raise refused(f"the session {record.name} has ended", to=id)
@@ -477,5 +477,5 @@ class Messages:
                 can_reply=self.relays.can_reply(record),
             )
             for record in records
-            if record.ended is None and record.id != session
+            if record.ended is None and record.id != session and record.side is None
         ]

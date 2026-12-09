@@ -98,6 +98,19 @@ class StoredLaunch(ApiModel):
         return Launch(self.command, self.folder, self.environment, self.conversation)
 
 
+class SideOf(ApiModel):
+    """What makes a session a side chat (`side_chats.py`): a copy of another session's
+    conversation, shown beside it and never as a session of the list."""
+
+    session: str
+    """The session it is beside."""
+    conversation: str
+    """That session's conversation it is a copy of."""
+    note: str
+    """What its agent was told of being a copy, again on every launch where its harness
+    needs that."""
+
+
 class StartOperation(ApiModel):
     key: OperationKey
     intent: str
@@ -173,6 +186,8 @@ class SessionRecord(Record):
     """The wake its agent set (`wakes.py`), for the conversation it names."""
     sleep: Sleep | None = None
     """Its sleep, asked for or begun; None while it is awake with none asked for."""
+    side: SideOf | None = Field(default=None, exclude_if=lambda value: value is None)
+    """For a side chat, whose session it is beside; None for a session."""
 
 
 def repeated_start(

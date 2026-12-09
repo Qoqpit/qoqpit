@@ -99,7 +99,8 @@ class SessionGroupStore:
         )
 
     def known(self) -> list[str]:
-        sessions = [(r.created, r.id) for r in self.sessions.records.values()]
+        records = self.sessions.records.values()
+        sessions = [(r.created, r.id) for r in records if r.side is None]
         terminals = [(r.created, r.id) for r in self.terminals.records.values()]
         return [id for _, id in sorted(sessions + terminals)]
 

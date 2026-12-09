@@ -56,6 +56,10 @@ class Sender(ApiModel):
     """For `session`: the session whose agent sent it."""
     wake: bool = Field(default=False, exclude_if=lambda value: not value)
     """For `kernel`: the session's own wake (`kernel.wakes`), which its agent set."""
+    side_chat: bool = Field(default=False, exclude_if=lambda value: not value)
+    """For `session`: the session is this one's side chat (`kernel.sideChats`), and the
+    message the summary the person sent back from it. For `kernel`: the kernel's word to a
+    side chat's agent, what it is or that it writes the summary, which its page leaves out."""
 
 
 PERSON = Sender(kind="person")

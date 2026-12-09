@@ -95,6 +95,7 @@ class ClaudeCode(api.NativeFileHistory):
     capabilities: api.Capabilities = CAPABILITIES
     folders: dict[tuple[str, str], str] = field(default_factory=dict)
     check_setup = runpy.run_path(str(Path(__file__).with_name("setup_check.py")))["check_setup"]
+    copy = runpy.run_path(str(Path(__file__).with_name("conversation_copy.py")))["copy"]
 
     async def launch(self, request: api.LaunchRequest, place: Place) -> api.Launch:
         try:
@@ -343,10 +344,8 @@ class ClaudeSession:
         return None
 
     def _rejection_ready(self) -> bool:
-        return (
-            self.rejection is not None
-            and anyio.current_time() - self.rejection_since >= ARGUMENT_WAIT
-        )
+        waited = anyio.current_time() - self.rejection_since
+        return self.rejection is not None and waited >= ARGUMENT_WAIT
 
     async def _check(self) -> None:
         while not self.ended:

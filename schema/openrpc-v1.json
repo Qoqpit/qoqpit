@@ -4424,6 +4424,44 @@
         "title": "ScreenList",
         "type": "object"
       },
+      "SendBack": {
+        "additionalProperties": false,
+        "description": "The side chat's last Send back: its agent writing the summary, the summary given to\nthe session, or why it was not.",
+        "properties": {
+          "asked": {
+            "format": "date-time",
+            "title": "Asked",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "writing",
+              "sent",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "asked"
+        ],
+        "title": "SendBack",
+        "type": "object"
+      },
       "Sender": {
         "additionalProperties": false,
         "description": "Who an event is from: the person, the session's own agent, another session's\nagent, or the kernel.",
@@ -4449,6 +4487,11 @@
             ],
             "default": null,
             "title": "Session"
+          },
+          "sideChat": {
+            "default": false,
+            "title": "Sidechat",
+            "type": "boolean"
           },
           "wake": {
             "default": false,
@@ -5731,6 +5774,75 @@
           "state"
         ],
         "title": "ShownFigures",
+        "type": "object"
+      },
+      "SideChat": {
+        "additionalProperties": false,
+        "properties": {
+          "chat": {
+            "$ref": "#/components/schemas/SessionInfo"
+          },
+          "sendBack": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SendBack"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "session": {
+            "title": "Session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session",
+          "chat"
+        ],
+        "title": "SideChat",
+        "type": "object"
+      },
+      "SideChatList": {
+        "additionalProperties": false,
+        "properties": {
+          "harnesses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Harnesses",
+            "type": "array"
+          },
+          "sideChats": {
+            "items": {
+              "$ref": "#/components/schemas/SideChat"
+            },
+            "title": "Sidechats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sideChats",
+          "harnesses"
+        ],
+        "title": "SideChatList",
+        "type": "object"
+      },
+      "SideChatOf": {
+        "additionalProperties": false,
+        "description": "A session, for `open`, or a side chat, for the others, by its id.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SideChatOf",
         "type": "object"
       },
       "Sleep": {
@@ -7132,7 +7244,7 @@
           "$ref": "#/components/schemas/PeerList"
         }
       },
-      "summary": "The sessions a message can be sent to: every one not ended."
+      "summary": "The sessions a message can be sent to: every one not ended, side chats left out."
     },
     {
       "name": "kernel.messages.read",
@@ -9392,7 +9504,7 @@
           "$ref": "#/components/schemas/SessionInfo"
         }
       },
-      "summary": "Stop a session's agent and keep its record, as ended."
+      "summary": "Stop a session's agent and keep its record, as ended; its side chat is closed."
     },
     {
       "name": "kernel.sessions.files.list",
@@ -9509,7 +9621,7 @@
           "$ref": "#/components/schemas/SessionList"
         }
       },
-      "summary": "Every session, the oldest first, ended ones too until they are removed; the person's order and groups are `kernel.sessionGroups.list`."
+      "summary": "Every session, the oldest first, ended ones too until they are removed; the person's order and groups are `kernel.sessionGroups.list`. Side chats are `kernel.sideChats.list`."
     },
     {
       "name": "kernel.sessions.remove",
@@ -9530,7 +9642,7 @@
           "type": "null"
         }
       },
-      "summary": "Remove an ended session's record and its token use."
+      "summary": "Remove an ended session's record and its token use, and its side chats'."
     },
     {
       "name": "kernel.sessions.removeWaiting",
@@ -9971,6 +10083,81 @@
         }
       },
       "summary": "One line per thing Qoqpit needs or can use: each harness, each place, the copy of the data outside this computer and what each plugin asks for, each ready, missing, broken or unknown, with why and what to do. Checking calls no model, wakes no machine, starts no sign-in and writes nothing."
+    },
+    {
+      "name": "kernel.sideChats.close",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SideChat"
+        }
+      },
+      "summary": "End the side chat `id`'s agent; its conversation stays readable until its session is removed."
+    },
+    {
+      "name": "kernel.sideChats.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SideChatList"
+        }
+      },
+      "summary": "Every side chat of every session, the oldest first, closed ones too until their session is removed. A side chat's conversation is `kernel.sessions.chat` of its id, and the person writes and stops it with `kernel.sessions.send` and `stop`. With the harnesses whose sessions offer one."
+    },
+    {
+      "name": "kernel.sideChats.open",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SideChat"
+        }
+      },
+      "summary": "Open a side chat beside the session `id`, or give the one it has open."
+    },
+    {
+      "name": "kernel.sideChats.sendBack",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SideChat"
+        }
+      },
+      "summary": "Have the side chat `id` write a complete summary of what was settled in it and, once written, give it to its session's agent as one message from the side chat."
     },
     {
       "name": "kernel.subscribe",
@@ -10815,6 +11002,13 @@
           "$ref": "#/components/schemas/SettingChanged"
         },
         "summary": "Published on every change of a setting, with its key and new value; a secret's value is never sent. A device setting's change reaches only the subscribers of that device."
+      },
+      {
+        "name": "kernel.sideChats.changed",
+        "payload": {
+          "$ref": "#/components/schemas/SideChat"
+        },
+        "summary": "A side chat was opened, its state changed, it sent a summary back or it was closed."
       },
       {
         "name": "kernel.terminals.changed",

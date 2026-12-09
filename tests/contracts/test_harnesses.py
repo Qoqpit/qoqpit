@@ -21,6 +21,7 @@ from qoqpit.kernel.harnesses import (
     Usage,
 )
 from qoqpit.kernel.places import Place
+from qoqpit.testing.fake_copying import CopyingFakeHarness
 from qoqpit.testing.fake_harness import (
     Asks,
     AsksPermission,
@@ -35,6 +36,7 @@ from qoqpit.testing.fake_harness import (
     Step,
     Takes,
 )
+from qoqpit.testing.harness_copies import HarnessCopiesContract
 from qoqpit.testing.harness_questions import FAKE_ONE_SHOT, answered
 from qoqpit.testing.harnesses import Drive, HarnessContract
 from qoqpit.testing.places import FakePlace
@@ -74,6 +76,22 @@ class TestFakeHarness(HarnessContract):
 
     @pytest.fixture
     def drive(self, harness: Harness, place: Place) -> Drive:  # noqa: ARG002 - the fake plays on itself
+        return fake_drive(harness)
+
+
+class TestCopyingFakeHarness(HarnessCopiesContract):
+    """The fake that copies its conversations, for side chats' tests."""
+
+    @pytest.fixture
+    def harness(self) -> Harness:
+        return CopyingFakeHarness()
+
+    @pytest.fixture
+    def place(self) -> Place:
+        return FakePlace()
+
+    @pytest.fixture
+    def drive(self, harness: Harness) -> Drive:
         return fake_drive(harness)
 
 

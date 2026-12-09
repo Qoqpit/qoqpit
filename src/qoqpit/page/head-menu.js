@@ -12,9 +12,10 @@ import { NARROW } from './sidebar-frame.js';
 export class HeadMenu {
   // `main` is the main area, `plain` the sidebar's plain terminals, `newNote` the New note
   // dialog and `notes` the notes' view, whose buttons in the head the telephone's menu offers;
-  // `actions(session, rename)` gives the row menu's items.
-  constructor({ root, main, plain, newNote, notes, actions = () => [] }) {
-    Object.assign(this, { main, plain, newNote, notes, actions });
+  // `actions(session, rename)` gives the row menu's items, `sideChat` the side chat's
+  // (side-chat.js).
+  constructor({ root, main, plain, newNote, notes, actions = () => [], sideChat = null }) {
+    Object.assign(this, { main, plain, newNote, notes, actions, sideChat });
     this.button = root.querySelector('#session-menu');
     this.button.append(icon('more'));
     this.menu = new Menu(document.body);
@@ -56,6 +57,7 @@ export class HeadMenu {
     if (this.plain.session?.id === session.id) {
       items.push({ label: 'Open a terminal in this session\'s folder', icon: 'terminal', action: () => this.plain.openBeside() });
     }
+    items.push(...(this.sideChat?.items(session) ?? []));
     const tree = worktreeDetails(session);
     if (tree) items.push({ text: tree });
     return items;

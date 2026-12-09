@@ -48,6 +48,7 @@ from qoqpit.kernel.session_records import (
 )
 from qoqpit.kernel.session_resume import Resumes
 from qoqpit.kernel.session_sources import SessionSources, scrub
+from qoqpit.kernel.side_chats import SideChats
 from qoqpit.kernel.terminal_launch import mark_launch
 from qoqpit.kernel.terminals import Terminals
 
@@ -78,6 +79,7 @@ class Sessions:
     chats: Chats = field(init=False)
     resumes: Resumes = field(init=False)
     naming: Naming = field(init=False)
+    side_chats: SideChats = field(init=False)
     record_lock: anyio.Lock = field(default_factory=anyio.Lock)
     _tasks: TaskGroup | None = None
 
@@ -85,6 +87,7 @@ class Sessions:
         self.chats = Chats(self.data, self.publish, self.writer)
         self.resumes = Resumes(self)
         self.naming = Naming(self)
+        self.side_chats = SideChats(self)
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
@@ -156,11 +159,13 @@ class Sessions:
         return record
 
     def changed(self, id: str) -> None:
-        if (record := self.records.get(id)) is None:
-            return
-        self.publish(CHANGED, self.info(id))
-        for other in self.resumes.waiting_on(record):
-            self.publish(CHANGED, self.info(other.id))
+        record = self.records.get(id)
+        if record is not None and record.side is not None:
+            self.side_chats.changed(record)
+        elif record is not None:
+            self.publish(CHANGED, self.info(id))
+            for other in self.resumes.waiting_on(record):
+                self.publish(CHANGED, self.info(other.id))
 
     async def create(self, params: NewSession) -> SessionInfo:
         return await session_start.create(self, params)
@@ -176,7 +181,8 @@ class Sessions:
         request, environment, instructions = await self.kinds.request(place, record, snapshot)
         if record.conversation is not None and record.terminal is not None:
             await remove_terminal(place, record.terminal)
-        launch = await harness.launch(replace(request, source=source), place)
+        request = replace(request, source=source)
+        launch = await self.side_chats.launch(harness, record, request, place)
         launch = replace(launch, environment={**launch.environment, **environment})
         terminal = None
         if secret := () if source is None else source.secrets.keys():
@@ -226,9 +232,8 @@ class Sessions:
         if record.launch is None:
             raise RuntimeError(f"session {record.id} was never launched")
         terminal = record.terminal
-        order = (
-            self.terminals.input_orders.for_terminal(record.place, terminal) if terminal else None
-        )
+        orders = self.terminals.input_orders
+        order = orders.for_terminal(record.place, terminal) if terminal else None
         running = Running(
             record.id,
             opening.launch or record.launch.launch(),
@@ -294,8 +299,7 @@ class Sessions:
         live = self.live.get(id)
         conversation = None if live is None else await live.session.conversation()
         fields: dict[str, Any] = {"active": now()}
-        if conversation is not None:
-            fields["conversation"] = conversation
+        fields |= {} if conversation is None else {"conversation": conversation}
         with suppress(RpcError):
             await self.update(id, **fields)
 

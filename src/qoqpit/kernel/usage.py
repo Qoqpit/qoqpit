@@ -167,6 +167,9 @@ class UsageBook:
         """Told the session's id and how full its conversation is, as its harness reads it,
         after each reading of a harness that reads it."""
         self.publish = publish
+        self.copied: Callable[[str], datetime | None] = lambda _id: None
+        """When a side chat began, by its id: the replies its copy of the conversation
+        holds from before were counted for its session, and are not counted again."""
         self.interval = INTERVAL
         self.replies: dict[str, dict[str, Reply]] = {}
         self._seen: dict[str, tuple[AgentState, float]] = {}
@@ -255,7 +258,10 @@ class UsageBook:
             return
         kept = self.replies.get(id, {})
         replies = dict(kept)
+        copied = self.copied(id)
         for usage in usages:
+            if copied is not None and usage.at is not None and usage.at < copied:
+                continue
             known = kept.get(usage.reply)
             at = usage.at or (known.at if known is not None else now())
             fields = {

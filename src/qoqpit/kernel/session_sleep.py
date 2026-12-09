@@ -150,7 +150,7 @@ class Sleeps:
     async def _look_at(self, id: str) -> None:
         try:
             record = self.sessions.records.get(id)
-            if record is None or record.ended is not None:
+            if record is None or record.ended is not None or record.side is not None:
                 return
             if record.sleep is None:
                 await self._idle(record)

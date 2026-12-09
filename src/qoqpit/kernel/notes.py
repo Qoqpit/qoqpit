@@ -235,7 +235,12 @@ class Notes:
         return await anyio.to_thread.run_sync(note_records.versions, self.data, note)
 
     async def _writer(self, key: str | None) -> SessionRecord | None:
-        return None if key is None else await self.messages.sender(key)
+        """The session the key names; for its side chat, the session it is beside, whose
+        notes it writes on its behalf."""
+        writer = None if key is None else await self.messages.sender(key)
+        if writer is None or writer.side is None:
+            return writer
+        return self.sessions.record(writer.side.session)
 
     def _holder(self, id: str) -> str:
         self.sessions.record(id)

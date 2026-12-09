@@ -16,6 +16,7 @@ from qoqpit.kernel.session_records import (
     refused,
 )
 from qoqpit.kernel.sessions import Sessions
+from qoqpit.kernel.side_chat_methods import declare as declare_side_chats
 from qoqpit.kernel.usage import UsageBook
 
 
@@ -55,8 +56,10 @@ def declare_workspace(kernel: Namespace, sessions: Sessions) -> None:
 def declare(
     kernel: Namespace, sessions: Sessions, usage: UsageBook, terminals: PlainTerminals
 ) -> SessionGroupStore:
-    """Declare `kernel.sessions.*`, and `kernel.sessionGroups.*`, whose store it returns."""
+    """Declare `kernel.sessions.*`, `kernel.sideChats.*`, and `kernel.sessionGroups.*`,
+    whose store it returns."""
     declare_workspace(kernel, sessions)
+    declare_side_chats(kernel, sessions, usage)
     groups = declare_groups(kernel, sessions, terminals)
     kernel.topic(
         "sessions.changed",
@@ -80,9 +83,11 @@ def declare(
     @kernel.method("sessions.list")
     async def list_sessions(_params: NoParams) -> SessionList:
         """Every session, the oldest first, ended ones too until they are removed; the
-        person's order and groups are `kernel.sessionGroups.list`."""
+        person's order and groups are `kernel.sessionGroups.list`. Side chats are
+        `kernel.sideChats.list`."""
         records = sorted(sessions.records.values(), key=lambda record: record.created)
-        return SessionList(sessions=[sessions.info(record.id) for record in records])
+        listed = [record for record in records if record.side is None]
+        return SessionList(sessions=[sessions.info(record.id) for record in listed])
 
     @kernel.method("sessions.get")
     async def get(params: SessionId) -> SessionInfo:
@@ -115,13 +120,16 @@ def declare(
 
     @kernel.method("sessions.end", finish_on_disconnect=True)
     async def end(params: SessionId) -> SessionInfo:
-        """Stop a session's agent and keep its record, as ended."""
-        return await sessions.end(params.id)
+        """Stop a session's agent and keep its record, as ended; its side chat is closed."""
+        ended = await sessions.end(params.id)
+        await sessions.side_chats.ended(params.id)
+        return ended
 
     @kernel.method("sessions.remove", finish_on_disconnect=True)
     async def remove(params: SessionId) -> None:
-        """Remove an ended session's record and its token use."""
+        """Remove an ended session's record and its token use, and its side chats'."""
         await sessions.remove(params.id)
         await usage.forget(params.id)
+        await sessions.side_chats.removed(params.id)
 
     return groups

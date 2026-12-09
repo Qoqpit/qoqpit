@@ -34,6 +34,8 @@ import { DefaultSessions } from './session-defaults.js';
 import { LIMITS, ScreenHost, refusalError } from './screen-host.js';
 import { SCREEN_TOPICS, Screens } from './screens.js';
 import { SETTINGS_TOPICS, SettingStore } from './settings-store.js';
+import { SIDE_CHAT_TOPICS, SideChatPanel } from './side-chat.js';
+import { offerSideChat } from './side-chat-selection.js';
 import { SetupPage, voiceProblems } from './setup-page.js';
 import { SettingsWindow } from './settings-window.js';
 import { Shortcuts, shortcutPage } from './shortcuts.js';
@@ -52,7 +54,7 @@ const storage = pageStorage();
 const device = deviceId(storage);
 const kernel = new KernelClient({
   url: apiAddress(location),
-  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS, ...GROUP_TOPICS, ...SESSION_GROUP_TOPICS, ...COPY_TOPICS, ...CHANGE_TOPICS, ...STATUS_TOPICS, ...PLACE_TOPICS],
+  topics: [...TOPICS, ...CHAT_TOPICS, ...SETTINGS_TOPICS, ...TERMINAL_TOPICS, ...SCREEN_TOPICS, ...NOTE_TOPICS, ...GROUP_TOPICS, ...SESSION_GROUP_TOPICS, ...COPY_TOPICS, ...CHANGE_TOPICS, ...STATUS_TOPICS, ...PLACE_TOPICS, ...SIDE_CHAT_TOPICS],
   device,
 });
 const submissions = new Submissions(kernel, pageStorage(() => window.sessionStorage));
@@ -86,7 +88,18 @@ const chat = new ChatView({
   placeOf: (id) => sidebar.names.places.get(id) ?? null,
   voice,
 });
+const sideChat = new SideChatPanel({
+  kernel,
+  submissions,
+  root: document.body,
+  storage,
+  nameOf: (id) => sidebar.list.get(id)?.name ?? null,
+  placeOf: (id) => sidebar.names.places.get(id) ?? null,
+  capabilitiesOf: (session) => sidebar.harnesses?.find((harness) => harness.id === session.harness)?.capabilities ?? {},
+});
 const selection = new ChatSelection({ chat });
+// Side chat joins the bar once the page has the register of its actions (selection-actions.js).
+offerSideChat(selection, sideChat);
 selection.add(new SelectionReading({ chat, voice }).action());
 speaker.onVoices(() => selection.refresh());
 new ChatCopy({ chat });
@@ -148,6 +161,7 @@ const sidebar = new Sidebar({
     sidebar.plain.show(chosen, sidebar.places);
     sidebar.resumes.showChat(session);
     sleeps.showChat(session);
+    sideChat.show(session);
     ring.show(session, sidebar.harnesses ?? []);
     notes.show(session);
     files.show(session);
@@ -172,7 +186,7 @@ sidebar.plain.besideOpened = (info) => {
   main.showTerminal(info.beside);
 };
 const groups = new SessionGroups({ kernel, root: document.body, sidebar, files });
-new HeadMenu({ root: document.body, main, plain: sidebar.plain, newNote, notes, actions: (session, rename) => groups.sessionItems(session, rename) });
+new HeadMenu({ root: document.body, main, plain: sidebar.plain, newNote, notes, actions: (session, rename) => groups.sessionItems(session, rename), sideChat });
 new NewSessionForm({ kernel, root: document.body });
 addCloseButtons(document.body);
 sidebar.resumes.attachChat(chat.status);

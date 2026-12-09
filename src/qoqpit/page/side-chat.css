@@ -1,0 +1,39 @@
+/* The side chat (side-chat.js): a window on the raised surface that floats over the session's
+   view, moved by its head, or a column docked at the right of the card; below the page's
+   narrow width it takes the whole room. Its head names it and the session it is from, with
+   Dock and Close; its foot holds Send back, or once closed a quiet card saying so. A summary
+   it sent back stands in the session's chat with the person's words, under its label. */
+.side-chat { --side-chat-width: 420px; --side-chat-height: 560px; position: absolute; z-index: 6; display: flex; flex-direction: column; width: min(var(--side-chat-width), calc(100% - 16px)); height: min(var(--side-chat-height), calc(100% - 16px)); min-height: 0; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--radius-group); background: var(--surface); box-shadow: var(--shadow-raised); container-type: inline-size; }
+.side-chat[data-docked="true"] { position: relative; z-index: auto; flex: none; width: min(var(--side-chat-width), 42%); height: auto; border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+.side-chat.dragging { user-select: none; }
+
+.side-chat-head { flex: none; display: flex; align-items: center; gap: var(--space-2); min-height: 41px; padding: 0 var(--space-3) 0 var(--space-6); border-bottom: 1px solid var(--line); background: var(--surface-raised); cursor: grab; touch-action: none; }
+.side-chat.dragging .side-chat-head { cursor: grabbing; }
+.side-chat[data-docked="true"] .side-chat-head { cursor: default; }
+.side-chat-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-4); margin: 0; overflow: hidden; font-size: var(--text-md); font-weight: 600; white-space: nowrap; }
+.side-chat-title > svg { flex: none; width: 16px; height: 16px; }
+.side-chat-from { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); font-weight: 400; text-overflow: ellipsis; }
+
+.side-chat-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.side-chat .chat-list { padding: var(--space-6) var(--space-6); }
+.side-chat .chat-compose { width: calc(100% - 2 * var(--space-6)); }
+.side-chat .compose-context { display: none; }
+.side-chat[data-closed] .chat-foot, .side-chat[data-closed] .chat-status { display: none; }
+
+.side-chat-back { flex: none; display: flex; align-items: center; gap: var(--space-5); padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6); border-top: 1px solid var(--line); background: var(--surface-side); color: var(--text-muted); font-size: var(--text-sm); }
+.side-chat-back > svg { flex: none; width: 16px; height: 16px; }
+.side-chat-back-text { flex: 1; min-width: 0; margin: 0; }
+.side-chat-back-text.failed { color: var(--danger); }
+.side-chat-send { flex: none; }
+
+.side-chat-closed { flex: none; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-2); margin: var(--space-6); padding: var(--space-5) var(--space-6) var(--space-5) calc(var(--space-6) + 24px); position: relative; border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--surface-raised); color: var(--text-muted); font-size: var(--text-sm); }
+.side-chat-closed > svg { position: absolute; top: calc(var(--space-5) + 1px); left: var(--space-6); width: 15px; height: 15px; }
+.side-chat-closed > strong { color: var(--text); font-weight: 500; }
+
+.msg.from-side-chat .msg-from { display: flex; align-items: center; gap: var(--space-3); color: var(--text-muted); font-weight: 500; }
+.msg.from-side-chat .msg-from svg { width: 14px; height: 14px; }
+
+@media (max-width: 900px) {
+  .side-chat, .side-chat[data-docked="true"] { position: absolute; inset: 0; z-index: 6; width: auto; height: auto; border: 0; border-radius: 0; box-shadow: none; }
+  .side-chat-head { cursor: default; }
+}
