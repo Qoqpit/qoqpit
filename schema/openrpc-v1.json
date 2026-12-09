@@ -3978,6 +3978,18 @@
             "title": "Label",
             "type": "string"
           },
+          "mark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mark"
+          },
           "value": {
             "title": "Value",
             "type": "string"
@@ -6012,6 +6024,25 @@
         "additionalProperties": false,
         "description": "A setting as a client sees it: enough to draw a control for it.",
         "properties": {
+          "advanced": {
+            "title": "Advanced",
+            "type": "boolean"
+          },
+          "checker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker"
+          },
+          "checkerLabel": {
+            "title": "Checkerlabel",
+            "type": "string"
+          },
           "choiceLabels": {
             "anyOf": [
               {
@@ -6114,6 +6145,10 @@
             "title": "Type",
             "type": "string"
           },
+          "typed": {
+            "title": "Typed",
+            "type": "boolean"
+          },
           "value": {
             "$ref": "#/components/schemas/JsonValue"
           }
@@ -6135,6 +6170,10 @@
           "items",
           "listed",
           "offered",
+          "typed",
+          "advanced",
+          "checker",
+          "checkerLabel",
           "default",
           "value",
           "isSet"

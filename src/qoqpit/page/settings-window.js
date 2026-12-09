@@ -2,26 +2,20 @@
 // kernel's page and each plugin's are drawn from the settings' descriptions
 // (settings-store.js), in titled sections of cards; other parts add pages of their own with
 // `addPage`. Every change is stored at once: a quiet "Saved" shows by the title, and a
-// refused value keeps the stored one and says why under its row. A page that a problem of
+// refused value keeps the stored one and says why under its row. What few people change
+// (`advanced`), and the field that types an offered setting by hand (`typed`), are folded
+// under Advanced at the foot of the page. A page that a problem of
 // `kernel.problems.list` names is marked in the list, and its problems head the page. Below
 // 600 pixels the window fills the screen and shows the list or one page, with Back.
 
 import { icon } from './icons.js';
 import { kindIcon } from './plugin-list.js';
 import { SettingList } from './setting-list.js';
-import { SettingRow, element, problemRow } from './setting-row.js';
+import { SettingRow, element, markIcon, problemRow } from './setting-row.js';
 import { KERNEL_PAGE, errorText, found, settingTexts } from './settings-store.js';
 
 const SAVED_FOR = 1600;
 const OWN_GROUP = 'Qoqpit';
-
-// A drawn mark, such as a harness's logo, in the colour of an icon.
-function markIcon(url) {
-  const mark = element('span', 'set-mark');
-  mark.setAttribute('aria-hidden', 'true');
-  mark.style.maskImage = `url(${JSON.stringify(url)})`;
-  return mark;
-}
 
 export class SettingsWindow {
   constructor({ store, root, opener }) {
@@ -34,6 +28,7 @@ export class SettingsWindow {
     this.own = [];
     this.shown = KERNEL_PAGE;
     this.rows = new Map();
+    this.typedRows = new Map();
     this.problems = [];
     this.places = [];
     this.savedTimer = 0;
@@ -114,7 +109,7 @@ export class SettingsWindow {
     if (setting === null) return;
     this.query.value = '';
     this.open(setting.owner);
-    this.rows.get(key)?.startAdding();
+    (this.rows.get(key)?.startAdding ? this.rows.get(key) : this.typedRows.get(key))?.startAdding();
   }
 
   // Draw the page `id` again, when it is the one shown.
@@ -133,9 +128,16 @@ export class SettingsWindow {
 
   changed(key) {
     if (!this.dialog.open) return;
-    const row = key === null ? null : this.rows.get(key);
-    if (row !== undefined && row !== null) row.update(this.store.get(key));
-    else if (key === null) this.draw();
+    if (key === null) {
+      this.draw();
+      return;
+    }
+    for (const rows of [this.rows, this.typedRows]) rows.get(key)?.update(this.store.get(key));
+    // What an offered setting lists may depend on another of its plugin's settings.
+    const owner = this.store.get(key)?.owner;
+    for (const row of this.rows.values()) {
+      if (row.key !== key && row.method && this.store.get(row.key)?.owner === owner) row.reread();
+    }
   }
 
   groups() {
@@ -206,6 +208,7 @@ export class SettingsWindow {
 
   drawPage() {
     this.rows = new Map();
+    this.typedRows = new Map();
     this.body.replaceChildren();
     const own = this.own.find((page) => page.id === this.shown);
     if (own !== undefined) {
@@ -222,25 +225,52 @@ export class SettingsWindow {
     if (page.about) this.body.append(element('p', 'set-about', page.about));
     this.body.append(...this.problemRows(page.id));
     const query = this.query.value.trim();
+    const shown = (setting) => query === '' || found(query, [page.label]) || found(query, settingTexts(setting));
     for (const section of page.sections) {
-      const settings = section.settings.filter((setting) => query === '' || found(query, [page.label]) || found(query, settingTexts(setting)));
+      const settings = section.settings.filter((setting) => !setting.advanced && shown(setting));
       if (settings.length === 0) continue;
       if (section.title) this.body.append(element('h4', 'set-section', section.title));
       this.body.append(this.card(settings));
     }
-    if (this.rows.size === 0) this.body.append(element('p', 'set-empty', 'No settings match.'));
+    const folded = page.settings.filter((setting) => (setting.advanced || setting.typed) && shown(setting));
+    if (folded.length > 0) this.body.append(this.advanced(folded, query !== ''));
+    if (this.rows.size === 0 && this.typedRows.size === 0) this.body.append(element('p', 'set-empty', 'No settings match.'));
     if (page.settings.some((setting) => setting.items?.place)) this.readPlaces();
   }
 
   // A card of the rows of `settings`, drawn from their descriptions.
   card(settings) {
     const card = element('div', 'set-card');
+    for (const setting of settings) card.append(this.row(setting).node);
+    return card;
+  }
+
+  // The row of `setting`, drawn from its description: an offered list ticks what is found,
+  // any other list is edited as rows.
+  row(setting) {
+    const row = setting.items && !setting.offered ? new SettingList(setting, this, () => this.places) : new SettingRow(setting, this);
+    this.rows.set(setting.key, row);
+    return row;
+  }
+
+  // The fold at the foot of a page: the rows of the advanced settings and the fields that
+  // type offered settings by hand, open while a search finds them.
+  advanced(settings, open) {
+    const fold = element('details', 'set-advanced');
+    fold.open = open;
+    const summary = element('summary', 'set-section');
+    summary.append(icon('fold'), element('span', '', 'Advanced'));
+    const card = element('div', 'set-card');
     for (const setting of settings) {
-      const row = setting.items ? new SettingList(setting, this, () => this.places) : new SettingRow(setting, this);
-      this.rows.set(setting.key, row);
+      if (setting.advanced) card.append(this.row(setting).node);
+      if (!setting.typed) continue;
+      const row = setting.items ? new SettingList(setting, this, () => this.places) : new SettingRow(setting, this, { typed: true });
+      for (const node of [row.node, row.head]) if (node) node.dataset.typed = '';
+      this.typedRows.set(setting.key, row);
       card.append(row.node);
     }
-    return card;
+    fold.append(summary, card);
+    return fold;
   }
 
   // The problems a page shows at its head, each saying what is wrong and why.
@@ -257,7 +287,9 @@ export class SettingsWindow {
       return;
     }
     if (this.shown !== shown) return;
-    for (const row of this.rows.values()) if (row instanceof SettingList && row.editing === null) row.draw(this.store.get(row.key));
+    for (const row of [...this.rows.values(), ...this.typedRows.values()]) {
+      if (row instanceof SettingList && row.editing === null) row.draw(this.store.get(row.key));
+    }
   }
 
   // A card of the rows of the settings `keys`, drawn from their descriptions as on the

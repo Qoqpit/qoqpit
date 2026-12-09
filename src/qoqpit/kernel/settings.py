@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import anyio
-from pydantic import ConfigDict, JsonValue, StringConstraints, TypeAdapter, ValidationError
+from pydantic import ConfigDict, Field, JsonValue, StringConstraints, TypeAdapter, ValidationError
 
 from qoqpit.kernel.api.table import INVALID_PARAMS, NAMESPACE, SHORT_NAME, ApiModel, RpcError
 from qoqpit.kernel.data import DataWriter, KeptFiles, keep_unreadable, read_json
@@ -60,7 +60,16 @@ class SettingInfo(ApiModel):
     """Whether the settings page draws it; false for one with a screen of its own."""
     offered: str | None
     """For a string chosen from what is found at the time, such as the images installed: the
-    method that lists them (`OfferedValues`), by its full name; null otherwise."""
+    method that lists them (`OfferedValues`), by its full name; null otherwise. With `items`
+    of strings, the values are ticked, each found value once."""
+    typed: bool
+    """Whether an offered setting may also be typed by hand, under Advanced."""
+    advanced: bool
+    """Whether it is drawn folded under its page's Advanced."""
+    checker: str | None
+    """The method that checks it now (`CheckResult`), by its full name, behind a button
+    named `checker_label`; null for none."""
+    checker_label: str
     default: JsonValue
     value: JsonValue
     """The current value; null for a secret."""
@@ -72,6 +81,15 @@ class OfferedValue(ApiModel):
     value: str
     label: str
     """What the list shows for it; the value itself where nothing more is known."""
+    mark: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The address of its drawn mark, such as a harness's logo; null for none."""
+
+
+class CheckResult(ApiModel):
+    """What a setting's check (`Setting.checker`) found, in plain words."""
+
+    ok: bool
+    text: str
 
 
 class OfferedValues(ApiModel):
@@ -122,7 +140,17 @@ class Setting[T: (bool, int, float, str)]:
     plugin's `enabled`, which the plugin screen switches."""
     offered: str = ""
     """For a string chosen from what is found at the time: the name of its owner's method
-    that lists the values (`OfferedValues`), such as `images`; empty for none."""
+    that lists the values (`OfferedValues`), such as `images`; empty for none. With `items`
+    of strings, the values found are ticked."""
+    typed: bool = False
+    """Whether an offered setting may also be typed by hand, folded under Advanced: a text
+    field, or with `items` its rows."""
+    advanced: bool = False
+    """Whether it is drawn folded under its page's Advanced, for what few people change."""
+    checker: str = ""
+    """The name of its owner's method that checks it now and says so (`CheckResult`), such
+    as `check`, behind a button named `checker_label`; empty for none."""
+    checker_label: str = "Check"
     valid: Callable[[T], str | None] | None = None
     """Why a value of the right type does not fit, or None when it does."""
     owner: str = ""
@@ -275,6 +303,10 @@ class Settings:
             items=list_info(setting.items),
             listed=setting.listed,
             offered=f"{setting.owner}.{setting.offered}" if setting.offered else None,
+            typed=setting.typed,
+            advanced=setting.advanced,
+            checker=f"{setting.owner}.{setting.checker}" if setting.checker else None,
+            checker_label=setting.checker_label,
             default=None if setting.secret else setting.default,
             value=None if setting.secret else self.value(setting, device),
             is_set=self._stored.find(setting, device) is not None,
@@ -358,10 +390,16 @@ def _shape_problem(setting: Setting[Any]) -> str | None:
 
 def _drawn_problem(setting: Setting[Any]) -> str | None:
     """Why the setting's list of offered values or its rows cannot be drawn, if they cannot."""
+    ticked = setting.items is not None and setting.items.shape == "strings"
     if setting.offered and (
-        setting.value_type is not str or setting.secret or setting.choices or setting.items
+        setting.value_type is not str
+        or setting.secret
+        or setting.choices
+        or (setting.items and not ticked)
     ):
-        return "only a string that is not a secret, a choice or a list is offered"
+        return "only a string that is not a secret, a choice or a list of objects is offered"
+    if setting.typed and not setting.offered:
+        return "only an offered setting is also typed"
     if setting.items is not None:
         return _list_problem(setting, setting.items)
     return None

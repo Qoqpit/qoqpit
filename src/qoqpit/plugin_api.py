@@ -124,7 +124,7 @@ from qoqpit.kernel.problems import PROBLEMS, Problem, ProblemSource
 from qoqpit.kernel.processes import run_process
 from qoqpit.kernel.screens import SCREENS, Screen
 from qoqpit.kernel.setting_lists import ItemField, SettingList
-from qoqpit.kernel.settings import OfferedValue, OfferedValues, Setting
+from qoqpit.kernel.settings import CheckResult, OfferedValue, OfferedValues, Setting
 from qoqpit.kernel.setup_lines import SETUP, SetupButton, SetupLine, SetupSource
 from qoqpit.kernel.ssh_bootstrap import SshPreparation
 from qoqpit.kernel.ssh_place import SSH_OPTIONS, SshEndpoint, SshPlace, ssh_identity, ssh_worker
@@ -178,6 +178,7 @@ __all__ = [
     "ChangeOutcome",
     "Changes",
     "ChangingSession",
+    "CheckResult",
     "CheckedHarness",
     "Command",
     "CommandResult",

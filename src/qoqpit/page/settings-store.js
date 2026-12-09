@@ -64,10 +64,12 @@ export function settingTexts(setting) {
 }
 
 // The control a setting is changed with, from its description alone: a choice of up to
-// three is a segmented control, a longer one a list, and an offered string a list of what
-// its method finds.
-export function control(setting) {
+// three is a segmented control, a longer one a list, an offered string a list of what its
+// method finds, and an offered list of strings those found, each ticked or not. `typed`
+// asks for the control that types an offered setting by hand, under Advanced.
+export function control(setting, typed = false) {
   if (setting.secret) return { kind: 'secret', isSet: setting.isSet };
+  if (setting.offered && setting.items && !typed) return { kind: 'many', value: setting.value };
   if (setting.items) return { kind: 'list' };
   if (setting.choices !== null) {
     const labels = setting.choiceLabels ?? setting.choices.map(String);
@@ -78,7 +80,7 @@ export function control(setting) {
       chosen: String(setting.choices.findIndex((choice) => choice === setting.value)),
     };
   }
-  if (setting.offered) return { kind: 'offered', value: setting.value };
+  if (setting.offered && !typed) return { kind: 'offered', value: setting.value };
   if (setting.type === 'boolean') return { kind: 'switch', checked: setting.value === true };
   if (setting.type === 'integer' || setting.type === 'number') {
     return {
@@ -101,6 +103,25 @@ export function offeredOptions(values, current) {
   return [
     ...(missing ? [{ value: current, label: values === null ? current : `${current} (not found)` }] : []),
     ...found.map(({ value, label }) => ({ value, label })),
+  ];
+}
+
+// The entries of an offered list of strings (`many`): each value found, ticked when the
+// stored list holds it, then each stored one not found, ticked and marked so while the
+// values are known. A stored value that is not a list of strings ticks nothing.
+export function tickedOptions(values, stored) {
+  let chosen;
+  try {
+    chosen = JSON.parse(String(stored ?? '').trim() || '[]');
+  } catch {
+    chosen = [];
+  }
+  if (!Array.isArray(chosen)) chosen = [];
+  const found = values ?? [];
+  const missing = chosen.filter((value) => typeof value === 'string' && !found.some((each) => each.value === value));
+  return [
+    ...found.map(({ value, label, mark }) => ({ value, label, mark: mark ?? null, ticked: chosen.includes(value) })),
+    ...missing.map((value) => ({ value, label: values === null ? value : `${value} (not found)`, mark: null, ticked: true })),
   ];
 }
 

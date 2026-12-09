@@ -38,6 +38,33 @@ def test_labels_and_a_range_are_checked_when_declared() -> None:
     assert (offered.offered, plain.offered) == ("example.found", None)
 
 
+def test_typed_advanced_and_checked_settings_say_so_and_an_offered_list_holds_strings() -> None:
+    settings = Kernel().settings
+    with pytest.raises(TypeError, match="only an offered setting is also typed"):
+        settings.declare("example", replace(NAME, name="loose", typed=True))
+    objects = SettingList(item="pair", fields=(ItemField(name="a", label="A"),))
+    with pytest.raises(TypeError, match="a choice or a list of objects is offered"):
+        settings.declare(
+            "example", replace(NAME, name="pairs", default="[]", items=objects, offered="found")
+        )
+    strings = replace(objects, shape="strings")
+    ticked = replace(NAME, name="tags", default="[]", items=strings, offered="found", typed=True)
+    checked = replace(NAME, checker="check", checker_label="Test connection", advanced=True)
+    tags, name = (settings.info(settings.declare("example", each)) for each in (ticked, checked))
+    assert (tags.offered, tags.typed, tags.advanced, tags.checker) == (
+        "example.found",
+        True,
+        False,
+        None,
+    )
+    assert (name.typed, name.advanced, name.checker, name.checker_label) == (
+        False,
+        True,
+        "example.check",
+        "Test connection",
+    )
+
+
 @pytest.mark.anyio
 async def test_a_described_range_and_choice_labels_reach_the_client_and_bound_a_write() -> None:
     kernel = Kernel()

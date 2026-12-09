@@ -47,7 +47,7 @@ def show(page: Page, label: str) -> None:
 
 
 def row(page: Page, key: str) -> Locator:
-    return page.locator(f'.set-row[data-key="{key}"]')
+    return page.locator(f'.set-row[data-key="{key}"]:not([data-typed])')
 
 
 def stored(kernel: Served, key: str) -> object:
