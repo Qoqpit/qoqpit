@@ -23,6 +23,7 @@ SETTINGS, STATE = FILES["SETTINGS"], FILES["STATE"]
 HOOK_SOURCES: dict[str, bytes] = FILES["HOOK_SOURCES"]
 settings: Callable[[str, str | None], bytes] = FILES["settings"]
 read: Callable[[Place, str], Awaitable[bytes]] = FILES["read"]
+reference_of: Callable[[Place, str | None], Awaitable[str | None]] = FILES["reference_of"]
 State = tuple[Activity, WaitingFor | None]
 KNOWN = (("idle", None), ("working", None), ("waiting", "question"), ("waiting", "permission"))
 USAGE = runpy.run_path(str(Path(__file__).with_name("accounting.py")))
@@ -96,15 +97,14 @@ class ClaudeCode(api.NativeFileHistory):
     capabilities: api.Capabilities = CAPABILITIES
     folders: dict[tuple[str, str], str] = field(default_factory=dict)
     check_setup = runpy.run_path(str(Path(__file__).with_name("setup_check.py")))["check_setup"]
+    copy = runpy.run_path(str(Path(__file__).with_name("conversation_copy.py")))["copy"]
 
     async def launch(self, request: api.LaunchRequest, place: Place) -> api.Launch:
         try:
             conversation = str(UUID(request.resume or str(uuid5(NAMESPACE, request.session))))
         except ValueError:
             raise ValueError(f"Claude Code cannot resume {request.resume!r}") from None
-        reference = None if request.kind_folder is None else f"{request.kind_folder}/reference"
-        if reference is not None and (await place.run(["test", "-d", reference], 10)).exit_code:
-            reference = None
+        reference = await reference_of(place, request.kind_folder)
         earlier = self.folders.get((place.id, request.session))
         kept = b"" if earlier is None else followed(await read(place, f"{earlier}/{STATE}"))
         folder = await place.prepare(request.session, {STATE: kept})

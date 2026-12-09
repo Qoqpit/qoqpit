@@ -23,6 +23,7 @@ from qoqpit.plugin_api import (
     ConversationEvent,
     EventImage,
     FileBoundary,
+    HarnessError,
     InputPosition,
     Place,
     Usage,
@@ -35,6 +36,20 @@ OWN_LIMIT = re.compile(r"model_auto_compact_token_limit=(\d+)")
 COMPACTING, LOOK, COUNTED = 600.0, 0.5, 10.0
 """Seconds a compaction may take, between two looks for its end, and that Codex is given to
 count what a compaction left."""
+
+
+async def check_followable(place: Place) -> None:
+    """Refuse a place where the rollout cannot be found: `find.py` needs Python 3 on Linux
+    with readable /proc file descriptors."""
+    supported = False
+    with suppress(FileNotFoundError):
+        probe = await place.run(["python3", "-I", "-c", FIND], 10)
+        supported = probe.exit_code == 0 and not probe.timed_out
+    if not supported:
+        raise HarnessError(
+            f"Codex cannot be followed in {place.name}: "
+            "its transcript needs Python 3 on Linux with readable /proc file descriptors"
+        )
 
 
 async def input_source(

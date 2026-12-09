@@ -1,7 +1,8 @@
 """A stand-in for Codex in the codex plugin's tests.
 
 `codex debug models` prints `fixtures/codex/models.json`. Otherwise it takes what the plugin
-gives Codex (`resume <id>`, `--model`, `-c developer_instructions=...`) and draws its message
+gives Codex (`resume <id>`, `fork <id>`, which begins a new rollout with the forked one's lines,
+`--model`, `-c developer_instructions=...`) and draws its message
 box. It first draws the empty box Codex shows while it loads. Without `$CODEX_HOME/auth.json`
 it asks the person to sign in, and it then waits. In a Git folder its `config.toml` does not
 trust it asks whether to trust the repository's root, in Codex's words, and keeps the answer
@@ -159,14 +160,9 @@ class StandIn:
     def open(self) -> IO[str]:
         earlier = list((HOME / "sessions").glob(f"*/*/*/rollout-*-{self.thread}.jsonl"))
         now = datetime.now(UTC)
-        path = (
-            earlier[0]
-            if earlier
-            else HOME
-            / "sessions"
-            / now.strftime("%Y/%m/%d")
-            / (f"rollout-{now.strftime('%Y-%m-%dT%H-%M-%S')}-{self.thread}.jsonl")
-        )
+        day, moment = now.strftime("%Y/%m/%d"), now.strftime("%Y-%m-%dT%H-%M-%S")
+        made = HOME / "sessions" / day / f"rollout-{moment}-{self.thread}.jsonl"
+        path = earlier[0] if earlier else made
         path.parent.mkdir(parents=True, exist_ok=True)
         file = path.open("a", encoding="utf-8")
         if not earlier:
@@ -184,6 +180,9 @@ class StandIn:
                 content = [{"type": "input_text", "text": told}]
                 item = {"type": "message", "role": "developer", "content": content}
                 file.write(json.dumps({"type": "response_item", "payload": item}) + "\n")
+            if sys.argv[1:2] == ["fork"]:
+                [original] = (HOME / "sessions").glob(f"*/*/*/rollout-*-{sys.argv[-1]}.jsonl")
+                file.writelines(original.read_text().splitlines(keepends=True)[1:])
         return file
 
     def event(self, kind: str, **fields: Any) -> None:

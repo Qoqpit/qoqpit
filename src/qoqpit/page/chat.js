@@ -189,7 +189,7 @@ export class ChatView {
   loadOlder({ asked = false } = {}) {
     const { conversation } = this;
     if (this.olderRead !== null) return this.olderRead;
-    if ((this.stopped && !asked) || !conversation.more || conversation.events.length === 0) return Promise.resolve(0);
+    if ((this.stopped && !asked) || !conversation.more || this.cut || conversation.events.length === 0) return Promise.resolve(0);
     this.stalled(false);
     const ticket = this.ticket;
     this.olderRead = this.readOlder(ticket).then((added) => {
@@ -267,8 +267,8 @@ export class ChatView {
 
   draw() {
     const { conversation } = this;
-    this.earlier.hidden = !conversation.more;
-    const drawn = blocks(conversation.events).map((block) => this.drawn.block(block));
+    const drawn = blocks(this.shown(conversation.events)).map((block) => this.drawn.block(block));
+    this.earlier.hidden = !conversation.more || this.cut;
     const kept = new Set(drawn);
     for (const node of [...this.items.children]) if (!kept.has(node)) node.remove();
     let next = this.items.firstChild;
@@ -276,9 +276,15 @@ export class ChatView {
       if (node === next) next = next.nextSibling;
       else this.items.insertBefore(node, next);
     }
-    this.queue.replaceChildren(...conversation.waiting.map((event) => this.drawn.message(event, true)));
+    this.queue.replaceChildren(...this.shown(conversation.waiting).map((event) => this.drawn.message(event, true)));
     this.drawError();
     this.activity.draw(this.session, conversation, this.capabilities);
+  }
+
+  // The events drawn of those read and of those waiting: all of them; a side chat's
+  // (side-chat.js) only its own. `cut` stops reading older parts.
+  shown(events) {
+    return events;
   }
 
   async removeWaiting(id, event, button) {

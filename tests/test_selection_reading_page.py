@@ -49,8 +49,9 @@ FAILING = """window.__failNext = () => {
     };
 };"""
 WIDE: ViewportSize = {"width": 1100, "height": 640}
-BEFORE_READ = ["Comment", "Side chat", "Talk about it"]
-"""The bar's actions before Read aloud, in the Ona cockpit's order."""
+BEFORE_READ = ["Comment", "Talk about it"]
+"""The bar's actions before Read aloud, in the Ona cockpit's order; the fake harness cannot
+copy its conversation, so there is no Side chat."""
 HIGHLIGHTED = """() => {
     const found = CSS.highlights.get('qoqpit-reading');
     return found ? [...found].map((range) => range.toString()) : [];

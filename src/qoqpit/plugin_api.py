@@ -18,6 +18,7 @@ from qoqpit.kernel.event_images import EventImage, addressed_image, event_image
 from qoqpit.kernel.file_lines import FileLine, LineBuffer, line_bytes
 from qoqpit.kernel.harness_commands import Command, CommandSession
 from qoqpit.kernel.harness_context import Context, ContextSession, ShareOf
+from qoqpit.kernel.harness_copies import ConversationCopy, CopyingHarness, CopyLaunch
 from qoqpit.kernel.harness_logs import HarnessHistory, JsonlReader
 from qoqpit.kernel.harness_marks import MarkedHarness
 from qoqpit.kernel.harness_setup import (
@@ -184,13 +185,16 @@ __all__ = [
     "ContainerPlace",
     "Context",
     "ContextSession",
+    "ConversationCopy",
     "ConversationEvent",
     "CopyChangedError",
     "CopyDestination",
     "CopyError",
     "CopyFile",
     "CopyHead",
+    "CopyLaunch",
     "CopySnapshot",
+    "CopyingHarness",
     "Deletion",
     "Delivery",
     "DescribedPlace",

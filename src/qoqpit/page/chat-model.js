@@ -179,10 +179,11 @@ export function dayLabel(at, now = new Date()) {
   return day.toLocaleDateString('en-US', options);
 }
 
-// Who a message is from, as its heading says: nothing for the session's own agent, and
-// another session's agent by that session's name.
+// Who a message is from, as its heading says: nothing for the session's own agent, its side
+// chat's summary (side-chat.js) as such, and another session's agent by that session's name.
 export function senderLabel(sender, nameOf) {
   if (sender.kind === 'person') return 'You';
+  if (sender.sideChat) return 'From the side chat';
   if (sender.kind === 'session') return `From ${nameOf(sender.session) ?? 'another session'}`;
   return null;
 }

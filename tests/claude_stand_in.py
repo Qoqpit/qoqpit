@@ -1,6 +1,7 @@
 """A stand-in for Claude Code in the claude-code plugin's tests on the local place.
 
-It takes what the plugin gives Claude Code (`--session-id` or `--resume`, `--settings`), runs the
+It takes what the plugin gives Claude Code (`--session-id` or `--resume`, with `--fork-session`
+both, beginning the new transcript as a copy of the resumed one, and `--settings`), runs the
 settings' hooks with the events Claude Code gives them, keeps its transcript and its status where
 Claude Code keeps them, under `$HOME/.claude`, and answers each message with `Echo: <message>`,
 ending on `/exit`; `/model` opens the picker of `claude_stand_in_picker.py`, its input box is drawn
@@ -172,11 +173,24 @@ class StandIn:
         self.conversation = option("--session-id") or option("--resume") or str(uuid4())
         project = re.sub(r"[^A-Za-z0-9]", "-", self.folder)
         self.transcript = CONFIGURATION / "projects" / project / f"{self.conversation}.jsonl"
+        self.fork(option("--resume") if "--fork-session" in sys.argv[1:] else None)
         settings = option("--settings")
         self.hooks = json.loads(Path(settings).read_text())["hooks"] if settings else {}
         self.status = CONFIGURATION / "sessions" / f"{os.getpid()}.json"
         self.model, self.effort = option("--model") or "default", option("--effort") or "high"
         self.replies_as = "claude-stand-in"
+
+    def fork(self, original: str | None) -> None:
+        """With `--fork-session`, begin the transcript as a copy of the resumed one, each line
+        under this conversation's id, and leave the original as it is."""
+        source = self.transcript.with_name(f"{original}.jsonl")
+        if original is None or self.transcript.exists() or not source.exists():
+            return
+        lines = [json.loads(line) for line in source.read_text().splitlines() if line]
+        copied = "".join(
+            json.dumps(line | {"sessionId": self.conversation}) + "\n" for line in lines
+        )
+        self.transcript.write_text(copied)
 
     def trusted(self) -> bool:
         known = Path.home() / ".claude.json"

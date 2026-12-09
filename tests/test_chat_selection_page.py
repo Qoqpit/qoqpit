@@ -80,8 +80,9 @@ GEOMETRY = """() => {
     };
 }"""
 SELECTED = "getSelection().toString()"
-ACTIONS = ["Comment", "Side chat", "Talk about it", "Read aloud", "Copy"]
-"""The bar's actions, in the Ona cockpit's order."""
+ACTIONS = ["Comment", "Talk about it", "Read aloud", "Copy"]
+"""The bar's actions, in the Ona cockpit's order, for a harness that cannot copy its
+conversation and so offers no Side chat."""
 
 
 @pytest.fixture
@@ -333,12 +334,12 @@ def test_the_keyboard_reaches_the_bar_while_the_selection_stays_and_esc_goes_bac
 
     page.keyboard.press("Tab")
     comment = bar(page).get_by_role("button", name="Comment")
-    side = bar(page).get_by_role("button", name="Side chat")
+    talk = bar(page).get_by_role("button", name="Talk about it")
     copy = bar(page).get_by_role("button", name="Copy")
     expect(comment).to_be_focused()
     page.keyboard.press("ArrowRight")
-    expect(side).to_be_focused()
-    expect(side).to_have_attribute("aria-disabled", "true")
+    expect(talk).to_be_focused()
+    expect(talk).to_have_attribute("aria-disabled", "true")
     page.keyboard.press("ArrowLeft")
     page.keyboard.press("ArrowLeft")
     expect(copy).to_be_focused()

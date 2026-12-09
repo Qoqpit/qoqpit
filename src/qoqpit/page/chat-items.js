@@ -61,10 +61,13 @@ export class ChatItems {
   message(event, waiting) {
     if (isQuiet(event)) return quietLine(event, waiting);
     const { kind } = event.sender;
-    const node = element('article', `msg ${kind === 'kernel' ? 'agent' : kind}`);
+    // A summary sent back from the side chat stands with the person's words, under its label.
+    const side = kind === 'session' && event.sender.sideChat === true;
+    const node = element('article', `msg ${kind === 'kernel' ? 'agent' : side ? 'person from-side-chat' : kind}`);
     node.dataset.id = event.id;
     const from = senderLabel(event.sender, this.nameOf);
     if (from !== null && kind === 'session') node.append(element('div', 'msg-from', from));
+    if (side) node.querySelector('.msg-from').prepend(icon('chat'));
     const body = element('div', 'msg-body');
     if (kind === 'agent') {
       body.classList.add('markdown');

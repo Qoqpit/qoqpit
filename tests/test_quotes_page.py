@@ -4,7 +4,8 @@ quotes each with its comment and remove button, sent as one message in the quota
 and drawn as quotes with comments, also when it is queued, sent from elsewhere or read
 again after a reload; the quotes kept with the draft through a change of session and a
 reload; a long quote one shortened line sent whole, code exact; the chat kept at its
-newest message; and Side chat and Talk about it shown off until their parts register."""
+newest message; and Talk about it shown off until its part registers, and Side chat only
+for a harness that copies its conversation."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -262,7 +263,7 @@ def test_a_quote_keeps_the_chat_at_its_newest_message(browser: Browser, kernel: 
     shown.close()
 
 
-def test_side_chat_and_talk_about_it_are_shown_off_until_their_parts_register(
+def test_talk_about_it_is_shown_off_until_it_registers_and_side_chat_needs_a_copying_harness(
     browser: Browser, kernel: Served
 ) -> None:
     id = release(kernel)
@@ -274,11 +275,12 @@ def test_side_chat_and_talk_about_it_are_shown_off_until_their_parts_register(
     side = bar(page).get_by_role("button", name="Side chat")
     talk = bar(page).get_by_role("button", name="Talk about it")
     expect(bar(page).get_by_role("button").first).to_have_text("Comment")
-    for button, coming in ((side, "Side chat is coming"), (talk, "Talk about it is coming")):
-        expect(button).to_have_attribute("aria-disabled", "true")
-        expect(button).to_have_attribute("title", coming)
+    # The fake harness cannot copy its conversation, so its session offers no side chat.
+    expect(side).to_have_count(0)
+    expect(talk).to_have_attribute("aria-disabled", "true")
+    expect(talk).to_have_attribute("title", "Talk about it is coming")
     # Why: the browser takes the click; Playwright waits for a button that is not off.
-    side.click(force=True)
+    talk.click(force=True)
     expect(bar(page)).to_be_visible()
     expect(quotes(page)).to_have_count(0)
 
@@ -292,7 +294,6 @@ def test_side_chat_and_talk_about_it_are_shown_off_until_their_parts_register(
             });
         }"""
     )
-    expect(side).not_to_have_attribute("aria-disabled", "true")
     expect(side).to_have_attribute("title", "Open a side chat about it")
     side.click()
     expect(bar(page)).to_be_hidden()

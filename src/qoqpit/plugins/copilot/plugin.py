@@ -96,6 +96,7 @@ class Copilot(api.NativeFileHistory):
     id: str = "copilot"
     name: str = "GitHub Copilot"
     check_setup = runpy.run_path(str(Path(__file__).with_name("setup_check.py")))["check_setup"]
+    copy = runpy.run_path(str(Path(__file__).with_name("conversation_copy.py")))["copy"]
 
     @property
     def capabilities(self) -> api.Capabilities:

@@ -274,7 +274,7 @@ def state_changed(sessions: "Sessions", id: str, state: PlaceState, *, live: boo
     sessions.sources.place_states[id] = state, now()
     sessions.resumes.forget(id)
     for record in sessions.records.values():
-        if record.place == id and record.ended is None:
+        if record.place == id and record.ended is None and record.side is None:
             sessions.publish("kernel.sessions.changed", sessions.info(record.id))
     if live:
         sessions.publish(PLACES_CHANGED, PlaceID(id=id))
@@ -290,5 +290,5 @@ def phase_changed(sessions: "Sessions", place: ManagedPlace) -> None:
     elif place.machine.phase == "running":
         sessions.resumes.place_started(place.id)
     for record in sessions.records.values():
-        if record.place == place.id and record.ended is None:
+        if record.place == place.id and record.ended is None and record.side is None:
             sessions.publish("kernel.sessions.changed", sessions.info(record.id))

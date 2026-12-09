@@ -99,6 +99,19 @@ class StoredLaunch(ApiModel):
         return Launch(self.command, self.folder, self.environment, self.conversation)
 
 
+class SideOf(ApiModel):
+    """What makes a session a side chat (`side_chats.py`): a copy of another session's
+    conversation, shown beside it and never as a session of the list."""
+
+    session: str
+    """The session it is beside."""
+    conversation: str
+    """That session's conversation it is a copy of."""
+    note: str
+    """What its agent was told of being a copy, again on every launch where its harness
+    needs that."""
+
+
 class StartOperation(ApiModel):
     key: OperationKey
     intent: str
@@ -179,6 +192,8 @@ class SessionRecord(Record):
     attachments: list[str] = Field(default_factory=list)
     """The files attached to its messages, each in a launch folder of its own on its place
     (`attachments.py`), removed when it ends."""
+    side: SideOf | None = Field(default=None, exclude_if=lambda value: value is None)
+    """For a side chat, whose session it is beside; None for a session."""
 
 
 def repeated_start(

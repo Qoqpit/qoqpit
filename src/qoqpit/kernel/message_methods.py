@@ -13,9 +13,18 @@ from qoqpit.kernel.message_records import (
     PeerQuery,
 )
 from qoqpit.kernel.messages import Messages
+from qoqpit.kernel.session_records import refused
 from qoqpit.kernel.session_sleep import Sleeps
 from qoqpit.kernel.wake_records import WakeOwner, WakeSet, WakeShown
 from qoqpit.kernel.wakes import Wakes
+
+SIDE_CHAT = "a side chat sends no messages; the person sends its summary back to its session"
+
+
+async def not_side_chat(messages: Messages, key: str) -> None:
+    """Refuse the agent of a side chat, which is no session of the agents' messaging."""
+    if (await messages.sender(key)).side is not None:
+        raise refused(SIDE_CHAT)
 
 
 def declare(kernel: Namespace, messages: Messages, wakes: Wakes, sleeps: Sleeps) -> None:
@@ -33,8 +42,9 @@ def declare(kernel: Namespace, messages: Messages, wakes: Wakes, sleeps: Sleeps)
         header naming the sender, once the recipient's agent can take it. A recipient that
         fell asleep by itself is woken for it; one the person put to sleep holds it until it
         is woken, which `held` tells the sender. Refused for a key the kernel did not give,
-        and for a recipient that is unknown or ended.
+        for a recipient that is unknown or ended, and for a side chat's agent.
         """
+        await not_side_chat(messages, params.key)
         return sleeps.told(await messages.send(params.key, params.to, params.text, params.id))
 
     @kernel.method("messages.reply", finish_on_disconnect=True)
@@ -44,6 +54,7 @@ def declare(kernel: Namespace, messages: Messages, wakes: Wakes, sleeps: Sleeps)
         The message is marked read; a sleeping sender is woken for the reply, or holds it,
         as for `kernel.messages.send`.
         """
+        await not_side_chat(messages, params.key)
         return sleeps.told(await messages.reply(params.key, params.to, params.text, params.id))
 
     @kernel.method("messages.read", finish_on_disconnect=True)
@@ -59,7 +70,7 @@ def declare(kernel: Namespace, messages: Messages, wakes: Wakes, sleeps: Sleeps)
 
     @kernel.method("messages.peers")
     async def peers(params: PeerQuery) -> PeerList:
-        """The sessions a message can be sent to: every one not ended."""
+        """The sessions a message can be sent to: every one not ended, side chats left out."""
         return PeerList(peers=messages.peers(params.session))
 
     @kernel.method("wakes.set", finish_on_disconnect=True)

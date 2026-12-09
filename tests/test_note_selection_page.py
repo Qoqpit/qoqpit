@@ -327,7 +327,7 @@ def test_on_the_notes_own_page_the_bar_has_no_comment(browser: Browser, kernel: 
 
     select(page, "td", "3 of 4", "3 of 4", frame=OWN)
     expect(page.locator(".note-page .chat-selection")).to_be_visible()
-    expect(bar(page).get_by_role("button")).to_have_text(["Side chat", "Talk about it", "Copy"])
+    expect(bar(page).get_by_role("button")).to_have_text(["Talk about it", "Copy"])
     geometry: dict[str, Any] = page.evaluate(GEOMETRY, OWN)
     assert geometry["inside"], geometry
     assert copied(page) == "3 of 4"
@@ -348,9 +348,7 @@ def test_on_a_telephone_comment_goes_back_to_the_chat_with_the_quote(
     assert geometry["inside"], geometry
     assert not geometry["covers"], geometry
     # Read aloud says it is reading in a line of the chat, which the note covers here.
-    expect(bar(page).get_by_role("button")).to_have_text(
-        ["Comment", "Side chat", "Talk about it", "Copy"]
-    )
+    expect(bar(page).get_by_role("button")).to_have_text(["Comment", "Talk about it", "Copy"])
     bar(page).get_by_role("button", name="Comment").click()
     expect(page.locator("#chat")).to_be_visible()
     expect(page.locator(f"{FIELD} .compose-quote-text")).to_have_text("184 · 3 of 4")

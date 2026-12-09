@@ -38,6 +38,7 @@ PICKER_POLL: float = PICKER["POLL"]
 ROLLOUT = runpy.run_path(str(Path(__file__).with_name("rollout.py")))
 COMMANDS = runpy.run_path(str(Path(__file__).with_name("commands.py")))
 FIND: str = ROLLOUT["FIND"]
+check_followable: Callable[[Place], Awaitable[None]] = ROLLOUT["check_followable"]
 input_source: Callable[
     [Place, int | None, str | None, float], Awaitable[tuple[api.FileBoundary, bool, int] | None]
 ] = ROLLOUT["input_source"]
@@ -80,6 +81,7 @@ class Codex(api.NativeFileHistory):
     id: str = "codex"
     name: str = "Codex"
     check_setup = runpy.run_path(str(Path(__file__).with_name("setup_check.py")))["check_setup"]
+    copy = runpy.run_path(str(Path(__file__).with_name("conversation_copy.py")))["copy"]
 
     @property
     def capabilities(self) -> api.Capabilities:
@@ -93,15 +95,7 @@ class Codex(api.NativeFileHistory):
         needs = request.source or api.SourceLaunch()
         command = [PROGRAM, *(("resume",) if request.resume else ()), *needs.options, ALONE]
         command += STARTING["checked"](request, self.catalog)
-        supported = False
-        with suppress(FileNotFoundError):
-            probe = await place.run(["python3", "-I", "-c", FIND], 10)
-            supported = probe.exit_code == 0 and not probe.timed_out
-        if not supported:
-            raise api.HarnessError(
-                f"Codex cannot be followed in {place.name}: "
-                "its transcript needs Python 3 on Linux with readable /proc file descriptors"
-            )
+        await check_followable(place)
         instructions = request.instructions or ""
         reference = f"{request.kind_folder}/reference"
         if request.kind_folder and not (await place.run(["test", "-d", reference], 10)).exit_code:

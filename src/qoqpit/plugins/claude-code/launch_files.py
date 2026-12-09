@@ -33,6 +33,14 @@ def settings(folder: str, reference: str | None) -> bytes:
     return json.dumps(written, indent=2).encode()
 
 
+async def reference_of(place: Place, kind_folder: str | None) -> str | None:
+    """The kind's folder of reference material, when it has one on `place`."""
+    reference = None if kind_folder is None else f"{kind_folder}/reference"
+    if reference is not None and (await place.run(["test", "-d", reference], 10)).exit_code:
+        return None
+    return reference
+
+
 async def read(place: Place, path: str) -> bytes:
     with suppress(FileNotFoundError):
         return await place.read_file(path)
