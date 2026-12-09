@@ -328,7 +328,7 @@ export class SessionGroups {
       ...(session.plain ? [] : this.sidebar.sleeps.menuItems(session)),
       { label: 'Move to a group', icon: 'group', value: groupOf(this.arranged, session.id)?.name ?? null, items: () => this.groupChoices(session) },
       ...this.moves({ session: session.id }),
-      ...(session.plain || this.files === null ? [] : [{ label: 'Show files', icon: 'files', action: files }]),
+      ...(session.plain || this.files === null ? [] : [{ label: 'Show files', icon: 'folder', action: files }]),
       { line: true },
       ...(this.properties === null ? [] : [{ label: 'Properties', icon: 'settings', action: () => this.properties.show(session, opener) }, { line: true }]),
       session.state === 'ended'

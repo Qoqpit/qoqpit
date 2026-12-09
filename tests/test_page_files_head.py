@@ -1,4 +1,4 @@
-"""The Files panel's head, Open a file… and rows in a browser: the cockpit's 44 pixel head
+"""The Files panel's head, Open a file… and rows in a browser: a quiet 36 pixel head
 with Refresh, a menu with Properties and Close and no folder name inside the session's card,
 Open a file… with its key finding a file by words of its path and opening it, the rows' 32
 pixels and 14 pixel chevron, and an empty folder saying what shows there. The place runs the
@@ -60,7 +60,7 @@ def test_the_head_and_the_rows_have_the_cockpits_sizes_inside_the_card(
     assert card["x"] < panel["x"]
     assert panel["x"] + panel["width"] <= card["x"] + card["width"]
     assert abs(chat["x"] + chat["width"] - panel["x"]) <= 2
-    assert height(files.locator(".files-head")) == 44
+    assert height(files.locator(".files-head")) == 36
     expect(files.locator(".files-head")).to_have_text("Files")
     tools = files.locator(".files-head button:visible")
     names = tools.evaluate_all("(buttons) => buttons.map((button) => button.ariaLabel)")

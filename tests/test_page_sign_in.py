@@ -1,8 +1,9 @@
-"""A session whose agent is not signed in, in a browser against a kernel with the fake harness:
-its row ends in Sign in with where to sign in for its tooltip, its head says Not signed in
-after its name, the chat's line says so with where to sign in, and a message sent meanwhile
-waits in the chat until the agent is signed in, then goes; in both themes, in a wide window
-and on a telephone. Its screenshots go to the folder `QOQPIT_SHOTS` names."""
+"""A session whose agent is not signed in, in a browser against a kernel with the fake harness: its
+row ends in Sign in with where to sign in for its tooltip, its head says Not signed in under its
+name in place of the state's words, in sight in the quiet head, the chat's line says so with
+where to sign in, and a message sent meanwhile waits in the chat until the agent is signed in,
+then goes; in both themes, in a wide window and on a telephone. Its screenshots go to the folder
+`QOQPIT_SHOTS` names."""
 
 import os
 import re
@@ -76,6 +77,8 @@ def test_a_session_not_signed_in_says_where_to_sign_in_and_keeps_the_message(
     expect(asks).to_be_visible()
     expect(asks).to_have_text("Not signed in")
     expect(asks).to_have_attribute("title", REASON)
+    expect(page.locator("#session-state")).to_be_hidden()
+    assert asks.evaluate("element => getComputedStyle(element).opacity") == "1"
     expect(page.locator("#session-dot")).to_have_attribute("title", f"Not signed in: {REASON}")
     status = page.locator(".chat-status")
     expect(status.locator(".chat-state")).to_have_text("Not signed in")

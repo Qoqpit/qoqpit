@@ -1,9 +1,11 @@
 """The session's card and its head in a browser against a kernel with the fake harness: the
-card on its gutter, lit while the person works in it, a head of 44 pixels with the views as
-the cockpit's one button and its menu and no word cut at 900 pixels, a telephone's head of
-52 pixels with no button under 40, the views' button and the notes in its menu, and the
-actions a session's row and head share: Open in a new window, Show files, Properties, which
-copies the session's id, and F2 to rename."""
+card on its gutter, lit while the person works in it, a quiet head of 44 pixels with no fill,
+the mark as Switch agent and the state in words, whose buttons fade in under the pointer and
+the focus and keep their names, the views as the cockpit's one button and its menu and in
+the menu, no word cut at 900 pixels, a telephone's head of 52 pixels with the name over the
+state and no button under 40, the views' button and the notes in its menu, and the actions a
+session's row and head share: Open in a new window, Show files, Properties, which copies the
+session's id, and F2 to rename."""
 
 import re
 from collections.abc import Iterator
@@ -29,7 +31,7 @@ HEAD = """() => {
     const shown = [...bar.querySelectorAll('button, h1')].filter((n) => n.offsetParent);
     const buttons = shown.filter((n) => n.matches('button') && !n.closest('.view-group'));
     const words = [...bar.querySelectorAll('.tb-label, .note-tab-title')]
-        .filter((n) => n.offsetParent);
+        .filter((n) => n.offsetParent && !n.closest('#open-files'));
     return {
         card: [box(card).left - box(document.querySelector('.sidebar')).right,
                box(card).top, innerHeight - box(card).bottom],
@@ -39,8 +41,12 @@ HEAD = """() => {
         smallest: Math.min(...buttons.map((n) => Math.min(box(n).width, box(n).height))),
         views: [...bar.querySelectorAll('#views button')].filter((n) => n.offsetParent).length,
         notes: bar.querySelector('#notes').offsetParent !== null,
+        lines: [box(bar.querySelector('#title')).bottom
+                <= box(bar.querySelector('#session-state')).top + 1],
     };
 }"""
+
+QUIET = ["#notes", ".bar-sep", "#views", "#open-files", "#focus-mode"]
 
 
 @pytest.fixture
@@ -76,7 +82,7 @@ def chosen(opened: Opened, name: str = NAME) -> Page:
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_the_card_sits_on_its_gutter_and_its_head_is_lit_while_the_person_works_in_it(
+def test_the_card_sits_on_its_gutter_and_its_edge_is_lit_while_the_person_works_in_it(
     browser: Browser, kernel: Served, scheme: Scheme
 ) -> None:
     made = session(kernel)
@@ -88,10 +94,12 @@ def test_the_card_sits_on_its_gutter_and_its_head_is_lit_while_the_person_works_
     card = page.locator(".main")
     page.locator(".sidebar .side-head").first.click()
     expect(card).not_to_have_class(re.compile(r"\bfocused\b"))
-    grey = bar.evaluate("(bar) => getComputedStyle(bar).backgroundColor")
+    grey = card.evaluate("(card) => getComputedStyle(card).borderTopColor")
     page.locator("#chat .chat-text").click()
     expect(card).to_have_class(re.compile(r"\bfocused\b"))
-    lit = bar.evaluate("(bar) => getComputedStyle(bar).backgroundColor")
+    ground = bar.evaluate("(bar) => getComputedStyle(bar).backgroundColor")
+    line = bar.evaluate("(bar) => getComputedStyle(bar).borderBottomWidth")
+    surface = card.evaluate("(card) => getComputedStyle(card).backgroundColor")
     edge = card.evaluate("(card) => getComputedStyle(card).borderTopColor")
     state = opened.row(NAME).locator(".dot").get_attribute("data-state")
     expect(page.locator("#session-dot")).to_have_attribute("data-state", state or "")
@@ -103,7 +111,8 @@ def test_the_card_sits_on_its_gutter_and_its_head_is_lit_while_the_person_works_
     measured = page.evaluate(HEAD)
     opened.close()
 
-    assert grey != lit
+    assert grey != edge
+    assert (ground, line) == (surface, "0px")
     assert edge != "rgba(0, 0, 0, 0)"
     assert measured["card"] == [8, 8, 8]
     assert measured["head"] == 44
@@ -111,6 +120,49 @@ def test_the_card_sits_on_its_gutter_and_its_head_is_lit_while_the_person_works_
     assert measured["inside"] is True
     assert names == ["Terminal", "Chat", "Chat and terminal", "Chat and note"]
     assert (measured["views"], measured["notes"]) == (1, True)
+
+
+def test_the_quiet_head_shows_its_buttons_under_the_pointer_and_the_focus_only(
+    browser: Browser, kernel: Served
+) -> None:
+    made = session(kernel)
+    kernel.call("kernel.notes.create", {"title": "Release checklist", "content": "<p>Go</p>"})
+    kernel.call("kernel.notes.attach", {"id": "release-checklist", "session": made["id"]})
+    opened = opened_on(browser, kernel)
+    page = chosen(opened)
+    switch = page.locator("#session-switch")
+    expect(switch).to_have_accessible_name("Fake. Switch agent")
+    expect(switch).to_have_attribute("aria-haspopup", "menu")
+    expect(page.locator("#session-mark")).to_be_hidden()
+    expect(page.locator("#session-state")).to_have_text(re.compile("^(Starting|Idle)$"))
+    expect(page.locator("#session-state")).not_to_have_attribute("aria-hidden", "true")
+    expect(page.locator("#session-dot")).to_have_attribute("aria-hidden", "true")
+    page.locator("#chat .chat-text").click()
+    page.mouse.move(4, 896)
+    for selector in QUIET:
+        expect(page.locator(f".bar {selector}")).to_have_css("opacity", "0")
+    expect(page.locator("#session-menu")).to_have_css("opacity", "1")
+    expect(page.locator(".bar #session-sleep")).to_have_css("opacity", "0")
+    expect(page.get_by_role("button", name="Attach a note")).to_have_count(1)
+    expect(page.get_by_role("button", name="View: Chat")).to_have_count(1)
+    page.locator(".bar h1").hover()
+    for selector in [*QUIET, "#session-sleep"]:
+        expect(page.locator(f".bar {selector}")).to_have_css("opacity", "1")
+    page.mouse.move(4, 896)
+    expect(page.locator(".bar #views")).to_have_css("opacity", "0")
+    page.locator("#title").focus()
+    page.keyboard.press("Tab")
+    expect(page.locator(".bar #notes")).to_have_css("opacity", "1")
+    page.locator("#chat .chat-text").click()
+    page.mouse.move(4, 896)
+    menu = head_menu(page)
+    expect(page.locator(".bar #views")).to_have_css("opacity", "1")
+    expect(menu.get_by_role("menuitemradio", name="Chat", exact=True)).to_have_attribute(
+        "aria-checked", "true"
+    )
+    menu.get_by_role("menuitem", name="Chat and terminal").click()
+    expect(page.locator("#workspace")).to_have_attribute("data-view", "both")
+    opened.close()
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -203,6 +255,7 @@ def test_on_a_telephone_the_head_is_52_pixels_and_its_menu_holds_the_views_and_n
 
     assert measured["card"][1:] == [0, 0]
     assert measured["head"] == 52
+    assert measured["lines"] == [True]
     assert measured["smallest"] >= 40
     assert measured["inside"] is True
     assert (measured["views"], measured["notes"]) == (0, False)

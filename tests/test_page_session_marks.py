@@ -1,5 +1,6 @@
-"""The mark at the start of a session's row and before its name in the bar: its kind's icon
-with its harness's mark on the corner, or that mark alone, and a frame for PRoot."""
+"""The mark at the start of a session's row and before its name in the bar, where it is
+Switch agent's button: its kind's icon with its harness's mark on the corner, or that mark
+alone, and a frame for PRoot."""
 
 import json
 import re
@@ -212,19 +213,25 @@ def test_a_row_is_one_line_with_the_dot_and_the_mark_before_the_name(opened: Ope
         assert title["y"] <= mark["y"] + mark["height"] / 2 <= title["y"] + title["height"]
 
 
-def test_the_bar_shows_the_chosen_sessions_mark_beside_its_name(opened: Opened) -> None:
+def test_the_bar_shows_the_chosen_sessions_mark_beside_its_name_as_switch_agent(
+    opened: Opened,
+) -> None:
     page = opened.page
-    bar = page.locator("#session-mark")
+    bar = page.locator("#session-switch")
     expect(bar).to_be_hidden()
     opened.row("Check the login").locator(".row-main").click()
     expect(page.locator("#title")).to_have_text("Check the login")
     expect(bar).to_be_visible()
-    expect(bar).to_have_attribute("aria-label", f"GitHub Copilot, {PROOT}")
+    expect(page.locator("#session-mark")).to_be_hidden()
+    expect(page.locator("#session-mark")).to_have_attribute(
+        "aria-label", f"GitHub Copilot, {PROOT}"
+    )
+    expect(bar).to_have_accessible_name(f"GitHub Copilot, {PROOT}. Switch agent")
     expect(bar.locator(".session-mark")).to_have_class(re.compile("proot"))
     expect(bar.locator(".session-mark")).to_have_class(re.compile("agent-only"))
     expect(bar.locator(".harness-drawing")).to_have_css("mask-image", logo("copilot"))
     opened.row("Draft the release notes").locator(".row-main").click()
-    expect(bar).to_have_attribute("aria-label", "Helpful assistant, Fake")
+    expect(bar).to_have_accessible_name("Helpful assistant, Fake. Switch agent")
     expect(bar.locator(".session-mark")).to_have_attribute("data-icon", "assistant")
 
 

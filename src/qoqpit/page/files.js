@@ -1,4 +1,4 @@
-// The Files panel: Files in the session's head (`#open-files`) shows, beside its chat or its
+// The Files panel: Files in the session's head (`#open-files`, a folder) shows, beside its chat or its
 // terminal, the tree of the folder the session works in, read on its place through
 // `kernel.sessions.files.list`, and the file open in it (file-view.js), read through
 // `kernel.sessions.files.read`. The session's folder is unfolded, and a folder unfolds one
@@ -8,8 +8,8 @@
 // appear, and the open file is marked once it changed; while the session's folder itself is
 // not there, the panel says so once, above no tree, and reads it again only on Refresh. Its
 // left edge drags its width; below
-// the page's narrow width it takes the whole room, with a way back. Its head is the
-// cockpit's, 44 pixels: Files, Refresh, a small menu with the session's Properties
+// the page's narrow width it takes the whole room, with a way back. Its head is a quiet
+// line of 36 pixels: Files in grey, Refresh, a small menu with the session's Properties
 // (session-properties.js), where its folder's whole path is, and Close; under it Open a
 // file… (files-search.js). Whether it is open, its width, the open file and the folders unfolded are kept per
 // session in this browser (`qoqpit.files`). A path in the agent's answer (`code` in
@@ -73,7 +73,7 @@ export class FilesPanel {
     this.storage = storage;
     this.properties = properties;
     this.button = root.querySelector('#open-files');
-    this.button.prepend(icon('files'));
+    this.button.prepend(icon('folder'));
     this.button.addEventListener('click', () => this.toggle());
     this.aside = root.querySelector('#files');
     this.workspace = root.querySelector('#workspace');

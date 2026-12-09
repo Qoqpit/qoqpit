@@ -76,8 +76,8 @@ def test_the_terminals_beside_a_session_are_tabs_that_keep_their_screens_and_mar
     opened = opened_on(browser, kernel, scheme)
     page = opened.page
     expect(tabs(page)).to_have_text(["Shell"])
-    expect(page.locator("#terminal .terminal-tabs")).to_have_js_property("offsetHeight", 40)
-    expect(page.locator("#terminal .terminal-tab")).to_have_js_property("offsetHeight", 30)
+    expect(page.locator("#terminal .terminal-tabs")).to_have_js_property("offsetHeight", 34)
+    expect(page.locator("#terminal .terminal-tab")).to_have_js_property("offsetHeight", 26)
     expect(page.locator("#terminal .terminal-tab-close")).to_have_count(0)
     icons = page.locator("#terminal .terminal-tab-main path")
     expect(icons.first).to_have_attribute("d", "M4 5h16v11H10l-6 4z")

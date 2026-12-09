@@ -1,5 +1,6 @@
-// Switching a session's agent (`kernel.sessions.switch`): Switch agent in the head's right
-// group, after the notes, and in the head's menu after Rename, opens the agents of `kernel.sessions.switchChoices`,
+// Switching a session's agent (`kernel.sessions.switch`): the session's mark before its name in
+// the head, a button there (its harness's name, then "Switch agent"), and Switch agent in the head's menu after Rename, open the agents of
+// `kernel.sessions.switchChoices`,
 // the current one with its check and model, each other one with the model it starts with or,
 // greyed, why it cannot start here; an agent that works or waits is switched only after the
 // person confirms that its work ends. The new agent's line in the chat ("… took over from …")
@@ -8,10 +9,9 @@
 // agent's name (session-resume.js). The functions above `AgentSwitch` hold its logic and know
 // nothing of the page.
 
-import { icon } from './icons.js';
 import { Menu } from './menu.js';
 import { modelName } from './model-name.js';
-import { harnessDrawing, markLetters } from './session-mark.js';
+import { harnessDrawing, markLetters, markWords, sessionMark } from './session-mark.js';
 import { showToast } from './toast.js';
 
 export const SWITCHED_PREFIX = 'notice-switched-';
@@ -91,26 +91,34 @@ export class AgentSwitch {
   constructor({ kernel, root, names = () => null, describe = (error) => (error.reason ? capital(error.reason) : error.message) }) {
     Object.assign(this, { kernel, names, describe });
     this.button = root.querySelector('#session-switch');
-    this.button.append(icon('switch'));
-    this.button.setAttribute('aria-label', 'Switch agent');
     this.button.addEventListener('click', () => this.session && this.open(this.session, this.button));
     this.dialog = root.querySelector('#switch-dialog');
     this.dialog.querySelector('.cancel').addEventListener('click', () => this.dialog.close('cancel'));
     this.menu = new Menu(document.body);
     this.pending = new Set();
     this.session = null;
+    this.mark = null;
   }
 
-  // The head's Switch agent for the session shown, or none.
-  draw(session) {
+  // The head's Switch agent for the session shown, or none: its mark (session-mark.js), drawn
+  // again when one is given, named by the mark's words.
+  draw(session, mark = this.mark) {
     this.session = session;
     const offer = switchOf(session);
-    this.button.hidden = offer === null;
-    if (offer === null) return;
+    this.button.hidden = offer === null || mark === null;
+    if (this.button.hidden) return;
+    if (mark !== this.mark) {
+      const drawn = sessionMark(mark);
+      drawn.removeAttribute('title');
+      this.button.replaceChildren(drawn);
+    }
+    this.mark = mark;
+    const words = markWords(mark);
     const busy = offer.busy || this.pending.has(session.id);
     const off = busy ? 'Switching agent…' : offer.off;
     this.button.classList.toggle('busy', busy);
-    this.button.title = off ?? 'Switch agent: go on with another agent in a new conversation';
+    this.button.setAttribute('aria-label', `${words.join(', ')}. Switch agent`);
+    this.button.title = `${words.join(' · ')}\n${off ?? 'Switch agent: go on with another agent in a new conversation'}`;
     if (off === null) this.button.removeAttribute('aria-disabled');
     else this.button.setAttribute('aria-disabled', 'true');
   }

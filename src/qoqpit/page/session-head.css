@@ -1,12 +1,15 @@
 /* The session's card (`.main`, main-area.js) on an 8 px gutter, its edge in the accent while
-   the person works in it, and its head (`.bar`), the cockpit's pane head of 44 pixels: tinted
-   while the card is lit, grey otherwise. The head holds the dot of the session's state, its
-   mark, its name, its Sleep (session-sleep.js) and its context ring, then its notes (notes.js)
-   with Attach a note, Switch agent (session-switch.js), the views as the cockpit's one button
-   with their menu, Files (files.js), Focus mode (focus-mode.js) and the menu (head-menu.js).
-   The name gives way to the rest in the cockpit's order. In a narrow card the notes and
-   Files keep their icons only; on a telephone the card fills the screen, the head is 52
-   pixels, and the notes move into the menu. */
+   the person works in it, and its head (`.bar`), a quiet head of 44 pixels on the card's own
+   surface, with no line under it and no frame on its buttons. At rest it shows the dot of the
+   session's state, its mark, which opens Switch agent (session-switch.js), its name, its state
+   in words, its context ring and the menu (head-menu.js); its notes (notes.js) with Attach a
+   note, Sleep (session-sleep.js), the views as the cockpit's one button with their menu,
+   Files (files.js) and Focus mode (focus-mode.js) fade in, in the cockpit's order, while the
+   pointer is over the head, the focus is in it or one of its menus is open. Hiding is opacity
+   only: they keep their place, their keys and their names for a screen reader, a pending
+   sleep and focus mode on stay shown, and a screen without hover shows them all. In a narrow
+   card the notes keep their icons only; on a telephone the card fills the screen, the head is
+   52 pixels with the name over the state, and every action is in the menu. */
 .main {
   position: relative;
   display: flex;
@@ -26,25 +29,34 @@
 .workspace { position: relative; flex: 1; min-height: 0; display: flex; }
 .chat { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 
-.bar { position: relative; flex: none; display: flex; align-items: center; gap: var(--space-4); height: var(--bar-height); padding: 0 var(--space-4) 0 var(--space-6); border-bottom: 1px solid var(--line); background: var(--surface-raised); }
-.main.focused > .bar { border-bottom-color: color-mix(in srgb, var(--accent) 30%, var(--line)); background: var(--pane-head-focused); }
+.bar { position: relative; flex: none; display: flex; align-items: center; gap: var(--space-4); height: var(--bar-height); padding: 0 var(--space-4) 0 var(--space-7); background: var(--surface); }
 .bar > button.icon:first-child { margin-left: calc(-1 * var(--space-3)); }
 .session-heading { flex: 1; min-width: 0; }
 .session-title { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
 .session-title > .dot { margin-right: var(--space-1); }
-.bar h1 { min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-base); font-weight: 600; line-height: 24px; text-overflow: ellipsis; white-space: nowrap; }
+.session-names, .session-line { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
+.session-line { flex: none; }
+.bar h1 { min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-lg); font-weight: 600; line-height: 24px; text-overflow: ellipsis; white-space: nowrap; }
+.session-state { flex: none; color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.session-state[hidden] { display: none; }
 .bar h1[tabindex="0"] { margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); border-radius: var(--radius); cursor: text; }
 .bar h1[tabindex="0"]:hover { background: var(--hover); }
 .bar h1:focus-visible { outline: 2px solid var(--accent); }
-/* What a waiting session asks of the person, after its name: its agent is not signed in. */
+/* What a waiting session asks of the person, in its state line in place of the words: its
+   agent is not signed in. It is a state to act on, so the quiet head never fades it. */
 .head-state[hidden] { display: none; }
 /* Renaming in the head: the name stays where it was, on a quiet ground, as it is written. */
 .bar .rename { flex: 0 1 var(--rename-width); height: 24px; margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); border-color: transparent; background: var(--hover); font-size: var(--text-base); font-weight: 600; }
 .bar .rename:focus { box-shadow: 0 0 0 1px var(--pane-frame); }
 .bar .rename[aria-invalid] { box-shadow: 0 0 0 1px var(--danger); }
-.heading-mark { flex: none; --mark: 16px; --mark-ground: var(--surface-raised); }
-.main.focused .heading-mark { --mark-ground: var(--pane-head-focused); }
+.heading-mark { flex: none; --mark: 16px; --mark-ground: var(--surface); }
 .heading-mark .session-mark { color: var(--text); }
+/* The mark as Switch agent's button, in its place: the drawing alone, grounded on hover. */
+.bar button.session-switch { position: relative; display: inline-grid; place-items: center; width: 22px; height: 22px; min-height: 0; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); }
+.bar button.session-switch::after { content: ""; position: absolute; inset: -5px; }
+.bar button.session-switch:hover:not([aria-disabled="true"]), .bar button.session-switch[aria-expanded="true"] { --mark-ground: var(--hover); background: var(--hover); }
+.bar button.session-switch:focus-visible { outline: 2px solid var(--accent); }
+@media (min-width: 601px) { .session-title:has(> .session-switch:not([hidden])) > #session-mark { display: none; } }
 
 /* The context ring: its share beside an 18 px gauge in the idle colour, amber near the point
    where the agent compacts by itself, red there; it turns while a compaction is under way. */
@@ -63,8 +75,9 @@
 @keyframes context-turn { to { rotate: 270deg; } }
 @media (prefers-reduced-motion: reduce) { .context-ring.compacting svg { animation: none; } .context-ring.compacting .context-arc { stroke-dasharray: 2 2; } }
 
-/* The session's notes, each a toolbar button with a dot when it changed since it was read,
-   pressed while the view "note" shows it; then Attach a note, which attaches another. */
+/* The session's notes, each a quiet chip with its icon and title and a dot when it changed
+   since it was read, pressed while the view "note" shows it; then Attach a note, which
+   attaches another. No button in the head has a frame. */
 .note-bar, .note-tabs { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .note-tabs { overflow-x: auto; scrollbar-width: none; }
 .note-tabs:empty { display: none; }
@@ -73,48 +86,69 @@
 .note-tab:focus-visible { outline-offset: -2px; }
 .main:has(> .workspace[data-view="note"]) .note-tab[aria-current="true"] { border-color: transparent; background: var(--selected); }
 .note-tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar button.tb { border-color: transparent; border-radius: var(--radius); color: var(--text-muted); }
+.bar button.tb:hover:not(:disabled) { color: var(--text); }
+.bar button.tb.note-tab { gap: var(--space-3); padding: 0 var(--space-4); font-size: var(--text-md); }
+.bar button.tb.icon-tb, .bar #open-files { width: var(--icon-button); padding: 0; justify-content: center; }
+.bar #open-files .tb-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.bar button.tb svg { color: currentColor; }
 .note-new { flex: none; width: var(--dot-small); height: var(--dot-small); border-radius: 50%; background: var(--accent); }
 
-/* The divide between the notes and the views, while both are there; the views, the
-   cockpit's one button on a framed track, the icon of the view shown in the accent and a
-   small chevron, which opens their menu (`.view-menu`); the menu. */
-.bar-sep { flex: none; width: 1px; height: 20px; background: var(--line); }
-.note-bar[hidden] + .bar-sep, .bar-sep:has(+ .view-group[hidden]), .main:has(> .screen:not([hidden])) .bar-sep { display: none; }
-.view-group { flex: none; display: inline-flex; align-items: center; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--surface); }
-.view-group .view-button { display: inline-flex; align-items: center; width: auto; height: var(--tb-height); min-height: 0; gap: 1px; padding: 0 var(--space-1) 0 var(--space-2); border-radius: var(--radius); color: var(--accent); }
+/* The divide between the notes and the rest, while the notes are there; the views, the
+   cockpit's one button, the icon of the view shown and a small chevron, which opens their
+   menu (`.view-menu`); the menu. */
+.bar-sep { flex: none; width: 1px; height: 18px; margin: 0 var(--space-2); background: var(--line); }
+.note-bar[hidden] + .bar-sep, .main:has(> .screen:not([hidden])) .bar-sep { display: none; }
+.view-group { flex: none; display: inline-flex; align-items: center; }
+.view-group .view-button { display: inline-flex; align-items: center; width: auto; height: var(--icon-button); min-height: 0; gap: 1px; padding: 0 var(--space-2) 0 var(--space-3); border-radius: var(--radius); color: var(--text-muted); }
 .view-group .view-button svg { width: 16px; height: 16px; }
 .view-group .view-button svg:last-child { width: 11px; height: 11px; color: var(--text-muted); }
-.view-group .view-button[aria-expanded="true"] { background: var(--hover); }
+.view-group .view-button[aria-expanded="true"] { background: var(--hover); color: var(--text); }
 #session-menu { color: var(--text-muted); }
+#session-menu svg { stroke-width: 3.25; }
+/* With no line under the head, the terminal beside the chat starts with a round corner. */
+@media (min-width: 601px) { .workspace[data-view="both"] > .terminal { border-top-left-radius: var(--radius-group); } }
 
-/* A narrow card, as at 900 pixels beside the sidebar: the notes and Files keep their icons,
-   their names in the tooltips, so that no word is cut. */
+/* The quiet head: what fades in under the pointer or the focus, by opacity alone. */
+@media (hover: hover) and (min-width: 601px) {
+  .bar > :is(.note-bar, .bar-sep, .session-sleep[data-state="awake"], .view-group, #open-files, #focus-mode:not([aria-pressed="true"])) { opacity: 0; transition: opacity .12s; }
+  .bar:is(:hover, :focus-within, :has([aria-expanded="true"])) > :is(.note-bar, .bar-sep, .session-sleep, .view-group, #open-files, #focus-mode) { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .bar > * { transition: none; } }
+
+/* A narrow card, as at 900 pixels beside the sidebar: the notes keep their icons, their
+   names in the tooltips, so that no word is cut. */
 @container card (max-width: 760px) {
   .note-tab { position: relative; width: calc(var(--tb-height) + 4px); padding: 0; justify-content: center; }
   .note-tab svg { width: 16px; height: 16px; }
   .note-tab-title { display: none; }
   .note-tab .note-new { position: absolute; top: var(--space-2); right: var(--space-2); }
-  #open-files { width: calc(var(--tb-height) + 4px); padding: 0; justify-content: center; }
-  #open-files svg { width: 16px; height: 16px; }
-  #open-files .tb-label { display: none; }
   .session-sleep .sleep-pending-text { display: none; }
 }
 
 /* A telephone: the card on the whole screen, a 52 px head of 40 px buttons with the list's
-   button, the dot, the mark, the name, the ring and the menu, which holds Sleep, Files and
-   the views; focus mode has nothing to hide there. */
+   button, the dot, the mark, the name over its state and its context in words, and the
+   menu, which holds Sleep, Files and the views; focus mode has nothing to hide there, and
+   Switch agent is in the menu. */
 @media (max-width: 600px) {
   .main, .main.focused { margin: 0; border: 0; border-radius: 0; }
-  .main.focused > .bar { border-bottom-color: var(--line); background: var(--surface-raised); }
-  .main.focused .heading-mark { --mark-ground: var(--surface-raised); }
   .bar { gap: var(--space-2); padding: 0 var(--space-2); }
   .bar > button.icon:first-child { margin-left: 0; }
   .session-heading { padding-left: var(--space-2); }
-  .bar h1 { font-size: var(--text-lg); }
+  .bar button.session-switch { display: none; }
+  .session-names { flex: 1; flex-direction: column; align-items: stretch; gap: 0; }
+  .session-line { gap: 0; min-width: 0; }
+  .bar h1 { font-size: var(--text-lg); line-height: 22px; }
+  .session-state { font-size: var(--text-xs); }
+  .session-line .head-state { height: 16px; margin-right: var(--space-3); padding: 0 var(--space-3); }
   .bar > .note-bar, .bar > .bar-sep, .bar > #views, .bar > #open-files, .bar > #focus-mode { display: none; }
   .bar .session-sleep[data-state="awake"] { display: none; }
-  .context-ring { justify-content: center; min-width: var(--icon-button); height: var(--icon-button); }
-  .context-ring .context-pct { display: none; }
+  .context-ring { height: var(--icon-button); margin-block: calc((16px - var(--icon-button)) / 2); padding: 0; color: var(--text-muted); font-size: var(--text-xs); }
+  .context-ring::after { content: none; }
+  .context-ring:hover, .context-ring[aria-expanded="true"] { background: transparent; text-decoration: underline; }
+  .context-ring svg { display: none; }
+  .session-state:not([hidden]) + .context-ring .context-pct::before { content: "\00a0·\00a0"; }
+  .context-ring .context-pct::after { content: "\00a0 context"; }
   .bar .session-wake { min-height: var(--icon-button); }
   .bar .session-sleep button.icon.sleep-now { width: var(--icon-button); height: var(--icon-button); min-height: var(--icon-button); }
 }
