@@ -22,6 +22,7 @@ from tests.test_page_session_changes import PARAMS, Scheme
 
 COMMAND = "uv run --locked pytest -q tests/test_page_activity.py -k the_line_follows_the_turn"
 USED = Usage("r1", "fake-small", fresh_input=10, output=3)
+TOOK = re.compile(r"^Worked for (?:(\d+)m )?(\d+)s$")
 
 
 @pytest.fixture
@@ -72,10 +73,20 @@ def seconds(page: Page) -> int:
     return int(elapsed.inner_text().removesuffix("s"))
 
 
+def took(page: Page) -> int:
+    """The seconds the answer's separator gives the finished turn, in the line's form."""
+    mark = page.locator(".msg.agent .msg-took")
+    expect(mark).to_have_text(TOOK)
+    shown = TOOK.match(mark.inner_text())
+    assert shown is not None
+    return int(shown[1] or 0) * 60 + int(shown[2])
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_the_line_follows_the_turn_and_keeps_its_time(
     browser: Browser, kernel: Served, harness: FakeHarness, scheme: Scheme
 ) -> None:
+    began = time.monotonic()
     id = started(kernel, harness, "Tests")
     opened = opened_on(browser, kernel, "Tests", scheme)
     page = opened.page
@@ -106,14 +117,17 @@ def test_the_line_follows_the_turn_and_keeps_its_time(
     # The mark keeps one height while it is shown: two lines, its time ticking.
     assert status.evaluate("status => status.offsetHeight") == first
     room = page.locator(".chat-list").evaluate("list => list.clientHeight")
+    ticked = seconds(page)
 
     async def finish() -> None:
         session = harness.session(id)
         session.play(Returns("c1", "1 passed"), Says("The test passes.", USED), Finishes())
 
     kernel.run(finish)
+    ended = time.monotonic()
     expect(status.locator(".chat-state")).to_have_text("Idle")
     expect(status).to_be_hidden()
-    expect(page.locator(".msg.agent .msg-took")).to_have_text(re.compile(r"^Worked for \ds$"))
+    # The turn ran from before it was started to after it finished, past the last tick seen.
+    assert ticked <= took(page) <= ended - began
     assert page.locator(".chat-list").evaluate("list => list.clientHeight") == room
     opened.close()
