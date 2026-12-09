@@ -5,6 +5,7 @@ kernel reads, and in code, by a Python module whose `setup(plugin)` registers me
 topics and contributions through the `Plugin` it is given.
 """
 
+import asyncio
 import inspect
 import logging
 import tomllib
@@ -15,18 +16,18 @@ from types import CodeType
 from typing import TYPE_CHECKING, Any, Literal
 
 import anyio
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import Field, ValidationError
 
-from qoqpit.kernel.api.table import API_VERSION, NAMESPACE, ApiModel, H, Topic
+from qoqpit.kernel.api.table import ApiModel, H, Topic
 from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.place_lifecycle import ManagedPlace
 from qoqpit.kernel.places import PlaceState
 from qoqpit.kernel.plugin_cleanup import close_callbacks
 from qoqpit.kernel.plugin_jobs import Job, PluginJobs
 from qoqpit.kernel.plugin_kinds import KINDS
+from qoqpit.kernel.plugin_manifest import Manifest
 from qoqpit.kernel.plugin_package import PluginPackage, require_plugin_file
 from qoqpit.kernel.plugin_store import PluginStore
-from qoqpit.kernel.screens import SITE
 from qoqpit.kernel.settings import Setting
 
 if TYPE_CHECKING:
@@ -36,95 +37,8 @@ log = logging.getLogger(__name__)
 
 MANIFEST = "plugin.toml"
 BUILT_IN = Path(__file__).parents[1] / "plugins"
-RESERVED = {"kernel", "rpc"}
 ENABLED = "enabled"
 State = Literal["enabled", "disabled", "failed"]
-
-
-def _relative(path: str) -> str:
-    if Path(path).is_absolute() or ".." in Path(path).parts:
-        raise ValueError(f"{path!r} is not inside the plugin folder")
-    return path
-
-
-class KindContribution(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    files: list[str] = Field(default_factory=list)
-    """Patterns of files in the plugin folder, read as contributions of this kind."""
-    entries: list[dict[str, Any]] = Field(default_factory=list)
-    """Contributions of this kind written in the manifest itself."""
-
-    @field_validator("files")
-    @classmethod
-    def _inside(cls, files: list[str]) -> list[str]:
-        return [_relative(pattern) for pattern in files]
-
-
-class Manifest(BaseModel):
-    """`plugin.toml`."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    id: str = Field(pattern=NAMESPACE.pattern)
-    name: str = Field(min_length=1)
-    version: str = Field(min_length=1)
-    api: str
-    description: str = ""
-    module: str | None = None
-    """A Python file in the plugin folder whose `setup(plugin)` is called."""
-    contributes: dict[str, KindContribution] = Field(default_factory=dict)
-    """What the plugin gives, by kind; a module may only give the kinds named here."""
-    static: str | None = None
-    """A folder in the plugin folder whose files the kernel serves at /plugins/<id>/."""
-    sites: list[str] = Field(default_factory=list)
-    """Outside sites the plugin's screens may load from; a plugin that names any starts
-    disabled until the person enables it."""
-
-    @field_validator("id")
-    @classmethod
-    def _not_reserved(cls, id: str) -> str:
-        if id in RESERVED:
-            raise ValueError(f"{id!r} is reserved")
-        return id
-
-    @field_validator("api")
-    @classmethod
-    def _served(cls, api: str) -> str:
-        if api != API_VERSION:
-            raise ValueError(f"written for API {api}; this kernel serves {API_VERSION}")
-        return api
-
-    @field_validator("contributes")
-    @classmethod
-    def _known_kinds(cls, contributes: dict[str, KindContribution]) -> dict[str, Any]:
-        unknown = sorted(contributes.keys() - KINDS.keys())
-        if unknown:
-            raise ValueError(f"unknown kinds {unknown}; known: {sorted(KINDS)}")
-        for name, contribution in contributes.items():
-            if contribution.files and KINDS[name].from_file is None:
-                raise ValueError(f"{name} are not given by files")
-            if contribution.entries and KINDS[name].from_entry is None:
-                raise ValueError(f"{name} are not written in the manifest")
-        return contributes
-
-    @field_validator("static")
-    @classmethod
-    def _static_inside(cls, static: str | None) -> str | None:
-        return None if static is None else _relative(static)
-
-    @field_validator("sites")
-    @classmethod
-    def _sites(cls, sites: list[str]) -> list[str]:
-        for site in sites:
-            if not SITE.fullmatch(site):
-                raise ValueError(f"{site!r} is not https://host or https://host:port")
-        return sites
-
-    @field_validator("module")
-    @classmethod
-    def _inside(cls, module: str | None) -> str | None:
-        return None if module is None else _relative(module)
 
 
 class PluginInfo(ApiModel):
@@ -266,6 +180,12 @@ class Plugin:
         until the result is called or the plugin is disabled."""
         return self._kernel.settings.watch(setting, watcher)
 
+    def apply_at_once(self, *settings: Setting[Any]) -> None:
+        """Set the plugin up again whenever one of `settings` changes, so that a change takes
+        effect at once instead of at the next start."""
+        for setting in settings:
+            self.watch(setting, lambda _value, _device: self._kernel.plugins.restart_soon(self.id))
+
     def run(self, job: Job) -> None:
         """Run one background job while the plugin is enabled and the kernel serves."""
         self._kernel.plugins.jobs.register(self.id, job)
@@ -342,6 +262,8 @@ class Plugins:
         self._only = only
         self.records: dict[str, Record] = {}
         self.jobs = PluginJobs()
+        self._restarts: set[asyncio.Task[None]] = set()
+        self._pending: set[str] = set()
         self._lock = anyio.Lock()
         self._started = False
 
@@ -411,6 +333,29 @@ class Plugins:
                 key = self._enabled(record.manifest).key
                 await self._kernel.settings.write(key, value=False)
             return record.info()
+
+    def restart_soon(self, id: str) -> None:
+        """Set the enabled plugin `id` up again, in a task of its own, as a change of one of
+        its settings asks (`Plugin.apply_at_once`); changes made before it starts share it."""
+        if id in self._pending:
+            return
+        self._pending.add(id)
+        task = asyncio.get_running_loop().create_task(self._restart(id))
+        self._restarts.add(task)
+        task.add_done_callback(self._restarts.discard)
+
+    async def restarted(self) -> None:
+        """Wait until the plugins asked to set up again are set up."""
+        while self._restarts:
+            await asyncio.gather(*self._restarts, return_exceptions=True)
+
+    async def _restart(self, id: str) -> None:
+        async with self._lock:
+            self._pending.discard(id)
+            record = self.records.get(id)
+            if record is not None and record.state == "enabled":
+                await self._withdraw(record)
+                await self._enable(record)
 
     def _enabled(self, manifest: Manifest) -> Setting[bool]:
         """The plugin's `enabled` setting, declared again after the plugin's own are dropped."""

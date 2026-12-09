@@ -20,7 +20,8 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.data import KeptFiles
 from qoqpit.kernel.harnesses import HARNESSES, Usage
 from qoqpit.kernel.places import PLACES
-from qoqpit.kernel.plugins import Manifest, Plugin
+from qoqpit.kernel.plugin_manifest import Manifest
+from qoqpit.kernel.plugins import Plugin
 from qoqpit.testing.fake_harness import CAPABILITIES, FakeHarness, Finishes, Says
 from qoqpit.testing.places import FakePlace
 from tests.copy_support import BACKUP, copy_kernel, git, repository

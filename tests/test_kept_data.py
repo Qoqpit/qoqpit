@@ -18,7 +18,8 @@ from qoqpit.kernel.chat_records import EVENTS, path
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.places import PLACES
-from qoqpit.kernel.plugins import BUILT_IN, Manifest, Plugin, Plugins
+from qoqpit.kernel.plugin_manifest import Manifest
+from qoqpit.kernel.plugins import BUILT_IN, Plugin, Plugins
 from qoqpit.kernel.session_records import SESSIONS_FILE
 from qoqpit.kernel.settings import SETTINGS_FILE
 from qoqpit.testing.fake_harness import FakeHarness, Takes

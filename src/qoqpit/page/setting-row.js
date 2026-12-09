@@ -1,23 +1,28 @@
 // One setting's row in the settings window: its label with its scope, its description, its
 // control and its reset. The control comes from the setting's description alone
 // (settings-store.js): a switch, a segmented control for a choice of up to three, a list,
-// a list of what an offered setting's method finds, a number or text field, or for a secret
-// only whether it is set.
+// a list of what an offered setting's method finds (ticks for an offered list), a number or
+// text field, or for a secret only whether it is set. A setting with a check has a button
+// that runs it and says what it found; an offered setting that is also typed has a second
+// row, `typed`, with the field that types it by hand.
 
 import { icon } from './icons.js';
-import { control, entered, errorText, offeredOptions, scopeNote } from './settings-store.js';
+import { control, entered, errorText, offeredOptions, scopeNote, tickedOptions } from './settings-store.js';
 
 export class SettingRow {
-  constructor(setting, window) {
+  constructor(setting, window, { typed = false } = {}) {
     this.key = setting.key;
     this.window = window;
+    this.typed = typed;
     this.node = element('div', 'set-row');
     this.node.dataset.key = setting.key;
-    const id = `setting-${setting.key.replace(/[^A-Za-z0-9_-]/g, '-')}`;
+    if (typed) this.node.dataset.typed = '';
+    const id = `setting-${setting.key.replace(/[^A-Za-z0-9_-]/g, '-')}${typed ? '-typed' : ''}`;
     this.node.append(labelled(setting, id));
     this.ctl = element('div', 'set-ctl');
-    this.kind = control(setting).kind;
+    this.kind = control(setting, typed).kind;
     this.input = this.makeInput(setting, id);
+    if (setting.checker && !typed) this.makeCheck(setting);
     this.resetButton = element('button', 'small ghost set-reset', this.kind === 'secret' ? 'Clear' : 'Reset');
     this.resetButton.type = 'button';
     this.resetButton.title = this.kind === 'secret' ? `Clear ${setting.label}` : `Reset ${setting.label} to its default`;
@@ -29,8 +34,8 @@ export class SettingRow {
 
   makeInput(setting, id) {
     if (this.kind === 'secret') return this.makeSecret(setting, id);
-    if (this.kind === 'offered') return this.makeOffered(setting, id);
-    const shown = control(setting);
+    if (this.kind === 'offered' || this.kind === 'many') return this.makeOffered(setting, id);
+    const shown = control(setting, this.typed);
     if (shown.kind === 'choice' && shown.segmented) return this.makeSegments(shown, id);
     let input;
     if (shown.kind === 'choice') {
@@ -92,16 +97,32 @@ export class SettingRow {
   // A string chosen from what its method finds now, such as the images installed: a list
   // of them, read each time the row is drawn, which keeps the current value.
   makeOffered(setting, id) {
-    const input = document.createElement('select');
+    const input = this.kind === 'many' ? element('div', 'set-many') : document.createElement('select');
     input.id = id;
     this.offered = null;
-    input.addEventListener('change', () => this.window.write(this, input.value));
+    if (this.kind === 'many') {
+      input.setAttribute('role', 'group');
+      input.setAttribute('aria-labelledby', `${id}-label`);
+      input.addEventListener('change', () => {
+        const ticked = [...input.querySelectorAll('input:checked')].map((box) => box.value);
+        this.window.write(this, JSON.stringify(ticked));
+      });
+    } else {
+      input.addEventListener('change', () => this.window.write(this, input.value));
+    }
     this.ctl.append(input);
-    this.window.store.kernel.call(setting.offered).then(
+    this.method = setting.offered;
+    this.reread();
+    return input;
+  }
+
+  // Read what the setting's method finds again, as when another setting it depends on,
+  // such as the kind of an endpoint, changed.
+  reread() {
+    this.window.store.kernel.call(this.method).then(
       ({ values, reason }) => this.found(values, reason ?? null),
       (error) => this.found([], errorText(error)),
     );
-    return input;
   }
 
   // What the setting's method found; with nothing found and a reason, what is installed is
@@ -113,8 +134,40 @@ export class SettingRow {
     if (setting !== null) this.update(setting);
   }
 
+  // A button named by the setting that runs its check (`checker`) and says what it found
+  // under the row, in plain words.
+  makeCheck(setting) {
+    const button = element('button', 'small set-check-button', setting.checkerLabel);
+    button.type = 'button';
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      this.showCheck(null, `${setting.checkerLabel}…`);
+      try {
+        const { ok, text } = await this.window.store.kernel.call(setting.checker);
+        this.showCheck(ok, text);
+      } catch (error) {
+        this.showCheck(false, errorText(error));
+      } finally {
+        button.disabled = false;
+      }
+    });
+    this.ctl.append(button);
+  }
+
+  showCheck(ok, text) {
+    let note = this.node.querySelector(':scope > .set-check');
+    if (note === null) {
+      note = element('p', 'set-check');
+      note.setAttribute('role', 'status');
+      this.node.append(note);
+    }
+    note.dataset.state = ok === null ? 'checking' : ok ? 'ok' : 'failed';
+    note.replaceChildren(...(ok === null ? [] : [icon(ok ? 'check' : 'warning')]), element('span', '', text));
+  }
+
   // A secret shows only whether it is set; a new value is typed in a field shown on
-  // demand, and the field is emptied as soon as it is sent.
+  // demand, with Show to read it while typing, and the field is emptied as soon as it is
+  // sent.
   makeSecret(setting, id) {
     this.state = element('span', 'set-secret');
     this.replace = element('button', 'small ghost', 'Replace');
@@ -126,12 +179,21 @@ export class SettingRow {
     input.id = id;
     input.autocomplete = 'new-password';
     input.setAttribute('aria-label', `New ${setting.label}`);
+    const show = element('button', 'small ghost set-show', 'Show');
+    show.type = 'button';
+    show.setAttribute('aria-pressed', 'false');
+    const reveal = (shown) => {
+      input.type = shown ? 'text' : 'password';
+      show.textContent = shown ? 'Hide' : 'Show';
+      show.setAttribute('aria-pressed', String(shown));
+    };
+    show.addEventListener('click', () => { reveal(input.type === 'password'); input.focus(); });
     const save = element('button', 'small primary', 'Save');
     save.type = 'submit';
     const cancel = element('button', 'small ghost', 'Cancel');
     cancel.type = 'button';
-    form.append(input, save, cancel);
-    const close = () => { input.value = ''; form.hidden = true; this.replace.hidden = false; };
+    form.append(input, show, save, cancel);
+    const close = () => { input.value = ''; reveal(false); form.hidden = true; this.replace.hidden = false; };
     this.replace.addEventListener('click', () => { form.hidden = false; this.replace.hidden = true; input.focus(); });
     cancel.addEventListener('click', close);
     form.addEventListener('submit', (event) => {
@@ -145,7 +207,7 @@ export class SettingRow {
   }
 
   update(setting) {
-    const shown = control(setting);
+    const shown = control(setting, this.typed);
     this.resetButton.hidden = !setting.isSet;
     if (shown.kind === 'secret') {
       this.state.textContent = setting.isSet ? 'Set' : 'Not set';
@@ -164,6 +226,8 @@ export class SettingRow {
       const options = offeredOptions(this.offered, shown.value);
       this.input.replaceChildren(...options.map(({ value, label }) => new Option(label, value)));
       this.input.value = shown.value;
+    } else if (shown.kind === 'many') {
+      this.input.replaceChildren(...tickedOptions(this.offered, shown.value).map((option) => tick(option)));
     } else {
       this.input.value = shown.value;
     }
@@ -172,6 +236,25 @@ export class SettingRow {
   showError(text) {
     showError(this.node, text);
   }
+}
+
+// One value of an offered list: its box, its mark where it has one, and its label.
+function tick({ value, label, mark, ticked }) {
+  const line = element('label', 'set-tick');
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.value = value;
+  box.checked = ticked;
+  line.append(box, ...(mark ? [markIcon(mark)] : []), element('span', '', label));
+  return line;
+}
+
+// A drawn mark, such as a harness's logo, in the colour of an icon.
+export function markIcon(url) {
+  const mark = element('span', 'set-mark');
+  mark.setAttribute('aria-hidden', 'true');
+  mark.style.maskImage = `url(${JSON.stringify(url)})`;
+  return mark;
 }
 
 // The text of a setting's row: its label, with the device badge beside it, and its
