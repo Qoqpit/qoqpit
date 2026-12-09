@@ -1,7 +1,9 @@
 // The plugins' screens in the page: a tab in the sidebar for each sidebar screen, which
 // opens it in the main area, and a view of the chosen session for each session screen.
 // They are read from kernel.screens.list again whenever a plugin changes, so a plugin
-// disabled takes its tabs, views and frames with it at once.
+// disabled takes its tabs, views and frames with it at once. While a tab's screen is open
+// the sidebar shows none of its lists (`data-screen` on it), as the cockpit's Tasks tab does,
+// and `changed()` is told, so that the other tabs no longer show as the current one.
 
 import { icon } from './icons.js';
 
@@ -31,8 +33,10 @@ export function gone(before, after) {
 }
 
 export class Screens {
-  constructor({ kernel, host, main, root, storage }) {
+  constructor({ kernel, host, main, root, storage, changed = () => {} }) {
     this.kernel = kernel;
+    this.aside = root.querySelector('.sidebar');
+    this.changed = changed;
     this.host = host;
     this.main = main;
     this.storage = storage;
@@ -124,6 +128,9 @@ export class Screens {
     }
     if (current !== null || this.showing) this.main.showTab(current);
     this.showing = current !== null;
+    if (current === null) delete this.aside.dataset.screen;
+    else this.aside.dataset.screen = current.id;
+    this.changed();
   }
 
   tabButton(tab, isCurrent) {

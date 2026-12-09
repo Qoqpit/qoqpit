@@ -1,7 +1,7 @@
 /* The places (places.js): the section in the sidebar under the sessions, a place's page in
    the main area (place-page.js), New place (place-new.js) and the dialog before a stop or a
    delete. */
-.sidebar[data-list="notes"] .places { display: none; }
+.sidebar:is([data-list="notes"], [data-screen]) .places { display: none; }
 .places { flex: none; display: flex; flex-direction: column; max-height: 40%; min-height: 0; border-top: 1px solid var(--line); }
 .place-rows { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding: var(--space-1) var(--space-4) var(--space-4); }
 /* A place's row takes a session row's main control (sidebar.css): its height, its gutter

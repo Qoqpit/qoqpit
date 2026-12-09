@@ -16,7 +16,6 @@ The suite knows only the contract: `Screen`, its files and the policy they are s
 under, which allows the screen its own files and the client module only.
 """
 
-import re
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
@@ -24,6 +23,7 @@ from typing import get_args
 
 import pytest
 
+from qoqpit.kernel.screen_entry import IMPORT, own_file
 from qoqpit.kernel.screens import CLIENT, ID, TITLE_LIMIT, Screen, Where, read_entry, static_file
 
 FAKE_FILES = {
@@ -46,11 +46,6 @@ FAKE_FILES = {
     ),
 }
 """A screen that names the kernel through the public API, made of synthetic files."""
-IMPORT = re.compile(
-    r"""(?:\bimport\s*(?:[\w*{}\s,$]+\sfrom\s*)?|\bexport\s*[\w*{}\s,$]+\sfrom\s*|\bimport\s*\(\s*)"""
-    r"""['"]([^'"]+)['"]"""
-)
-"""The modules a script imports, statically or by `import()` of a written name."""
 
 
 @dataclass(frozen=True)
@@ -100,23 +95,6 @@ class _Document(HTMLParser):
             self.inline.append("script")
 
 
-def _own(files: Path, base: PurePosixPath, address: str) -> Path | None:
-    """The file of `files` that `address`, written in the file at `base`, names."""
-    if re.match(r"^[a-z][a-z0-9+.-]*:|^/", address, re.IGNORECASE):
-        return None
-    written = re.split(r"[#?]", address, maxsplit=1)[0]
-    path = base.parent / written
-    parts: list[str] = []
-    for part in path.parts:
-        if part == "..":
-            if not parts:
-                return None
-            parts.pop()
-        elif part != ".":
-            parts.append(part)
-    return static_file(files, "/".join(parts)) if parts else None
-
-
 def loaded(files: Path, entry: str) -> tuple[list[str], list[str], bool]:
     """What the screen at `entry` loads from outside its files, what it has inline, and
     whether it loads the client."""
@@ -132,7 +110,7 @@ def loaded(files: Path, entry: str) -> tuple[list[str], list[str], bool]:
         if address == CLIENT:
             client = True
             continue
-        file = _own(files, base, address)
+        file = own_file(files, base, address)
         if file is None:
             outside.append(address)
             continue

@@ -361,6 +361,8 @@ entry = "details.html"
 
 A screen runs in a frame of its own, sandboxed: it cannot read or restyle the page, and an error in it leaves the rest of the page working, as does an endless loop where the browser runs the frame in a process of its own, as desktop Chrome does. A screen connects to the page through the client; one that has not connected ten seconds after it was shown, or stops answering for ten seconds, is closed with its reason and a button that loads it again. It loads only its own plugin's files and the client module: no inline scripts or styles, no other plugin's files, nothing from another site. A plugin that needs another site names it in the manifest, `sites = ["https://cdn.example.com"]`; such a plugin starts disabled until the person enables it.
 
+The kernel serves a screen's entry with its own stylesheets and module scripts, the client's too, put into it, each allowed by its hash and nothing more. The screen's frame sends no credentials, so behind an address that asks for sign-in, such as Ona's, a file it asks for itself is refused; the entry, which the page opens, is all it needs to start. Write its scripts as modules that import each other by written names (`import { words } from './words.js'`), keep a stylesheet's addresses relative to the entry's folder, and read data through the client: behind such an address, pictures, fonts and files a screen loads by address do not arrive.
+
 A screen reaches the kernel only through the public API, by the client module the kernel serves at `/screen-client.js`. `await connect()` gives the client:
 
 - `call(method, params)` calls a method of the public API, the kernel's or a plugin's, and rejects with a `ScreenError` (`code`, `message`, `reason`);

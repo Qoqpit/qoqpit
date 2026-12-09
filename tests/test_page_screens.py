@@ -164,15 +164,16 @@ def font_size(frame: FrameLocator) -> str:
 
 
 def assert_only_own_traffic(opened: Opened, kernel: Served) -> None:
-    """The page's requests were its static files, the example plugin's and the API only."""
+    """The page's requests were its static files, the example plugin's entries, which carry
+    the rest of its screens, and the API only."""
     origin = kernel.address.rstrip("/")
     api = {f"{origin}/api/v1", f"ws://{origin.removeprefix('http://')}/api/v1/ws"}
     static = {f"{origin}/{name}" for name in (*PAGE_FILES, *LOADED)}
     plugin = {request for request in opened.requests if request.startswith(f"{origin}/plugins/")}
-    assert {request.split("#")[0] for request in plugin} >= {
-        f"{origin}/plugins/overview/{name}"
-        for name in ("overview.html", "overview.js", "details.html", "details.js", "screen.css")
-    }
+    requested = {request.split("#")[0] for request in plugin}
+    entries = {f"{origin}/plugins/overview/{name}" for name in ("overview.html", "details.html")}
+    assert requested >= entries
+    assert not [request for request in requested if request.endswith((".js", ".css"))]
     outside = set(opened.requests) - api - static - plugin
     assert outside == set(), outside
     assert all(request.startswith(f"{origin}/plugins/overview/") for request in plugin)
@@ -245,6 +246,8 @@ def test_disabling_the_plugin_takes_its_tab_view_and_files_at_once(
     switch_plugin(page, "Overview")
     page.locator(".screen-tab", has_text="Overview").click()
     expect(page.frame_locator("#screen iframe:visible").locator("h1")).to_have_text("Every session")
+    expect(page.locator("#sessions")).to_be_hidden()
+    page.locator("#show-sessions").click()
     page.locator("#sessions .row-main").click()
     view_button(page, "Details").click()
     assert status(kernel, "/plugins/overview/overview.html") == 200
@@ -328,6 +331,7 @@ def test_a_screen_that_throws_and_loops_leaves_the_page_usable(
     expect(faulty).to_have_text("About to break")
     page.wait_for_timeout(500)
 
+    page.locator("#show-sessions").click()
     page.locator("#sessions .row-main").click()
     expect(page.locator("#title")).to_have_text("Fix the login flow")
     expect(page.get_by_role("textbox", name="Message")).to_have_attribute(

@@ -191,7 +191,8 @@ const host = new ScreenHost({
     showMessage: ({ text }, screen) => showToast(`${screen.title}: ${text}`),
   },
 });
-const screens = new Screens({ kernel, host, main, root: document.body, storage });
+const screens = new Screens({ kernel, host, main, root: document.body, storage, changed: () => list.draw() });
+main.onChange(() => ring.cover(main.tab !== null));
 const openBeside = (holder, id) => { sidebar.choose(holder); notes.open(id); };
 const alone = () => newNote.show({ alone: true, opened: (note) => list.open(note.id) });
 const list = new NoteList({ kernel, root: document.body, storage, notes, sessions, main, openBeside, closeScreens: () => screens.open(null), newNote: alone });

@@ -74,6 +74,7 @@ export class ContextRing {
     this.error = null;
     this.busy = false;
     this.reading = 0;
+    this.covered = false;
     this.limits = new Menu();
     this.share = document.createElement('span');
     this.share.className = 'context-pct';
@@ -113,6 +114,13 @@ export class ContextRing {
       this.close();
       if ((this.offered || this.limited) && session?.context) this.load();
     }
+    this.draw();
+  }
+
+  // A sidebar tab's screen covers the session, and its ring with it, while it is shown.
+  cover(covered) {
+    if (covered === this.covered) return;
+    this.covered = covered;
     this.draw();
   }
 
@@ -186,7 +194,7 @@ export class ContextRing {
   }
 
   draw() {
-    const context = this.session?.context ?? null;
+    const context = this.covered ? null : this.session?.context ?? null;
     this.ring.hidden = context === null;
     if (context === null) {
       this.close();

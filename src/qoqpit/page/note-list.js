@@ -157,7 +157,8 @@ export class NoteList {
   draw() {
     const all = this.notes.notes;
     this.entry.querySelector('.count').textContent = all.size || '';
-    for (const [tab, current] of [[this.entry, this.shown], [this.sessionsTab, !this.shown]]) {
+    const screen = this.aside.dataset.screen !== undefined;
+    for (const [tab, current] of [[this.entry, this.shown && !screen], [this.sessionsTab, !this.shown && !screen]]) {
       if (current) tab.setAttribute('aria-current', 'page');
       else tab.removeAttribute('aria-current');
     }

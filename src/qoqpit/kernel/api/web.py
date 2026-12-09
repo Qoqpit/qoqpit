@@ -44,6 +44,8 @@ MAX_IN_FLIGHT = 32
 
 PAGE = Path(str(files("qoqpit") / "page"))
 """The page's static files; the kernel serves them and imports nothing of the page."""
+CLIENT_FILE = PAGE / CLIENT.removeprefix("/")
+"""The client module, which the kernel also puts into each screen's entry."""
 PAGE_POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; "
     "style-src-elem 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; "
@@ -282,7 +284,7 @@ def create_app(
             WebSocketRoute(WEBSOCKET_PATH, connect),
             Route(
                 FILES + "{plugin}/{path:path}",
-                screen_files(kernel.plugins, local_origins, browser_origin),
+                screen_files(kernel.plugins, local_origins, browser_origin, CLIENT_FILE),
                 methods=["GET", "HEAD"],
             ),
             Mount("/", PageFiles(PAGE)),

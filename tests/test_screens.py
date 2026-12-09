@@ -204,7 +204,10 @@ def test_screen_policy_uses_the_external_https_origin_behind_the_gateway(tmp_pat
     assert exterior.status_code == local.status_code == 200
     for answer, address in [(exterior, origin), (local, OWN_PAGE)]:
         policy = answer.headers["content-security-policy"].split("; ")
-        assert f"script-src {address}/plugins/board/ {address}/screen-client.js" in policy
+        scripts = next(part for part in policy if part.startswith("script-src "))
+        assert scripts.startswith(
+            f"script-src {address}/plugins/board/ {address}/screen-client.js "
+        )
         assert f"frame-ancestors {address}" in policy
         assert "sandbox allow-scripts" in policy
 

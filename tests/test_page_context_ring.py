@@ -90,6 +90,24 @@ def test_the_ring_shows_the_share_and_the_sizes_and_changes_colour_near_the_limi
     opened.close()
 
 
+def test_the_ring_goes_while_a_plugins_tab_covers_the_session_and_comes_back_with_it(
+    browser: Browser, kernel: Served, harness: FakeHarness
+) -> None:
+    started(kernel, harness, "Long talk", Context(20_000, WINDOW, LIMIT))
+    opened = opened_on(browser, kernel, "Long talk")
+    page = opened.page
+    ring = page.locator("#context-ring")
+    expect(ring.locator(".context-pct")).to_have_text("10%")
+
+    page.locator(".screen-tab", has_text="Tasks").click()
+    expect(page.locator("#title")).to_have_text("Tasks")
+    expect(ring).to_be_hidden()
+    page.locator("#show-sessions").click()
+    expect(page.locator("#title")).to_have_text("Long talk")
+    expect(ring.locator(".context-pct")).to_have_text("10%")
+    opened.close()
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_without_a_window_the_ring_shows_the_agent_s_own_share_and_what_it_is_of(
     browser: Browser, kernel: Served, harness: FakeHarness, scheme: Scheme
