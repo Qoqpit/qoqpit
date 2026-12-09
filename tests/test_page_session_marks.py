@@ -1,5 +1,5 @@
-"""The mark at the start of a session's row and before its name in the bar: its kind's icon,
-or the plain one, its harness's mark on the corner, and a frame for PRoot."""
+"""The mark at the start of a session's row and before its name in the bar: its kind's icon
+with its harness's mark on the corner, or that mark alone, and a frame for PRoot."""
 
 import json
 import re
@@ -14,6 +14,7 @@ from tests.kernel import free_port
 from tests.page import Opened, Served, served
 from tests.page_modules import modules, run
 from tests.test_agent_kinds import write
+from tests.test_page_sleep import until
 from tests.test_session_marks import marked_plugin
 
 MOMENT = "2026-12-01T10:00:00Z"
@@ -24,14 +25,24 @@ SESSIONS: list[tuple[str, str, str, dict[str, object]]] = [
     ("general", "Answer the mail", "codex", {"kind": "general"}),
     ("proot", "Check the login", "copilot", {"runInProot": True}),
     ("marked", "Plot the figures", "marked", {"kind": "tester"}),
+    ("reviewed", "Review the change", "codex", {"kind": "reviewer", "runInProot": True}),
 ]
-MARKS = {
-    "Draft the release notes": ("assistant", "F", "Helpful assistant\nFake"),
-    "Tidy the build": ("plain", "CC", "Claude Code"),
-    "Answer the mail": ("plain", "C", "General\nCodex"),
-    "Check the login": ("plain", "GC", f"GitHub Copilot\n{PROOT}"),
-    "Plot the figures": ("plain", "", "Tester\nMarked agent"),
+# Each mark's icon, the letters on its corner ("" for a drawing there, None for the
+# harness's drawing alone), the plugin whose drawing it shows and its tooltip.
+MARKS: dict[str, tuple[str, str | None, str | None, str]] = {
+    "Draft the release notes": ("assistant", "F", None, "Helpful assistant\nFake"),
+    "Tidy the build": ("plain", None, "claude-code", "Claude Code"),
+    "Answer the mail": ("plain", None, "codex", "General\nCodex"),
+    "Check the login": ("plain", None, "copilot", f"GitHub Copilot\n{PROOT}"),
+    "Plot the figures": ("plain", None, "marked", "Tester\nMarked agent"),
+    "Review the change": ("review", "", "codex", f"Reviewer\nCodex\n{PROOT}"),
 }
+FRAMES = """(mark) => [mark, mark.querySelector('.harness-mark')].map((node) => node
+    && getComputedStyle(node, '::before').content !== 'none')"""
+
+
+def logo(plugin: str) -> re.Pattern[str]:
+    return re.compile(f'url\\(".*/plugins/{plugin}/mark\\.svg"\\)')
 
 
 def plant(data: Path) -> None:
@@ -51,6 +62,7 @@ def plant(data: Path) -> None:
     data.mkdir()
     (data / "sessions.json").write_text(json.dumps({"sessions": records}))
     write(data, "tester.md", "---\nname: Tester\nicon: rocket-ship\n---\nTest it.\n")
+    write(data, "reviewer.md", "---\nname: Reviewer\nicon: review\n---\nReview it.\n")
     marked_plugin(data / "plugins", "marked", "mark.svg")
 
 
@@ -73,17 +85,49 @@ def test_each_row_starts_with_its_kinds_icon_and_its_harnesss_mark(opened: Opene
     page = opened.page
     # Why: a row is drawn again as each list the sidebar reads comes, so each part is
     # awaited until it shows what all the lists give, not read once from an earlier draw.
-    for name, (icon, letters, title) in MARKS.items():
+    for name, (icon, letters, plugin, title) in MARKS.items():
         mark = opened.row(name).locator(".session-mark")
         expect(mark).to_have_attribute("data-icon", icon)
-        expect(mark.locator(".harness-mark")).to_have_text(letters)
         expect(mark).to_have_attribute("title", title)
-    drawing = opened.row("Plot the figures").locator(".harness-drawing")
-    expect(drawing).to_have_css("mask-image", re.compile(r'url\(".*/plugins/marked/mark\.svg"\)'))
+        if letters is None:
+            expect(mark).to_have_class(re.compile("agent-only"))
+            expect(mark.locator(":scope > svg, .harness-mark")).to_have_count(0)
+            expect(mark.locator(":scope > .harness-drawing")).to_have_css("width", "15px")
+        else:
+            expect(mark).not_to_have_class(re.compile("agent-only"))
+            expect(mark.locator(".harness-mark")).to_have_text(letters)
+        if plugin is not None:
+            expect(mark.locator(".harness-drawing")).to_have_css("mask-image", logo(plugin))
     framed = re.compile("proot")
     expect(opened.row("Check the login").locator(".session-mark")).to_have_class(framed)
     expect(opened.row("Tidy the build").locator(".session-mark")).not_to_have_class(framed)
     assert page.evaluate("fetch('/plugins/marked/mark.svg').then((reply) => reply.status)") == 200
+    for plugin in ("claude-code", "codex", "copilot"):
+        address = f"/plugins/{plugin}/mark.svg"
+        assert page.evaluate(f"fetch('{address}').then((reply) => reply.status)") == 200
+
+
+def test_proot_frames_the_harnesss_mark_alone_or_on_the_corner(opened: Opened) -> None:
+    alone = opened.row("Check the login").locator(".session-mark")
+    expect(alone).to_have_class(re.compile("agent-only"))
+    corner = opened.row("Review the change").locator(".harness-mark .harness-drawing")
+    expect(corner).to_have_css("mask-image", logo("codex"))
+
+    def frames() -> dict[str, list[bool | None]]:
+        return {
+            name: opened.row(name).locator(".session-mark").evaluate(FRAMES)
+            for name in ("Check the login", "Review the change", "Tidy the build")
+        }
+
+    # Why: the rows are drawn again as each list the sidebar reads comes.
+    until(
+        frames,
+        {
+            "Check the login": [True, None],
+            "Review the change": [False, True],
+            "Tidy the build": [False, None],
+        },
+    )
 
 
 def holding_kinds(context: BrowserContext) -> Callable[[], None]:
@@ -177,7 +221,8 @@ def test_the_bar_shows_the_chosen_sessions_mark_beside_its_name(opened: Opened) 
     expect(bar).to_be_visible()
     expect(bar).to_have_attribute("aria-label", f"GitHub Copilot, {PROOT}")
     expect(bar.locator(".session-mark")).to_have_class(re.compile("proot"))
-    expect(bar.locator(".harness-mark")).to_have_text("GC")
+    expect(bar.locator(".session-mark")).to_have_class(re.compile("agent-only"))
+    expect(bar.locator(".harness-drawing")).to_have_css("mask-image", logo("copilot"))
     opened.row("Draft the release notes").locator(".row-main").click()
     expect(bar).to_have_attribute("aria-label", "Helpful assistant, Fake")
     expect(bar.locator(".session-mark")).to_have_attribute("data-icon", "assistant")

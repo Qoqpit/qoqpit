@@ -65,6 +65,13 @@ def test_new_session_offers_the_agents_as_cards_and_starts_in_the_chosen_kind(
     choose_agent(dialog, "fake")
     fake = dialog.locator(".agent-card", has=page.locator('[value="fake"]'))
     expect(fake.locator(".agent-glyph")).to_have_text("F")
+    for plugin in ("claude-code", "codex", "copilot"):
+        card = dialog.locator(".agent-card", has=page.locator(f'[value="{plugin}"]'))
+        glyph = card.locator(".agent-glyph")
+        expect(glyph).to_have_class(re.compile("drawn"))
+        expect(glyph).to_have_text("")
+        logo = re.compile(f'url\\(".*/plugins/{plugin}/mark\\.svg"\\)')
+        expect(glyph).to_have_css("mask-image", logo)
     edge = fake.evaluate(
         """(card) => {
             const style = getComputedStyle(card);

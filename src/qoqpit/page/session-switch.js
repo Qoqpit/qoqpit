@@ -11,7 +11,7 @@
 import { icon } from './icons.js';
 import { Menu } from './menu.js';
 import { modelName } from './model-name.js';
-import { markLetters } from './session-mark.js';
+import { harnessDrawing, markLetters } from './session-mark.js';
 import { showToast } from './toast.js';
 
 export const SWITCHED_PREFIX = 'notice-switched-';
@@ -78,10 +78,7 @@ export function harnessMark(name, drawing) {
   mark.className = 'switch-mark';
   mark.setAttribute('aria-hidden', 'true');
   if (drawing) {
-    const picture = document.createElement('span');
-    picture.className = 'harness-drawing';
-    picture.style.maskImage = `url(${JSON.stringify(drawing)})`;
-    mark.append(picture);
+    mark.append(harnessDrawing(drawing));
   } else {
     mark.classList.add('letters');
     mark.textContent = markLetters(name);

@@ -4,5 +4,6 @@ version = "0.1.0"
 api = "v1"
 description = "Codex in a terminal of a place, followed through its own session file and its screen."
 module = "plugin.py"
+static = "static"
 
 [contributes.harnesses]

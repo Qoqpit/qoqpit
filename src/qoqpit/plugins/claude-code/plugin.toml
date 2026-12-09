@@ -4,5 +4,6 @@ version = "0.1.0"
 api = "v1"
 description = "Claude Code in a terminal of a place, followed through its hooks and its own transcript."
 module = "plugin.py"
+static = "static"
 
 [contributes.harnesses]
