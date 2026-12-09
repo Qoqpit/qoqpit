@@ -20,7 +20,7 @@ import { NARROW } from './sidebar-frame.js';
 import { hasTerminal } from './terminal.js';
 
 const VIEWS_KEY = 'qoqpit.views';
-const FALLBACKS = ['both', 'chat'];
+const FALLBACKS = ['chat'];
 
 export function heading(session) {
   return session === null ? 'Choose a session' : session.name;
@@ -58,7 +58,7 @@ export function keepView(storage, id, view) {
 }
 
 // The view a session is shown in, among the ids of those `available` to it: the one chosen
-// for it while it is available, else both side by side, else the chat.
+// for it while it is available, else the chat, else the first, such as a plain terminal's.
 export function viewOf(views, session, available) {
   const kept = session === null ? undefined : views[session.id];
   return [kept, ...FALLBACKS].find((id) => available.includes(id)) ?? available[0];
@@ -131,12 +131,12 @@ export class MainArea {
     return this.terminal.has?.(session, harnesses) ?? hasTerminal(session, harnesses);
   }
 
-  // Show the terminal of the session `id`: in the view kept for it when that shows it, as
-  // both side by side do when none was kept, else in the terminal view.
+  // Show the terminal of the session `id`: in the view kept for it when that shows it, beside
+  // the chat when none was kept, else in the terminal view.
   showTerminal(id) {
     const kept = readViews(this.storage)[id];
-    if (kept === undefined || this.views.find((view) => view.id === kept)?.sections.includes(this.room)) return;
-    keepView(this.storage, id, 'terminal');
+    if (this.views.find((view) => view.id === kept)?.sections.includes(this.room)) return;
+    keepView(this.storage, id, kept === undefined ? 'both' : 'terminal');
   }
 
   // The views `session` is offered now: those it has, and in a narrow window only those

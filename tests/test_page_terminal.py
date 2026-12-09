@@ -279,6 +279,7 @@ def test_a_question_at_start_up_is_answered_in_the_view_and_the_session_then_wor
         opened = Opened(browser.new_context(), kernel.address)
         page = opened.page
         opened.row("Shell").locator(".row-main").click()
+        view_button(page, "Chat and terminal").click()
         screen(page).to_contain_text("Start in this folder?")
 
         page.locator("#terminal .xterm").click()
@@ -329,7 +330,9 @@ def test_theme_text_size_views_and_sessions_change_with_the_terminal_open(
         {"harness": "shell", "place": "local", "folder": str(tmp_path / "first"), "name": "Other"},
     )
     page.click(f'.row[data-id="{second["id"]}"] .row-main')
-    expect_view(page, "Chat and terminal")
+    expect_view(page, "Chat")
+    expect(page.locator("#terminal")).to_be_hidden()
+    view_button(page, "Chat and terminal").click()
     other = settled_size(kernel, second["terminal"], changed_from=(80, 24))
     view_button(page, "Chat").click()
     expect(page.locator("#terminal")).to_be_hidden()

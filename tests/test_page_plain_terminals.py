@@ -1,6 +1,7 @@
 """A plain terminal on the page: offered in the New session form beside the harnesses, listed
 among the sessions with its own mark and place, shown as its terminal alone, and opened
-beside a session from the menu of the session's head, into a tab of its terminal view."""
+beside a session from the menu of the session's head, into a tab of its terminal view; a
+session beside it opens in its chat until another view is chosen for it."""
 
 import json
 import re
@@ -13,7 +14,7 @@ from playwright.sync_api import Browser, expect
 
 from qoqpit.kernel.harnesses import Usage
 from qoqpit.testing.fake_harness import FakeHarness, Finishes, Says, Takes
-from tests.head import expect_view, head_item, head_menu
+from tests.head import expect_view, head_item, head_menu, view_button
 from tests.kernel import free_port
 from tests.page import Opened, Served, choose_agent, served
 from tests.page_modules import modules, run
@@ -327,3 +328,31 @@ def test_what_a_row_shows_and_when_a_session_offers_one_beside(browser: Browser)
     ]
     assert result["offers"] == [True, False, False, False, False]
     assert result["listed"] == ["t", "r"]
+
+
+def test_a_session_opens_in_the_chat_keeps_a_chosen_view_and_a_plain_terminal_its_terminal(
+    opened: Opened, kernel: Served
+) -> None:
+    page = opened.page
+    chat, terminal = page.locator("#chat"), page.locator("#terminal")
+    opened.row("Draft the notes").locator(".row-main").click()
+    expect_view(page, "Chat")
+    expect(chat).to_be_visible()
+    expect(terminal).to_be_hidden()
+    view_button(page, "Chat and note").click()
+    expect_view(page, "Chat and note")
+
+    opened.row("Logs").locator(".row-main").click()
+    expect(terminal).to_be_visible()
+    expect(chat).to_be_hidden()
+    params = {"harness": "fake", "place": "fake", "folder": "/work", "name": "Check the build"}
+    kernel.call("kernel.sessions.create", params)
+    opened.row("Check the build").locator(".row-main").click()
+    expect_view(page, "Chat")
+    expect(terminal).to_be_hidden()
+
+    page.reload()
+    opened.row("Draft the notes").locator(".row-main").click()
+    expect_view(page, "Chat and note")
+    expect(chat).to_be_visible()
+    expect(terminal).to_be_hidden()
