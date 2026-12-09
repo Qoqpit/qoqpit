@@ -5,8 +5,10 @@ The notice goes into the session's conversation as the kernel's words, through t
 waiting queue as the person's messages, so that an agent at work takes it between its
 steps or once it is idle. A session whose agent does not run now, a sleeping one too, has
 the notice kept in that queue, which its agent takes once it runs again; nothing starts an
-agent for it, and an ended session is told nothing. The writer's own session is not told
-of its write.
+agent for it, and an ended session is told nothing. So has one whose agent ends, or falls
+asleep, just as it is told: a notice its agent took no part of waits, held, for its next
+run, and is kept with the conversation over a restart of the kernel (`Chats`). The writer's
+own session is not told of its write.
 
 A holder is told of a note's changes at most once in `TELL_EVERY` seconds, with the newest
 version: a notice its agent has not been typed yet is replaced by the newer one, and a
@@ -32,7 +34,7 @@ import anyio
 from anyio.abc import TaskGroup
 from pydantic import ValidationError
 
-from qoqpit.kernel.api.table import ApiModel
+from qoqpit.kernel.api.table import ApiModel, RpcError
 from qoqpit.kernel.chat_records import KERNEL, ChatEvent
 from qoqpit.kernel.chat_state import Chat
 from qoqpit.kernel.chats import Outgoing
@@ -153,8 +155,7 @@ class NoteNotices:
 
     async def _tell(self, key: Key, text: str, event: str, kind: Kind) -> None:
         holder, note = key
-        record = self.sessions.records.get(holder)
-        if record is None or record.ended is not None or holder in self.sessions.ending:
+        if self._ended(holder):
             await self._forget({key})
             return
         chat = await self.sessions.chats.open(holder)
@@ -185,6 +186,12 @@ class NoteNotices:
         self._giving.add(key)
         self._start().start_soon(self._give, key, text, event)
 
+    def _ended(self, holder: str) -> bool:
+        """Whether the session has ended for good; one whose agent ends to sleep, to be
+        switched or by itself is told once it runs again."""
+        record = self.sessions.records.get(holder)
+        return record is None or record.ended is not None
+
     def _untyped(self, chat: Chat, note: str) -> ChatEvent | None:
         """A notice about the note waiting for the agent that it has not been typed yet."""
         kept = chat.kept
@@ -213,21 +220,30 @@ class NoteNotices:
                 await store.retain(holder, chat, new[0], KERNEL, new[1])
 
     async def _give(self, key: Key, text: str, event: str) -> None:
+        """Give the notice to the holder's agent, or keep it for its next run when its agent
+        does not run or takes no message, as one that has just ended takes none."""
         holder = key[0]
         try:
             chat = await self.sessions.chats.open(holder)
-            kept = chat.kept
-            waiting = any(row.id == event for row in kept.waiting)
-            if waiting or event in chat.index or event in kept.taken:
+            if self._given(holder, chat, event):
                 return
             if holder in self.sessions.live:
-                await self.sessions.send(holder, Outgoing(text), KERNEL, event)
-            else:
+                try:
+                    await self.sessions.send(holder, Outgoing(text), KERNEL, event)
+                except RpcError as error:
+                    log.info("session %s took no notice %s: %s", holder, event, error.message)
+            if not self._given(holder, chat, event):
                 await self.sessions.chats.retain(holder, text, KERNEL, event)
         except Exception:
             log.exception("session %s was not told %s", holder, event)
         finally:
             self._giving.discard(key)
+
+    def _given(self, holder: str, chat: Chat, event: str) -> bool:
+        """Whether the notice waits for the agent or was taken, or the session ended."""
+        kept = chat.kept
+        waiting = any(row.id == event for row in kept.waiting)
+        return waiting or event in chat.index or event in kept.taken or self._ended(holder)
 
     async def _owe(self, owed: Owed) -> None:
         key = (owed.session, owed.note)

@@ -13,6 +13,7 @@ from qoqpit.kernel.api.table import ApiModel
 from qoqpit.kernel.chat_files import ChatFile
 from qoqpit.kernel.chat_records import (
     BOX_HAS_TEXT,
+    KERNEL,
     AbandonedInput,
     ChatChanged,
     ChatEvent,
@@ -198,6 +199,17 @@ class ChatStore:
             )
             chat.inputs.clear()
 
+    async def left(self, id: str, chat: Chat) -> None:
+        """The agent the kernel gives messages to without typing has ended: the messages it
+        did not take are gone, but the kernel's words, which wait, held, for its next run."""
+        async with chat.lock:
+            words = {row.id for row in chat.kept.waiting if row.sender == KERNEL}
+            await self.drop(id, chat, {row.id for row in chat.kept.waiting} - words, expected=[])
+            kept = chat.kept
+            phase = {**kept.input_phase, **dict.fromkeys(words, "held")}
+            if phase != kept.input_phase:
+                await self.keep(id, chat, kept.model_copy(update={"input_phase": phase}))
+
     async def hand_over(self, id: str, chat: Chat) -> None:
         """The agent the waiting messages were given to has ended for good, and what it took
         is kept: the rest wait, held, for the next agent, in their order, with nothing kept
@@ -320,11 +332,11 @@ class ChatStore:
     ) -> None:
         """The waiting messages `only`, or all with none expected any more: gone."""
         gone = [w for w in chat.kept.waiting if only is None or w.id in only]
-        if not gone and (only is not None or not chat.kept.expected):
-            return
-        left = [w for w in chat.kept.waiting if w not in gone]
         kept = chat.kept.expected if only is not None else []
         expected = kept if expected is None else expected
+        if not gone and expected == chat.kept.expected:
+            return
+        left = [w for w in chat.kept.waiting if w not in gone]
         held = {w.id for w in [*left, *expected]}
         dropped = {w.id for w in [*chat.kept.waiting, *chat.kept.expected]} - held
         instructions = {k: v for k, v in chat.kept.instructions.items() if k not in dropped}

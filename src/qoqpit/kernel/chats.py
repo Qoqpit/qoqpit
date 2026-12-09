@@ -132,11 +132,11 @@ class Chats:
         if isinstance(session, TerminalInputSession):
             await self.store.stopped(id, chat)
         else:
-            await self._gone(id, chat)
+            await self.store.left(id, chat)
 
     async def replay_input(self, id: str, session: HarnessSession, place: Place) -> None:
         """Settle transcript evidence before restarting the queue or re-offering messages;
-        an agent the kernel does not type to is given what was kept for it meanwhile."""
+        an agent the kernel does not type to is given what was kept for it, kept if it ended."""
         chat = await self.open(id)
         if isinstance(session, TerminalInputSession):
             if chat.kept.waiting:
@@ -145,8 +145,9 @@ class Chats:
         for waiting in await self.store.release_held(id, chat):
             try:
                 await session.send(chat.kept.given(waiting))
-            except HarnessError:
-                await self._gone(id, chat, {waiting.id})
+            except HarnessError as error:
+                if not isinstance(error, SessionEndedError):
+                    await self._gone(id, chat, {waiting.id})
 
     async def read_input(self, id: str, session: TerminalInputSession, place: Place) -> bool:
         chat = await self.open(id)
