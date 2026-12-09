@@ -3971,6 +3971,55 @@
         "title": "NoteWrite",
         "type": "object"
       },
+      "OfferedValue": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "OfferedValue",
+        "type": "object"
+      },
+      "OfferedValues": {
+        "additionalProperties": false,
+        "description": "What an offered setting (`Setting.offered`) is chosen from, as found now.",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/OfferedValue"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "title": "OfferedValues",
+        "type": "object"
+      },
       "PageVersion": {
         "additionalProperties": false,
         "properties": {
@@ -6030,6 +6079,17 @@
           "minimum": {
             "$ref": "#/components/schemas/JsonValue"
           },
+          "offered": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offered"
+          },
           "order": {
             "title": "Order",
             "type": "integer"
@@ -6074,6 +6134,7 @@
           "section",
           "items",
           "listed",
+          "offered",
           "default",
           "value",
           "isSet"
@@ -7974,6 +8035,18 @@
     "version": "v1"
   },
   "methods": [
+    {
+      "name": "container-place.images",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OfferedValues"
+        }
+      },
+      "summary": "The images installed in this computer's Podman, which Container image is chosen from, or why they could not be listed."
+    },
     {
       "name": "kernel.agentKinds.get",
       "paramStructure": "by-name",

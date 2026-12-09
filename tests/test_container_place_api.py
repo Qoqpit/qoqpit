@@ -132,3 +132,35 @@ async def test_a_missing_container_is_recreated_only_when_the_session_is_resumed
         await kernel.call("kernel.sessions.end", key)
     assert not resources(podman, "container")
     assert not resources(podman, "network")
+
+
+@pytest.mark.anyio
+@pytest.mark.usefixtures("podman")
+async def test_the_container_image_is_chosen_from_the_images_podman_lists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named = "localhost/qoqpit-session:latest <none>:<none> localhost/py:3 localhost/py:3"
+    monkeypatch.setenv("QOQPIT_PROBE_IMAGES", named)
+    async with running(tmp_path / "data", FakeHarness()) as (kernel, _local):
+        listed = {s["key"]: s for s in (await kernel.call("kernel.settings.list"))["settings"]}
+        found = await kernel.call("container-place.images")
+        monkeypatch.setenv("QOQPIT_PROBE_IMAGES_FAIL", "1")
+        failed = await kernel.call("container-place.images")
+
+    image, places = listed["container-place.image"], listed["container-place.places"]
+    assert (image["offered"], image["listed"]) == ("container-place.images", True)
+    assert (places["offered"], places["listed"]) == (None, False)
+    assert found == {
+        "values": [
+            {
+                "value": "localhost/qoqpit-session:latest",
+                "label": "localhost/qoqpit-session:latest",
+            },
+            {"value": "localhost/py:3", "label": "localhost/py:3"},
+        ],
+        "reason": None,
+    }
+    assert failed == {
+        "values": [],
+        "reason": "Podman could not list the images installed on this computer.",
+    }

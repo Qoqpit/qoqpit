@@ -118,13 +118,13 @@ from qoqpit.kernel.places import (
 )
 from qoqpit.kernel.plugin_store import PluginStore
 from qoqpit.kernel.plugins import Plugin
-from qoqpit.kernel.podman_runtime import DEFAULT_IMAGE
+from qoqpit.kernel.podman_runtime import DEFAULT_IMAGE, installed_images
 from qoqpit.kernel.prices import Rates
 from qoqpit.kernel.problems import PROBLEMS, Problem, ProblemSource
 from qoqpit.kernel.processes import run_process
 from qoqpit.kernel.screens import SCREENS, Screen
 from qoqpit.kernel.setting_lists import ItemField, SettingList
-from qoqpit.kernel.settings import Setting
+from qoqpit.kernel.settings import OfferedValue, OfferedValues, Setting
 from qoqpit.kernel.setup_lines import SETUP, SetupButton, SetupLine, SetupSource
 from qoqpit.kernel.ssh_bootstrap import SshPreparation
 from qoqpit.kernel.ssh_place import SSH_OPTIONS, SshEndpoint, SshPlace, ssh_identity, ssh_worker
@@ -241,6 +241,8 @@ __all__ = [
     "NativeFileLayout",
     "NativeHistory",
     "NoParams",
+    "OfferedValue",
+    "OfferedValues",
     "OneShot",
     "OneShotAnswer",
     "PermissionMode",
@@ -302,6 +304,7 @@ __all__ = [
     "event_image",
     "file_boundary",
     "find_program",
+    "installed_images",
     "launch_files",
     "line_bytes",
     "paste_keys",

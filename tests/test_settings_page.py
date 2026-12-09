@@ -412,3 +412,26 @@ def test_a_list_setting_is_edited_as_rows_and_stored_as_its_json(
     expect(prices.locator(".set-list-empty")).to_have_text("No models yet.")
     assert json.loads(str(stored(kernel, "kernel.prices"))) == {}
     opened.close()
+
+
+def test_an_offered_setting_is_a_list_of_what_its_method_finds_and_keeps_its_value(
+    browser: Browser, tmp_path: Path
+) -> None:
+    data = tmp_path / "data"
+    shutil.copytree(PLUGIN.with_name("offered-setting"), data / "plugins" / "offered-setting")
+    with served(data, free_port(), FakeHarness()) as kernel:
+        opened = open_page(browser, kernel.address)
+        page = opened.page
+        show(page, "Offered setting")
+        image = row(page, "offered-setting.image").get_by_label("Image")
+        expect(image.locator("option")).to_have_text(
+            ["localhost/gone:0 (not found)", "localhost/base:1", "localhost/python:3"]
+        )
+        expect(image).to_have_value("localhost/gone:0")
+        image.select_option("localhost/python:3")
+        expect(page.locator("#settings-saved")).to_have_text("Saved")
+        expect(image.locator("option")).to_have_text(["localhost/base:1", "localhost/python:3"])
+        stored_image = stored(kernel, "offered-setting.image")
+        opened.close()
+
+    assert stored_image == "localhost/python:3"

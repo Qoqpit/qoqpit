@@ -78,6 +78,12 @@ def main(folder: Path, args: list[str]) -> int:
         return 0
     if args[:3] == ["image", "exists", "--"]:
         return int(os.getenv("QOQPIT_PROBE_NO_IMAGE") == "1")
+    if args[:1] == ["images"]:
+        if os.getenv("QOQPIT_PROBE_IMAGES_FAIL") == "1":
+            return 125
+        images = os.getenv("QOQPIT_PROBE_IMAGES", "localhost/qoqpit-session:latest").split()
+        sys.stdout.write("".join(f"{image}\n" for image in images))
+        return 0
     state = folder / "resources.json"
     with (folder / "resources.lock").open("a") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)

@@ -1,6 +1,6 @@
 """What a setting's description gives a client to draw its control with: the labels of its
-choices, a number's range, its order and section on the page, the fields of a list and
-whether the page lists it."""
+choices, a number's range, its order and section on the page, the fields of a list, the
+method an offered string is chosen from, and whether the page lists it."""
 
 from dataclasses import replace
 
@@ -29,6 +29,13 @@ def test_labels_and_a_range_are_checked_when_declared() -> None:
         settings.declare("example", replace(NAME, minimum="a"))
     with pytest.raises(TypeError, match="the default does not fit: Input should be at least 5"):
         settings.declare("example", replace(RETRIES, name="many", minimum=5))
+    with pytest.raises(TypeError, match="only a string that is not a secret, a choice or a"):
+        settings.declare("example", replace(RETRIES, offered="found"))
+    with pytest.raises(TypeError, match="only a string that is not a secret, a choice or a"):
+        settings.declare("example", replace(NAME, offered="found", secret=True))
+    offered = settings.info(settings.declare("example", replace(NAME, offered="found")))
+    plain = settings.info(settings.declare("example", RETRIES))
+    assert (offered.offered, plain.offered) == ("example.found", None)
 
 
 @pytest.mark.anyio

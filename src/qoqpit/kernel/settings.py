@@ -58,11 +58,28 @@ class SettingInfo(ApiModel):
     edits as rows; null otherwise."""
     listed: bool
     """Whether the settings page draws it; false for one with a screen of its own."""
+    offered: str | None
+    """For a string chosen from what is found at the time, such as the images installed: the
+    method that lists them (`OfferedValues`), by its full name; null otherwise."""
     default: JsonValue
     value: JsonValue
     """The current value; null for a secret."""
     is_set: bool
     """Whether a value is stored, rather than the default."""
+
+
+class OfferedValue(ApiModel):
+    value: str
+    label: str
+    """What the list shows for it; the value itself where nothing more is known."""
+
+
+class OfferedValues(ApiModel):
+    """What an offered setting (`Setting.offered`) is chosen from, as found now."""
+
+    values: list[OfferedValue]
+    reason: str | None = None
+    """Why nothing could be found, in plain words; null when the values were read."""
 
 
 class SettingChanged(ApiModel):
@@ -103,6 +120,9 @@ class Setting[T: (bool, int, float, str)]:
     listed: bool = True
     """Whether the settings page draws it; false for one with a screen of its own, such as a
     plugin's `enabled`, which the plugin screen switches."""
+    offered: str = ""
+    """For a string chosen from what is found at the time: the name of its owner's method
+    that lists the values (`OfferedValues`), such as `images`; empty for none."""
     valid: Callable[[T], str | None] | None = None
     """Why a value of the right type does not fit, or None when it does."""
     owner: str = ""
@@ -254,6 +274,7 @@ class Settings:
             section=setting.section,
             items=list_info(setting.items),
             listed=setting.listed,
+            offered=f"{setting.owner}.{setting.offered}" if setting.offered else None,
             default=None if setting.secret else setting.default,
             value=None if setting.secret else self.value(setting, device),
             is_set=self._stored.find(setting, device) is not None,
@@ -332,6 +353,15 @@ def _shape_problem(setting: Setting[Any]) -> str | None:
         setting.value_type not in (int, float)
     ):
         return "only an integer or a number has a range"
+    return _drawn_problem(setting)
+
+
+def _drawn_problem(setting: Setting[Any]) -> str | None:
+    """Why the setting's list of offered values or its rows cannot be drawn, if they cannot."""
+    if setting.offered and (
+        setting.value_type is not str or setting.secret or setting.choices or setting.items
+    ):
+        return "only a string that is not a secret, a choice or a list is offered"
     if setting.items is not None:
         return _list_problem(setting, setting.items)
     return None

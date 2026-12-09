@@ -1,10 +1,11 @@
 // One setting's row in the settings window: its label with its scope, its description, its
 // control and its reset. The control comes from the setting's description alone
 // (settings-store.js): a switch, a segmented control for a choice of up to three, a list,
-// a number or text field, or for a secret only whether it is set.
+// a list of what an offered setting's method finds, a number or text field, or for a secret
+// only whether it is set.
 
 import { icon } from './icons.js';
-import { control, entered, scopeNote } from './settings-store.js';
+import { control, entered, errorText, offeredOptions, scopeNote } from './settings-store.js';
 
 export class SettingRow {
   constructor(setting, window) {
@@ -28,6 +29,7 @@ export class SettingRow {
 
   makeInput(setting, id) {
     if (this.kind === 'secret') return this.makeSecret(setting, id);
+    if (this.kind === 'offered') return this.makeOffered(setting, id);
     const shown = control(setting);
     if (shown.kind === 'choice' && shown.segmented) return this.makeSegments(shown, id);
     let input;
@@ -87,6 +89,30 @@ export class SettingRow {
     return group;
   }
 
+  // A string chosen from what its method finds now, such as the images installed: a list
+  // of them, read each time the row is drawn, which keeps the current value.
+  makeOffered(setting, id) {
+    const input = document.createElement('select');
+    input.id = id;
+    this.offered = null;
+    input.addEventListener('change', () => this.window.write(this, input.value));
+    this.ctl.append(input);
+    this.window.store.kernel.call(setting.offered).then(
+      ({ values, reason }) => this.found(values, reason ?? null),
+      (error) => this.found([], errorText(error)),
+    );
+    return input;
+  }
+
+  // What the setting's method found; with nothing found and a reason, what is installed is
+  // unknown, so the value in use is shown as it is, not as missing.
+  found(values, reason) {
+    this.offered = reason !== null && values.length === 0 ? null : values;
+    showError(this.node, reason);
+    const setting = this.window.store.get(this.key);
+    if (setting !== null) this.update(setting);
+  }
+
   // A secret shows only whether it is set; a new value is typed in a field shown on
   // demand, and the field is emptied as soon as it is sent.
   makeSecret(setting, id) {
@@ -134,6 +160,10 @@ export class SettingRow {
       }
     } else if (shown.kind === 'choice') {
       this.input.value = shown.chosen;
+    } else if (shown.kind === 'offered') {
+      const options = offeredOptions(this.offered, shown.value);
+      this.input.replaceChildren(...options.map(({ value, label }) => new Option(label, value)));
+      this.input.value = shown.value;
     } else {
       this.input.value = shown.value;
     }
