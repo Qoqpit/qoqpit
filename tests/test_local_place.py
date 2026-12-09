@@ -252,7 +252,13 @@ async def test_a_terminal_starts_in_its_folder_with_its_environment(
     with own_tmux(data):
         async with kernel_place(data) as place:
             command = ["sh", "-c", 'echo "x=$X"; pwd; exec cat']
-            spec = TerminalSpec("env", command, folder=str(work), environment={"X": POLISH})
+            # A slow attachment reads what is already printed as the screen, row by row: the
+            # folder's path, which a long temporary folder makes wider than 80 columns, must
+            # fit on one row to be read whole.
+            wide = max(80, len(str(work)) + 1)
+            spec = TerminalSpec(
+                "env", command, folder=str(work), environment={"X": POLISH}, width=wide
+            )
             await place.start(spec)
 
             async with place.attach("env") as attachment:
