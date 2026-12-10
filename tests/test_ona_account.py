@@ -87,3 +87,8 @@ async def test_the_account_names_the_kernel_environment_checks_ona_and_applies_a
         assert PROVIDER not in kernel.contributions.of(LIFECYCLE_PROVIDERS)
         off = await kernel.call(f"{PROVIDER}.check")
         assert off == {"ok": False, "text": "Choose an Ona configuration first."}
+        unchosen = await kernel.call(f"{PROVIDER}.contexts")
+        assert (unchosen["reason"], unchosen["unfinished"]) == (
+            "Choose an Ona configuration first.",
+            True,
+        )

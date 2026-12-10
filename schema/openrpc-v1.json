@@ -4656,6 +4656,11 @@
             "default": null,
             "title": "Reason"
           },
+          "unfinished": {
+            "default": false,
+            "title": "Unfinished",
+            "type": "boolean"
+          },
           "values": {
             "items": {
               "$ref": "#/components/schemas/OfferedValue"
@@ -9277,7 +9282,7 @@
           "$ref": "#/components/schemas/OfferedValues"
         }
       },
-      "summary": "The models the endpoint lists, read with the key, which Models are ticked from; a model ticked with its name keeps it."
+      "summary": "The models the endpoint lists, read with the key, which Models are ticked from; a model ticked with its name keeps it; while the address or the key is not set, what is still needed."
     },
     {
       "name": "endpoint-source.test",

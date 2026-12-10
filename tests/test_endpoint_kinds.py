@@ -120,6 +120,27 @@ async def test_test_connection_says_what_failed_and_the_models_are_read_by_name(
     assert KEY not in json.dumps([texts, connected, listed, unread, shown])
 
 
+async def test_without_an_address_or_a_key_the_models_say_what_is_needed_not_a_failure() -> None:
+    async with running(None, FakeHarness(), FakePlace()) as kernel:
+        empty = await kernel.call(f"{OWNER}.models")
+        await write(kernel, kind="gateway", address="http://gateway.invalid:4000/")
+        keyless = await kernel.call(f"{OWNER}.models")
+        tested = (await kernel.call(f"{OWNER}.test"))["text"]
+        await write(kernel, address=closed_address(), key=KEY)
+        failed = await kernel.call(f"{OWNER}.models")
+
+    needed = "The list of models appears once the address and the key are set."
+    for unfinished in (empty, keyless):
+        assert (unfinished["values"], unfinished["reason"], unfinished["unfinished"]) == (
+            [],
+            needed,
+            True,
+        )
+    assert tested == "Not ready: no key is set."
+    assert failed["reason"].startswith("The address cannot be reached: ")
+    assert failed.get("unfinished", False) is False
+
+
 async def test_an_existing_source_in_the_earlier_form_opens_as_ticked_rows_unchanged(
     tmp_path: Path,
 ) -> None:

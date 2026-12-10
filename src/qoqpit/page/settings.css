@@ -94,6 +94,7 @@
 .set-secret { color: var(--text-muted); font-size: var(--text-md); }
 .set-secret-form { display: flex; flex: 1; gap: var(--space-3); min-width: 0; }
 .set-error { flex: 0 0 100%; margin: 0; color: var(--danger); font-size: var(--text-sm); }
+.set-need { flex: 0 0 100%; margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
 .set-actions { display: flex; flex: none; align-items: center; gap: var(--space-2); }
 .set-actions button.icon:hover:not(:disabled) { background: var(--hover); }
 .set-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); padding: var(--space-5) var(--space-8); }

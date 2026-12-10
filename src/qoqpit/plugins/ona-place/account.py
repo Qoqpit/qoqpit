@@ -107,7 +107,9 @@ class Account:
     def contexts(self) -> OfferedValues:
         config = self.plugin.value(self.config)
         if not config:
-            return OfferedValues(values=[], reason="Choose an Ona configuration first.")
+            return OfferedValues(
+                values=[], reason="Choose an Ona configuration first.", unfinished=True
+            )
         try:
             names, active = read_contexts(Path(config).expanduser())
         except OSError:

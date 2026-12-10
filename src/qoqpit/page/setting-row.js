@@ -191,16 +191,18 @@ export class SettingRow {
   // such as the kind of an endpoint, changed.
   reread() {
     this.window.store.kernel.call(this.method).then(
-      ({ values, reason }) => this.found(values, reason ?? null),
-      (error) => this.found([], errorText(error)),
+      ({ values, reason, unfinished }) => this.found(values, reason ?? null, unfinished === true),
+      (error) => this.found([], errorText(error), false),
     );
   }
 
   // What the setting's method found; with nothing found and a reason, what is installed is
-  // unknown, so the value in use is shown as it is, not as missing.
-  found(values, reason) {
+  // unknown, so the value in use is shown as it is, not as missing. A reason of a setting
+  // its owner has not finished is what it still needs, a quiet line, not an error.
+  found(values, reason, unfinished) {
     this.offered = reason !== null && values.length === 0 ? null : values;
-    showError(this.node, reason);
+    showError(this.node, unfinished ? null : reason);
+    showNeed(this.node, unfinished ? reason : null);
     const setting = this.window.store.get(this.key);
     if (setting !== null) this.update(setting);
   }
@@ -352,14 +354,23 @@ export function labelled(setting, id) {
 
 // Say why under `node`, or take the reason away with null.
 export function showError(node, text) {
-  let note = node.querySelector(':scope > .set-error');
+  showUnder(node, 'set-error', 'alert', text);
+}
+
+// Say quietly under `node` what it needs before it can offer anything, or take it away.
+function showNeed(node, text) {
+  showUnder(node, 'set-need', 'status', text);
+}
+
+function showUnder(node, className, role, text) {
+  let note = node.querySelector(`:scope > .${className}`);
   if (text === null) {
     note?.remove();
     return;
   }
   if (note === null) {
-    note = element('p', 'set-error');
-    note.setAttribute('role', 'alert');
+    note = element('p', className);
+    note.setAttribute('role', role);
     node.append(note);
   }
   note.textContent = text;
