@@ -161,3 +161,18 @@ async def test_codex_starts_with_an_effort_and_a_permission_mode_for_this_sessio
     assert holds(command, ["-c", 'model_reasoning_effort="xhigh"'])
     assert holds(command, ["--sandbox", "workspace-write", "--ask-for-approval", "never"])
     assert holds(command, ["-c", "model_auto_compact_token_limit=350000"])
+
+
+async def test_a_codex_session_that_names_no_mode_starts_in_full_access(
+    codex_machine: Machine,
+) -> None:
+    machine = codex_machine
+    kernel = Kernel(machine.data)
+    async with kernel.running():
+        id = await created(kernel, machine)
+        made = await call(kernel, "kernel.sessions.get", id=id)
+        command = stored_command(machine.data, id)
+
+    assert made["permissionMode"] == "full-access"
+    assert holds(command, ["--sandbox", "danger-full-access", "--ask-for-approval", "never"])
+    assert "--dangerously-bypass-approvals-and-sandbox" not in command

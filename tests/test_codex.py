@@ -150,6 +150,28 @@ async def test_a_resume_names_its_conversation_and_takes_no_instructions_again()
         await harness.launch(LaunchRequest("s2", "/work", resume=" "), place)
 
 
+async def test_full_access_is_codex_s_own_full_access_preset_and_the_default() -> None:
+    harness = codex()
+    start = harness.capabilities.start
+    assert start is not None
+    request = LaunchRequest("s1", "/work", permission_mode="full-access")
+
+    launch = await harness.launch(request, CodexPlace())
+
+    (full,) = (mode for mode in start.permission_modes if mode.id == "full-access")
+    assert start.permission_default == "full-access"
+    assert (full.name, full.unattended) == ("Full access", True)
+    assert "without asking" in full.note
+    assert list(launch.command) == [
+        "codex",
+        "--no-daemon",
+        "--sandbox",
+        "danger-full-access",
+        "--ask-for-approval",
+        "never",
+    ]
+
+
 class FoldersPlace(CodexPlace):
     """A place whose `test -d` knows one folder."""
 

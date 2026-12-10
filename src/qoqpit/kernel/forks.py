@@ -240,6 +240,8 @@ class Forks:
     ) -> SessionRecord:
         if main.conversation is None:
             raise refused("the session's conversation has not begun", id=main.id)
+        sources = self.sessions.sources
+        mode = sources.defaults.permission_mode(main.permission_mode, sources.harness(main.harness))
         moment = now()
         note = NOTE.format(name=shown_name(main.name) or main.id)
         conversation = main.conversation
@@ -257,7 +259,7 @@ class Forks:
             resolved_model=main.resolved_model,
             effort=main.asked_effort,
             asked_effort=main.asked_effort,
-            permission_mode=main.permission_mode,
+            permission_mode=mode,
             compact=main.compact,
             run_in_proot=main.run_in_proot,
             proot_home=main.proot_home,

@@ -1,10 +1,10 @@
 """How a Codex session starts with its model, reasoning effort, permission mode and
 auto-compact limit: `--model`, `-c model_reasoning_effort=...`, the sandbox and approval
-options of the Codex app's presets, as the Ona cockpit names them, Bypass unless another is
-picked, and `-c model_auto_compact_token_limit=...`. Each applies to that session only;
-`config.toml` is left as it is. A session whose limit nobody names starts at 350k, the Ona
-cockpit's. Codex compacts at nine tenths of its window where that comes first, so 1m is its
-own limit."""
+options of the Codex app's presets, as the Ona cockpit names them, Full access, Codex's own
+Full Access preset, unless another is picked, and `-c model_auto_compact_token_limit=...`.
+Each applies to that session only; `config.toml` is left as it is. A session whose limit
+nobody names starts at 350k, the Ona cockpit's. Codex compacts at nine tenths of its window
+where that comes first, so 1m is its own limit."""
 
 import runpy
 from collections.abc import Sequence
@@ -16,7 +16,12 @@ EFFORTS = tuple(runpy.run_path(str(Path(__file__).with_name("picker.py")))["EFFO
 MODES = (
     PermissionMode("read-only", "Read only", "Reads files; asks before changing anything."),
     PermissionMode("auto", "Auto", "Edits files in the folder; asks to go beyond it."),
-    PermissionMode("full-access", "Full access", "Works across the computer; asks when needed."),
+    PermissionMode(
+        "full-access",
+        "Full access",
+        "Acts without asking you, across the computer and the network.",
+        unattended=True,
+    ),
     PermissionMode(
         "never-ask", "Never ask", "Acts without asking you, in the folder.", unattended=True
     ),
@@ -26,11 +31,12 @@ MODES = (
 )
 COMPACT = (*(f"{size}k" for size in range(100, 501, 50)), "1m")
 ASKS = ("--ask-for-approval", "on-request")
+NEVER_ASKS = ("--ask-for-approval", "never")
 WORDS = {
     "read-only": ("--sandbox", "read-only", *ASKS),
     "auto": ("--sandbox", "workspace-write", *ASKS),
-    "full-access": ("--sandbox", "danger-full-access", *ASKS),
-    "never-ask": ("--sandbox", "workspace-write", "--ask-for-approval", "never"),
+    "full-access": ("--sandbox", "danger-full-access", *NEVER_ASKS),
+    "never-ask": ("--sandbox", "workspace-write", *NEVER_ASKS),
     "bypass": ("--dangerously-bypass-approvals-and-sandbox",),
 }
 
@@ -50,7 +56,13 @@ def options(start: Start) -> list[str]:
 
 
 START = StartChoices(
-    "codex", options, EFFORTS, MODES, COMPACT, permission_default="bypass", compact_default="350k"
+    "codex",
+    options,
+    EFFORTS,
+    MODES,
+    COMPACT,
+    permission_default="full-access",
+    compact_default="350k",
 )
 
 

@@ -212,6 +212,8 @@ class SideChats:
         return self.info(sessions.record(record.id))
 
     def _record(self, main: SessionRecord, conversation: str) -> SessionRecord:
+        sources = self.sessions.sources
+        mode = sources.defaults.permission_mode(main.permission_mode, sources.harness(main.harness))
         moment = now()
         name = shown_name(main.name) or main.id
         return SessionRecord(
@@ -227,7 +229,7 @@ class SideChats:
             resolved_model=main.resolved_model,
             effort=main.asked_effort,
             asked_effort=main.asked_effort,
-            permission_mode=main.permission_mode,
+            permission_mode=mode,
             compact=main.compact,
             run_in_proot=main.run_in_proot,
             proot_home=main.proot_home,
