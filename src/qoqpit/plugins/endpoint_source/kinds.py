@@ -5,7 +5,7 @@ where and how the endpoint lists its models. Reading that list also tests the ke
 import json
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Literal
 
 TIMEOUT = 3.0
@@ -32,40 +32,41 @@ class Kind:
     label: str
     address: str = ""
     """The address where the kind fixes it; empty where it is typed."""
-    harnesses: dict[str, Variables] = field(default_factory=dict)
-    """The harnesses that can use it, by id; empty for every harness."""
+    providers: frozenset[str] = frozenset()
+    """The endpoint providers it speaks, by the harness's own description of its program;
+    empty for every harness, with no variables of its own."""
+    gateway: bool = False
+    """Whether it is a gateway, reached with a token and perhaps a path after the address."""
     listing: Listing = "openai"
     models: str = "/models"
     """Where its list of models is, after the address."""
 
 
-ANTHROPIC = Variables("ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY")
-OPENAI = Variables("OPENAI_BASE_URL", "OPENAI_API_KEY")
+ANTHROPIC = frozenset({"anthropic"})
+OPENAI = frozenset({"openai"})
 KINDS = {
     "": Kind("Another endpoint: name its variables under Advanced"),
     "anthropic": Kind(
         "Anthropic API",
         "https://api.anthropic.com",
-        {"claude-code": ANTHROPIC},
-        "anthropic",
-        "/v1/models",
+        ANTHROPIC,
+        listing="anthropic",
+        models="/v1/models",
     ),
-    "openai": Kind("OpenAI API", "https://api.openai.com/v1", {"codex": OPENAI}),
+    "openai": Kind("OpenAI API", "https://api.openai.com/v1", OPENAI),
     "gateway": Kind(
         "AI gateway or LiteLLM proxy",
-        harnesses={
-            "claude-code": Variables("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"),
-            "codex": Variables("OPENAI_BASE_URL", "OPENAI_API_KEY", "/v1"),
-        },
+        providers=ANTHROPIC | OPENAI,
+        gateway=True,
         models="/v1/models",
     ),
     "anthropic-kind": Kind(
         "Another address of the Anthropic kind",
-        harnesses={"claude-code": ANTHROPIC},
+        providers=ANTHROPIC,
         listing="anthropic",
         models="/v1/models",
     ),
-    "openai-kind": Kind("Another address of the OpenAI kind", harnesses={"codex": OPENAI}),
+    "openai-kind": Kind("Another address of the OpenAI kind", providers=OPENAI),
 }
 
 

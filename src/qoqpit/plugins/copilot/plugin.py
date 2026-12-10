@@ -100,7 +100,8 @@ class Copilot(api.NativeFileHistory):
     @property
     def capabilities(self) -> api.Capabilities:
         native = cast("api.Capabilities", NATIVE["capabilities"](self.models))
-        return replace(native, changes=CHOICES["CHANGES"], start=START)
+        endpoint = api.Endpoint(provider="github", key="COPILOT_GITHUB_TOKEN")
+        return replace(native, changes=CHOICES["CHANGES"], start=START, endpoint=endpoint)
 
     async def launch(self, request: api.LaunchRequest, place: api.Place) -> api.Launch:
         known = {None, *(model.id for model in self.models)}

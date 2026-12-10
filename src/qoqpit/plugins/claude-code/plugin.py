@@ -63,7 +63,17 @@ with_arguments: Callable[..., ConversationEvent | None] = TEXT["with_arguments"]
 signed_out: Callable[..., bool] = TEXT["signed_out"]
 SIGNED_OUT: str = TEXT["SIGNED_OUT"]
 IN_A_TERMINAL = api.Capabilities(
-    terminal=True, resume=True, reports_state=True, login=LOGIN, workspace_trust_on_start=True
+    terminal=True,
+    resume=True,
+    reports_state=True,
+    login=LOGIN,
+    workspace_trust_on_start=True,
+    endpoint=api.Endpoint(
+        provider="anthropic",
+        address="ANTHROPIC_BASE_URL",
+        key="ANTHROPIC_API_KEY",
+        gateway_key="ANTHROPIC_AUTH_TOKEN",
+    ),
 )
 CAPABILITIES = replace(
     IN_A_TERMINAL, model_reader=MODELS, changes=CHOICES["CHANGES"], one_shot=ONE_SHOT, start=START

@@ -21,6 +21,7 @@ async def setup(plugin: Plugin) -> None:
         earlier = as_rows(source.stored(setting))
         if earlier is not None:
             await plugin.call("kernel.settings.set", {"key": source.key(setting), "value": earlier})
+    await source.read_harnesses()
     plugin.contribute(MODEL_SOURCES, source)
     plugin.contribute(SETUP, source)
 
@@ -28,7 +29,7 @@ async def setup(plugin: Plugin) -> None:
     async def harnesses(_params: NoParams) -> OfferedValues:
         """The harnesses that can use the endpoint's kind, which Harnesses are ticked from,
         each with its mark."""
-        found = (await plugin.call("kernel.harnesses.list"))["harnesses"]
+        found = await source.read_harnesses()
         return OfferedValues(
             values=[
                 OfferedValue(value=each["id"], label=each["name"], mark=each.get("mark"))
@@ -51,7 +52,7 @@ async def setup(plugin: Plugin) -> None:
         )
 
     async def own(part: str) -> OfferedValues:
-        found = (await plugin.call("kernel.harnesses.list"))["harnesses"]
+        found = await source.read_harnesses()
         names = {each["id"]: each["name"] for each in found}
         return OfferedValues(
             values=[OfferedValue(value="", label=source.own_variables(part, names))]

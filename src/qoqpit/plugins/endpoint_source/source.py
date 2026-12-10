@@ -25,6 +25,7 @@ import anyio.to_thread
 
 from qoqpit.plugin_api import (
     CheckResult,
+    Endpoint,
     Harness,
     ItemField,
     Model,
@@ -160,12 +161,29 @@ def as_rows(text: str) -> str | None:
     return json.dumps(listed(text))
 
 
+def described(harness: Mapping[str, Any]) -> Endpoint | None:
+    """The endpoint a harness's entry of `kernel.harnesses.list` describes; None for a
+    harness that takes none."""
+    endpoint = harness.get("endpoint")
+    if not endpoint:
+        return None
+    return Endpoint(
+        provider=endpoint["provider"],
+        address=endpoint.get("address"),
+        key=endpoint.get("key", ""),
+        gateway_key=endpoint.get("gatewayKey", ""),
+        gateway_suffix=endpoint.get("gatewaySuffix", ""),
+    )
+
+
 class EndpointSource:
     def __init__(self, plugin: Plugin) -> None:
         self._plugin = plugin
         self._settings = {setting.name: plugin.setting(setting) for setting in SETTINGS}
         self._names: dict[str, str] = {}
         """The models' names, as the endpoint last listed them."""
+        self._endpoints: dict[str, Endpoint | None] = {}
+        """The endpoint each harness's program speaks, as `kernel.harnesses.list` last said."""
 
     def _value(self, setting: Setting[str]) -> str:
         return self._plugin.value(self._settings[setting.name])
@@ -193,19 +211,56 @@ class EndpointSource:
     def address(self) -> str:
         return self._value(ADDRESS) or self.kind.address
 
+    async def read_harnesses(self) -> list[dict[str, Any]]:
+        """Read the endpoint each harness's program speaks from the kernel's list."""
+        found: list[dict[str, Any]] = (await self._plugin.call("kernel.harnesses.list"))[
+            "harnesses"
+        ]
+        self._endpoints = {each["id"]: described(each) for each in found}
+        return found
+
+    def _suits(self, harness: str) -> bool:
+        """Whether the harness's own endpoint speaks the kind's provider."""
+        endpoint = self._endpoints.get(harness)
+        return endpoint is not None and endpoint.provider in self.kind.providers
+
     def usable_by(self, harness: str) -> bool:
         """Whether the kind of endpoint can serve `harness`."""
-        return not self.kind.harnesses or harness in self.kind.harnesses
+        return not self.kind.providers or self._suits(harness)
 
     def serves(self, harness: str) -> bool:
         return harness in listed(self._value(HARNESSES)) and self.usable_by(harness)
 
+    def _variables_of(self, harness: str) -> Variables | None:
+        """The variables the harness's own endpoint description names for this kind, as
+        the harness's program reads them: a gateway's key may come in its token variable."""
+        endpoint = self._endpoints.get(harness)
+        if endpoint is None or not self._suits(harness):
+            return None
+        if self.kind.gateway:
+            key = endpoint.gateway_key or endpoint.key
+            return Variables(endpoint.address or "", key, endpoint.gateway_suffix)
+        return Variables(endpoint.address or "", endpoint.key)
+
+    def _own_variable(self, harness: str, part: str) -> str:
+        """The name the harness's own endpoint description gives the `part` variable."""
+        endpoint = self._endpoints.get(harness)
+        if endpoint is None:
+            return ""
+        if part == "address":
+            return endpoint.address or ""
+        return (endpoint.gateway_key or endpoint.key) if self.kind.gateway else endpoint.key
+
     def own_variables(self, part: str, names: Mapping[str, str]) -> str:
         """What the variable setting for `part` (`address` or `key`) means while empty, in
-        words: the kind's own variable for each harness ticked that it suits, or for each it
-        suits while none is, named by `names`."""
-        ticked = [id for id in listed(self._value(HARNESSES)) if id in self.kind.harnesses]
-        own = {id: getattr(self.kind.harnesses[id], part) for id in ticked or self.kind.harnesses}
+        words: the harness's own variable for each harness ticked that the kind suits, or
+        for each it suits while none is, named by `names`."""
+        if not self.kind.providers:
+            return "None named: choose Other… to type one"
+        ticked = [id for id in listed(self._value(HARNESSES)) if self._suits(id)]
+        chosen = ticked or [id for id in self._endpoints if self._suits(id)]
+        own = {id: self._own_variable(id, part) for id in chosen}
+        own = {id: variable for id, variable in own.items() if variable}
         if not own:
             return "None named: choose Other… to type one"
         if len(set(own.values())) == 1:
@@ -215,8 +270,9 @@ class EndpointSource:
 
     def variables(self, harness: str) -> Variables | None:
         """The variables `harness` gets the address and the key in: those named under
-        Advanced, or else its kind's; None while neither names them."""
-        own = self.kind.harnesses.get(harness)
+        Advanced, or else the harness's own description of them; None while neither names
+        them."""
+        own = self._variables_of(harness)
         address = self._value(ADDRESS_VARIABLE) or (own.address if own else "")
         key = self._value(KEY_VARIABLE) or (own.key if own else "")
         if not (VARIABLE.fullmatch(address) and VARIABLE.fullmatch(key)):
@@ -224,6 +280,7 @@ class EndpointSource:
         return Variables(address, key, own.suffix if own else "")
 
     async def models(self, harness: Harness) -> Sequence[Model]:
+        await self.read_harnesses()
         ticked = listed(self._value(MODELS))
         if any("=" not in item and item not in self._names for item in ticked):
             with suppress(ListingError):
@@ -266,12 +323,17 @@ class EndpointSource:
             return "no key is set"
         if any_harness:
             return None
-        named = listed(self._value(HARNESSES)) or list(self.kind.harnesses) or [""]
+        named = (
+            listed(self._value(HARNESSES))
+            or [id for id in self._endpoints if self._suits(id)]
+            or [""]
+        )
         if any(self.variables(harness) is None for harness in named):
             return "the variables for the address and the key are not named"
         return None
 
     async def check(self, harness: str, place: str) -> SourceCheck:
+        await self.read_harnesses()
         reason = self.unset()
         if reason is None and self.variables(harness) is None:
             reason = "the variables for the address and the key are not named"
@@ -283,6 +345,7 @@ class EndpointSource:
     async def lines(self) -> Sequence[SetupLine]:
         """Its line of the set-up checklist, from its settings alone: the address is not
         asked, which a session's check does."""
+        await self.read_harnesses()
         harnesses, reason = ", ".join(listed(self._value(HARNESSES))), self.unset()
         line = SetupLine(
             id="endpoint-source.endpoint",
@@ -302,6 +365,7 @@ class EndpointSource:
         return [line.model_copy(update=update)]
 
     async def launch(self, harness: str, model: str | None) -> SourceLaunch | None:  # noqa: ARG002 - the model goes to the harness itself
+        await self.read_harnesses()
         variables = self.variables(harness)
         if variables is None:
             return None

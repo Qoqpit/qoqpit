@@ -35,7 +35,13 @@ from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.data_copy import COPY_CHANGED, DataCopy
 from qoqpit.kernel.data_copy import declare as declare_copies
 from qoqpit.kernel.harness_context import Context, same_size, size_of
-from qoqpit.kernel.harness_info import CapabilitiesInfo, HarnessInfo, HarnessList, ModelInfo
+from qoqpit.kernel.harness_info import (
+    CapabilitiesInfo,
+    HarnessInfo,
+    HarnessList,
+    ModelInfo,
+    endpoint_info,
+)
 from qoqpit.kernel.harness_marks import mark_address
 from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Contributions
@@ -479,6 +485,7 @@ class Kernel:
                             reads_models=capabilities.model_reader is not None,
                             changes=changed(capabilities.changes),
                             start=start_info(capabilities.start),
+                            endpoint=endpoint_info(capabilities.endpoint),
                         ),
                         mark=mark_address(contribution, self.plugins.static),
                     )
