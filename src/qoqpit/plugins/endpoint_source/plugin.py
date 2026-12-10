@@ -14,6 +14,21 @@ from qoqpit.plugin_api import (
 from .kinds import ListingError
 from .source import HARNESSES, MODELS, EndpointSource, as_rows, listed
 
+UNFINISHED = "The list of models appears once the address and the key are set."
+
+
+async def offered_models(source: EndpointSource) -> OfferedValues:
+    if source.unset(any_harness=True) is not None:
+        return OfferedValues(values=[], reason=UNFINISHED, unfinished=True)
+    try:
+        found = await source.listing()
+    except ListingError as error:
+        return OfferedValues(values=[], reason=str(error))
+    ticked = {item.partition("=")[0]: item for item in listed(source.stored(MODELS))}
+    return OfferedValues(
+        values=[OfferedValue(value=ticked.get(id, id), label=name) for id, name in found]
+    )
+
 
 async def setup(plugin: Plugin) -> None:
     source = EndpointSource(plugin)
@@ -41,15 +56,9 @@ async def setup(plugin: Plugin) -> None:
     @plugin.method("models")
     async def models(_params: NoParams) -> OfferedValues:
         """The models the endpoint lists, read with the key, which Models are ticked from;
-        a model ticked with its name keeps it."""
-        try:
-            found = await source.listing()
-        except ListingError as error:
-            return OfferedValues(values=[], reason=str(error))
-        ticked = {item.partition("=")[0]: item for item in listed(source.stored(MODELS))}
-        return OfferedValues(
-            values=[OfferedValue(value=ticked.get(id, id), label=name) for id, name in found]
-        )
+        a model ticked with its name keeps it; while the address or the key is not set,
+        what is still needed."""
+        return await offered_models(source)
 
     async def own(part: str) -> OfferedValues:
         found = await source.read_harnesses()

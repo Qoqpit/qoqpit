@@ -98,6 +98,9 @@ class OfferedValues(ApiModel):
     values: list[OfferedValue]
     reason: str | None = None
     """Why nothing could be found, in plain words; null when the values were read."""
+    unfinished: bool = False
+    """Whether nothing was looked for since a setting it needs is not filled in yet, which
+    `reason` then names: what is still needed, not a failure."""
 
 
 class SettingChanged(ApiModel):
