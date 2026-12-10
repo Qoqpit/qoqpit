@@ -56,7 +56,9 @@ State = tuple[Activity, WaitingFor | None]
 RESULTS = ("function_call_output", "custom_tool_call_output")
 STOP, EXIT = b"\x1b", "/exit"
 REFERENCE = "Your reference material is in {}; read files there when you need them."
-CAPABILITIES_OF = runpy.run_path(str(Path(__file__).with_name("capabilities.py")))["capabilities"]
+CAPABILITIES_OF: Callable[[api.Login], api.Capabilities] = runpy.run_path(
+    str(Path(__file__).with_name("capabilities.py"))
+)["capabilities"]
 CAPABILITIES = CAPABILITIES_OF(LOGIN)
 
 
