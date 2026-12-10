@@ -62,9 +62,7 @@ command_rejection: Callable[..., ConversationEvent | None] = TEXT["command_rejec
 with_arguments: Callable[..., ConversationEvent | None] = TEXT["with_arguments"]
 signed_out: Callable[..., bool] = TEXT["signed_out"]
 SIGNED_OUT: str = TEXT["SIGNED_OUT"]
-CAPABILITIES_OF = runpy.run_path(str(Path(__file__).with_name("capabilities.py")))[
-    "capabilities"
-]
+CAPABILITIES_OF = runpy.run_path(str(Path(__file__).with_name("capabilities.py")))["capabilities"]
 CAPABILITIES = CAPABILITIES_OF(LOGIN, MODELS, CHOICES["CHANGES"], ONE_SHOT, START)
 ARGUMENT_WAIT = 0.3  # Claude Code can append the argument warning in a separate write.
 REFERENCE = "Your reference material is in {}; read files there when you need them."

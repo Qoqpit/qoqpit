@@ -16,10 +16,12 @@ from typing import Literal, Protocol, runtime_checkable
 from uuid import uuid4
 
 from qoqpit.kernel.event_images import EventImage
-from qoqpit.kernel.harness_capabilities import Capabilities, Endpoint
+from qoqpit.kernel.harness_endpoint import Endpoint
 from qoqpit.kernel.input_confirmation import InputPosition, WaitingInput
 from qoqpit.kernel.kinds import Kind
+from qoqpit.kernel.one_shot import OneShot
 from qoqpit.kernel.places import Place, TerminalSpec
+from qoqpit.kernel.start_choices import StartChoices
 from qoqpit.kernel.terminal_order import TerminalInputOrder
 
 Activity = Literal["starting", "working", "idle", "waiting", "ended"]
@@ -189,6 +191,35 @@ class Login:
 
     probe: Sequence[str]
     transfer: Callable[[], "LoginTransfer"] | None = None
+
+
+@dataclass(frozen=True)
+class Capabilities:
+    """What a harness can do, declared once."""
+
+    terminal: bool
+    """Whether its agent runs in a terminal a person can attach to."""
+    resume: bool
+    """Whether it can start a session from an earlier conversation."""
+    reports_state: bool
+    """Whether the harness itself reports its agent's state, rather than it being read
+    off the agent's screen or files."""
+    models: Sequence[Model] = ()
+    login: Login | None = field(default=None, kw_only=True)
+    model_reader: ModelReader | None = field(default=None, kw_only=True)
+    """Reads the models of its own login on each computer and account, in place of
+    `models`; the kernel checks a model against that reading before a launch."""
+    stop_waiting_for_permission: bool = field(default=False, kw_only=True)
+    """Whether Stop may request cancellation while a permission is pending."""
+    workspace_trust_on_start: bool = field(default=False, kw_only=True)
+    """Whether Start can express consent to trust the selected workspace."""
+    changes: Changes | None = field(default=None, kw_only=True)
+    """What its running sessions can change for themselves; None for nothing."""
+    one_shot: OneShot | None = field(default=None, kw_only=True)
+    """Asks its smallest model one question; without it, the kernel asks none."""
+    start: StartChoices | None = field(default=None, kw_only=True)
+    """What a new session can start with besides its model; None for nothing."""
+    endpoint: Endpoint | None = field(default=None, kw_only=True)
 
 
 FILES = "{files}"
@@ -440,11 +471,8 @@ class HarnessSession(Protocol):
 
 @runtime_checkable
 class Harness(Protocol):
-    """A harness.
-
-    `id` is lowercase letters, digits and dashes, starting with a letter; `name` is one
-    line for people.
-    """
+    """A harness: `id` is lowercase letters, digits and dashes, starting with a letter;
+    `name` is one line for people."""
 
     @property
     def id(self) -> str: ...

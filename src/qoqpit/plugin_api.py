@@ -16,7 +16,6 @@ from qoqpit.kernel.copy_destinations import (
 )
 from qoqpit.kernel.event_images import EventImage, addressed_image, event_image
 from qoqpit.kernel.file_lines import FileLine, LineBuffer, line_bytes
-from qoqpit.kernel.harness_capabilities import Endpoint, EndpointProvider
 from qoqpit.kernel.harness_commands import Command, CommandSession
 from qoqpit.kernel.harness_context import Context, ContextSession, ShareOf
 from qoqpit.kernel.harness_copies import (
@@ -26,6 +25,7 @@ from qoqpit.kernel.harness_copies import (
     DiscardingHarness,
     FolderBound,
 )
+from qoqpit.kernel.harness_endpoint import Endpoint, EndpointProvider
 from qoqpit.kernel.harness_logs import HarnessHistory, JsonlReader
 from qoqpit.kernel.harness_marks import MarkedHarness
 from qoqpit.kernel.harness_setup import (
