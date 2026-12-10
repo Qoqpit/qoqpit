@@ -60,7 +60,7 @@ def test_every_agent_offers_the_qoqpit_engineer_and_its_sessions_carry_the_wrenc
         expect(engineer.locator(".muted")).to_have_text(
             "Finds out why Qoqpit misbehaves and changes Qoqpit itself when asked."
         )
-        assert engineer.locator("path").evaluate_all(PATHS) == WRENCH
+        assert engineer.locator("svg").first.locator("path").evaluate_all(PATHS) == WRENCH
         engineer.click()
         expect(dialog.locator(f'input[name=harness][value="{agent}"]')).to_be_checked()
         expect(dialog.get_by_role("button", name="Kind of agent")).to_contain_text(
