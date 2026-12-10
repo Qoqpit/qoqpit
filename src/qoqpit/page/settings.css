@@ -157,6 +157,7 @@
 .plugin[data-state="failed"] .plugin-state { background: color-mix(in srgb, var(--danger) 12%, var(--surface-raised)); color: var(--danger); }
 .plugin .set-problem { border-top: 1px solid var(--line); }
 .place-row .place-unreachable { color: var(--danger); }
+.place-row .place-unavailable { color: var(--text-muted); }
 .set-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-3); }
 .set-confirm-text { font-size: var(--text-md); }
 

@@ -321,3 +321,47 @@ def test_the_places_words_come_from_the_place_and_its_sessions(browser: Browser)
         None,
     ]
     assert found["runningCut"] is None
+
+
+HIDDEN_CHECKS = """
+const m = await import('/places-model.js');
+const why = 'This computer blocks user namespaces.';
+const out = { id: 'c', name: 'C', reachable: false, unavailable: true, reason: why };
+const other = { ...out, reason: 'The image is missing.' };
+const ready = { id: 'c', name: 'C', reachable: true };
+const lost = { id: 'b', name: 'B', reachable: false, reason: why };
+const hidden = { c: why, gone: 'Not listed now.' };
+const storage = { getItem: () => '[1, 2]' };
+return {
+  state: m.placeState(out),
+  lost: m.unavailable(lost),
+  hidden: [out, other, ready].map((place) => m.isHidden(place, hidden)),
+  kept: [[out], [other], [ready], []].map((places) => m.stillHidden(places, hidden)),
+  odd: m.readHidden(storage),
+};
+"""
+
+
+def test_a_place_that_cannot_work_here_is_quiet_and_hidden_only_for_its_reason(
+    browser: Browser,
+) -> None:
+    with modules(browser) as page:
+        found = run(page, HIDDEN_CHECKS)
+
+    assert found["state"] == {
+        "label": "Unavailable",
+        "dot": "unavailable",
+        "settling": False,
+        "phase": None,
+        "reason": "This computer blocks user namespaces.",
+    }
+    assert found["lost"] is False
+    assert found["hidden"] == [True, False, False]
+    why, gone = "This computer blocks user namespaces.", "Not listed now."
+    assert found["kept"] == [
+        {"c": why, "gone": gone},
+        {"gone": gone},
+        {"gone": gone},
+        {"c": why, "gone": gone},
+    ]
+    assert found["odd"] == {}

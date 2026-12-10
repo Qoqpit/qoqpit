@@ -248,6 +248,7 @@ class Terminals:
                 name=place.name,
                 reachable=state.reachable,
                 reason=state.reason if not state.reachable else None,
+                unavailable=state.unavailable and not state.reachable,
                 machine=place.machine if isinstance(place, ManagedPlace) else None,
                 worktree_only=isinstance(place, ContainerPlace),
                 plugin=plugin,

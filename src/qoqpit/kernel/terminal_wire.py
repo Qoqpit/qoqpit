@@ -69,6 +69,9 @@ class PlaceEntry(ApiModel):
     name: str
     reachable: bool
     reason: str | None = None
+    unavailable: bool = Field(default=False, exclude_if=lambda value: not value)
+    """The place cannot work on this computer as it stands (`reason` says why), rather than
+    being out of reach for a while."""
     machine: MachineState | None = None
     worktree_only: bool = Field(default=False, exclude_if=lambda value: not value)
     plugin: str | None = Field(default=None, exclude_if=lambda value: value is None)

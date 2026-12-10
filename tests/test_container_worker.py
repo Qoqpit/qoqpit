@@ -14,6 +14,7 @@ import pytest
 
 from qoqpit.kernel.container_worker import ContainerWorker
 from qoqpit.kernel.places import PlaceState, TerminalSpec
+from qoqpit.kernel.podman_runtime import INSTALL_PODMAN
 from qoqpit.testing.place_reading import read_until
 
 CONTAINER = "qoqpit-test-session"
@@ -102,9 +103,7 @@ async def test_worker_reports_missing_podman(
     monkeypatch.setenv("PATH", str(tmp_path))
     worker = ContainerWorker(CONTAINER, str(tmp_path))
     try:
-        assert await worker.state() == PlaceState(
-            reachable=False, reason="Install Podman on this computer to use the container place."
-        )
+        assert await worker.state() == PlaceState(reachable=False, reason=INSTALL_PODMAN)
     finally:
         await worker.close()
 

@@ -72,7 +72,8 @@ def place_problems(
     states: Mapping[str, PlaceState], places: Mapping[str, tuple[str, str]], resting: set[str]
 ) -> list[Problem]:
     """The places that cannot be reached, among `places` (id: its name and its plugin),
-    leaving out those whose machine is not meant to run (`resting`)."""
+    leaving out those whose machine is not meant to run (`resting`) and those that cannot
+    work on this computer, which their pages say quietly."""
     return [
         Problem(
             source="place",
@@ -82,7 +83,7 @@ def place_problems(
             page=places[id][1],
         )
         for id, state in sorted(states.items())
-        if not state.reachable and id in places and id not in resting
+        if not state.reachable and not state.unavailable and id in places and id not in resting
     ]
 
 

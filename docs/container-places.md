@@ -6,7 +6,13 @@ Use Podman as the same unprivileged user who runs Qoqpit. Check the local engine
 podman --remote=false info --format '{{.Host.Security.Rootless}}'
 ```
 
-The command should print `true`. Build the default image from the repository root:
+The command should print `true`. Where Podman cannot run sessions, the place is shown as
+**Unavailable on this computer** with the reason in its tooltip and on its page: Podman is not
+installed, the computer blocks user namespaces (as inside another container, which nothing
+installed there changes), Qoqpit runs as root, the image is missing or Podman does not answer.
+**Hide from sidebar** in its menu keeps it out of the sidebar until that reason changes.
+
+Build the default image from the repository root:
 
 ```sh
 podman --remote=false build -t localhost/qoqpit-session:latest -f Containerfile .

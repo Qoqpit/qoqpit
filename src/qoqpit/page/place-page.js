@@ -1,5 +1,6 @@
 // A place's page, shown in the main area in place of the session when its row in the
 // sidebar is chosen (places.js): what it is doing while it settles, why it cannot be reached,
+// quietly why it cannot work on this computer with Hide from sidebar,
 // a refusal of its service or the sessions a stop interrupted, its name with New session there and the actions it offers,
 // its state, kind and sessions in a line, its disk and memory from the Place state plugin,
 // and its sessions, each opening the session, with Resume where it can be. It is the main
@@ -7,7 +8,7 @@
 // takes its place.
 
 import { icon } from './icons.js';
-import { placeActions, placeIcon, placeKind, placeSessions, placeState, resources, settlingText, stoppedText } from './places-model.js';
+import { placeActions, placeIcon, placeKind, placeSessions, placeState, resources, settlingText, stoppedText, unavailable } from './places-model.js';
 import { markOf, sessionMark } from './session-mark.js';
 import { stateLabel } from './session-row.js';
 
@@ -125,23 +126,24 @@ export class PlacePage {
   }
 
   // What the place is doing while it settles, why it cannot be reached, the refusal of its
-  // service, or the sessions a stop interrupted with Start, above its name.
-  banner(place, shown, sessions) {
+  // service, why it cannot work on this computer, or the sessions a stop interrupted with
+  // Start, above its name.
+  bannerParts(place, shown, sessions) {
     const stopped = stoppedText(place, sessions);
-    const parts = shown.settling
-      ? ['settling', 'spinner', shown.label, settlingText(place)]
-      : this.notice !== null
-        ? ['refused', 'warning', this.notice.title, [this.notice.reason, this.notice.counts].filter(Boolean).join(' ')]
-        : shown.reason
-          ? ['unreachable', 'warning', `${shown.label}`, capital(shown.reason)]
-          : stopped !== null
-            ? ['stopped', 'warning', shown.label, stopped]
-            : null;
+    if (shown.settling) return ['settling', 'spinner', shown.label, settlingText(place)];
+    if (this.notice !== null) return ['refused', 'warning', this.notice.title, [this.notice.reason, this.notice.counts].filter(Boolean).join(' ')];
+    if (unavailable(place)) return ['unavailable', 'info', 'Unavailable on this computer', capital(shown.reason)];
+    if (shown.reason) return ['unreachable', 'warning', `${shown.label}`, capital(shown.reason)];
+    return stopped !== null ? ['stopped', 'warning', shown.label, stopped] : null;
+  }
+
+  banner(place, shown, sessions) {
+    const parts = this.bannerParts(place, shown, sessions);
     if (parts === null) return null;
     const [kind, mark, title, text] = parts;
     const banner = element('div', `place-banner ${kind}`);
-    banner.setAttribute('role', kind === 'settling' ? 'status' : 'alert');
-    const sign = mark === 'spinner' ? element('span', 'spinner') : icon('warning');
+    if (kind !== 'unavailable') banner.setAttribute('role', kind === 'settling' ? 'status' : 'alert');
+    const sign = mark === 'spinner' ? element('span', 'spinner') : icon(mark);
     const words = element('div', 'place-banner-words');
     words.append(element('p', 'place-banner-title', title), element('p', 'place-banner-text', text));
     if (kind === 'stopped' && placeActions(place).some((each) => each.action === 'start' && !each.disabled)) {
@@ -160,7 +162,12 @@ export class PlacePage {
     const actions = element('div', 'place-actions');
     // A stopped machine's main action is Start; New session comes back once it runs.
     const stopped = place.machine?.phase === 'stopped';
-    if (!stopped) {
+    if (unavailable(place)) {
+      const hidden = this.places.hidden(place);
+      const hide = iconButton(hidden ? 'Show in sidebar' : 'Hide from sidebar', hidden ? 'eye' : 'eye-off', 'small ghost', () => this.places.hide(place, !hidden));
+      hide.dataset.action = 'hide';
+      actions.append(hide);
+    } else if (!stopped) {
       const start = iconButton('New session', 'plus', 'small primary', () => this.places.newSession(place.id));
       start.dataset.action = 'new-session';
       actions.append(start);

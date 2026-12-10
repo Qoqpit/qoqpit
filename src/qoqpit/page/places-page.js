@@ -27,10 +27,11 @@ export function placeRows(places, plugins, settings, sessions = []) {
   return places.map((place) => {
     const owner = owners.get(place.id) ?? null;
     const item = items.get(place.id) ?? null;
-    const state = !place.reachable ? place.reason ?? 'Cannot be reached' : place.machine ? capital(place.machine.phase) : 'Ready';
+    const state = !place.reachable ? whyNot(place) : place.machine ? capital(place.machine.phase) : 'Ready';
     const set = item === null ? '' : itemSummary(item.setting.items, item.item).detail;
     const detail = [state, set].filter(Boolean).join(' · ');
-    return { id: place.id, name: place.name, owner, item, detail, reachable: place.reachable, sessions: busy.get(place.id) ?? 0 };
+    const quiet = !place.reachable && Boolean(place.unavailable);
+    return { id: place.id, name: place.name, owner, item, detail, reachable: place.reachable, quiet, sessions: busy.get(place.id) ?? 0 };
   });
 }
 
@@ -69,17 +70,17 @@ export class PlacesPage {
     card.replaceChildren(...rows.map((row) => this.row(row)), this.foot());
   }
 
-  row({ id, name, owner, item, detail, reachable, sessions }) {
+  row({ id, name, owner, item, detail, reachable, quiet, sessions }) {
     const row = element('div', 'set-row place-row');
     row.dataset.id = id;
     const tile = element('span', 'plugin-icon');
-    tile.append(icon(reachable ? 'place' : 'warning'));
+    tile.append(icon(reachable || quiet ? 'place' : 'warning'));
     const text = element('div', 'set-text');
     const head = element('div', 'set-label-line');
     head.append(element('span', 'set-label', name));
     if (owner !== null && owner.name !== name) head.append(element('span', 'set-pill', owner.name));
     text.append(head);
-    if (detail) text.append(element('p', reachable ? '' : 'place-unreachable', detail));
+    if (detail) text.append(element('p', reachable ? '' : quiet ? 'place-unavailable' : 'place-unreachable', detail));
     if (item !== null && sessions > 0) text.append(element('p', 'place-busy', busyText(sessions)));
     const actions = element('div', 'set-actions');
     if (owner !== null && this.settings.has(owner.id)) {
@@ -174,6 +175,13 @@ export class PlacesPage {
       said.textContent = errorText(error);
     }
   }
+}
+
+// Why a place cannot be used now: that it cannot work on this computer and why, or why it
+// cannot be reached.
+function whyNot(place) {
+  if (place.unavailable) return `Unavailable on this computer. ${place.reason ?? ''}`.trim();
+  return place.reason ?? 'Cannot be reached';
 }
 
 function busyText(count) {

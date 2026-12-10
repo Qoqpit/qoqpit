@@ -82,12 +82,13 @@ export class SessionPreparation {
 }
 
 // The places offered for a new session: every place, the unreachable ones disabled with
-// their reason.
+// their reason, and those that cannot work on this computer saying so.
 export function placeChoices(places) {
   const ordinaryFirst = [...places].sort((a, b) => Number(!!a.worktreeOnly) - Number(!!b.worktreeOnly));
+  const why = (place) => (place.unavailable ? 'unavailable on this computer' : place.reason ?? 'unreachable');
   return ordinaryFirst.map((place) => ({
     value: place.id,
-    label: place.reachable ? place.name : `${place.name} (${place.reason ?? 'unreachable'})`,
+    label: place.reachable ? place.name : `${place.name} (${why(place)})`,
     disabled: !place.reachable,
   }));
 }

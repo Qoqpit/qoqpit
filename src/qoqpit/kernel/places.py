@@ -57,6 +57,9 @@ class PlaceState:
     reachable: bool
     reason: str | None = None
     """Why the place is unreachable."""
+    unavailable: bool = False
+    """The place cannot work on this computer as it stands, rather than being out of reach
+    for a while: `reason` says why and what would change it, and a page shows it quietly."""
 
 
 @dataclass(frozen=True)

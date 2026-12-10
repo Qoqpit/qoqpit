@@ -26,11 +26,12 @@ from qoqpit.kernel.places import (
     TerminalNotFoundError,
     TerminalSpec,
 )
-from qoqpit.kernel.podman_runtime import require_image
+from qoqpit.kernel.podman_runtime import NOT_ANSWERING, require_image
 from qoqpit.kernel.worktrees import Worktree
 
 log = logging.getLogger(__name__)
 SWEEP_INTERVAL = 600
+STATE_TIME = 4
 
 
 @dataclass
@@ -75,10 +76,15 @@ class ContainerPlace(Place):
         await require_image(self.image())
 
     async def state(self) -> PlaceState:
+        """Ready, or unavailable on this computer with Podman's reason in plain words, said
+        within `STATE_TIME` seconds, before a listing gives up on the place."""
         try:
-            await self.check()
+            with anyio.fail_after(STATE_TIME):
+                await self.check()
+        except TimeoutError:
+            return PlaceState(reachable=False, reason=NOT_ANSWERING, unavailable=True)
         except PlaceUnreachableError as error:
-            return PlaceState(reachable=False, reason=str(error))
+            return PlaceState(reachable=False, reason=str(error), unavailable=True)
         return PlaceState(reachable=True)
 
     def runtime(self, session: str) -> SessionContainer:

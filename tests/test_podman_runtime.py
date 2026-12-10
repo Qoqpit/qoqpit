@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -9,7 +10,13 @@ import anyio
 import pytest
 
 from qoqpit.kernel.places import PlaceUnreachableError
-from qoqpit.kernel.podman_runtime import DEFAULT_IMAGE, require_image
+from qoqpit.kernel.podman_runtime import (
+    AS_ROOT,
+    DEFAULT_IMAGE,
+    INSTALL_PODMAN,
+    NOT_STARTING,
+    require_image,
+)
 
 
 @pytest.fixture
@@ -50,11 +57,11 @@ async def test_checks_local_storage_without_building_or_pulling(podman_cli: Path
 @pytest.mark.parametrize(
     ("variables", "message", "calls"),
     [
-        ({"STAND_IN_INFO": "false"}, "Run Qoqpit as an unprivileged user", 1),
-        ({"STAND_IN_INFO": "wrong"}, "Check rootless Podman with", 1),
-        ({"STAND_IN_INFO_STATUS": "125"}, "Check rootless Podman with", 1),
+        ({"STAND_IN_INFO": "false"}, AS_ROOT, 1),
+        ({"STAND_IN_INFO": "wrong"}, NOT_STARTING, 1),
+        ({"STAND_IN_INFO_STATUS": "125"}, NOT_STARTING, 1),
         ({"STAND_IN_IMAGE_STATUS": "1"}, "podman build", 2),
-        ({"STAND_IN_IMAGE_STATUS": "125"}, "Check local image storage", 2),
+        ({"STAND_IN_IMAGE_STATUS": "125"}, "Podman could not read its images", 2),
     ],
 )
 async def test_each_preflight_refusal_stops_before_creating_resources(
@@ -66,7 +73,7 @@ async def test_each_preflight_refusal_stops_before_creating_resources(
 ) -> None:
     for key, value in variables.items():
         monkeypatch.setenv(key, value)
-    with pytest.raises(PlaceUnreachableError, match=message) as refused:
+    with pytest.raises(PlaceUnreachableError, match=re.escape(message)) as refused:
         await require_image(DEFAULT_IMAGE)
     assert "untrusted Podman diagnostic" not in str(refused.value)
     assert len((await anyio.Path(podman_cli).read_text()).splitlines()) == calls
@@ -75,5 +82,5 @@ async def test_each_preflight_refusal_stops_before_creating_resources(
 @pytest.mark.anyio
 async def test_missing_podman(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", os.fspath(tmp_path))
-    with pytest.raises(PlaceUnreachableError, match="Install Podman"):
+    with pytest.raises(PlaceUnreachableError, match=re.escape(INSTALL_PODMAN)):
         await require_image(DEFAULT_IMAGE)

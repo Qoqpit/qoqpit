@@ -245,6 +245,7 @@ places = new Places({
   main,
   closeScreens: () => { screens.open(null); list.page.close(); },
   newSession: (place) => sidebar.openCreating(creating, creating.querySelector('form'), place),
+  storage,
 });
 sidebar.plain.besideOpened = (info) => {
   terminal.select(info.beside, info.id);

@@ -1,6 +1,8 @@
 // The places, a section of the sidebar under the sessions (`kernel.places.*`): each place
 // with its kind, its state in words with a dot or, while its machine changes, a turning mark,
 // and the number of its sessions, why one cannot be reached, and New place (place-new.js).
+// A place that cannot work on this computer is a quiet Unavailable with its reason in its
+// tooltip and on its page, and can be hidden from the section until its reason changes.
 // A click shows the place's page in the main area (place-page.js). Start goes at once; Stop
 // and Delete ask first in the page's own dialog, naming the sessions they would end, and a
 // refusal stays in it with its reason. The list is read again whenever the kernel says a place
@@ -10,7 +12,7 @@ import { icon } from './icons.js';
 import { Menu } from './menu.js';
 import { NewPlace } from './place-new.js';
 import { element, PlacePage, placePicture, sessionLine } from './place-page.js';
-import { confirmation, PLACE_TOPICS, placeActions, placeKind, placeSessions, placeState, refusal } from './places-model.js';
+import { confirmation, HIDDEN_PLACES, isHidden, PLACE_TOPICS, placeActions, placeKind, placeSessions, placeState, readHidden, refusal, stillHidden, unavailable } from './places-model.js';
 import { INDICATOR_POLL } from './sidebar-status.js';
 
 export { PLACE_TOPICS };
@@ -23,9 +25,10 @@ function ordered(places) {
 
 export class Places {
   // `sidebar` holds the sessions and their names; `newSession(place)` opens the New session
-  // form with the place chosen; `closeScreens()` leaves a plugin's screen.
-  constructor({ kernel, root, sidebar, main, closeScreens, newSession }) {
-    Object.assign(this, { kernel, sidebar, newSession });
+  // form with the place chosen; `closeScreens()` leaves a plugin's screen; `storage` keeps
+  // the hidden places.
+  constructor({ kernel, root, sidebar, main, closeScreens, newSession, storage }) {
+    Object.assign(this, { kernel, sidebar, newSession, storage });
     this.places = [];
     this.providers = [];
     this.figures = new Map();
@@ -70,6 +73,9 @@ export class Places {
     } catch {
       return; // The connection dropped; the next one reads again.
     }
+    const hidden = readHidden(this.storage);
+    const kept = stillHidden(this.places, hidden);
+    if (Object.keys(kept).length !== Object.keys(hidden).length) this.keepHidden(kept);
     this.draw();
     this.readFigures();
   }
@@ -99,11 +105,34 @@ export class Places {
     this.soon();
   }
 
+  keepHidden(hidden) {
+    if (Object.keys(hidden).length === 0) this.storage.removeItem(HIDDEN_PLACES);
+    else this.storage.setItem(HIDDEN_PLACES, JSON.stringify(hidden));
+  }
+
+  // Whether the place is out of the section, being hidden while unavailable for its reason.
+  hidden(place) {
+    return isHidden(place, readHidden(this.storage));
+  }
+
+  // Hide a place that cannot work here from the section, or show it again; `null` shows
+  // every hidden place.
+  hide(place, hide = true) {
+    const hidden = readHidden(this.storage);
+    if (place === null) for (const id of Object.keys(hidden)) delete hidden[id];
+    else if (hide && unavailable(place)) hidden[place.id] = place.reason;
+    else delete hidden[place.id];
+    this.keepHidden(hidden);
+    this.draw();
+  }
+
   // Draw the section again, and the page and Settings with it; called too when the sessions
   // change, for their numbers.
   draw() {
     const sessions = this.sessions();
-    this.rows.replaceChildren(...this.places.map((place) => this.row(place, sessions)));
+    const hidden = readHidden(this.storage);
+    const shown = this.places.filter((place) => !isHidden(place, hidden));
+    this.rows.replaceChildren(...shown.map((place) => this.row(place, sessions)));
     this.page.draw();
     this.onChange();
   }
@@ -120,7 +149,9 @@ export class Places {
     button.type = 'button';
     button.dataset.id = place.id;
     if (this.page.id === place.id) button.setAttribute('aria-current', 'page');
-    button.title = [place.name, placeKind(place), shown.reason ? `${shown.label}: ${shown.reason}` : shown.label].filter(Boolean).join('\n');
+    const quiet = unavailable(place);
+    const state = quiet ? `Unavailable on this computer: ${shown.reason}` : shown.reason ? `${shown.label}: ${shown.reason}` : shown.label;
+    button.title = [place.name, placeKind(place), state].filter(Boolean).join('\n');
     const mark = element('span', shown.settling ? 'spinner' : 'dot');
     if (!shown.settling) mark.dataset.state = shown.dot;
     mark.setAttribute('aria-hidden', 'true');
@@ -133,7 +164,7 @@ export class Places {
     button.append(mark, placePicture(place), words, element('span', 'row-meta place-state', `${label} · ${count}`));
     button.addEventListener('click', () => this.page.open(place.id));
     row.append(button);
-    if (shown.reason) {
+    if (shown.reason && !quiet) {
       const reason = element('p', 'place-reason', shown.reason);
       reason.title = shown.reason;
       row.append(reason);
@@ -150,18 +181,30 @@ export class Places {
     const place = row ? this.get(row.dataset.id) : null;
     if (place === null) {
       const add = event.currentTarget.querySelector('#new-place');
-      this.menu.show({ anchor: add, at, label: 'Places', items: [{ label: 'New place', icon: 'plus', action: () => this.creating.open() }] });
+      const hidden = this.places.filter((each) => this.hidden(each)).length;
+      const items = [{ label: 'New place', icon: 'plus', action: () => this.creating.open() }];
+      if (hidden > 0) items.push({ label: hidden === 1 ? 'Show the hidden place' : `Show ${hidden} hidden places`, icon: 'eye', action: () => this.hide(null) });
+      this.menu.show({ anchor: add, at, label: 'Places', items });
       return;
     }
     const icons = { start: 'play', stop: 'stop', delete: 'remove' };
     const offered = placeActions(place).filter((each) => !each.disabled);
+    const quiet = unavailable(place);
     const items = [
       { label: 'Show', action: () => this.page.open(place.id) },
-      { label: 'New session here', icon: 'plus', action: () => this.newSession(place.id) },
-      ...(offered.length ? [{ line: true }] : []),
+      ...(quiet ? [] : [{ label: 'New session here', icon: 'plus', action: () => this.newSession(place.id) }]),
+      ...(offered.length || quiet ? [{ line: true }] : []),
       ...offered.map((each) => ({ label: each.label, icon: icons[each.action], danger: each.danger, action: () => this.act(place, each.action) })),
+      ...(quiet ? [this.hideItem(place)] : []),
     ];
     this.menu.show({ anchor: row, at, label: place.name, items });
+  }
+
+  // Hide from sidebar for a place that cannot work here, or Show in sidebar once hidden.
+  hideItem(place) {
+    return this.hidden(place)
+      ? { label: 'Show in sidebar', icon: 'eye', action: () => this.hide(place, false) }
+      : { label: 'Hide from sidebar', icon: 'eye-off', action: () => this.hide(place) };
   }
 
   created(made) {

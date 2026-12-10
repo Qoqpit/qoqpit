@@ -82,8 +82,8 @@ def place_line(
     id: str, name: str, state: PlaceState | None, machine: MachineState | None, page: str
 ) -> SetupLine:
     """The line of a place: ready when it can be reached, broken when it cannot while it
-    is meant to run, and unknown while its machine is not running, which is not woken to
-    check (`state` is None then)."""
+    is meant to run, missing when it cannot work on this computer, and unknown while its
+    machine is not running, which is not woken to check (`state` is None then)."""
     line = SetupLine(id=f"place.{id}", title=name, state="ready", reason="Reachable.")
     if machine is not None and machine.phase != "running":
         phase = PHASES.get(machine.phase, machine.phase)
@@ -97,6 +97,14 @@ def place_line(
     if state is None or state.reachable:
         return line
     why = (state.reason or "no reason given").rstrip(".")
+    if state.unavailable:
+        return line.model_copy(
+            update={
+                "state": "missing",
+                "reason": f"Unavailable on this computer. {why}.",
+                "todo": "Needed only to run sessions there.",
+            }
+        )
     return line.model_copy(
         update={
             "state": "broken",

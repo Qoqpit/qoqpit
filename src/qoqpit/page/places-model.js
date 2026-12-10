@@ -39,9 +39,16 @@ function clock(iso) {
   return Number.isNaN(at.valueOf()) ? '' : at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-// A place's state: `label` in words, `dot` for its dot (a session's state, or `failed` when it
-// cannot be reached), `settling` while its machine changes, and `reason` when it cannot be
-// reached. A running place's dot is the most urgent state among its sessions.
+// Whether a place cannot work on this computer as it stands, as the place itself says; it is
+// shown quietly and can be hidden from the sidebar.
+export function unavailable(place) {
+  return !place.reachable && Boolean(place.unavailable) && (place.machine?.phase ?? 'running') === 'running';
+}
+
+// A place's state: `label` in words, `dot` for its dot (a session's state, `failed` when it
+// cannot be reached, or `unavailable` when it cannot work on this computer), `settling` while
+// its machine changes, and `reason` when it cannot be reached. A running place's dot is the
+// most urgent state among its sessions.
 export function placeState(place, sessions = []) {
   const phase = place.machine?.phase ?? null;
   if (phase !== null && phase !== 'running') {
@@ -54,9 +61,35 @@ export function placeState(place, sessions = []) {
       reason: phase === 'unknown' ? place.reason ?? null : null,
     };
   }
+  if (unavailable(place)) return { label: 'Unavailable', dot: 'unavailable', settling: false, phase, reason: place.reason ?? 'It cannot work on this computer.' };
   if (!place.reachable) return { label: 'Unreachable', dot: 'failed', settling: false, phase, reason: place.reason ?? 'It does not answer.' };
   const label = phase === 'running' || place.about?.own ? 'Running' : 'Ready';
   return { label, dot: urgentState(placeSessions(place, sessions)) ?? 'idle', settling: false, phase, reason: null };
+}
+
+// The places hidden from the sidebar, kept in this browser: each place's id with the reason it
+// was unavailable for when it was hidden.
+export const HIDDEN_PLACES = 'qoqpit.hiddenPlaces';
+
+export function readHidden(storage) {
+  try {
+    const kept = JSON.parse(storage.getItem(HIDDEN_PLACES) ?? '{}');
+    return kept !== null && typeof kept === 'object' && !Array.isArray(kept) ? kept : {};
+  } catch {
+    return {};
+  }
+}
+
+// Whether a place stays out of the sidebar: hidden, and still unavailable for that reason.
+export function isHidden(place, hidden) {
+  return unavailable(place) && Object.hasOwn(hidden, place.id) && hidden[place.id] === place.reason;
+}
+
+// The hidden places that stay hidden once the places are read: one whose reason went away
+// comes back and is forgotten; one not listed now is kept as it was.
+export function stillHidden(places, hidden) {
+  const listed = new Map(places.map((place) => [place.id, place]));
+  return Object.fromEntries(Object.entries(hidden).filter(([id]) => !listed.has(id) || isHidden(listed.get(id), hidden)));
 }
 
 // What a settling place waits for, in a sentence.

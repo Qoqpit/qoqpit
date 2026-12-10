@@ -1,4 +1,5 @@
-"""Use the local Podman executable without exposing its diagnostic output."""
+"""Use the local Podman executable, saying in plain words why it cannot run sessions here
+from what it answers, without passing its diagnostic output on."""
 
 import subprocess
 
@@ -10,7 +11,27 @@ from qoqpit.kernel.processes import run_process
 DEFAULT_IMAGE = "localhost/qoqpit-session:latest"
 COMMAND_TIME = 10
 ROOTLESS = ("info", "--format", "{{.Host.Security.Rootless}}")
-INSTALL_PODMAN = "Install Podman on this computer to use the container place."
+INSTALL_PODMAN = (
+    "Podman is not installed on this computer. Install it to run sessions in containers."
+)
+NOT_ANSWERING = (
+    "Podman on this computer does not answer. Run `podman --remote=false info` in a terminal "
+    "to see why."
+)
+NO_USER_NAMESPACES = (
+    "This computer does not allow rootless containers: it blocks user namespaces, as a "
+    "computer inside another container often does. Nothing installed here changes that; run "
+    "container sessions on a computer or machine that allows them."
+)
+AS_ROOT = (
+    "Qoqpit runs as root here, and container sessions run only in rootless Podman. Run Qoqpit "
+    "as an ordinary user."
+)
+NOT_STARTING = (
+    "Podman on this computer could not start. Run `podman --remote=false info` in a terminal "
+    "to see why."
+)
+BLOCKED = (b"cannot clone", b"cannot re-exec", b"user namespace", b"newuidmap", b"newgidmap")
 
 
 def podman_command(*args: str) -> tuple[str, ...]:
@@ -20,43 +41,49 @@ def podman_command(*args: str) -> tuple[str, ...]:
 async def podman_call(*args: str) -> subprocess.CompletedProcess[bytes]:
     try:
         with anyio.fail_after(COMMAND_TIME):
-            return await run_process(
-                podman_command(*args), stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-            )
+            return await run_process(podman_command(*args), stdin=subprocess.DEVNULL)
     except FileNotFoundError as error:
         raise PlaceUnreachableError(INSTALL_PODMAN) from error
     except TimeoutError as error:
-        raise PlaceUnreachableError(
-            "Check why local Podman is not responding with `podman --remote=false info`."
-        ) from error
+        raise PlaceUnreachableError(NOT_ANSWERING) from error
     except OSError as error:
         raise PlaceUnreachableError(
-            "Check that the local Podman executable can run with `podman --remote=false info`."
+            "The Podman program on this computer cannot be run. Check it with "
+            "`podman --remote=false info` in a terminal."
         ) from error
+
+
+def rootless_refusal(info: subprocess.CompletedProcess[bytes]) -> str | None:
+    """Why Podman's answer to `ROOTLESS` rules sessions out, in plain words, or None when it
+    runs rootless."""
+    answer = info.stdout.strip()
+    if info.returncode == 0 and answer == b"true":
+        return None
+    if info.returncode == 0 and answer == b"false":
+        return AS_ROOT
+    said = (info.stderr or b"").lower()
+    if any(sign in said for sign in BLOCKED):
+        return NO_USER_NAMESPACES
+    return NOT_STARTING
 
 
 async def require_image(image: str) -> None:
-    info = await podman_call(*ROOTLESS)
-    if info.returncode != 0 or info.stdout.strip() not in (b"true", b"false"):
-        raise PlaceUnreachableError(
-            "Check rootless Podman with `podman --remote=false info` on this computer."
-        )
-    if info.stdout.strip() == b"false":
-        raise PlaceUnreachableError(
-            "Run Qoqpit as an unprivileged user and verify with `podman --remote=false info`."
-        )
+    if (refusal := rootless_refusal(await podman_call(*ROOTLESS))) is not None:
+        raise PlaceUnreachableError(refusal)
     exists = await podman_call("image", "exists", "--", image)
     if exists.returncode == 1:
         reason = (
-            "Build the missing session image with "
-            "`podman build -t localhost/qoqpit-session:latest -f Containerfile .`."
+            f"The session image {image} is not installed in Podman on this computer. Build it "
+            "with `podman build -t localhost/qoqpit-session:latest -f Containerfile .`."
             if image == DEFAULT_IMAGE
-            else "Select an installed session image from `podman --remote=false images`."
+            else f"The image {image} is not installed in Podman on this computer. Choose an "
+            "installed one from `podman --remote=false images`."
         )
         raise PlaceUnreachableError(reason)
     if exists.returncode != 0:
         raise PlaceUnreachableError(
-            "Check local image storage with `podman --remote=false images`."
+            "Podman could not read its images on this computer. Run "
+            "`podman --remote=false images` in a terminal to see why."
         )
 
 
