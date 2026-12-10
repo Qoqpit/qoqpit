@@ -14,7 +14,7 @@ import { base, isEcho, languageOf, progressLine } from './voice-model.js';
 // The interval while the settings give none, in seconds, as the Ona cockpit has it.
 export const EVERY = 45;
 // How long after a line is read the microphone's late echo of it is still dropped, in ms.
-const ECHO = 1200;
+const ECHO = 3000;
 
 const ACK = {
   pl: ['Dobrze, już sprawdzam.', 'Okej, biorę się do tego.'],
@@ -52,6 +52,7 @@ export class Progress {
     this.said = '';
     this.empty = 0;
     this.text = null;
+    this.buffer = null;
     this.queued = null;
     this.compacted = null;
     this.acks = 0;
@@ -82,6 +83,7 @@ export class Progress {
     this.active = false;
     this.queued = null;
     this.text = null;
+    this.buffer = null;
   }
 
   // The agent started its first step: the acknowledgement, once, and the first interval.
@@ -95,11 +97,28 @@ export class Progress {
     return line;
   }
 
-  // What the agent wrote since the last line: the newest of it.
+  // The interval alone, without the acknowledgement; for the first `working` state and
+  // when progress was stopped and resumed (waiting → working).
+  start() {
+    if (!this.enabled) return;
+    if (!this.active) this.active = true;
+    if (this.timer === null) this.schedule();
+  }
+
+  // What the agent wrote since the last line, kept in a buffer until a tool shows it is
+  // still working, so the final answer is never read twice.
   note(text) {
     if (!this.active || !this.enabled) return;
     const said = String(text ?? '').trim();
-    if (said !== '') this.text = said;
+    if (said !== '') this.buffer = said;
+  }
+
+  // A tool came after agent text: the buffered words are now the progress line.
+  useText() {
+    if (this.buffer !== null) {
+      this.text = this.buffer;
+      this.buffer = null;
+    }
   }
 
   // A compaction started, marked by `since`; the line once for each compaction.
@@ -192,13 +211,10 @@ export function progressReady(talk) {
 }
 
 // Speak a line as the conversation's own speech, shown in the orb; one that cannot be said
-// now waits for the next interval.
+// now is skipped, never queued, so the step's acknowledgement is never late.
 export function speakProgress(talk, line) {
   if (!talk.on || !talk.progress) return;
-  if (!progressReady(talk)) {
-    talk.progress.queue(line);
-    return;
-  }
+  if (!progressReady(talk)) return;
   const ticket = talk.ticket;
   talk.progressSaid = line;
   talk.echoLine = line;
@@ -243,15 +259,18 @@ export function stopProgress(talk) {
 }
 
 // An event of the turn: the agent's first step, which is acknowledged, and what it wrote
-// since the last line.
+// since the last line, shown only after the next tool confirms it is still working.
 export function progressChanged(talk, turn, change) {
   if (talk.pending !== turn || !turn.taken || !talk.progress) return;
   const { event } = change;
   if (event.kind === 'tool') {
+    talk.progress.useText();
     const line = talk.progress.step();
     if (line !== null) speakProgress(talk, line);
   } else if (event.kind === 'message' && event.sender.kind === 'agent' && !event.waiting) {
     talk.progress.note(event.text);
+    const line = talk.progress.step();
+    if (line !== null) speakProgress(talk, line);
   }
 }
 

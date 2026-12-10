@@ -56,14 +56,14 @@ export class Turns {
       this.last = { text: said, delivery: sent.delivery };
       this.notice = null;
       turn.id = sent.event.id;
+      // Why: a note asked for meanwhile is read first, and the answer after it.
+      if (this.phase === 'sending') this.move(this.open ? 'listening' : 'answering');
       const early = turn.early;
       turn.early = [];
       for (const change of early) {
         take(turn, change);
         progressChanged(this, turn, change);
       }
-      // Why: a note asked for meanwhile is read first, and the answer after it.
-      if (this.phase === 'sending') this.move(this.open ? 'listening' : 'answering');
     } catch (error) {
       if (ticket !== this.ticket || this.pending !== turn) return;
       this.pending = null;
@@ -98,9 +98,12 @@ export class Turns {
       this.leave();
       return;
     }
-    if (this.pending !== null && session.state === 'working') this.pending.worked = true;
+    if (this.pending !== null && session.state === 'working') {
+      this.pending.worked = true;
+      this.progress?.start();
+    }
     if (session.state === 'working') progressCompacting(this, session);
-    else if (this.pending !== null && (this.pending.answer !== null || this.progress?.acknowledged)) {
+    else if (this.pending !== null && this.pending.answer !== null) {
       stopProgress(this);
     }
     this.maybeRead();

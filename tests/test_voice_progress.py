@@ -44,6 +44,7 @@ def test_the_first_step_is_acknowledged_then_new_words_and_at_most_every_second_
         const ack = texts();
         t.speaker.finish();
         t.answered(1, 'Sprawdzam wydrukowaną tabelę.');
+        t.tool(2);
         await t.clock.advance(1000);
         const update = texts();
         t.speaker.finish();
@@ -81,10 +82,12 @@ def test_a_line_the_agent_wrote_again_is_not_repeated_and_still_comes_at_the_sec
         t.state('working');
         t.tool(1);
         t.speaker.finish();
-        t.answered(1, 'Sprawdzam tabelę.');
+        t.answered(2, 'Sprawdzam tabelę.');
+        t.tool(2);
         await t.clock.advance(1000);
         t.speaker.finish();
-        t.answered(2, 'Sprawdzam tabelę.');
+        t.answered(3, 'Sprawdzam tabelę.');
+        t.tool(3);
         await t.clock.advance(1000);
         const repeated = texts();
         await t.clock.advance(1000);
@@ -146,6 +149,7 @@ def test_the_persons_voice_stops_the_line_and_the_microphones_echo_is_never_thei
         t.tool(1);
         t.speaker.finish();
         t.answered(1, 'Sprawdzam tabelę.');
+        t.tool(2);
         await t.clock.advance(1000);
         const line = t.speaker.current.text;
         t.listener.partial('Sprawdzam');
@@ -179,6 +183,7 @@ def test_a_late_echo_of_a_line_is_dropped_too(page: Page) -> None:
         t.tool(1);
         t.speaker.finish();
         t.answered(1, 'Sprawdzam tabelę.');
+        t.tool(2);
         await t.clock.advance(1000);
         t.speaker.finish();
         t.listener.phrase('Sprawdzam tabelę.');
@@ -239,3 +244,207 @@ def test_a_progress_line_skips_code_and_addresses_and_is_short(page: Page) -> No
     assert result["long"].endswith("…")
     assert len(result["long"]) <= 141
     assert "https://" not in result["address"]
+
+
+# New tests for the fixes
+
+def test_an_early_tool_before_the_send_resolves_is_acknowledged_after_the_phase_moves(
+    page: Page,
+) -> None:
+    result = run(
+        page,
+        """
+        const t = talking({ progressEvery: 1 });
+        t.talk.start({ id: 'a', name: 'Session a', state: 'idle' });
+        t.listener.phrase('Pytanie.');
+        await t.clock.advance(PAUSE);
+        t.taken(1, 'Pytanie.');
+        t.state('working');
+        t.tool(1);
+        t.speaker.finish();
+        const texts = t.speaker.utterances.map((u) => u.text);
+        return { texts, phase: t.talk.phase };
+        """,
+    )
+
+    assert result["texts"] == ["Dobrze, już sprawdzam."]
+    assert result["phase"] == "answering"
+
+
+def test_waiting_then_working_resumes_progress(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const t = talking({ progressEvery: 1 });
+        const texts = () => t.speaker.utterances.map((u) => u.text);
+        t.talk.start({ id: 'a', name: 'Session a', state: 'idle' });
+        t.listener.phrase('Pytanie.');
+        await t.clock.advance(PAUSE);
+        t.taken(1, 'Pytanie.');
+        t.state('working');
+        t.tool(1);
+        t.speaker.finish();
+        t.answered(1, 'Odpowiedź.');
+        t.tool(2);
+        await t.clock.advance(1000);
+        const progressLine = texts();
+        t.speaker.finish();
+        t.state('waiting');
+        t.state('working');
+        t.answered(2, 'Jeszcze sprawdzam.');
+        t.tool(3);
+        await t.clock.advance(1000);
+        const resumed = texts();
+        return { progressLine, resumed };
+        """,
+    )
+
+    assert result["progressLine"] == ["Dobrze, już sprawdzam.", "Odpowiedź."]
+    assert "Jeszcze sprawdzam" in result["resumed"][-1]
+
+
+def test_an_answer_during_a_progress_line_does_not_repeat(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const t = talking({ progressEvery: 1 });
+        t.talk.start({ id: 'a', name: 'Session a', state: 'idle' });
+        t.listener.phrase('Pytanie.');
+        await t.clock.advance(PAUSE);
+        t.taken(1, 'Pytanie.');
+        t.state('working');
+        t.tool(1);
+        t.speaker.finish();
+        t.answered(1, 'Przejrzałem plik config.');
+        t.tool(2);
+        t.answered(2, 'Gotowe. Wszystko działa.');
+        t.state('idle');
+        t.speaker.finish();
+        await t.clock.advance(QUIET);
+        t.speaker.finish();
+        const allTexts = t.speaker.utterances.map((u) => u.text);
+        const answerRead = allTexts.filter((t) => t.includes('Gotowe'));
+        return { answerRead, all: allTexts };
+        """,
+    )
+
+    assert result["answerRead"] == ["Gotowe. Wszystko działa."]
+
+
+def test_a_text_only_turn_is_acknowledged_on_first_agent_message(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const t = talking({ progressEvery: 1 });
+        t.talk.start({ id: 'a', name: 'Session a', state: 'idle' });
+        t.listener.phrase('Pytanie.');
+        await t.clock.advance(PAUSE);
+        t.taken(1, 'Pytanie.');
+        t.state('working');
+        t.answered(1, 'Już sprawdzam i zaraz odpowiem.');
+        const texts = t.speaker.utterances.map((u) => u.text);
+        return { texts, phase: t.talk.phase };
+        """,
+    )
+
+    assert result["texts"] == ["Dobrze, już sprawdzam."]
+    assert result["phase"] == "answering"
+
+
+def test_progress_in_english(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const t = talking({ progressEvery: 1, language: 'en-US' });
+        t.talk.start({ id: 'a', name: 'Session a', state: 'idle' });
+        t.listener.phrase('What changed?');
+        await t.clock.advance(PAUSE);
+        t.taken(1, 'What changed?');
+        t.state('working');
+        t.tool(1);
+        const ack = t.speaker.utterances.map((u) => u.text);
+        t.speaker.finish();
+        t.answered(1, 'Looking at the changelog.');
+        t.tool(2);
+        await t.clock.advance(1000);
+        const update = t.speaker.utterances.map((u) => u.text);
+        return { ack, update, language: t.talk.progress.language };
+        """,
+    )
+
+    assert result["ack"] == ["Okay, let me check that."]
+    assert result["update"] == ["Okay, let me check that.", "Looking at the changelog."]
+    assert result["language"] == "en"
+
+
+def test_turning_progress_off_during_a_turn_stops_it(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const t = talking({ progressEvery: 1 });
+        t.talk.start({ id: 'a', name: 'Session a', state: 'idle' });
+        t.listener.phrase('Pytanie.');
+        await t.clock.advance(PAUSE);
+        t.taken(1, 'Pytanie.');
+        t.state('working');
+        t.tool(1);
+        t.speaker.finish();
+        t.settings.progress = false;
+        t.talk.endProgress();
+        await t.clock.advance(2000);
+        t.answered(1, 'Gotowe.');
+        t.state('idle');
+        return { texts: t.speaker.utterances.map((u) => u.text),
+                 active: t.talk.progress.active };
+        """,
+    )
+
+    assert result["texts"] == ["Dobrze, już sprawdzam."]
+    assert result["active"] is False
+
+
+def test_no_pending_timer_after_leave(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const t = talking({ progressEvery: 1 });
+        t.talk.start({ id: 'a', name: 'Session a', state: 'idle' });
+        t.listener.phrase('Pytanie.');
+        await t.clock.advance(PAUSE);
+        t.taken(1, 'Pytanie.');
+        t.state('working');
+        t.tool(1);
+        t.speaker.finish();
+        t.talk.leave();
+        return { pending: t.clock.pending, active: t.talk.progress.active };
+        """,
+    )
+
+    assert result["pending"] == 0
+    assert result["active"] is False
+
+
+def test_progress_line_drops_file_paths_and_version_numbers(page: Page) -> None:
+    result = run(
+        page,
+        """
+        return {
+            path: voice.progressLine(
+                'Sprawdzam src/qoqpit/page/voice-model.js pod kątem błędów.', 'pl'),
+            ext: voice.progressLine('Editing voice-talk.js to fix a bug.', 'en'),
+            version: voice.progressLine('Version 2.1.337 has the fix for this.', 'en'),
+            slash: voice.progressLine('tests/test_voice_progress.py is the new test.', 'en'),
+            sentenceAfterExt: voice.progressLine(
+                'W pliku src/qoqpit/page/voice.js jest błąd. Trzeba go poprawić.', 'pl'),
+            abbr: voice.progressLine(
+                'I changed line 5. Next I will add a test.', 'en'),
+        };
+        """,
+    )
+
+    assert result["path"] == "Sprawdzam pod kątem błędów."
+    assert result["ext"] == "Editing to fix a bug."
+    assert result["version"] == "has the fix for this."
+    assert result["slash"] == "is the new test."
+    assert result["sentenceAfterExt"] == "Trzeba go poprawić."
+    assert result["abbr"] == "Next I will add a test."
