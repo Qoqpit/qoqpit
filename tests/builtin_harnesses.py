@@ -49,10 +49,10 @@ class BuiltInHarnessContract(HarnessContract):
             got = await take(events, 4)
 
         assert [(event.kind, event.images) for event in got] == [
-            ("person", [SENT]),
-            ("tool-call", []),
-            ("tool-result", [SEEN]),
-            ("assistant", []),
+            ("person", (SENT,)),
+            ("tool-call", ()),
+            ("tool-result", (SEEN,)),
+            ("assistant", ()),
         ]
 
     @pytest.mark.anyio

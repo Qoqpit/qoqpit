@@ -187,8 +187,6 @@ PAGE_FILES = (
     "quotes.css",
     "quotes.js",
     "message-history.js",
-    "question-view.js",
-    "question-model.js",
     "markdown.js",
     "vendor/marked.js",
     "appearance.js",

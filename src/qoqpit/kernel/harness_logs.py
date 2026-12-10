@@ -2,7 +2,7 @@
 
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import aclosing
-from datetime import UTC, datetime
+from datetime import datetime
 from hashlib import blake2b
 
 import anyio
@@ -10,18 +10,10 @@ import anyio
 from qoqpit.kernel.file_lines import FileLine, LineBuffer, PositionedFiles
 from qoqpit.kernel.harnesses import Activity, AgentState, ConversationEvent, WaitingFor
 from qoqpit.kernel.places import Place
-from qoqpit.kernel.questions import Asked, Found, Question
-
-ASKING = ("idle", "working", "waiting")
-"""Activities a question the agent asks the person turns into waiting for an answer."""
 
 
 class HarnessHistory:
-    def __init__(self, questions: Callable[[bytes], Found | None] | None = None) -> None:
-        self.questions = questions
-        """Reads the question a terminal's screen shows, for a harness that answers them."""
-        self.asked = Asked()
-        self._asked_for: tuple[Activity, WaitingFor | None, str | None] = ("idle", None, None)
+    def __init__(self) -> None:
         self._states: list[AgentState] = []
         self._events: list[ConversationEvent] = []
         self._ids: dict[str, int] = {}
@@ -43,53 +35,21 @@ class HarnessHistory:
         *,
         reason: str | None = None,
     ) -> None:
-        """Publish the harness's state; a question it reads makes it waiting for that."""
-        self._asked_for = (activity, waiting, reason)
-        question = self.asked.shown if activity in ASKING else None
-        if question is not None:
-            activity, waiting = "waiting", question.asks
         previous = self._states[-1] if self._states else None
-        if previous is None or (activity, waiting, reason, question) != (
+        if previous is None or (activity, waiting, reason) != (
             previous.activity,
             previous.waiting_for,
             previous.reason,
-            previous.question,
         ):
-            since = at if previous is None else max(at, previous.since)
-            if previous is not None and (activity, waiting, reason) == (
-                previous.activity,
-                previous.waiting_for,
-                previous.reason,
-            ):
-                since = previous.since
             self._states.append(
-                AgentState(activity, since, waiting, reason=reason, question=question)
+                AgentState(
+                    activity,
+                    at if previous is None else max(at, previous.since),
+                    waiting,
+                    reason=reason,
+                )
             )
         self.wake()
-
-    def look(self, screen: bytes) -> None:
-        """Take the question the screen shows now, and publish its change."""
-        found = None if self.questions is None else self.questions(screen)
-        if self.asked.see(None if found is None else found.question):
-            self._ask_again()
-
-    def check(self, id: str, found: Found | None) -> Question:
-        """The shown question `id`, read again unchanged; a change it finds is published."""
-        shown = self.asked.shown
-        try:
-            return self.asked.check(id, None if found is None else found.question)
-        finally:
-            if self.asked.shown is not shown:
-                self._ask_again()
-
-    def answered(self) -> None:
-        self.asked.answered()
-        self._ask_again()
-
-    def _ask_again(self) -> None:
-        if self._states:
-            activity, waiting, reason = self._asked_for
-            self.publish(activity, datetime.now(UTC), waiting, reason=reason)
 
     def add(self, event: ConversationEvent) -> bool:
         if event.id in self._ids:
@@ -106,27 +66,23 @@ class HarnessHistory:
         self._changed = anyio.Event()
 
     async def wait(self) -> None:
-        event = self._changed
-        await event.wait()
+        await self._changed.wait()
 
     async def until(self, done: Callable[[], bool], seconds: float) -> None:
         with anyio.move_on_after(seconds):
-            event = self._changed
             while not done():
-                await event.wait()
-                event = self._changed
+                await self.wait()
 
     async def _items[T](
         self, items: list[T], at: int, done: Callable[[], bool]
     ) -> AsyncIterator[T]:
         while True:
-            event = self._changed
             while at < len(items):
                 yield items[at]
                 at += 1
             if done():
                 return
-            await event.wait()
+            await self.wait()
 
     def states(self, done: Callable[[], bool]) -> AsyncIterator[AgentState]:
         return self._items(self._states, len(self._states) - 1, done)

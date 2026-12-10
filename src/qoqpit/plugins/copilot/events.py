@@ -222,7 +222,7 @@ class Log:
         match kind:
             case "user.message" if text:
                 images = self.images(data.get("attachments"))
-                self.add(ConversationEvent(id, "person", at, text, images=list(images)))
+                self.add(ConversationEvent(id, "person", at, text, images=images))
             case "assistant.message":
                 reply = string(data.get("messageId")) or id
                 if text:
@@ -239,7 +239,7 @@ class Log:
                 failed = data.get("success") is False
                 self.add(
                     ConversationEvent(
-                        id, "tool-result", at, output, call=call, error=failed, images=list(images)
+                        id, "tool-result", at, output, call=call, error=failed, images=images
                     )
                 )
 

@@ -103,13 +103,7 @@ export function talking(fields = {}) {
     sends.push({ id, text, instruction });
     return { delivery: 'delivered', event: { id: `sent-${sends.length}` } };
   });
-  const settings = {
-    mode: fields.mode,
-    pause: fields.pause,
-    language: fields.language ?? 'pl-PL',
-    progress: fields.progress,
-    progressEvery: fields.progressEvery,
-  };
+  const settings = { mode: fields.mode, pause: fields.pause, language: fields.language ?? 'pl-PL' };
   const tones = [];
   const stops = [];
   const talk = new Talk({
@@ -125,10 +119,8 @@ export function talking(fields = {}) {
   const message = (id, kind, text) => ({ id, kind: 'message', sender: { kind }, waiting: false, text });
   const taken = (n, text) => talk.changed({ session: 'a', event: message(`p${n}`, 'person', text), replaces: `sent-${n}` });
   const answered = (n, text) => talk.changed({ session: 'a', event: message(`r${n}`, 'agent', text) });
-  const tool = (n, name = 'Bash') => talk.changed({ session: 'a',
-    event: { id: `t${n}`, kind: 'tool', sender: { kind: 'agent' }, waiting: false, tool: name, text: '{}' } });
-  const state = (value, work = null) => talk.stateChanged({ id: 'a', name: 'Session a', state: value, work });
-  return { listener, speaker, clock, reader, sends, talk, taken, answered, tool, state, settings, tones, stops };
+  const state = (value) => talk.stateChanged({ id: 'a', name: 'Session a', state: value });
+  return { listener, speaker, clock, reader, sends, talk, taken, answered, state, settings, tones, stops };
 }
 
 // The settings as the kernel told them, changed by the test: `set(key, value)` tells the

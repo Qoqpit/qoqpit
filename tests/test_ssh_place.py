@@ -17,7 +17,7 @@ import pytest
 
 from qoqpit.kernel.api.table import INPUT_UNCERTAIN, RpcError
 from qoqpit.kernel.core import Kernel
-from qoqpit.kernel.input_confirmation import INPUT_RECOVERY
+from qoqpit.kernel.harnesses import INPUT_RECOVERY
 from qoqpit.kernel.places import (
     PLACES,
     Place,
@@ -28,7 +28,7 @@ from qoqpit.kernel.places import (
 )
 from qoqpit.kernel.ssh_place import SshPlace
 from qoqpit.kernel.ssh_transport import Transport
-from qoqpit.testing.places import POLISH, read_until
+from qoqpit.testing.place_reading import POLISH, read_until
 from tests.ssh_place import (
     Computer,
     GatedEnter,
@@ -45,7 +45,8 @@ from tests.ssh_place import (
 pytestmark = pytest.mark.anyio
 STAND_IN = Path(__file__).with_name("claude_stand_in.py")
 WAIT = 8
-DRAFT_END = ("─" * TerminalSpec.width, "  Fixture status")
+DRAFT_END = ("\u2500" * TerminalSpec.width, "  Fixture status")
+"""The end of the stand-in's draft box, whose borders span the session's terminal."""
 
 
 @pytest.fixture

@@ -32,8 +32,6 @@ const DEFAULTS = {
   'kernel.voiceMode': 'auto',
   'kernel.voicePause': PAUSE / 1000,
   'kernel.voiceTones': true,
-  'kernel.voiceProgress': true,
-  'kernel.voiceProgressEvery': 45,
 };
 
 // The values the voice follows, from the settings as the kernel told them, the defaults
@@ -56,8 +54,6 @@ export function voiceOptions(get, browserLanguage, engine = 'browser', spoken = 
     mode: MODES.includes(value('kernel.voiceMode')) ? value('kernel.voiceMode') : DEFAULTS['kernel.voiceMode'],
     pause: value('kernel.voicePause'),
     tones: value('kernel.voiceTones'),
-    progress: value('kernel.voiceProgress'),
-    progressEvery: value('kernel.voiceProgressEvery'),
   };
 }
 
@@ -240,7 +236,6 @@ export class VoiceView {
   // A setting changed: what it no longer allows stops at once. An answer waiting to be
   // read by itself is forgotten, so that it is not read when the setting is on again.
   settingsChanged() {
-    if (!this.options().progress) this.talk.endProgress();
     if (!this.readsNew()) {
       this.cancel(this.quiet);
       this.quiet = null;

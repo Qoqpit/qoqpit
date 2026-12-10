@@ -45,40 +45,12 @@ export function spokenText(text, language) {
   return readingOf(text, { language }).spoken;
 }
 
-const PROGRESS_MAX = 140;
-const ADDRESS = /(?:[a-z][a-z+.-]*:\/\/|www\.)\S+/gi;
-const EMAIL = /[\w.+-]+@[\w.-]+\.\w+/g;
-
-// A short line of what the agent said, for the conversation to say while it works: its
-// first sentence, with code, tables and addresses left out, cut at a word and ended with
-// an ellipsis when it is long. Nothing is asked of a model: the line is the agent's own
-// words from the conversation.
-export function progressLine(text, language) {
-  const plain = String(text ?? '')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`[^`\n]*`/g, ' ')
-    .replace(/<[^>]*>/g, ' ');
-  const { spoken } = readingOf(plain, { language, fallback: language, names: UNNAMED });
-  const words = tidy(spoken.replace(ADDRESS, ' ').replace(EMAIL, ' '))
-    .replace(/^(?:[-*•]\s*)+/, '');
-  const first = (words.match(/[^.!?…]+[.!?…]?/)?.[0] ?? '').trim();
-  if (first === '') return '';
-  return shorten(/[.!?…]$/.test(first) ? first : `${first}.`, PROGRESS_MAX);
-}
-
-function shorten(text, size) {
-  if (text.length <= size) return text;
-  const cut = text.lastIndexOf(' ', size);
-  return `${text.slice(0, cut > 0 ? cut : size).replace(/[.,;:!?…\s]+$/, '')}…`;
-}
-
-function readingOf(text, { language, fallback, names } = {}) {
+function readingOf(text, { language, fallback } = {}) {
   const tokens = lexer.lexer(String(text));
-  const render = (chosen) => tidy(tokens.map((token) => block(token, chosen)).join(' '));
-  // The announcement of a skipped block is chosen after its language is known, unless the
-  // caller names them itself, as a progress line leaves them out.
-  const selected = language ?? languageOf(render(names ?? UNNAMED), fallback);
-  return { language: selected, spoken: render(names ?? (SKIPPED[base(selected)] ?? SKIPPED.en)) };
+  const render = (names) => tidy(tokens.map((token) => block(token, names)).join(' '));
+  // The announcement of a skipped block is chosen after its language is known.
+  const selected = language ?? languageOf(render(UNNAMED), fallback);
+  return { language: selected, spoken: render(SKIPPED[base(selected)] ?? SKIPPED.en) };
 }
 
 function block(token, names) {

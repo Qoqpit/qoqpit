@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
+from typing import Any
 from uuid import UUID, uuid4
 
 import anyio
@@ -21,6 +22,7 @@ import anyio
 from qoqpit.kernel.api.table import RpcError
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.data import write_json
+from qoqpit.kernel.place_lifecycle import LIFECYCLE_PROVIDERS
 from qoqpit.kernel.places import PLACES, Place, PlaceUnreachableError
 
 LIMIT = 3
@@ -110,6 +112,9 @@ class Smoke:
     baseline: dict[str, str]
     allocated: frozenset[str]
     name: str
+    limits: tuple[int, int] = (0, 0)
+    """The account's running and total limits, which the provider otherwise learns only
+    from Ona's refusals."""
     id: str | None = None
 
     def created(self, place: str) -> None:
@@ -318,8 +323,6 @@ async def prepare(run: argparse.Namespace, data: Path) -> tuple[Kernel, Smoke]:
         "ona-place.config": str(ona.config),
         "ona-place.context": run.context,
         "ona-place.kernelMachineId": str(run.kernel_id),
-        "ona-place.runningLimit": run.running_limit,
-        "ona-place.totalLimit": run.total_limit,
         "kernel.carryCredentials": False,
         **{
             f"{id}.enabled": False
@@ -327,7 +330,8 @@ async def prepare(run: argparse.Namespace, data: Path) -> tuple[Kernel, Smoke]:
         },
     }
     write_json(data / "settings.json", {"shared": settings})
-    return Kernel(data), Smoke(ona, inventory.names, allocated, name)
+    limits = (run.running_limit, run.total_limit)
+    return Kernel(data), Smoke(ona, inventory.names, allocated, name, limits)
 
 
 def report_failure(error: RpcError, *, creating: bool) -> None:
@@ -414,8 +418,11 @@ async def run_smoke(
     failure = None
     async with kernel.running():
         providers = (await kernel.call("kernel.places.providers"))["providers"]
-        if len(providers) != 1 or providers[0]["reason"]:
+        ona = [each for each in providers if each["id"] == "ona-place"]
+        if len(ona) != 1 or ona[0]["reason"]:
             raise RuntimeError("The isolated kernel could not configure the Ona provider.")
+        provider: Any = kernel.contributions.of(LIFECYCLE_PROVIDERS)["ona-place"].implementation
+        provider.limits.running, provider.limits.total = smoke.limits
         loop = asyncio.get_running_loop()
         with anyio.CancelScope() as stop:
             for signum in (signal.SIGINT, signal.SIGTERM):

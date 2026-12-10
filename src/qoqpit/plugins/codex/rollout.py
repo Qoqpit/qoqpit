@@ -23,6 +23,7 @@ from qoqpit.plugin_api import (
     ConversationEvent,
     EventImage,
     FileBoundary,
+    HarnessError,
     InputPosition,
     Place,
     Usage,
@@ -35,6 +36,20 @@ OWN_LIMIT = re.compile(r"model_auto_compact_token_limit=(\d+)")
 COMPACTING, LOOK, COUNTED = 600.0, 0.5, 10.0
 """Seconds a compaction may take, between two looks for its end, and that Codex is given to
 count what a compaction left."""
+
+
+async def check_followable(place: Place) -> None:
+    """Refuse a place where the rollout cannot be found: `find.py` needs Python 3 on Linux
+    with readable /proc file descriptors."""
+    supported = False
+    with suppress(FileNotFoundError):
+        probe = await place.run(["python3", "-I", "-c", FIND], 10)
+        supported = probe.exit_code == 0 and not probe.timed_out
+    if not supported:
+        raise HarnessError(
+            f"Codex cannot be followed in {place.name}: "
+            "its transcript needs Python 3 on Linux with readable /proc file descriptors"
+        )
 
 
 async def input_source(
@@ -82,19 +97,12 @@ def tool_input(kind: str, payload: dict[str, Any]) -> str:
     return json.dumps(value if isinstance(value, dict) else {}, ensure_ascii=False)
 
 
-def tool_call(id: str, kind: str, payload: dict[str, Any], at: datetime) -> ConversationEvent:
-    tool = payload.get("name") if isinstance(payload.get("name"), str) else "shell"
-    call = payload.get("call_id") if isinstance(payload.get("call_id"), str) else None
-    text = tool_input(kind, payload)
-    return ConversationEvent(id, "tool-call", at, text, None, tool, call)
-
-
 def output_of(output: object) -> str:
     output = output.get("content") if isinstance(output, dict) else output
     return output if isinstance(output, str) else words(output)
 
 
-def images_of(content: object) -> list[EventImage]:
+def images_of(content: object) -> tuple[EventImage, ...]:
     """The pictures of a message's or a tool output's parts, each a `data:` address."""
     content = content.get("content") if isinstance(content, dict) else content
     found = (
@@ -102,7 +110,7 @@ def images_of(content: object) -> list[EventImage]:
         for part in (content if isinstance(content, list) else [])
         if isinstance(part, dict) and part.get("type") in ("input_image", "image")
     )
-    return [image for image in found if image is not None]
+    return tuple(image for image in found if image is not None)
 
 
 def tool_result(
@@ -122,12 +130,12 @@ class Sent:
     the message, the `message` it writes just before."""
 
     def __init__(self) -> None:
-        self.copy: list[EventImage] = []
+        self.copy: tuple[EventImage, ...] = ()
 
     def see(self, entry: dict[str, Any]) -> None:
         payload = obj(entry.get("payload"))
         if entry.get("type") == "response_item" and payload.get("type") == "message":
-            self.copy = images_of(payload.get("content")) if payload.get("role") == "user" else []
+            self.copy = images_of(payload.get("content")) if payload.get("role") == "user" else ()
 
     def person(
         self, id: str, item: dict[str, Any], at: datetime, position: InputPosition | None
@@ -135,8 +143,8 @@ class Sent:
         content = item.get("content")
         parts = content if isinstance(content, list) else []
         named = any(isinstance(part, dict) and part.get("type") == "local_image" for part in parts)
-        images = images_of(parts) or (self.copy if named else [])
-        self.copy = []
+        images = images_of(parts) or (self.copy if named else ())
+        self.copy = ()
         text = words(content).strip()
         return ConversationEvent(id, "person", at, text, position=position, images=images)
 

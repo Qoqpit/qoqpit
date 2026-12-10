@@ -16,6 +16,7 @@ import qoqpit.plugin_api as api
 from qoqpit.plugin_api import Activity, AgentState, ConversationEvent, Place, Usage, WaitingFor
 
 PROGRAM, ALONE = "codex", "--no-daemon"
+ROLLOUTS = "sessions/*/*/*/rollout-*-{id}.jsonl"
 CATALOG = runpy.run_path(str(Path(__file__).with_name("catalog.py")))
 listed, read_models = CATALOG["listed"], CATALOG["read_models"]
 STARTING = runpy.run_path(str(Path(__file__).with_name("start.py")))
@@ -24,13 +25,11 @@ LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
 TERMINAL = runpy.run_path(str(Path(__file__).with_name("terminal.py")))
 lines_of: Callable[[bytes], list[str]] = TERMINAL["lines_of"]
 question_on: Callable[[list[str]], WaitingFor | None] = TERMINAL["question_on"]
+SIGNED_OUT: str = TERMINAL["SIGNED_OUT"]
 read_composer: Callable[[bytes, bytes], tuple[list[str], bool]] = TERMINAL["read_composer"]
 composer_text: Callable[[bytes, list[str], str | None], str | None] = TERMINAL["composer_text"]
 matches_wrapped: Callable[[str, str, int], bool] = TERMINAL["matches_wrapped"]
 toml_string: Callable[[str], str] = TERMINAL["toml_string"]
-QUESTIONS = runpy.run_path(str(Path(__file__).with_name("questions.py")))
-question_of: Callable[[bytes, list[ConversationEvent]], api.Found | None] = QUESTIONS["question_of"]
-asked_in: Callable[[list[ConversationEvent]], object] = QUESTIONS["asked_in"]
 WORKSPACE = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))
 asked, unanswered, DIALOGS = WORKSPACE["asked"], WORKSPACE["unanswered"], WORKSPACE["DIALOGS"]
 PICKER = runpy.run_path(str(Path(__file__).with_name("picker.py")))
@@ -38,16 +37,17 @@ ModelChoice = PICKER["ModelChoice"]
 MODEL_COMMAND: str = PICKER["COMMAND"]
 PICKER_POLL: float = PICKER["POLL"]
 ROLLOUT = runpy.run_path(str(Path(__file__).with_name("rollout.py")))
+COMMANDS = runpy.run_path(str(Path(__file__).with_name("commands.py")))
+SIDE = runpy.run_path(str(Path(__file__).with_name("side_work.py")))
 FIND: str = ROLLOUT["FIND"]
-input_source: Callable[
-    [Place, int | None, str | None, float], Awaitable[tuple[api.FileBoundary, bool, int] | None]
-] = ROLLOUT["input_source"]
+check_followable: Callable[[Place], Awaitable[None]] = ROLLOUT["check_followable"]
+Source = Awaitable[tuple[api.FileBoundary, bool, int] | None]
+input_source: Callable[[Place, int | None, str | None, float], Source] = ROLLOUT["input_source"]
 TOOLS: dict[str, str] = ROLLOUT["TOOLS"]
 parse: Callable[[bytes], dict[str, Any]] = ROLLOUT["parse"]
 moment: Callable[[object], datetime] = ROLLOUT["moment"]
 words: Callable[[object], str] = ROLLOUT["words"]
-tool_call: Callable[[str, str, dict[str, Any], datetime], ConversationEvent] = ROLLOUT["tool_call"]
-output_of: Callable[[object], str] = ROLLOUT["output_of"]
+tool_input: Callable[[str, dict[str, Any]], str] = ROLLOUT["tool_input"]
 tool_result: Callable[[str, dict[str, Any], datetime, set[object]], ConversationEvent] = ROLLOUT[
     "tool_result"
 ]
@@ -56,9 +56,10 @@ State = tuple[Activity, WaitingFor | None]
 RESULTS = ("function_call_output", "custom_tool_call_output")
 STOP, EXIT = b"\x1b", "/exit"
 REFERENCE = "Your reference material is in {}; read files there when you need them."
-CAPABILITIES = api.Capabilities(
-    terminal=True, resume=True, reports_state=False, login=LOGIN, workspace_trust_on_start=True
-)
+CAPABILITIES_OF: Callable[[api.Login], api.Capabilities] = runpy.run_path(
+    str(Path(__file__).with_name("capabilities.py"))
+)["capabilities"]
+CAPABILITIES = CAPABILITIES_OF(LOGIN)
 
 
 @dataclass(frozen=True)
@@ -76,13 +77,14 @@ class Timing:
 
 @dataclass
 class Codex(api.NativeFileHistory):
-    native_layout = api.NativeFileLayout(
-        "CODEX_HOME", ".codex", "sessions/*/*/*/rollout-*-{id}.jsonl"
-    )
+    native_layout = api.NativeFileLayout("CODEX_HOME", ".codex", ROLLOUTS)
     timing: Timing = field(default_factory=Timing)
     catalog: Sequence[api.Model] = ()
     id: str = "codex"
     name: str = "Codex"
+    mark = "mark.svg"
+    check_setup = runpy.run_path(str(Path(__file__).with_name("setup_check.py")))["check_setup"]
+    copy = runpy.run_path(str(Path(__file__).with_name("conversation_copy.py")))["copy"]
 
     @property
     def capabilities(self) -> api.Capabilities:
@@ -96,15 +98,7 @@ class Codex(api.NativeFileHistory):
         needs = request.source or api.SourceLaunch()
         command = [PROGRAM, *(("resume",) if request.resume else ()), *needs.options, ALONE]
         command += STARTING["checked"](request, self.catalog)
-        supported = False
-        with suppress(FileNotFoundError):
-            probe = await place.run(["python3", "-I", "-c", FIND], 10)
-            supported = probe.exit_code == 0 and not probe.timed_out
-        if not supported:
-            raise api.HarnessError(
-                f"Codex cannot be followed in {place.name}: "
-                "its transcript needs Python 3 on Linux with readable /proc file descriptors"
-            )
+        await check_followable(place)
         instructions = request.instructions or ""
         reference = f"{request.kind_folder}/reference"
         if request.kind_folder and not (await place.run(["test", "-d", reference], 10)).exit_code:
@@ -127,7 +121,7 @@ class Codex(api.NativeFileHistory):
                 tasks.cancel_scope.cancel()
 
 
-class CodexSession(api.ScreenQuestions):
+class CodexSession:
     def __init__(self, place: Place, running: api.Running, timing: Timing) -> None:
         command = list(running.launch.command)
         if running.terminal is None or command[:1] != [PROGRAM] or ALONE not in command:
@@ -135,22 +129,20 @@ class CodexSession(api.ScreenQuestions):
         self.place, self.terminal, self.timing = place, running.terminal, timing
         self.conversation_id = running.launch.conversation
         self.rollout: str | None = None
-        self.rollout_opened = False
-        self.old_bytes = 0
+        self.rollout_opened, self.old_bytes = False, 0
         self.replies = Replies(command)
         self.pending: list[ConversationEvent] = []
         self.failed: set[object] = set()
         self.sent = Sent()
-        self.history = api.HarnessHistory(lambda s: question_of(s, self.history.snapshot()))
+        self.history = api.HarnessHistory()
         self.reader = api.JsonlReader(place)
         self.base: State = ("idle", None)
         self.screen: WaitingFor | None = None
         self.screen_reason: str | None = None
         self.starting = running.trust_workspace
         self.trust = api.WorkspaceTrust(running, place, *DIALOGS) if self.starting else None
-        self.started = self.ended = self.draining = False
+        self.started = self.ended = self.draining = self.drafted = False
         self.heard = self.searched = datetime.min.replace(tzinfo=UTC)
-        self.drafted = False
         self.input = api.InputConfirmation()
         self.model_choice = ModelChoice(place, self.terminal, lines_of, timing.read_timeout)
         self.terminal_typing = api.TerminalTyping(
@@ -163,6 +155,8 @@ class CodexSession(api.ScreenQuestions):
         )
         self.pid: int | None = None
         self.context = self.replies.context
+        self.read_skills, self.commands = COMMANDS["listing"]()
+        self.side_take, self.side_look, self.side_work = SIDE["reading"]()
         self.typing = anyio.Lock()
         self.following = anyio.CancelScope()
         self._publish(datetime.now(UTC))
@@ -174,7 +168,8 @@ class CodexSession(api.ScreenQuestions):
             activity, waiting = "waiting", self.screen
         if self.starting and activity == "idle":
             activity = "starting"
-        self.history.publish(activity, at, waiting, reason=self.screen_reason if waiting else None)
+        why = SIGNED_OUT.format(place=self.place.name) if waiting == "login" else self.screen_reason
+        self.history.publish(activity, at, waiting, reason=why if waiting else None)
 
     async def watch_terminal(self) -> None:
         while not self.ended:
@@ -226,7 +221,6 @@ class CodexSession(api.ScreenQuestions):
             not self.started
             or self.screen is not None
             or self.model_choice.attempt is not None
-            or (self.history.asked.shown or asked_in(self.history.snapshot())) is not None
             or (self.base[0] == "working" and quiet)
         )
 
@@ -240,7 +234,6 @@ class CodexSession(api.ScreenQuestions):
                     scope.deadline, scope.shield = math.inf, True
                     await attachment.send(keys)
                 ready = has_composer
-                self.history.look(screen)
                 if not keys and self.model_choice.attempt is not None:
                     await self.model_choice.observe(
                         screen, composer=composer_text(screen, lines, None) is not None
@@ -252,6 +245,7 @@ class CodexSession(api.ScreenQuestions):
         return ready
 
     def _screen_state(self, lines: list[str], *, ready: bool, reason: str | None = None) -> None:
+        self.side_look(lines)
         reason = reason or unanswered(lines, self.screen_reason, ready=ready)
         question = "permission" if reason else question_on(lines) if lines else self.screen
         if (question, reason) != (self.screen, self.screen_reason) or (ready and not self.started):
@@ -272,8 +266,10 @@ class CodexSession(api.ScreenQuestions):
         name = PurePosixPath(path).stem[-36:]
         self.input.read(path, line.data, offset=line.offset)
         activity: Activity = "idle" if self.input.offsets[path] <= self.old_bytes else "working"
-        self._entry(f"{name}:{index}", parse(line.data), activity)
-        self.sent.see(parse(line.data))
+        self.read_skills(entry := parse(line.data))
+        self.sent.see(entry)
+        self.side_take(entry)
+        self._entry(f"{name}:{index}", entry, activity)
         self.heard = datetime.now(UTC)
         self.history.wake()
 
@@ -297,7 +293,7 @@ class CodexSession(api.ScreenQuestions):
             case "event_msg", "item_completed" if isinstance(payload.get("item"), dict):
                 self._item(id, payload["item"], at, activity)
             case "response_item", str() if kind in TOOLS:
-                self.pending.append(tool_call(id, kind, payload, at))
+                self._call(id, kind, payload, at)
             case "response_item", str() if kind in RESULTS:
                 self._result(id, payload, at)
             case _ if (reply := self.replies.take(entry["type"], payload, at)) is not None:
@@ -322,6 +318,12 @@ class CodexSession(api.ScreenQuestions):
             self._publish(at, (activity, None))
         elif item.get("type") == "AgentMessage" and (text := words(item.get("content"))):
             self.pending.append(ConversationEvent(id, "assistant", at, text))
+
+    def _call(self, id: str, kind: str, payload: dict[str, Any], at: datetime) -> None:
+        tool = payload.get("name") if isinstance(payload.get("name"), str) else "shell"
+        call = payload.get("call_id") if isinstance(payload.get("call_id"), str) else None
+        text = tool_input(kind, payload)
+        self.pending.append(ConversationEvent(id, "tool-call", at, text, None, tool, call))
 
     def _result(self, id: str, payload: dict[str, Any], at: datetime) -> None:
         self._flush(None)
@@ -348,9 +350,8 @@ class CodexSession(api.ScreenQuestions):
 
     async def input_history(self) -> list[ConversationEvent] | None:
         if self.rollout is None and self.conversation_id is not None:
-            source = await input_source(
-                self.place, self.pid, self.conversation_id, self.timing.find
-            )
+            find = self.timing.find
+            source = await input_source(self.place, self.pid, self.conversation_id, find)
             if self.rollout is None and source is not None and (path := source[0].path) is not None:
                 self._use_rollout(path, source[2], opened=source[1])
         if (path := self.rollout) is not None and await self.reader.drain(path, self._take):
@@ -400,9 +401,8 @@ class CodexSession(api.ScreenQuestions):
         if message is None:
             return False
         try:
-            if not await self.terminal_typing.submit(
-                message, api.typed_text(message.text), defer=True
-            ):
+            text = api.typed_text(message.text)
+            if not await self.terminal_typing.submit(message, text, defer=True):
                 return False
         except api.InputUncertainError:
             self.drafted = False
@@ -477,11 +477,10 @@ class CodexSession(api.ScreenQuestions):
                 self.place, self.timing.read_timeout
             ):
                 raise api.HarnessError("Confirm the pending input in the Codex terminal.")
+            sent = False
             if not self.drafted and await self._look(api.paste_keys(EXIT)):
                 await anyio.sleep(self.timing.paste)
                 sent = await self._look(b"\r")
-            else:
-                sent = False
             if not sent and not self.ended:
                 raise api.HarnessError("Codex shows no message box for /exit; end its terminal")
         await self.history.until(lambda: self.ended, self.timing.end)

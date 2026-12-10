@@ -9,12 +9,6 @@ import anyio
 
 from qoqpit.kernel.places import Place, PlaceError
 
-INPUT_RECOVERY = (
-    "The message may have reached the terminal. Later messages wait for it. "
-    "Check the conversation. If the message is missing, submit the full draft in the terminal. "
-    "If you cleared it, copy the exact waiting text from the conversation into the terminal "
-    "and press Enter. Ending the terminal clears the waiting messages."
-)
 FILE_BOUNDARY = """import os, sys
 try:
     info = os.stat(sys.argv[1])

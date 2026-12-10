@@ -12,23 +12,18 @@ import anyio
 import anyio.to_thread
 from anyio.abc import TaskGroup, TaskStatus
 
-from qoqpit.kernel import session_records, session_start, worktrees
+from qoqpit.kernel import full_folders, session_records, session_start, worktrees
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
 from qoqpit.kernel.chat_records import PERSON, Sender, Sent
 from qoqpit.kernel.chats import Chats, Outgoing
 from qoqpit.kernel.copies import Copies
 from qoqpit.kernel.data import DataWriter, KeptFiles
-from qoqpit.kernel.harnesses import Harness, HarnessSession, Running, SourceLaunch
+from qoqpit.kernel.harnesses import HarnessSession, Running, SourceLaunch
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.place_lifecycle import OFFLINE, machine_state
-from qoqpit.kernel.places import Place, PlaceError
+from qoqpit.kernel.places import PlaceError
 from qoqpit.kernel.record_files import Remainder
-from qoqpit.kernel.session_end import (
-    discard,
-    end_agent,
-    end_workspace,
-    remove_terminal,
-)
+from qoqpit.kernel.session_end import discard, end_agent, end_workspace, remove_terminal
 from qoqpit.kernel.session_isolation import in_proot, isolation_home, require_proot
 from qoqpit.kernel.session_kinds import KindSnapshot, SessionKinds
 from qoqpit.kernel.session_naming import Naming
@@ -46,7 +41,7 @@ from qoqpit.kernel.session_records import (
     now,
     refused,
 )
-from qoqpit.kernel.session_recover_impl import recover_session
+from qoqpit.kernel.session_recovery import recover
 from qoqpit.kernel.session_resume import Resumes
 from qoqpit.kernel.session_sources import SessionSources, scrub
 from qoqpit.kernel.session_switch import Switches
@@ -80,20 +75,20 @@ class Sessions:
     reasons: dict[str, tuple[str, datetime]] = field(default_factory=dict)
     chats: Chats = field(init=False)
     resumes: Resumes = field(init=False)
-    naming: Naming = field(init=False)
-    record_lock: anyio.Lock = field(default_factory=anyio.Lock)
     switches: Switches = field(init=False)
-    copies: Copies = field(init=False)
+    naming: Naming = field(init=False)
     side_chats: SideChats = field(init=False)
+    copies: Copies = field(init=False)
+    record_lock: anyio.Lock = field(default_factory=anyio.Lock)
     _tasks: TaskGroup | None = None
 
     def __post_init__(self) -> None:
         self.chats = Chats(self.data, self.publish, self.writer)
         self.resumes = Resumes(self)
-        self.naming = Naming(self)
         self.switches = Switches(self)
-        self.copies = Copies(lambda: self.records)
+        self.naming = Naming(self)
         self.side_chats = SideChats(self)
+        self.copies = Copies(lambda: self.records)
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
@@ -103,19 +98,16 @@ class Sessions:
             self.records, self._remaining = await read
         async with anyio.create_task_group() as tasks:
             self._tasks = tasks
+            tasks.start_soon(full_folders.settle, self)
             for record in list(self.records.values()):
                 if record.ended is None:
-                    await self._recover(record)
+                    await self.switches.recover(record)
             self.resumes.recovered()
             try:
                 yield
             finally:
                 self._tasks = None
                 tasks.cancel_scope.cancel()
-
-    async def open_session(self, opening: "Opening") -> "Live":
-        """Open a session's agent in its harness; returns the live record."""
-        raise NotImplementedError("recovery open_session")  # placeholder
 
     async def keep_records(self, records: dict[str, SessionRecord]) -> None:
         if (data := self.data) is None:
@@ -140,8 +132,9 @@ class Sessions:
     def info(self, id: str) -> SessionInfo:
         record = self.record(id)
         state: SessionState = "interrupted" if id in self.stopped else "unknown"
-        since, reason, waiting_for, question = record.active, None, None, None
+        since, reason, waiting_for = record.active, None, None
         live = self.live.get(id)
+        work = None if live is None else live.work
         place = self.sources.place_states.get(record.place)
         machine = machine_state(self.contributions, record.place)
         if record.ended is not None:
@@ -156,12 +149,11 @@ class Sessions:
         elif place is not None and not place[0].reachable and id not in self.stopped:
             reason, since = place[0].reason, place[1]
         elif live is not None:
-            state, since, waiting_for, reason = astuple(live.state)[:4]
-            question = live.state.question
+            state, since, waiting_for, reason = astuple(live.state)
         elif id in self.reasons:
             reason, since = self.reasons[id]
-        info = session_records.session_info(record, state, since, waiting_for, reason)
-        return self.resumes.shown(record, session_records.asking(info, question))
+        info = session_records.session_info(record, state, since, waiting_for, reason, work=work)
+        return self.resumes.shown(record, info)
 
     def record(self, id: str) -> SessionRecord:
         record = self.records.get(id)
@@ -170,11 +162,13 @@ class Sessions:
         return record
 
     def changed(self, id: str) -> None:
-        if (record := self.records.get(id)) is None:
-            return
-        self.publish(CHANGED, self.info(id))
-        for other in self.resumes.waiting_on(record):
-            self.publish(CHANGED, self.info(other.id))
+        record = self.records.get(id)
+        if record is not None and record.side is not None:
+            self.side_chats.changed(record)
+        elif record is not None:
+            self.publish(CHANGED, self.info(id))
+            for other in self.resumes.waiting_on(record):
+                self.publish(CHANGED, self.info(other.id))
 
     async def create(self, params: NewSession) -> SessionInfo:
         return await session_start.create(self, params)
@@ -190,7 +184,8 @@ class Sessions:
         request, environment, instructions = await self.kinds.request(place, record, snapshot)
         if record.conversation is not None and record.terminal is not None:
             await remove_terminal(place, record.terminal)
-        launch = await harness.launch(replace(request, source=source), place)
+        request = replace(request, source=source)
+        launch = await self.copies.launch(harness, record, request, place)
         launch = replace(launch, environment={**launch.environment, **environment})
         terminal = None
         if secret := () if source is None else source.secrets.keys():
@@ -214,7 +209,7 @@ class Sessions:
             if launch.conversation is not None:
                 fields["conversation"] = launch.conversation
             updated = await self.update(record.id, **fields)
-            await self._open(
+            await self.open_session(
                 replace(opening, record=updated, launch=launch, replacing=record.launch is not None)
             )
         except BaseException:
@@ -231,7 +226,7 @@ class Sessions:
             raise RuntimeError("sessions are opened only while the kernel runs")
         return self._tasks
 
-    async def _open(self, opening: Opening) -> None:
+    async def open_session(self, opening: Opening) -> None:
         await self.tasks().start(self._watch, opening)
 
     async def _watch(self, opening: Opening, *, task_status: TaskStatus[None]) -> None:
@@ -240,15 +235,15 @@ class Sessions:
         if record.launch is None:
             raise RuntimeError(f"session {record.id} was never launched")
         terminal = record.terminal
-        order = (
-            self.terminals.input_orders.for_terminal(record.place, terminal) if terminal else None
-        )
+        orders = self.terminals.input_orders
+        order = orders.for_terminal(record.place, terminal) if terminal else None
         running = Running(
             record.id,
             opening.launch or record.launch.launch(),
             terminal,
             order,
             trust_workspace=opening.trust_workspace,
+            side_chat=record.side is not None,
         )
         reason = "the agent ended"
         try:
@@ -258,7 +253,7 @@ class Sessions:
                     self.counting(record.id, session),
                 ):
                     if opening.notice is not None:
-                        await self.chats.notice(record.id, opening.notice)
+                        await self.chats.notice(record.id, opening.notice, key=opening.notice_key)
                     mine = Live(
                         session, await session.state(), scope, opening.replacing, opening.place
                     )
@@ -308,8 +303,7 @@ class Sessions:
         live = self.live.get(id)
         conversation = None if live is None else await live.session.conversation()
         fields: dict[str, Any] = {"active": now()}
-        if conversation is not None:
-            fields["conversation"] = conversation
+        fields |= {} if conversation is None else {"conversation": conversation}
         with suppress(RpcError):
             await self.update(id, **fields)
 
@@ -321,9 +315,6 @@ class Sessions:
             with suppress(RpcError):
                 await self.update(id, answered=model, effort=effort)
             self.changed(id)
-
-    async def _recover(self, record: SessionRecord) -> None:
-        await recover_session(self, record)
 
     def _running(self, id: str) -> Live:
         self.sources.require_place_running(self.record(id).place)
@@ -364,7 +355,7 @@ class Sessions:
         lost = self.unknown(record)
         for other in [record, *session_records.sharing(record, self.records.values())]:
             if self.unknown(other):
-                await self._recover(other)
+                await recover(self, other)
                 self.changed(other.id)
         return lost and record.id in self.live
 
@@ -377,11 +368,13 @@ class Sessions:
         async with self.record_lock:
             record = self.record(id)
             self.sources.require_place_running(record.place)
-            harness, place = self._resumable(record)
+            self.resumes.require(record)
+            harness, place = self.sources.harness(record.harness), self.sources.place(record.place)
             self.starting.add(id)
         self.changed(id)
         needs = None
         try:
+            record = await full_folders.full_record(self, id)
             if record.run_in_proot:
                 await require_proot(place, harness)
             await worktrees.check_resume(worktree_host(place), record.worktree, record.conversation)
@@ -407,10 +400,6 @@ class Sessions:
         live = self.live.get(id)
         followed = live is not None and live.state.activity != "ended"
         return followed or id in self.starting or id in self.ending
-
-    def _resumable(self, record: SessionRecord) -> tuple[Harness, Place]:
-        self.resumes.require(record)
-        return self.sources.harness(record.harness), self.sources.place(record.place)
 
     async def end(self, id: str) -> SessionInfo:
         """End the session's agent and keep its record as ended, once the end is

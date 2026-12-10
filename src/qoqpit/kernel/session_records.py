@@ -23,15 +23,7 @@ from qoqpit.kernel.model_sources import OWN_LOGIN
 from qoqpit.kernel.operation_keys import OperationKey, StartOperation, fingerprint
 from qoqpit.kernel.places import Place, PlaceError
 from qoqpit.kernel.prices import REGION, VERSION
-from qoqpit.kernel.questions import AgentQuestion, Question
 from qoqpit.kernel.record_files import Record, Remainder, load_records, save_records
-from qoqpit.kernel.session_sleep_records import Sleep, asleep
-
-__all__ = [
-    "Sleep",
-    "asleep",
-]
-
 from qoqpit.kernel.wake_records import Wake, WakeInfo, shown
 from qoqpit.kernel.worktrees import Worktree
 
@@ -50,6 +42,26 @@ Name = Annotated[str, StringConstraints(min_length=1, max_length=200, pattern=r"
 
 def now() -> datetime:
     return datetime.now(UTC)
+
+
+class Sleep(ApiModel):
+    """A session's sleep: asked for and pending until its agent's current work has ended,
+    then sleeping, its agent ended and its conversation kept for a wake, which starts the
+    agent again in it."""
+
+    state: Literal["pending", "sleeping"]
+    by: Literal["person", "idle"]
+    """Who put it to sleep: the person, or the kernel once the session sat idle."""
+    asked: datetime
+    since: datetime | None = None
+    """When it fell asleep; None while pending."""
+    idle: int | None = None
+    """The minutes the session had been idle when the kernel put it to sleep."""
+
+
+def asleep(record: "SessionRecord") -> bool:
+    """Whether the session sleeps: its agent ended for a sleep and has not been woken."""
+    return record.sleep is not None and record.sleep.state == "sleeping"
 
 
 def refused(reason: str, **data: str) -> RpcError:
@@ -329,8 +341,6 @@ class SessionInfo(ApiModel):
     resume_refused: str | None = Field(default=None, exclude_if=lambda value: value is None)
     """Why an interrupted session cannot be resumed now: another session runs or may run
     its conversation, or its harness, place, machine, folder, model source or login is gone."""
-    question: AgentQuestion | None = Field(default=None, exclude_if=lambda value: value is None)
-    """The question it waits on, where its harness recognised it completely."""
     worktree: Worktree | None = Field(default=None, exclude_if=lambda value: value is None)
     run_in_proot: bool = False
     named_by: NamedBy = "person"
@@ -397,13 +407,6 @@ def session_info(  # noqa: PLR0913 - the record and what the open agent says of 
         fields["start_pending"] = not record.start_operation.finished
     fields["work"] = work if state in ("idle", "working", "waiting") else None
     return SessionInfo(**fields, state=state, since=since, waiting_for=waiting_for, reason=reason)
-
-
-def asking(info: SessionInfo, question: Question | None) -> SessionInfo:
-    """The session with the question its agent waits on."""
-    if question is None:
-        return info
-    return info.model_copy(update={"question": AgentQuestion.of(question)})
 
 
 class SessionRemoved(ApiModel):

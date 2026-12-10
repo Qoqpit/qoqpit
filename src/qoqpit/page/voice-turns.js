@@ -7,12 +7,6 @@
 
 import { quotedMessage } from './quote-draft.js';
 import { QUIET, pieces, spokenText } from './voice-model.js';
-import {
-  beginProgress,
-  progressChanged,
-  progressCompacting,
-  stopProgress,
-} from './voice-progress.js';
 import { chooseNote, followUp, noteAsked } from './voice-notes.js';
 
 // The steps of a turn, which Talk extends with listening, muting and the orb's press.
@@ -45,8 +39,6 @@ export class Turns {
     const turn = { id: null, early: [], taken: false, answer: null, worked: false };
     this.pending = turn;
     this.move('sending');
-    stopProgress(this);
-    beginProgress(this, said);
     this.last = { text: said, delivery: null };
     this.error = null;
     this.tell();
@@ -56,18 +48,13 @@ export class Turns {
       this.last = { text: said, delivery: sent.delivery };
       this.notice = null;
       turn.id = sent.event.id;
-      const early = turn.early;
+      for (const change of turn.early) take(turn, change);
       turn.early = [];
-      for (const change of early) {
-        take(turn, change);
-        progressChanged(this, turn, change);
-      }
       // Why: a note asked for meanwhile is read first, and the answer after it.
       if (this.phase === 'sending') this.move(this.open ? 'listening' : 'answering');
     } catch (error) {
       if (ticket !== this.ticket || this.pending !== turn) return;
       this.pending = null;
-      stopProgress(this);
       this.error = `Not sent: ${error.reason ?? error.message}`;
       if (this.phase === 'sending') this.move(this.idle());
     }
@@ -79,12 +66,8 @@ export class Turns {
   // kept for the turn until the kernel has said which message the turn sent.
   changed(change) {
     if (!this.on || change.session !== this.session.id || this.pending === null) return;
-    if (this.pending.id === null) {
-      this.pending.early.push(change);
-    } else {
-      take(this.pending, change);
-      progressChanged(this, this.pending, change);
-    }
+    if (this.pending.id === null) this.pending.early.push(change);
+    else take(this.pending, change);
     this.maybeRead();
   }
 
@@ -99,10 +82,6 @@ export class Turns {
       return;
     }
     if (this.pending !== null && session.state === 'working') this.pending.worked = true;
-    if (session.state === 'working') progressCompacting(this, session);
-    else if (this.pending !== null && (this.pending.answer !== null || this.progress?.acknowledged)) {
-      stopProgress(this);
-    }
     this.maybeRead();
     this.tell();
   }
@@ -124,7 +103,6 @@ export class Turns {
     const answer = this.pending?.answer;
     if (this.phase !== 'answering' || answer === undefined || answer === null) return;
     this.pending = null;
-    stopProgress(this);
     this.move('speaking');
     this.reader.read(answer.text, {
       key: this.readingKey(),

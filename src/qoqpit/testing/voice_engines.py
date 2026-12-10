@@ -32,7 +32,6 @@ from qoqpit.kernel.voice_engines import (
     VoiceEngine,
     VoiceEngineError,
     VoiceLanguage,
-    VoiceTemplate,
 )
 
 READY_WAIT = 30.0
@@ -86,19 +85,6 @@ class FakeVoiceEngine:
         if self.reason is not None:
             raise VoiceEngineError(self.reason)
         return self.heard if audio else ""
-
-    def templates(self) -> Sequence[VoiceTemplate]:
-
-        return ()
-
-    async def copy(self, name: str, audio: bytes) -> EngineVoice:  # noqa: ARG002 - stub
-        raise VoiceEngineError("The fake engine does not make custom voices.")
-
-    async def rename(self, voice: str, name: str) -> None:  # noqa: ARG002 - stub
-        raise VoiceEngineError("The fake engine cannot rename voices.")
-
-    async def remove(self, voice: str) -> None:  # noqa: ARG002 - stub
-        raise VoiceEngineError("The fake engine cannot remove voices.")
 
 
 class VoiceEngineContract:

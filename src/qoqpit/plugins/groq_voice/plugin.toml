@@ -1,8 +1,0 @@
-id = "groq-voice"
-name = "Groq voice"
-version = "0.1.0"
-api = "v1"
-description = "Write down what is said with Groq's Whisper: writes down quickly, with a free tier. Groq reads nothing aloud."
-module = "plugin.py"
-
-[contributes.voice-engines]

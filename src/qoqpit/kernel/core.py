@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import anyio
+from pydantic import Field, JsonValue
 
 from qoqpit.kernel.agent_kind_list import AgentKinds
 from qoqpit.kernel.agent_kind_methods import declare as declare_agent_kinds
@@ -18,60 +19,29 @@ from qoqpit.kernel.api.table import (
     API_VERSION,
     INVALID_PARAMS,
     NEEDS_WEBSOCKET,
+    ApiModel,
     Caller,
     MethodTable,
     NoParams,
     RpcError,
 )
-from qoqpit.kernel.appearance import TEXT_SIZE, THEME
+from qoqpit.kernel.appearance import COPY_ON_DRAG, TEXT_SIZE, THEME
+from qoqpit.kernel.change_records import changed
 from qoqpit.kernel.chat_methods import declare as declare_chats
 from qoqpit.kernel.chat_records import Kept
 from qoqpit.kernel.chats import CHAT_CHANGED
 from qoqpit.kernel.copy_destinations import CopySnapshot
-from qoqpit.kernel.core_models import (
-    CapabilitiesInfo,
-    HarnessInfo,
-    HarnessList,
-    KernelInfo,
-    ModelInfo,
-    Ping,
-    Pinged,
-    PluginId,
-    PluginList,
-    SettingKey,
-    SettingList,
-    SettingsQuery,
-    SettingWrite,
-    Subscribe,
-    Subscription,
-    Unsubscribe,
-    changed,
-)
 from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.data_copy import COPY_CHANGED, DataCopy
 from qoqpit.kernel.data_copy import declare as declare_copies
-
-__all__ = [
-    "CapabilitiesInfo",
-    "HarnessInfo",
-    "HarnessList",
-    "KernelInfo",
-    "ModelInfo",
-    "Ping",
-    "Pinged",
-    "PluginId",
-    "PluginList",
-    "SettingKey",
-    "SettingList",
-    "SettingWrite",
-    "SettingsQuery",
-    "Subscribe",
-    "Subscription",
-    "Unsubscribe",
-    "changed",
-]
-
 from qoqpit.kernel.harness_context import Context, same_size, size_of
+from qoqpit.kernel.harness_info import (
+    CapabilitiesInfo,
+    HarnessInfo,
+    HarnessList,
+    ModelInfo,
+    endpoint_info,
+)
 from qoqpit.kernel.harness_marks import mark_address
 from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Contributions
@@ -81,16 +51,20 @@ from qoqpit.kernel.model_sources import MODEL_SOURCES, OwnLogin
 from qoqpit.kernel.note_methods import declare as declare_notes
 from qoqpit.kernel.notes import COMMAND as NOTE_COMMAND
 from qoqpit.kernel.notes import Notes
+from qoqpit.kernel.page_command_records import COMMAND as PAGE_COMMAND
+from qoqpit.kernel.page_commands import PageCommands
+from qoqpit.kernel.page_commands import declare as declare_page_commands
+from qoqpit.kernel.page_methods import declare as declare_pages
 from qoqpit.kernel.pages import Pages
 from qoqpit.kernel.place_lifecycle import ManagedPlace
-from qoqpit.kernel.place_methods import PHASE_CHANGED, phase_changed, phase_of
+from qoqpit.kernel.place_methods import PHASE_CHANGED, phase_changed, phase_of, state_changed
 from qoqpit.kernel.place_methods import declare as declare_places
 from qoqpit.kernel.places import PlaceState
+from qoqpit.kernel.plain_terminal_methods import declare as declare_plain_terminals
 from qoqpit.kernel.plain_terminals import PlainTerminals
 from qoqpit.kernel.plugin_cleanup import close_callbacks
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
 from qoqpit.kernel.prices import PriceSource
-from qoqpit.kernel.question_methods import declare as declare_answers
 from qoqpit.kernel.screens import declare as declare_screens
 from qoqpit.kernel.session_changes import SessionChanges
 from qoqpit.kernel.session_changes import declare as declare_changes
@@ -105,16 +79,89 @@ from qoqpit.kernel.session_sources import declare as declare_sources
 from qoqpit.kernel.sessions import CHANGED as SESSIONS_CHANGED
 from qoqpit.kernel.sessions import REMOVED as SESSION_REMOVED
 from qoqpit.kernel.sessions import Sessions
-from qoqpit.kernel.settings import SettingChanged, SettingInfo, Settings
+from qoqpit.kernel.settings import Device, Setting, SettingChanged, SettingInfo, Settings
+from qoqpit.kernel.side_work import following
+from qoqpit.kernel.sleep_methods import declare as declare_sleep
+from qoqpit.kernel.status_methods import declare as declare_status
 from qoqpit.kernel.terminals import CHANGED, RESIZED, Terminals
 from qoqpit.kernel.usage import UsageBook
 from qoqpit.kernel.usage_methods import declare as declare_usage
 from qoqpit.kernel.usage_methods import prices
-from qoqpit.kernel.voice import BRIEF_ANSWERS, ENGINES, LISTENING, RATE, READ_NEW, VOICE, VOICES
+from qoqpit.kernel.voice import (
+    BRIEF_ANSWERS,
+    ENGINES,
+    LISTENING,
+    RATE,
+    READ_NEW,
+    TALK,
+    VOICE,
+    VOICES,
+)
+from qoqpit.kernel.voice_engines import declare as declare_voice_engines
 from qoqpit.kernel.wakes import Wakes
 
 NAME = "qoqpit"
 SETTINGS_CHANGED = "kernel.settings.changed"
+
+
+class KernelInfo(ApiModel):
+    name: str
+    version: str
+    api_version: str
+
+
+class Subscribe(ApiModel):
+    topics: list[str]
+    after: int | None = Field(default=None, ge=0)
+    run: str | None = None
+    """The kernel run `after` counts in, as an earlier subscription gave it."""
+    device: Device | None = None
+
+
+class Subscription(ApiModel):
+    sequence: int
+    reload: bool
+    run: str
+    """This run of the kernel; sequence numbers count anew when the kernel starts again."""
+
+
+class Unsubscribe(ApiModel):
+    topics: list[str] | None = None
+
+
+class Ping(ApiModel):
+    message: str = "ping"
+
+
+class Pinged(ApiModel):
+    sequence: int
+
+
+class PluginId(ApiModel):
+    id: str
+
+
+class PluginList(ApiModel):
+    plugins: list[PluginInfo]
+
+
+class SettingsQuery(ApiModel):
+    device: Device | None = None
+
+
+class SettingList(ApiModel):
+    settings: list[SettingInfo]
+
+
+class SettingKey(ApiModel):
+    key: str
+    device: Device | None = None
+
+
+class SettingWrite(ApiModel):
+    key: str
+    value: JsonValue
+    device: Device | None = None
 
 
 class Kernel:
@@ -149,7 +196,8 @@ class Kernel:
             writer=self.data_writer,
             measured=self._measured,
         )
-        kinds = SessionKinds(data, self.agent_kinds, self.data_writer)
+        writer = self.data_writer
+        kinds = SessionKinds(data, self.agent_kinds, writer)
         self.terminals = Terminals(
             self.contributions,
             lambda change: self.events.publish(CHANGED, change),
@@ -166,34 +214,32 @@ class Kernel:
             self.data_writer,
         )
         self.copies.capture_native = self._copy_native
-        self.messages = Messages(
-            data, self.sessions, self.events.publish, self.settings, self.data_writer
-        )
+        self.plain_terminals = PlainTerminals(data, self.sessions, self.events.publish, writer)
+        self.messages = Messages(data, self.sessions, self.events.publish, self.settings, writer)
         self.changes = SessionChanges(self.sessions, self.events.publish, made=self.usage.again)
-        self.sleeps = Sleeps(self.sessions, self.messages, self.changes, self.events.listen)
+        self.sessions.counting = following(self.sessions, self.changes, self.usage.counting)
         self.wakes = Wakes(self.sessions, self.messages, self.events.listen)
-        self.pages = Pages(self.events)
-        self.plain_terminals = PlainTerminals(
-            data, self.sessions, self.events.publish, self.data_writer
-        )
+        self.sleeps = Sleeps(self.sessions, self.messages, self.changes, self.events.listen)
         self.sessions.chats.waiting_before = self._waiting_before
         self.events.listen(SESSIONS_CHANGED, self.messages.session_changed)
         self.events.listen(SESSION_REMOVED, self.messages.session_removed)
         self.events.listen(CHAT_CHANGED, self.messages.chat_changed)
         self.messages.commands[NOTE_COMMAND] = "note_command.py"
-        self.notes = Notes(
-            data, self.sessions, self.messages, self.events.publish, self.data_writer
-        )
+        self.messages.commands[PAGE_COMMAND] = "page_command.py"
+        self.messages.relays.call = self.call
+        self.notes = Notes(data, self.sessions, self.messages, self.events.publish, writer)
+        self.pages = Pages(self.events)
         kinds.prepare_commands = self.notes.prepare_commands
         folders = [(BUILT_IN, True)] + ([(data / "plugins", False)] if data is not None else [])
         self.plugins = Plugins(self, folders)
         self._started = False
+        self.places_live = False
+        """Whether the plugins have started, after which a place added or withdrawn is news."""
         self._declare()
 
     def _waiting_before(self, id: str, at: datetime, kept: Kept) -> bool:
-        return self.changes.waiting_before(id, at, kept) or self.messages.waiting_before(
-            id, at, kept
-        )
+        changes, messages = self.changes, self.messages
+        return changes.waiting_before(id, at, kept) or messages.waiting_before(id, at, kept)
 
     async def _copy_native(self, snapshot: CopySnapshot) -> CopySnapshot:
         return await self.sources.histories.capture(self.sessions.records.values(), snapshot)
@@ -205,8 +251,7 @@ class Kernel:
             await self.sessions.answered(id, model, effort)
 
     async def _measured(self, id: str, context: Context) -> None:
-        record = self.sessions.records.get(id)
-        size = size_of(context, now())
+        record, size = self.sessions.records.get(id), size_of(context, now())
         if record is None or record.ended is not None or same_size(record.context, size):
             return
         with suppress(RpcError):
@@ -223,6 +268,7 @@ class Kernel:
         if not self._started:
             self._started = True
             await self.plugins.start()
+            self.places_live = True
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
@@ -232,13 +278,16 @@ class Kernel:
         await self.start()
         await self.usage.load()
         await self.messages.load()
-        await self.notes.load()
+        await self.plain_terminals.load()
         async with (
             self._plugin_lifetime(),
             self.copies.running(),
+            self.notes.running(),
             self.sessions.running(),
             self.messages.running(),
             self.changes.running(),
+            self.wakes.running(),
+            self.sleeps.running(),
             self.usage.running(self.sessions),
             self.plugins.jobs.running(),
             anyio.create_task_group() as tasks,
@@ -259,11 +308,7 @@ class Kernel:
                     await close_callbacks(record.id, [record.plugin.close])
 
     def place_changed(self, id: str, state: PlaceState) -> None:
-        self.sessions.sources.place_states[id] = state, now()
-        self.sessions.resumes.forget(id)
-        for record in self.sessions.records.values():
-            if record.place == id and record.ended is None:
-                self.events.publish(SESSIONS_CHANGED, self.sessions.info(record.id))
+        state_changed(self.sessions, id, state, live=self.places_live)
 
     def phase_changed(self, place: ManagedPlace) -> None:
         self.events.publish(PHASE_CHANGED, phase_of(place))
@@ -285,27 +330,24 @@ class Kernel:
         declare_copies(self.table.namespace("kernel"), self.copies)
         declare_agent_kinds(self.table.namespace("kernel"), self.agent_kinds)
         self._declare_harnesses()
-        declare_places(
-            self.table.namespace("kernel"),
-            self.contributions,
-            self.sessions,
-            lambda: self._started,
-        )
+        kernel = self.table.namespace("kernel")
+        declare_places(kernel, self.contributions, self.sessions, lambda: self.places_live)
         self.terminals.declare(self.table.namespace("kernel"))
-        declare_sessions(
-            self.table.namespace("kernel"), self.sessions, self.usage, self.plain_terminals
-        )
+        groups = declare_sessions(kernel, self.sessions, self.usage, self.plain_terminals)
         declare_changes(self.table.namespace("kernel"), self.changes)
-        declare_usage(
-            self.table.namespace("kernel"), self.sessions, self.usage, self.settings, self.sources
-        )
-        declare_chats(self.table.namespace("kernel"), self.sessions, self.sleeps)
-        declare_answers(self.table.namespace("kernel"), self.sessions, self.events, self.settings)
-        declare_messages(self.table.namespace("kernel"), self.messages, self.wakes, self.sleeps)
-        declare_notes(self.table.namespace("kernel"), self.notes, self.pages)
+        declare_usage(kernel, self.sessions, self.usage, self.settings, self.sources)
+        declare_chats(kernel, self.sessions, self.sleeps)
+        declare_sleep(kernel, self.sleeps)
+        declare_messages(kernel, self.messages, self.wakes, self.sleeps)
+        declare_pages(kernel, self.pages)
+        declare_notes(kernel, self.notes, self.pages)
+        declare_page_commands(kernel, PageCommands(self.notes, self.pages))
         declare_sources(self.table.namespace("kernel"), self.sources)
         declare_defaults(self.table.namespace("kernel"), self.sources)
-        declare_screens(self.table.namespace("kernel"), self.contributions)
+        declare_screens(kernel, self.contributions)
+        declare_plain_terminals(kernel, self.plain_terminals, groups)
+        declare_status(kernel, self)
+        declare_voice_engines(kernel, self.contributions)
 
     def _declare_own(self) -> None:
         kernel, rpc = self.table.namespace("kernel"), self.table.namespace("rpc")
@@ -378,16 +420,9 @@ class Kernel:
 
     def _declare_settings(self) -> None:
         kernel = self.table.namespace("kernel")
-        self.settings.declare("kernel", THEME)
-        self.settings.declare("kernel", TEXT_SIZE)
-        for flag in (VOICE, READ_NEW):
-            self.settings.declare("kernel", flag)
-        self.settings.declare("kernel", RATE)
-        self.settings.declare("kernel", BRIEF_ANSWERS)
-        self.settings.declare("kernel", LISTENING)
-        self.settings.declare("kernel", VOICES)
-        for each in ENGINES:
-            self.settings.declare("kernel", each)
+        known: tuple[Setting[Any], ...] = (THEME, TEXT_SIZE, COPY_ON_DRAG, VOICE, READ_NEW, RATE)
+        for setting in (*known, BRIEF_ANSWERS, LISTENING, VOICES, *TALK, *ENGINES):
+            self.settings.declare("kernel", setting)
 
         kernel.topic(
             "settings.changed",
@@ -444,13 +479,13 @@ class Kernel:
                             resume=capabilities.resume,
                             reports_state=capabilities.reports_state,
                             models=models,
-                            login_transfer=capabilities.login is not None
-                            and capabilities.login.transfer is not None,
+                            login_transfer=bool(capabilities.login and capabilities.login.transfer),
                             stop_waiting_for_permission=capabilities.stop_waiting_for_permission,
                             workspace_trust_on_start=capabilities.workspace_trust_on_start,
                             reads_models=capabilities.model_reader is not None,
                             changes=changed(capabilities.changes),
                             start=start_info(capabilities.start),
+                            endpoint=endpoint_info(capabilities.endpoint),
                         ),
                         mark=mark_address(contribution, self.plugins.static),
                     )

@@ -4,9 +4,7 @@ page's, through the voice engine chosen: the browser's, a cloud service's with a
 the device alone, or a voice plugin's (`voice_engines.py`); the kernel only keeps what the
 person chose, never a service's key. The note given to the agent after a message said aloud
 (`BRIEF`) is Qoqpit's own text: a setting only turns it on or off, and
-`kernel.answerLengths.list` gives it to the page as `spoken`. The progress said while the agent
-works is the page's own, from the conversation's text: the settings only turn it on or off and
-set its interval."""
+`kernel.answerLengths.list` gives it to the page as `spoken`."""
 
 import json
 import re
@@ -14,7 +12,7 @@ from typing import Any
 
 from qoqpit.kernel.settings import Setting
 
-BRIEF_INSTRUCTION = BRIEF = (
+BRIEF = (
     "[Spoken conversation: the person said the message above aloud, and your answer will be"
     " read to them aloud. Answer in two or three short sentences of plain, everyday words, in"
     " the language of the message. Leave out code, tables, lists and links unless asked for"
@@ -164,38 +162,6 @@ TONES = Setting(
     listed=False,
 )
 
-PROGRESS = Setting(
-    name="voiceProgress",
-    value_type=bool,
-    default=True,
-    label="Speak progress",
-    description=(
-        "While the agent works on a message said aloud, say a short line about what it is"
-        " doing, and say when it compacts the conversation."
-    ),
-    order=29,
-    listed=False,
-)
-
-PROGRESS_EVERY = Setting(
-    name="voiceProgressEvery",
-    value_type=int,
-    default=45,
-    label="Progress every",
-    description="How often a line of progress is said while the agent works.",
-    choices=(20, 30, 45, 60, 90, 120),
-    choice_labels=(
-        "20 seconds",
-        "30 seconds",
-        "45 seconds",
-        "1 minute",
-        "1.5 minutes",
-        "2 minutes",
-    ),
-    order=30,
-    listed=False,
-)
-
 SPEAKER = Setting(
     name="voiceSpeaker",
     value_type=str,
@@ -207,7 +173,7 @@ SPEAKER = Setting(
         " plugin's."
     ),
     valid=_engine,
-    order=31,
+    order=29,
     listed=False,
 )
 
@@ -219,12 +185,12 @@ LISTENER = Setting(
     description="The voice engine that writes down what you say on this device.",
     scope="device",
     valid=_engine,
-    order=32,
+    order=30,
     listed=False,
 )
 
 ENGINES: tuple[Setting[Any], ...] = (SPEAKER, LISTENER)
 """The voice engines chosen, drawn by the page's Voice settings, which knows the engines."""
 
-TALK: tuple[Setting[Any], ...] = (MODE, PAUSE, TONES, PROGRESS, PROGRESS_EVERY)
-"""How the conversation mode listens, marks its turns and says its progress."""
+TALK: tuple[Setting[Any], ...] = (MODE, PAUSE, TONES)
+"""How the conversation mode listens and marks its turns."""

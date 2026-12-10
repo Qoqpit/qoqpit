@@ -1,16 +1,12 @@
 // The toast: a few words on what just happened, the cockpit's ink pill at the bottom centre
 // of the window, with a check for a thing done and Undo where it can be undone. It leaves
-// after a while, at once when Undo is pressed, or on Escape.
+// after a while, or at once when Undo is pressed.
 
 import { icon } from './icons.js';
 
 export const TOAST_TIME = 5000;
 
 let timer = null;
-
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !document.getElementById('toast').hidden) hideToast();
-});
 
 // Show `text`, with the icon named `icon` before it and, given `undo`, an Undo button that
 // calls it.

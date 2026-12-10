@@ -46,8 +46,6 @@ def test_the_voice_settings_set_the_way_of_listening_the_pause_and_tones_and_sho
     pause = page.get_by_label("Pause before sending")
     expect(pause.locator("option:checked")).to_have_text("2 seconds")
     expect(page.get_by_role("switch", name="Turn tones")).to_be_checked()
-    expect(page.get_by_role("switch", name="Speak progress")).to_be_checked()
-    expect(page.get_by_label("Progress every").locator("option:checked")).to_have_text("45 seconds")
     commands = page.locator(".voice-commands .set-row")
     expect(commands.locator(".set-label")).to_have_text(
         ["Send the turn now", "Add to the queue", "Stop", "Go on reading"]
@@ -72,8 +70,6 @@ def test_the_voice_settings_set_the_way_of_listening_the_pause_and_tones_and_sho
     pause.select_option(label="3 seconds")
     page.get_by_role("switch", name="Turn tones").uncheck()
     expect(page.get_by_role("switch", name="Turn tones")).not_to_be_checked()
-    page.get_by_role("switch", name="Speak progress").uncheck()
-    page.get_by_label("Progress every").select_option(label="1 minute")
     page.reload()
     expect(page.locator("body")).to_have_attribute("data-connection", "connected")
     voice_page(page)
@@ -82,15 +78,11 @@ def test_the_voice_settings_set_the_way_of_listening_the_pause_and_tones_and_sho
         "3 seconds"
     )
     expect(page.get_by_role("switch", name="Turn tones")).not_to_be_checked()
-    expect(page.get_by_role("switch", name="Speak progress")).not_to_be_checked()
-    expect(page.get_by_label("Progress every").locator("option:checked")).to_have_text("1 minute")
     opened.close()
 
     settings = {s["key"]: s["value"] for s in kernel.call("kernel.settings.list")["settings"]}
     assert (settings["kernel.voiceMode"], settings["kernel.voicePause"]) == ("manual", 3.0)
     assert settings["kernel.voiceTones"] is False
-    assert settings["kernel.voiceProgress"] is False
-    assert settings["kernel.voiceProgressEvery"] == 60
 
 
 def test_a_manual_conversation_chosen_at_its_start_takes_turns_by_space_and_ends_with_esc(

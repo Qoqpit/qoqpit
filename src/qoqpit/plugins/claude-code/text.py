@@ -6,8 +6,9 @@ from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any
-from uuid import UUID, uuid5
+from typing import Any, Protocol
+
+import anyio
 
 from qoqpit.plugin_api import (
     Attachment,
@@ -15,6 +16,8 @@ from qoqpit.plugin_api import (
     EventImage,
     InputPosition,
     JoinedScreen,
+    Place,
+    TerminalKeys,
     WaitingFor,
     event_image,
     wrapped_rows_match,
@@ -50,6 +53,15 @@ HIDDEN_ABOVE = re.compile(r"─+ ↑ (\d+) more ─+")
 """The top border of the input box once a tall draft has scrolled rows out of view above."""
 ROW_MARGIN = 4
 """The input box's rows hold the terminal's width less four columns."""
+SIGN_IN = re.compile(r"\brun /login\b", re.IGNORECASE)
+"""What Claude Code adds to the error it gives for a login that is missing or no longer valid:
+`Not logged in · Please run /login`, `Invalid API key · Please run /login`."""
+LOGIN_METHOD = "Select login method"
+"""The question Claude Code asks at its start while it is not signed in."""
+SIGNED_OUT = (
+    "Sign in on {place}: run /login in Claude Code's terminal. "
+    "Messages sent meanwhile wait until then."
+)
 
 
 def person_text(text: str) -> str:
@@ -64,6 +76,8 @@ def question_on(screen: bytes) -> WaitingFor | None:
     raw = screen.replace(b"\r", b"").split(b"\n")
     lines = [" ".join(CODES.sub(b" ", line).decode(errors="replace").split()) for line in raw]
     lines = [line for line in lines if line]
+    if any(LOGIN_METHOD in line for line in lines):
+        return "login"
     title, yes, no = AUTO_MODE
     if title in lines and [line.removeprefix("\u276f ") for line in lines[-2:]] == [yes, no]:
         return "permission"
@@ -102,6 +116,29 @@ def box_view(screen: bytes) -> tuple[str, int | None, int] | None:
                 rest = (row.removeprefix("  ") for row in continued)
                 return "\n".join([first, *rest]), None, width
     return None
+
+
+class StartTiming(Protocol):
+    @property
+    def settle(self) -> float: ...
+    @property
+    def start(self) -> float: ...
+    @property
+    def read_timeout(self) -> float: ...
+
+
+async def box_drawn(place: Place, terminal: str, started: datetime, timing: StartTiming) -> None:
+    """Wait, from the settle time after `SessionStart` to the end of the start time, until
+    Claude Code draws its input box or asks a question: it runs its start hooks and its status
+    line before it draws the box, and nothing is typed while the box is not there."""
+    since = (datetime.now(UTC) - started).total_seconds()
+    await anyio.sleep(max(0.0, timing.settle - since))
+    keys = TerminalKeys(place, terminal, timing.read_timeout)
+    await keys.until(drawn, timing.start - max(since, timing.settle))
+
+
+def drawn(screen: bytes) -> bool:
+    return box_view(screen) is not None or question_on(screen) is not None
 
 
 async def composer(client: Attachment, expected: str | None) -> str | None:
@@ -230,6 +267,19 @@ def texts(content: object) -> list[str]:
     return [item["text"] for item in blocks(content) if isinstance(item.get("text"), str)]
 
 
+def signed_out(entry: dict[str, Any], *, before: bool) -> bool:
+    """Whether Claude Code is not signed in after this entry of its transcript: from the error
+    it writes itself (`isApiErrorMessage`) asking to run /login, until a later entry of the main
+    conversation, such as the record of `/login` or a reply, shows otherwise."""
+    if entry.get("isSidechain") or entry.get("type") not in ("user", "assistant"):
+        return before
+    message = entry.get("message")
+    message = message if isinstance(message, dict) else {}
+    error = entry.get("isApiErrorMessage") is True or message.get("model") == "<synthetic>"
+    asks = any(SIGN_IN.search(text) for text in texts(message.get("content")))
+    return entry.get("type") == "assistant" and error and asks
+
+
 def origin_kind(entry: dict[str, Any]) -> str | None:
     origin = entry.get("origin")
     kind = origin.get("kind") if isinstance(origin, dict) else None
@@ -237,8 +287,6 @@ def origin_kind(entry: dict[str, Any]) -> str | None:
 
 
 def user_notice(entry: dict[str, Any]) -> str | None:
-    if entry.get("isCompactSummary"):
-        return "Claude Code compacted the conversation."
     for origin in (entry.get("turnOrigin"), origin_kind(entry)):
         if isinstance(origin, str) and origin != "human":
             return NOTICE_BY_ORIGIN.get(origin, "Claude Code started a turn.")
@@ -305,28 +353,11 @@ def tool_results(
             )
 
 
-def pictures(content: object) -> list[EventImage]:
+def pictures(content: object) -> tuple[EventImage, ...]:
     """The pictures of a message's or a tool result's image blocks, in order."""
     found = (
         event_image(source.get("media_type"), source.get("data"))
         for part in blocks(content)
         if part.get("type") == "image" and isinstance(source := part.get("source"), dict)
     )
-    return [image for image in found if image is not None]
-
-
-def enqueued(
-    entry: dict[str, Any], position: InputPosition | None, namespace: UUID
-) -> ConversationEvent | None:
-    """A prompt Claude Code took while it worked, as its queue records it."""
-    if (entry.get("type"), entry.get("operation")) != ("queue-operation", "enqueue"):
-        return None
-    content = entry.get("content")
-    if not isinstance(content, str) or position is None or entry.get("isSidechain"):
-        return None
-    text = prompt_text([content])
-    if not text:
-        return None
-    id = str(uuid5(namespace, f"enqueue:{position.path}:{position.offset}"))
-    at = moment(entry.get("timestamp"))
-    return ConversationEvent(id, "input-accepted", at, text, position=position)
+    return tuple(image for image in found if image is not None)

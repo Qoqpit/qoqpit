@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Literal
 import anyio
 import anyio.to_thread
 
-from qoqpit.plugin_api import EngineVoice, VoiceEngineError, VoiceLanguage, VoiceTemplate
+from qoqpit.plugin_api import EngineVoice, VoiceEngineError, VoiceLanguage
 
 from .install import Folder, InstallError, install
 
@@ -113,18 +113,6 @@ class LocalVoice:
     async def transcribe(self, audio: bytes, language: VoiceLanguage) -> str:
         answer = await self.ask("/transcribe", audio, {"X-Language": language})
         return str(json.loads(answer).get("text", ""))
-
-    def templates(self) -> Sequence["VoiceTemplate"]:
-        return ()
-
-    async def copy(self, name: str, audio: bytes) -> "EngineVoice":  # noqa: ARG002 - stub
-        raise VoiceEngineError("The local voice does not make custom voices.")
-
-    async def rename(self, voice: str, name: str) -> None:  # noqa: ARG002 - stub
-        raise VoiceEngineError("The local voice cannot rename voices.")
-
-    async def remove(self, voice: str) -> None:  # noqa: ARG002 - stub
-        raise VoiceEngineError("The local voice cannot remove voices.")
 
     async def ask(self, path: str, body: bytes, headers: dict[str, str]) -> bytes:
         await self.prepare()

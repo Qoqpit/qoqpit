@@ -29,7 +29,3 @@ One count per `token_usage_record`, by its `response_id`. Codex's `input_tokens`
 The input as the person sees it is 8800 + 400 + 12800 = 22000, the sum of the records' `input_tokens`.
 
 `models.json` is made by hand in the shape of `codex debug models`, with three models, one of them hidden, and the reasoning levels of the two listed ones.
-
-## Questions, recorded
-
-`question-open.ansi` and `question-kept.ansi` are Codex 0.174.0's own screens, read from its terminal in a test session of its own while its question tool (`request_user_input_async`) asked whether to create an empty file: kept aside under `Queued follow-up inputs` (`? 1 question`, `shift+← to answer`), and brought forward with shift+←, with `Yes`, `No` and `Other`. Only the folder is shortened (`/work/questions`).

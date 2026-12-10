@@ -16,18 +16,31 @@ from qoqpit.kernel.copy_destinations import (
 )
 from qoqpit.kernel.event_images import EventImage, addressed_image, event_image
 from qoqpit.kernel.file_lines import FileLine, LineBuffer, line_bytes
-from qoqpit.kernel.harness_commands import Command
+from qoqpit.kernel.harness_commands import Command, CommandSession
 from qoqpit.kernel.harness_context import Context, ContextSession, ShareOf
-from qoqpit.kernel.harness_copies import ConversationCopy, CopyLaunch
-from qoqpit.kernel.harness_endpoint import Endpoint
+from qoqpit.kernel.harness_copies import (
+    ConversationCopy,
+    CopyingHarness,
+    CopyLaunch,
+    DiscardingHarness,
+    FolderBound,
+)
+from qoqpit.kernel.harness_endpoint import Endpoint, EndpointProvider
 from qoqpit.kernel.harness_logs import HarnessHistory, JsonlReader
 from qoqpit.kernel.harness_marks import MarkedHarness
-from qoqpit.kernel.harness_setup import HarnessSetup, find_program, with_login
+from qoqpit.kernel.harness_setup import (
+    CheckedHarness,
+    HarnessSetup,
+    Program,
+    find_program,
+    with_login,
+)
 from qoqpit.kernel.harness_side_work import (
     Background,
     BackgroundKind,
     Compaction,
     SideWork,
+    SideWorkSession,
     Trigger,
 )
 from qoqpit.kernel.harnesses import (
@@ -61,7 +74,7 @@ from qoqpit.kernel.harnesses import (
     WaitingInputSession,
     uncertain_input_notice,
 )
-from qoqpit.kernel.indicators import INDICATORS, Indicator
+from qoqpit.kernel.indicators import INDICATORS, Indicator, IndicatorSource
 from qoqpit.kernel.input_confirmation import (
     FileBoundary,
     InputConfirmation,
@@ -83,7 +96,10 @@ from qoqpit.kernel.place_lifecycle import (
     LIFECYCLE_PROVIDERS,
     Action,
     Deletion,
+    DescribedPlace,
+    FormChoice,
     FormField,
+    Icon,
     LifecycleError,
     LifecycleProvider,
     MachineDescription,
@@ -93,6 +109,7 @@ from qoqpit.kernel.place_lifecycle import (
     PlaceAbout,
     PlaceForm,
     ProviderInfo,
+    RemovablePlace,
 )
 from qoqpit.kernel.places import (
     PLACES,
@@ -118,23 +135,12 @@ from qoqpit.kernel.plugin_store import PluginStore
 from qoqpit.kernel.plugins import Plugin
 from qoqpit.kernel.podman_runtime import DEFAULT_IMAGE, installed_images
 from qoqpit.kernel.prices import Rates
-from qoqpit.kernel.problems import PROBLEMS, Problem
+from qoqpit.kernel.problems import PROBLEMS, Problem, ProblemSource
 from qoqpit.kernel.processes import run_process
-from qoqpit.kernel.questions import (
-    AnsweringSession,
-    Asks,
-    Choice,
-    Found,
-    Question,
-    QuestionChangedError,
-    choice,
-    moves,
-)
-from qoqpit.kernel.screen_questions import ScreenQuestions
 from qoqpit.kernel.screens import SCREENS, Screen
 from qoqpit.kernel.setting_lists import ItemField, SettingList
 from qoqpit.kernel.settings import CheckResult, OfferedValue, OfferedValues, Setting
-from qoqpit.kernel.setup_lines import SETUP, SetupButton, SetupLine
+from qoqpit.kernel.setup_lines import SETUP, SetupButton, SetupLine, SetupSource
 from qoqpit.kernel.ssh_bootstrap import SshPreparation
 from qoqpit.kernel.ssh_place import SSH_OPTIONS, SshEndpoint, SshPlace, ssh_identity, ssh_worker
 from qoqpit.kernel.start_choices import PermissionMode, Start, StartChoices
@@ -153,9 +159,9 @@ from qoqpit.kernel.tmux_shared import SharedTmux
 from qoqpit.kernel.voice_engines import (
     VOICE_ENGINES,
     EngineVoice,
+    VoiceEngine,
     VoiceEngineError,
     VoiceLanguage,
-    VoiceTemplate,
 )
 from qoqpit.kernel.workspace_trust import WorkspaceDialog, WorkspaceTrust
 from qoqpit.remote.agent_text import asks
@@ -186,9 +192,7 @@ __all__ = [
     "AgentKind",
     "AgentKindIcon",
     "AgentState",
-    "AnsweringSession",
     "ApiModel",
-    "Asks",
     "Attachment",
     "Background",
     "BackgroundKind",
@@ -200,9 +204,10 @@ __all__ = [
     "Changes",
     "ChangingSession",
     "CheckResult",
-    "Choice",
+    "CheckedHarness",
     "Command",
     "CommandResult",
+    "CommandSession",
     "Compaction",
     "ContainerPlace",
     "Context",
@@ -216,23 +221,30 @@ __all__ = [
     "CopyHead",
     "CopyLaunch",
     "CopySnapshot",
+    "CopyingHarness",
     "Deletion",
     "Delivery",
+    "DescribedPlace",
+    "DiscardingHarness",
     "DraftUnconfirmedError",
     "Endpoint",
+    "EndpointProvider",
     "EngineVoice",
     "EventImage",
     "EventKind",
     "FileBoundary",
     "FileLine",
+    "FolderBound",
+    "FormChoice",
     "FormField",
-    "Found",
     "Harness",
     "HarnessError",
     "HarnessHistory",
     "HarnessSession",
     "HarnessSetup",
+    "Icon",
     "Indicator",
+    "IndicatorSource",
     "InputConfirmation",
     "InputEventsSession",
     "InputPosition",
@@ -276,23 +288,25 @@ __all__ = [
     "Plugin",
     "PluginStore",
     "Problem",
+    "ProblemSource",
+    "Program",
     "ProviderInfo",
-    "Question",
-    "QuestionChangedError",
     "Rates",
+    "RemovablePlace",
     "RpcError",
     "Running",
     "Screen",
-    "ScreenQuestions",
     "SecretPlace",
     "SessionEndedError",
     "Setting",
     "SettingList",
     "SetupButton",
     "SetupLine",
+    "SetupSource",
     "ShareOf",
     "SharedTmux",
     "SideWork",
+    "SideWorkSession",
     "SourceCheck",
     "SourceLaunch",
     "SshEndpoint",
@@ -313,9 +327,9 @@ __all__ = [
     "Trigger",
     "TypingText",
     "Usage",
+    "VoiceEngine",
     "VoiceEngineError",
     "VoiceLanguage",
-    "VoiceTemplate",
     "WaitingFor",
     "WaitingInput",
     "WaitingInputSession",
@@ -324,7 +338,6 @@ __all__ = [
     "WorktreePlace",
     "addressed_image",
     "asks",
-    "choice",
     "columns",
     "event_image",
     "file_boundary",
@@ -332,7 +345,6 @@ __all__ = [
     "installed_images",
     "launch_files",
     "line_bytes",
-    "moves",
     "paste_keys",
     "run_process",
     "ssh_identity",

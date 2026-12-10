@@ -26,7 +26,3 @@ One count per message id, from the newest line of the reply; the side task's rep
 | Total  |        1041 |         5480 |       38090 |    233 |
 
 The input as the person sees it is 1041 + 5480 + 38090 = 44611.
-
-## Questions, recorded
-
-`question-ask.ansi` and `question-permission.ansi` are Claude Code 2.1.339's own screens, read from its terminal in a test session of its own with a neutral request: its question tool asking whether to create an empty file, with `Yes`, `No` and its `Type something else` row, and a permission for `mkdir probe-dir` in manual mode, with two choices that allow more than this one command. Only the folder is shortened (`/work/questions`).

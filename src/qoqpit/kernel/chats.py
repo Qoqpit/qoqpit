@@ -26,6 +26,7 @@ from qoqpit.kernel.chat_records import (
     AbandonedInput,
     ChatChanged,
     ChatEvent,
+    ChatKind,
     ChatPage,
     Kept,
     Outgoing,
@@ -35,11 +36,11 @@ from qoqpit.kernel.chat_records import (
     line_endings,
     taken,
 )
-from qoqpit.kernel.chat_shown import shown_event
 from qoqpit.kernel.chat_state import Chat, observed_position
 from qoqpit.kernel.chat_store import CHAT_CHANGED, Change, ChatStore
 from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.harnesses import (
+    INPUT_RECOVERY,
     ConversationEvent,
     HarnessError,
     HarnessSession,
@@ -49,12 +50,7 @@ from qoqpit.kernel.harnesses import (
     TerminalInputSession,
     WaitingInputSession,
 )
-from qoqpit.kernel.input_confirmation import (
-    INPUT_RECOVERY,
-    FileBoundary,
-    InputPhaseError,
-    WaitingInput,
-)
+from qoqpit.kernel.input_confirmation import FileBoundary, InputPhaseError, WaitingInput
 from qoqpit.kernel.places import InputUncertainError, Place, PlaceError
 from qoqpit.kernel.session_records import now, refused
 
@@ -72,8 +68,6 @@ class Chats:
     store: ChatStore = field(init=False)
     ready: anyio.Event = field(default_factory=anyio.Event)
     waiting_before: Callable[[str, datetime, Kept], bool] | None = None
-    asking: Callable[[str], bool] | None = None
-    """Whether the session's agent waits on a question; messages wait for its answer."""
 
     def __post_init__(self) -> None:
         self.store = ChatStore(self.data, self.publish, self.writer)
@@ -186,7 +180,22 @@ class Chats:
         await self.store.record(id, chat, changes)
 
     def _shown(self, event: ConversationEvent) -> ChatEvent:
-        return shown_event(event)
+        kind: ChatKind = "message"
+        if event.kind == "tool-call":
+            kind = "tool"
+        elif event.kind == "notice":
+            kind = "notice"
+        return ChatEvent(
+            id=event.id,
+            kind=kind,
+            at=event.at,
+            sender=KERNEL if kind == "notice" else AGENT,
+            text=event.text,
+            reply=event.reply,
+            tool=event.tool,
+            call=event.call,
+            images=chat_images.shown(event.images),
+        )
 
     def _result(self, chat: Chat, event: ConversationEvent) -> list[Change]:
         call = chat.calls.get(event.call or "")
@@ -378,8 +387,6 @@ class Chats:
                     await ready.wait()
 
     def _turn(self, id: str, chat: Chat, waiting: ChatEvent) -> bool:
-        if self.asking is not None and self.asking(id):
-            return False
         return self.waiting_before is None or not self.waiting_before(id, waiting.at, chat.kept)
 
     async def remove_waiting(self, id: str, event: str) -> WaitingRemoved:

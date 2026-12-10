@@ -204,8 +204,6 @@ function copyLine(fork) {
   return copyLines.get(key);
 }
 
-export const OUTCOMES = { running: 'Running', done: 'Done', failed: 'Failed' };
-
 // Who a message is from, as its heading says: nothing for the session's own agent, its side
 // chat's summary (side-chat.js) as such, and another session's agent by that session's name.
 export function senderLabel(sender, nameOf) {
