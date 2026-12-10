@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 from uuid import uuid4
 
+from qoqpit.kernel.event_images import EventImage
 from qoqpit.kernel.input_confirmation import INPUT_RECOVERY, InputPosition, WaitingInput
 from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.one_shot import OneShot
@@ -189,7 +190,6 @@ class Login:
 
 
 if TYPE_CHECKING:
-    from qoqpit.kernel.event_images import EventImage
     from qoqpit.kernel.harness_endpoint import Endpoint
 
 
