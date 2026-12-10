@@ -1,8 +1,8 @@
-/* The sidebar (sidebar.js, session-row.js, session-groups.js): New session at the top, the
-   lists as a segmented tab bar, the sessions as one-line rows with a dot, a mark, the name
-   and a pill or the time, groups as tinted cards, and at the bottom the computer's meters
-   (sidebar-frame.css), the reconnecting note and Settings; drawn only with the tokens of
-   tokens.css. */
+/* The sidebar (sidebar.js, session-row.js, session-groups.js): Qoqpit's logo and New session
+   at the top, the lists as a segmented tab bar, the sessions as one-line rows with a dot, a
+   mark, the name and a pill or the time, groups as tinted cards, and at the bottom the
+   computer's meters (sidebar-frame.css), the reconnecting note and Settings; drawn only with
+   the tokens of tokens.css. */
 .sidebar {
   display: flex;
   flex-direction: column;
@@ -15,6 +15,7 @@
   font-size: var(--text-md);
 }
 .side-top { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-5) var(--space-4) var(--space-2); }
+.side-logo { flex: none; width: var(--side-logo); height: var(--side-logo); margin-left: var(--space-4); user-select: none; -webkit-user-drag: none; }
 
 /* The sidebar's entries: New session and Settings. */
 .nav { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; min-height: var(--row-height); padding: 0 var(--space-4); border: 0; border-radius: var(--radius); background: transparent; color: var(--text); font-size: var(--text-md); text-align: left; }

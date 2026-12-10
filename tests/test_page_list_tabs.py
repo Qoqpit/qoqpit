@@ -1,7 +1,8 @@
-"""The sidebar's tabs in a browser against a kernel with the fake harness, as the cockpit's: as
-wide as their words at the sidebar's left, each 24 px high and 1 px apart; when they do not
-fit, the row scrolls sideways with no bar, fades at the side that hides tabs and keeps the
-chosen tab in view. And the logic of the fade and the scroll, run as a module."""
+"""The sidebar's top in a browser against a kernel with the fake harness: Qoqpit's logo before
+New session, and the tabs as the cockpit's, as wide as their words at the sidebar's left,
+each 24 px high and 1 px apart; when they do not fit, the row scrolls sideways with no bar,
+fades at the side that hides tabs and keeps the chosen tab in view. And the logic of the
+fade and the scroll, run as a module."""
 
 import re
 from collections.abc import Iterator
@@ -150,3 +151,44 @@ def test_the_fade_and_the_scroll_follow_the_hidden_sides(browser: Browser) -> No
     assert found["shown"] is None
     assert found["after"] == 188
     assert found["before"] == 0
+
+
+@pytest.mark.parametrize(("scheme", "width", "height"), [("light", 1440, 900), ("dark", 390, 844)])
+def test_the_logo_starts_the_top_row_before_new_session(
+    browser: Browser, kernel: Served, scheme: Scheme, width: int, height: int
+) -> None:
+    context = browser.new_context(viewport={"width": width, "height": height}, color_scheme=scheme)
+    opened = Opened(context, kernel.address)
+    page = opened.page
+    if width < 600:
+        show_sidebar(page)
+    top = page.locator(".side-top")
+    logo = top.locator("img.side-logo")
+    expect(logo).to_have_attribute("src", "icon.svg")
+    expect(logo).to_have_attribute("alt", "")
+    found = top.evaluate(
+        """(top) => {
+          const box = (node) => node.getBoundingClientRect();
+          const logo = top.querySelector('.side-logo');
+          const items = [...top.children].filter((node) => node.offsetParent !== null);
+          const [first, second] = items;
+          const middle = (node) => box(node).top + box(node).height / 2;
+          return {
+            first: first === logo, second: second.id,
+            size: [box(logo).width, box(logo).height],
+            loaded: logo.complete && logo.naturalWidth > 0,
+            centred: Math.abs(middle(logo) - middle(second)) <= 1,
+            row: box(top).height - box(second).height,
+            line: items.every((node) => Math.abs(middle(node) - middle(logo)) <= 1),
+          };
+        }"""
+    )
+    assert found["first"]
+    assert found["second"] == "new-session"
+    assert found["size"] == [20, 20]
+    assert found["loaded"]
+    assert found["centred"]
+    assert found["line"]
+    assert found["row"] == 14
+    expect(page.get_by_role("img", name="Qoqpit")).to_have_count(0)
+    opened.close()
