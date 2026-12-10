@@ -80,14 +80,17 @@ export function errorText(error) {
 
 export class Sidebar {
   // `onChoose` learns of the session to show on every drawing; `onPick` only when the
-  // person, or a screen on their behalf, picks one.
-  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), sleeps = new Sleeps({ kernel, describe: errorText }), settings = null, openSettings = () => {}, onChoose, onPick = () => {} }) {
+  // person, or a screen on their behalf, picks one; `onStarted` once a session the New
+  // session window started is shown.
+  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), sleeps = new Sleeps({ kernel, describe: errorText }), settings = null, openSettings = () => {}, onChoose, onPick = () => {}, onStarted = () => {} }) {
     this.kernel = kernel;
     this.submissions = submissions;
     this.root = root;
     this.storage = storage;
     this.onChoose = onChoose;
     this.onPick = onPick;
+    this.onStarted = onStarted;
+    this.started = null;
     this.list = new SessionList();
     this.names = { harnesses: new Map(), places: new Map(), marks: new Map(), kinds: new Map() };
     const asked = askedSession(location, history);
@@ -177,6 +180,10 @@ export class Sidebar {
     const row = (session, index) => this.row(session, session.id === current, index);
     this.naming.keep(() => this.groups.fill(sessions, row, () => this.emptyNote()));
     if (this.loaded) this.onChoose(current === null ? null : this.list.get(current));
+    if (this.loaded && current !== null && current === this.started) {
+      this.started = null;
+      this.onStarted(current);
+    }
   }
 
   // While the list is read, a quiet line; an empty list says what a session is and offers

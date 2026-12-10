@@ -1,5 +1,5 @@
 // The New session window: in its main part only the agent, the folder to work in and the
-// kind of agent, with an optional first message; the model, effort, place, name,
+// kind of agent; the model, effort, place, name,
 // permissions, auto-compact, worktree and PRoot are folded under Advanced, whose summary
 // line names what the session will start with. Every field opens with Settings → Default
 // sessions (the `kernel.sessions.*` settings and `kernel.sessionDefaults.list`); a change
@@ -157,8 +157,7 @@ export class SessionCreation {
         return this.submissions.run(START, START, values === null ? null : newSession(values));
       }, (session) => {
         if (!session) return;
-        // The first message went with the session; the next start begins without it.
-        form.elements.message.value = '';
+        sidebar.started = session.id;
         sidebar.choose(session.id);
       }, START_FAILED);
     } finally {

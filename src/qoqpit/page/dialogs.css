@@ -110,8 +110,6 @@ button.link:hover { color: var(--accent); }
 .workspace-trust, .mode-note, .plain-note { font-size: var(--text-sm); }
 .mode-note.attention { color: var(--warning); }
 #create-form .error { overflow-wrap: anywhere; }
-/* The first message: two lines while empty, growing with its text up to eight. */
-.first-message textarea { field-sizing: content; min-height: var(--first-message-min); max-height: var(--first-message-max); resize: vertical; line-height: 1.4; }
 /* A refused start: a banner under the title that says what did not happen and why, over the
    fields it kept. */
 .dialog .start-error { display: grid; grid-template-columns: 16px 1fr; column-gap: var(--space-4); padding: var(--space-5) var(--space-6); border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent); border-radius: var(--radius-group); background: var(--danger-surface); color: var(--text-muted); font-size: var(--text-sm); }

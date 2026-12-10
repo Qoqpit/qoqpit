@@ -387,10 +387,7 @@ def test_the_form_gives_the_params_of_a_new_session_and_offers_reachable_places(
         return {
             named: sidebar.newSession({ ...where, folder: ' /work ', name: ' Fix it ' }),
             unnamed: sidebar.newSession({ ...where, folder: '/work', name: '  ' }),
-            told: sidebar.newSession({
-                ...where, folder: '/work', name: '', kind: 'k', message: '  Look at it\\n  ',
-            }),
-            silent: sidebar.newSession({ ...where, folder: '/work', name: '', message: ' \\n ' }),
+            told: sidebar.newSession({ ...where, folder: '/work', name: '', kind: 'k' }),
             places: sidebar.placeChoices([
                 { id: 'here', name: 'Here', reachable: true },
                 { id: 'far', name: 'Far', reachable: false, reason: 'no answer' },
@@ -406,12 +403,7 @@ def test_the_form_gives_the_params_of_a_new_session_and_offers_reachable_places(
 
     assert result["named"] == {"harness": "h", "place": "p", "folder": "/work", "name": "Fix it"}
     assert result["unnamed"] == {"harness": "h", "place": "p", "folder": "/work"}
-    assert result["told"] == {
-        **result["unnamed"],
-        "kind": "k",
-        "message": "Look at it",
-    }
-    assert result["silent"] == result["unnamed"]
+    assert result["told"] == {**result["unnamed"], "kind": "k"}
     assert result["places"] == [
         {"value": "here", "label": "Here", "disabled": False},
         {"value": "far", "label": "Far (no answer)", "disabled": True},

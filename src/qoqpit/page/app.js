@@ -235,6 +235,7 @@ const sidebar = new Sidebar({
     notices.observe([...sidebar.list.sessions.values()]);
   },
   onPick: () => { screens.open(null); list.leave(); places?.page.close(); },
+  onStarted: () => chat.box.focus(),
 });
 const creating = sidebar.createDialog;
 places = new Places({

@@ -1,7 +1,8 @@
-"""The New session form's Kind of agent and First message in a browser against a kernel with
-the fake harness: a kind that names its harness chooses that agent, the session starts in
-the kind with the message given once and shown as the person's, a refused start keeps both,
-a start whose reply was lost is retried with both, and the form fits a small window."""
+"""The New session form's Kind of agent in a browser against a kernel with the fake harness:
+the form has no first message; a kind that names its harness chooses that agent, the session
+starts in the kind with an empty chat and the message field focused, and what is written
+there goes to the agent once; a refused start keeps the kind, a start whose reply was lost
+is retried with it, and the form fits a small window."""
 
 import json
 from collections.abc import Iterator
@@ -13,12 +14,12 @@ from playwright.sync_api import Browser, Locator, Page, expect
 from qoqpit.kernel.harnesses import Usage
 from qoqpit.testing.fake_harness import FakeHarness, Finishes, Says
 from tests.kernel import free_port
-from tests.page import Opened, Served, choose_agent, served, unfold_advanced
+from tests.page import Opened, Served, choose_agent, regular_answers, served, unfold_advanced
 from tests.test_agent_kinds import write
 from tests.test_page_operations import START, LostReplies
 from tests.test_session_marks import marked_plugin
 
-FIRST = "Prepare the release notes\nfor the sidebar update."
+FIRST = "Prepare the release notes for the sidebar update."
 KIND = (
     "---\nname: Release writer\ndescription: Writes release notes\nharness: marked\n"
     "icon: write\n---\nWrite them.\n"
@@ -66,28 +67,26 @@ def choose_kind(dialog: Locator, name: str) -> None:
 
 
 def fill(dialog: Locator, folder: str) -> Locator:
-    """Choose the fake agent, the writer's kind and a folder, type the first message and
-    give back the field."""
+    """Choose the fake agent, the writer's kind and a folder, and give back the folder."""
     choose_agent(dialog, "fake")
     choose_kind(dialog, "Release writer")
     choose_agent(dialog, "fake")
-    dialog.get_by_role("textbox", name="Folder").fill(folder)
-    message = dialog.get_by_role("textbox", name="First message")
-    message.fill(FIRST)
-    return message
+    folder_field = dialog.get_by_role("textbox", name="Folder")
+    folder_field.fill(folder)
+    return folder_field
 
 
-def test_a_kind_chooses_its_agent_and_the_session_starts_with_the_first_message_once(
+def test_a_kind_chooses_its_agent_and_the_session_opens_empty_with_the_message_field_focused(
     opened: Opened, kernel: Served
 ) -> None:
+    regular_answers(kernel)
     page = opened.page
     dialog = new_session(page)
     choose_agent(dialog, "fake")
     kind = dialog.get_by_role("button", name="Kind of agent")
     expect(kind).to_have_text("NoneNo role instructions")
-    message = dialog.get_by_role("textbox", name="First message")
-    expect(message).to_have_value("")
-    expect(message).to_have_attribute("placeholder", "Sent to the agent once it is ready")
+    expect(dialog.get_by_role("textbox", name="First message")).to_have_count(0)
+    expect(dialog.locator("[name=message]")).to_have_count(0)
 
     choose_kind(dialog, "Release writer")
     expect(kind).to_have_text("Release writerWrites release notes")
@@ -96,13 +95,18 @@ def test_a_kind_chooses_its_agent_and_the_session_starts_with_the_first_message_
     expect(dialog.get_by_role("radio", name="Fake")).to_be_checked()
     expect(kind).to_contain_text("Release writer")
     dialog.get_by_role("textbox", name="Folder").fill("/work/acme-shop")
-    message.fill(FIRST)
     dialog.get_by_role("button", name="Start session", exact=True).click()
     expect(dialog).to_be_hidden()
 
     (created,) = kernel.call("kernel.sessions.list")["sessions"]
     assert (created["harness"], created["kind"]) == ("fake", "release-writer")
     chat = page.locator("#chat")
+    box = chat.locator(".chat-text")
+    expect(box).to_be_focused()
+    expect(chat.locator(".msg")).to_have_count(0)
+    assert kernel.harness.session(created["id"]).received == []
+    page.keyboard.type(FIRST)
+    page.keyboard.press("Enter")
     expect(chat.locator(".msg.person .msg-body")).to_have_text([FIRST])
     expect(chat).to_contain_text(f"Echo: {FIRST}")
     assert kernel.harness.session(created["id"]).received == [FIRST]
@@ -111,16 +115,13 @@ def test_a_kind_chooses_its_agent_and_the_session_starts_with_the_first_message_
     expect(row.locator(".session-mark")).to_have_attribute("data-icon", "write")
     expect(page.locator("#session-mark")).to_have_attribute("aria-label", "Release writer, Fake")
 
-    dialog = new_session(page)
-    expect(dialog.get_by_role("textbox", name="First message")).to_have_value("")
 
-
-def test_a_refused_start_keeps_the_kind_and_the_message_and_starts_again_with_them(
+def test_a_refused_start_keeps_the_kind_and_starts_again_with_it(
     opened: Opened, kernel: Served
 ) -> None:
     page = opened.page
     dialog = new_session(page)
-    message = fill(dialog, "/work")
+    folder = fill(dialog, "/work")
     unfold_advanced(dialog).get_by_role("checkbox", name="Run in PRoot").check()
     start = dialog.get_by_role("button", name="Start session", exact=True)
     start.click()
@@ -133,8 +134,8 @@ def test_a_refused_start_keeps_the_kind_and_the_message_and_starts_again_with_th
     )
     assert first == ["H2", "lead", "error start-error"]
     expect(dialog.get_by_role("button", name="Kind of agent")).to_contain_text("Release writer")
-    expect(message).to_have_value(FIRST)
-    expect(message).to_be_editable()
+    expect(folder).to_have_value("/work")
+    expect(folder).to_be_editable()
     assert kernel.call("kernel.sessions.list")["sessions"] == []
 
     dialog.get_by_role("checkbox", name="Run in PRoot").uncheck()
@@ -142,11 +143,11 @@ def test_a_refused_start_keeps_the_kind_and_the_message_and_starts_again_with_th
     expect(dialog).to_be_hidden()
     (created,) = kernel.call("kernel.sessions.list")["sessions"]
     assert created["kind"] == "release-writer"
-    expect(page.locator("#chat .msg.person .msg-body")).to_have_text([FIRST])
-    assert kernel.harness.session(created["id"]).received == [FIRST]
+    expect(page.locator("#chat .chat-text")).to_be_focused()
+    assert kernel.harness.session(created["id"]).received == []
 
 
-def test_a_start_whose_reply_was_lost_is_retried_with_the_kind_and_the_message(
+def test_a_start_whose_reply_was_lost_is_retried_with_the_kind(
     browser: Browser, tmp_path: Path
 ) -> None:
     losses = LostReplies()
@@ -157,24 +158,24 @@ def test_a_start_whose_reply_was_lost_is_retried_with_the_kind_and_the_message(
         try:
             page = opened.page
             dialog = new_session(page)
-            message = fill(dialog, str(tmp_path))
+            fill(dialog, str(tmp_path))
             dialog.get_by_role("button", name="Start session", exact=True).click()
             retry = dialog.get_by_role("button", name="Retry start")
             expect(retry).to_be_visible()
-            expect(message).to_be_disabled()
             expect(dialog.get_by_role("button", name="Kind of agent")).to_be_disabled()
             expect(page.locator("body")).to_have_attribute("data-connection", "connected")
             retry.click()
             expect(dialog).to_be_hidden()
             (created,) = kernel.call("kernel.sessions.list")["sessions"]
-            expect(page.locator("#chat .msg.person .msg-body")).to_have_text([FIRST])
-            assert kernel.harness.session(created["id"]).received == [FIRST]
+            assert created["kind"] == "release-writer"
+            expect(page.locator("#chat .chat-text")).to_be_focused()
         finally:
             opened.close()
 
     started, retried = losses.requests[START]
     assert started == retried
-    assert (started["kind"], started["message"]) == ("release-writer", FIRST)
+    assert started["kind"] == "release-writer"
+    assert "message" not in started
 
 
 def test_the_form_keeps_the_order_a_person_fills_it_and_start_in_sight(
@@ -196,7 +197,7 @@ def test_the_form_keeps_the_order_a_person_fills_it_and_start_in_sight(
                 return walker.nextNode().textContent.trim();
             })"""
         )
-        assert order == ["Agent", "Folder", "Kind of agent", "First message", "Advanced"]
+        assert order == ["Agent", "Folder", "Kind of agent", "Advanced"]
         unfold_advanced(dialog).get_by_role("checkbox", name="Run in PRoot").check()
         dialog.get_by_role("button", name="Start session", exact=True).click()
         expect(dialog.get_by_role("alert")).to_contain_text("cannot use PRoot")

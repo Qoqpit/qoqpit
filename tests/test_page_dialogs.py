@@ -167,7 +167,6 @@ def test_no_select_uses_the_system_arrow_and_every_field_edge_reads(opened: Open
     assert set(map(tuple, looks)) == {("none", True)}
     fields = [*selects.all(), dialog.get_by_role("textbox", name="Folder")]
     fields.append(dialog.get_by_role("button", name="Kind of agent"))
-    fields.append(dialog.get_by_role("textbox", name="First message"))
     edges = [field.evaluate(EDGE) for field in fields]
     assert min(edges) >= 3, edges
 
