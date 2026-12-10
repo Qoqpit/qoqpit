@@ -1,9 +1,11 @@
 """ElevenLabs voice engine: reads aloud and writes down what is said."""
 
+from __future__ import annotations
+
 import json
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 import anyio
 import anyio.to_thread
@@ -17,6 +19,9 @@ from qoqpit.plugin_api import (
     VoiceLanguage,
     VoiceTemplate,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 ELEVEN = "https://api.elevenlabs.io/v1"
 MODEL_CHOICES = ("eleven_flash_v2_5", "eleven_multilingual_v2")

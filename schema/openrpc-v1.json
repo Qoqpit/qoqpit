@@ -1644,6 +1644,45 @@
         "title": "CopyStatus",
         "type": "object"
       },
+      "CopyVoice": {
+        "additionalProperties": false,
+        "properties": {
+          "audio": {
+            "maxLength": 4194304,
+            "title": "Audio",
+            "type": "string"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "engine",
+          "name",
+          "audio"
+        ],
+        "title": "CopyVoice",
+        "type": "object"
+      },
+      "CopyVoiceResult": {
+        "additionalProperties": false,
+        "properties": {
+          "voice": {
+            "$ref": "#/components/schemas/EngineVoice"
+          }
+        },
+        "required": [
+          "voice"
+        ],
+        "title": "CopyVoiceResult",
+        "type": "object"
+      },
       "CreatePlace": {
         "additionalProperties": false,
         "properties": {
@@ -5697,6 +5736,25 @@
         "title": "Rates",
         "type": "object"
       },
+      "RemoveVoice": {
+        "additionalProperties": false,
+        "properties": {
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "voice": {
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "engine",
+          "voice"
+        ],
+        "title": "RemoveVoice",
+        "type": "object"
+      },
       "RemoveWaiting": {
         "additionalProperties": false,
         "properties": {
@@ -5714,6 +5772,31 @@
           "event"
         ],
         "title": "RemoveWaiting",
+        "type": "object"
+      },
+      "RenameVoice": {
+        "additionalProperties": false,
+        "properties": {
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "voice": {
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "engine",
+          "voice",
+          "name"
+        ],
+        "title": "RenameVoice",
         "type": "object"
       },
       "RunCommand": {
@@ -8775,6 +8858,43 @@
           "engines"
         ],
         "title": "VoiceEngineList",
+        "type": "object"
+      },
+      "VoiceTemplate": {
+        "additionalProperties": false,
+        "description": "An engine's own custom voice template, from a recording or a file.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "VoiceTemplate",
+        "type": "object"
+      },
+      "VoiceTemplateList": {
+        "additionalProperties": false,
+        "properties": {
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/VoiceTemplate"
+            },
+            "title": "Templates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "templates"
+        ],
+        "title": "VoiceTemplateList",
         "type": "object"
       },
       "WaitingChange": {
@@ -13444,6 +13564,45 @@
       "summary": "The same as kernel.usage.get for every session, the oldest first, in one call."
     },
     {
+      "name": "kernel.voiceEngines.copyVoice",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "engine",
+          "required": true,
+          "schema": {
+            "title": "Engine",
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        {
+          "name": "audio",
+          "required": true,
+          "schema": {
+            "maxLength": 4194304,
+            "title": "Audio",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/CopyVoiceResult"
+        }
+      },
+      "summary": "Make a custom voice from a recording, with the given name."
+    },
+    {
       "name": "kernel.voiceEngines.list",
       "paramStructure": "by-name",
       "params": [],
@@ -13475,6 +13634,73 @@
         }
       },
       "summary": "Ask an engine to get ready, as when the person chooses it: an engine not installed yet starts installing in the background. Returns at once."
+    },
+    {
+      "name": "kernel.voiceEngines.removeVoice",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "engine",
+          "required": true,
+          "schema": {
+            "title": "Engine",
+            "type": "string"
+          }
+        },
+        {
+          "name": "voice",
+          "required": true,
+          "schema": {
+            "title": "Voice",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/NoParams"
+        }
+      },
+      "summary": "Remove a custom voice."
+    },
+    {
+      "name": "kernel.voiceEngines.renameVoice",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "engine",
+          "required": true,
+          "schema": {
+            "title": "Engine",
+            "type": "string"
+          }
+        },
+        {
+          "name": "voice",
+          "required": true,
+          "schema": {
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/EngineVoice"
+        }
+      },
+      "summary": "Rename a custom voice."
     },
     {
       "name": "kernel.voiceEngines.speak",
@@ -13534,6 +13760,27 @@
         }
       },
       "summary": "One part read aloud by an engine, as a WAV recording in base64. Refused, with the reason, while the engine cannot read."
+    },
+    {
+      "name": "kernel.voiceEngines.templates",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "engine",
+          "required": true,
+          "schema": {
+            "title": "Engine",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/VoiceTemplateList"
+        }
+      },
+      "summary": "The custom voices kept in the person's account on the service."
     },
     {
       "name": "kernel.voiceEngines.transcribe",

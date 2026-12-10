@@ -1,11 +1,13 @@
 """DeepInfra voice engine: reads aloud with Chatterbox and writes down with Whisper."""
 
+from __future__ import annotations
+
 import base64
 import binascii
 import json
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 import anyio
 import anyio.to_thread
@@ -19,6 +21,9 @@ from qoqpit.plugin_api import (
     VoiceLanguage,
     VoiceTemplate,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 DEEPINFRA = "https://api.deepinfra.com/v1"
 CHATTERBOX = "ResembleAI/chatterbox-multilingual"
