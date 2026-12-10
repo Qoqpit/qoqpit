@@ -26,7 +26,6 @@ from qoqpit.kernel.chat_records import (
     AbandonedInput,
     ChatChanged,
     ChatEvent,
-    ChatKind,
     ChatPage,
     Kept,
     Outgoing,
@@ -36,6 +35,7 @@ from qoqpit.kernel.chat_records import (
     line_endings,
     taken,
 )
+from qoqpit.kernel.chat_shown import shown_event
 from qoqpit.kernel.chat_state import Chat, observed_position
 from qoqpit.kernel.chat_store import CHAT_CHANGED, Change, ChatStore
 from qoqpit.kernel.data import DataWriter
@@ -186,22 +186,7 @@ class Chats:
         await self.store.record(id, chat, changes)
 
     def _shown(self, event: ConversationEvent) -> ChatEvent:
-        kind: ChatKind = "message"
-        if event.kind == "tool-call":
-            kind = "tool"
-        elif event.kind == "notice":
-            kind = "notice"
-        return ChatEvent(
-            id=event.id,
-            kind=kind,
-            at=event.at,
-            sender=KERNEL if kind == "notice" else AGENT,
-            text=event.text,
-            reply=event.reply,
-            tool=event.tool,
-            call=event.call,
-            images=chat_images.shown(event.images),
-        )
+        return shown_event(event)
 
     def _result(self, chat: Chat, event: ConversationEvent) -> list[Change]:
         call = chat.calls.get(event.call or "")
