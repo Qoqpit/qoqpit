@@ -22,6 +22,7 @@ listed, read_models = CATALOG["listed"], CATALOG["read_models"]
 STARTING = runpy.run_path(str(Path(__file__).with_name("start.py")))
 START: api.StartChoices = STARTING["START"]
 LOGIN = runpy.run_path(str(Path(__file__).with_name("login.py")))["LOGIN"]
+ONE_SHOT = runpy.run_path(str(Path(__file__).with_name("one_shot.py")))["one_shot"]
 TERMINAL = runpy.run_path(str(Path(__file__).with_name("terminal.py")))
 lines_of: Callable[[bytes], list[str]] = TERMINAL["lines_of"]
 question_on: Callable[[list[str]], WaitingFor | None] = TERMINAL["question_on"]
@@ -91,8 +92,9 @@ class Codex(api.NativeFileHistory):
 
     @property
     def capabilities(self) -> api.Capabilities:
+        models, one_shot = tuple(self.catalog), ONE_SHOT(self.catalog)
         return replace(
-            CAPABILITIES, models=tuple(self.catalog), changes=PICKER["CHANGES"], start=START
+            CAPABILITIES, models=models, changes=PICKER["CHANGES"], start=START, one_shot=one_shot
         )
 
     async def launch(self, request: api.LaunchRequest, place: Place) -> api.Launch:

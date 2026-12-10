@@ -258,6 +258,7 @@ async def load_harness() -> Harness:
         Model("fixture-native", "Fixture native", efforts=("low", "medium", "high")),
         Model("fixture-other", "Fixture other", efforts=STAND_IN_MODELS["fixture-other"][1]),
     )
+    assert harness.smallest == "fixture-other"
     result: Harness = harness
     return result
 
@@ -315,6 +316,10 @@ class TestCopilot(BuiltInHarnessContract):
     @pytest.fixture
     def place(self) -> Place:
         return CopilotPlace()
+
+    @pytest.fixture
+    def question_answered(self) -> bytes:
+        return event("assistant.message", {"messageId": "m-1", "content": "Release planning"})
 
     @pytest.fixture
     def drive(self, harness: Harness, place: Place) -> Drive:  # noqa: ARG002 - the driver's data is in the place

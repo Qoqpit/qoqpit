@@ -20,6 +20,7 @@ WRAPPER = Path(__file__).with_name("launch.py").read_bytes()
 NATIVE = runpy.run_path(str(Path(__file__).with_name("native.py")))
 CHOICES = runpy.run_path(str(Path(__file__).with_name("choices.py")))
 START: api.StartChoices = runpy.run_path(str(Path(__file__).with_name("start.py")))["START"]
+ONE_SHOT = runpy.run_path(str(Path(__file__).with_name("one_shot.py")))["one_shot"]
 TRUST = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))["DIALOG"]
 APPROVALS = runpy.run_path(str(Path(__file__).with_name("approvals.py")))
 SKILLS = runpy.run_path(str(Path(__file__).with_name("commands.py")))["Skills"]
@@ -94,6 +95,8 @@ class Copilot(api.NativeFileHistory):
         ("session-state/{id}", "session-state/.{id}.copying"),
     )
     models: tuple[api.Model, ...] = ()
+    smallest: str | None = None
+    """The id of the model whose tokens cost least, which answers one short question."""
     poll: float = 0.5
     confirm: float = 5
     pace: object = field(default_factory=APPROVALS["Pace"])
@@ -109,7 +112,10 @@ class Copilot(api.NativeFileHistory):
     def capabilities(self) -> api.Capabilities:
         native = cast("api.Capabilities", NATIVE["capabilities"](self.models))
         endpoint = api.Endpoint(provider="github", key="COPILOT_GITHUB_TOKEN")
-        return replace(native, changes=CHOICES["CHANGES"], start=START, endpoint=endpoint)
+        one_shot = ONE_SHOT(self.models, self.smallest)
+        return replace(
+            native, changes=CHOICES["CHANGES"], start=START, endpoint=endpoint, one_shot=one_shot
+        )
 
     async def launch(self, request: api.LaunchRequest, place: api.Place) -> api.Launch:
         known = {None, *(model.id for model in self.models)}
@@ -465,7 +471,7 @@ def setup(plugin: api.Plugin) -> None:
     environment = {name: value for name, value in os.environ.items() if name != "GH_TOKEN"}
 
     async def read_catalog() -> None:
-        harness.models = await NATIVE["read_models"](environment)
+        harness.models, harness.smallest = await NATIVE["read_models"](environment)
 
     plugin.run(read_catalog)
     plugin.contribute(api.HARNESSES, harness)

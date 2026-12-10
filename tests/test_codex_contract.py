@@ -10,6 +10,7 @@ from qoqpit.testing.harnesses import Drive
 from tests.builtin_harnesses import BuiltInHarnessContract
 from tests.codex import CodexDriver, CodexPlace, codex
 from tests.codex_login import LOCAL_TOKENS, auth, write_auth
+from tests.codex_stand_in_exec import events, lines
 
 
 class TestCodex(BuiltInHarnessContract):
@@ -26,6 +27,10 @@ class TestCodex(BuiltInHarnessContract):
     @pytest.fixture
     def place(self) -> Place:
         return CodexPlace()
+
+    @pytest.fixture
+    def question_answered(self) -> bytes:
+        return lines(events("Release planning")).encode()
 
     @pytest.fixture
     def side_work_told(self) -> frozenset[str]:

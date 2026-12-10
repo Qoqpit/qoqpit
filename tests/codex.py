@@ -35,6 +35,7 @@ from qoqpit.testing.side_work_steps import BeginsCompacting, Compacts
 
 FOLDER = BUILT_IN / "codex"
 STAND_IN = Path(__file__).parent / "codex_stand_in.py"
+STAND_IN_EXEC = Path(__file__).parent / "codex_stand_in_exec.py"
 FIXTURES = Path(__file__).parent / "fixtures" / "codex"
 SESSIONS = "/fake/home/.codex/sessions/2026/12/04"
 """Where Codex keeps the session files of the day in the fake place."""
@@ -90,9 +91,11 @@ def codex(catalog: Sequence[Model] = CATALOG, **timing: float) -> Harness:
 
 
 def stand_in(folder: Path) -> Path:
-    """A `codex` in `folder` that runs the stand-in for Codex."""
+    """A `codex` in `folder` that runs the stand-in for Codex, `codex_stand_in_exec.py` for
+    `codex exec`."""
     program = folder / "codex"
-    program.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I "{STAND_IN}" "$@"\n')
+    asked = f'[ "$1" = exec ] && exec "{sys.executable}" -I "{STAND_IN_EXEC}" "$@"\n'
+    program.write_text(f'#!/bin/sh\n{asked}exec "{sys.executable}" -I "{STAND_IN}" "$@"\n')
     program.chmod(0o755)
     return program
 

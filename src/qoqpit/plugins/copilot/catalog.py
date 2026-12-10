@@ -13,23 +13,49 @@ MAX_FRAME = 4 * 1024 * 1024
 EXIT_GRACE_SECONDS = 0.5
 
 
-def listed(result: dict[str, Any]) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
-    """Each model's id, name and the reasoning efforts its picker offers, lowest first."""
+Listed = tuple[tuple[str, str, tuple[str, ...]], ...]
+
+
+def usable(result: dict[str, Any]) -> list[dict[str, Any]]:
+    """The entries of the models the account may use, each with its id."""
     items = result.get("models")
-    models: dict[str, tuple[str, str, tuple[str, ...]]] = {}
+    found: list[dict[str, Any]] = []
     for entry in items if isinstance(items, list) else ():
         if not isinstance(entry, dict):
             continue
-        id, name, policy = (entry.get(field) for field in ("id", "name", "policy"))
+        id, policy = entry.get("id"), entry.get("policy")
         if not isinstance(id, str) or not id.strip():
             continue
         if isinstance(policy, dict) and policy.get("state") == "disabled":
             continue
+        found.append(entry)
+    return found
+
+
+def listed(result: dict[str, Any]) -> Listed:
+    """Each model's id, name and the reasoning efforts its picker offers, lowest first."""
+    models: dict[str, tuple[str, str, tuple[str, ...]]] = {}
+    for entry in usable(result):
+        id, name = entry["id"], entry.get("name")
         label = " ".join(name.split()) if isinstance(name, str) else ""
         offered = entry.get("supportedReasoningEfforts")
         efforts = [e for e in offered if isinstance(e, str)] if isinstance(offered, list) else []
         models.setdefault(id, (id, label or id, tuple(efforts)))
     return tuple(models.values())
+
+
+def cheapest(result: dict[str, Any]) -> str | None:
+    """The id of the model whose output tokens, then input tokens, cost least by Copilot's own
+    prices, the first of equals; None where no model has a price."""
+    priced: list[tuple[float, float, str]] = []
+    for entry in usable(result):
+        billing = entry.get("billing")
+        prices = billing.get("tokenPrices") if isinstance(billing, dict) else None
+        if isinstance(prices, dict):
+            output, given = prices.get("outputPrice"), prices.get("inputPrice")
+            if isinstance(output, int | float) and isinstance(given, int | float):
+                priced.append((output, given, entry["id"]))
+    return min(priced, key=lambda price: price[:2])[2] if priced else None
 
 
 async def stopped(starting: Awaitable[asyncio.subprocess.Process]) -> None:
@@ -113,13 +139,13 @@ async def request(program: str, environment: Mapping[str, str], method: str) -> 
         await finished(ended(process))
 
 
-async def read_models(
-    program: str, environment: Mapping[str, str]
-) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
+async def read_models(program: str, environment: Mapping[str, str]) -> tuple[Listed, str | None]:
+    """The listed models and the id of the cheapest, or none."""
     with suppress(OSError, TimeoutError, ValueError, EOFError, asyncio.LimitOverrunError):
         async with asyncio.timeout(15):
-            return listed(await request(program, environment, "models.list"))
-    return ()
+            result = await request(program, environment, "models.list")
+            return listed(result), cheapest(result)
+    return (), None
 
 
 async def login_status() -> int:

@@ -11,15 +11,17 @@ from qoqpit.plugin_api import Capabilities, HarnessError, Login, LoginTransfer, 
 TOKEN_VARIABLE = "COPILOT_GITHUB_TOKEN"  # noqa: S105 - the name of the variable, not its value
 PAT_PREFIX = "github_pat_"
 CATALOG = Path(__file__).with_name("catalog.py")
+Listed = tuple[tuple[tuple[str, str, Any], ...], str | None]
 read_catalog = cast(
-    "Callable[[str, Mapping[str, str]], Coroutine[Any, Any, tuple[tuple[str, str, Any], ...]]]",
+    "Callable[[str, Mapping[str, str]], Coroutine[Any, Any, Listed]]",
     runpy.run_path(str(CATALOG))["read_models"],
 )
 
 
-async def read_models(environment: Mapping[str, str]) -> tuple[Model, ...]:
-    listed = await read_catalog("copilot", environment)
-    return tuple(Model(id, name, efforts=efforts) for id, name, efforts in listed)
+async def read_models(environment: Mapping[str, str]) -> tuple[tuple[Model, ...], str | None]:
+    """The models Copilot lists and the id of the cheapest."""
+    listed, cheapest = await read_catalog("copilot", environment)
+    return tuple(Model(id, name, efforts=efforts) for id, name, efforts in listed), cheapest
 
 
 def transfer() -> LoginTransfer:

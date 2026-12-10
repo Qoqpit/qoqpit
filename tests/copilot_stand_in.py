@@ -34,6 +34,8 @@ MODELS = {
     "fixture-other": ("Fixture other", ("none", "low", "medium", "high", "xhigh", "max"), "high"),
 }
 """Each model's name, the efforts its picker offers and the one it starts at."""
+PRICES = {MODEL: (200, 1000), "fixture-other": (10, 50), "blocked": (1, 5)}
+"""Each model's price of input and output tokens, as Copilot's catalog gives it."""
 TRUST_MODULE = Path(__file__).with_name("copilot_stand_in_trust.py")
 TRUST = runpy.run_path(str(TRUST_MODULE))
 SAID: list[str] = []
@@ -81,6 +83,11 @@ def login() -> str:
     return "saved" if path.is_file() and path.read_bytes() == SAVED_LOGIN else ""
 
 
+def priced(id: str) -> dict[str, object]:
+    given, output = PRICES[id]
+    return {"billing": {"tokenPrices": {"inputPrice": given, "outputPrice": output}}}
+
+
 def server() -> None:
     stream = sys.stdin.buffer
     header = stream.readline()
@@ -95,9 +102,10 @@ def server() -> None:
             "models": [
                 *(
                     {"id": id, "name": name, "supportedReasoningEfforts": list(efforts)}
+                    | priced(id)
                     for id, (name, efforts, _) in MODELS.items()
                 ),
-                {"id": "blocked", "policy": {"state": "disabled"}},
+                {"id": "blocked", "policy": {"state": "disabled"}} | priced("blocked"),
             ]
         }
     response = json.dumps(
@@ -126,6 +134,37 @@ def event(
         )
         + "\n"
     ).encode()
+
+
+ANSWER = "Release planning"
+
+
+def option(name: str) -> str | None:
+    arguments = sys.argv[1:]
+    return arguments[arguments.index(name) + 1] if name in arguments else None
+
+
+def answer_once() -> None:
+    """Answer one question in prompt mode as Copilot's JSON events give it, with the words of
+    `.copilot-fixture-answer` or else `ANSWER`, keeping the reply's usage record in the log of
+    the conversation `--session-id` names and noting the arguments, the folder and whether a
+    process may be started in `.copilot-question-asked`; with `.copilot-fixture-answer-fails`,
+    the conversation ends with an error instead."""
+    home = Path(os.environ.get("COPILOT_HOME") or Path.home() / ".copilot")
+    conversation = option("--session-id") or str(uuid4())
+    spawn = os.environ.get("COPILOT_ALLOW_PROCESS_SPAWN")
+    asked = {"arguments": sys.argv[1:], "folder": str(Path.cwd()), "spawn": spawn}
+    (Path.home() / ".copilot-question-asked").write_text(json.dumps(asked))
+    log = home / "session-state" / conversation / "events.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    if (Path.home() / ".copilot-fixture-answer-fails").exists():
+        sys.stdout.buffer.write(event("session.error", {"message": "Rate limit exceeded"}))
+        sys.exit(1)
+    log.write_bytes(event("session.usage_record", {"usage": USAGE | {"model": option("--model")}}))
+    answer = Path.home() / ".copilot-fixture-answer"
+    text = answer.read_text() if answer.exists() else ANSWER
+    said = event("assistant.message", {"messageId": "m-1", "content": text})
+    sys.stdout.buffer.write(said + json.dumps({"type": "result", "exitCode": 0}).encode() + b"\n")
 
 
 def wrapped(line: str, width: int) -> list[str]:
@@ -373,6 +412,8 @@ if __name__ == "__main__":
     assert "GH_TOKEN" not in os.environ
     if "--server" in sys.argv:
         server()
+    elif "-p" in sys.argv:
+        answer_once()
     else:
         identity = login()
         if not identity:
