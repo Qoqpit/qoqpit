@@ -9,7 +9,7 @@
 // dropped as an answer's echo is, so progress is never taken for the person's words. Talk
 // (voice-talk.js) carries these steps; voice-turns.js gives it the turn's events.
 
-import { base, isEcho, languageOf, progressLine } from './voice-model.js';
+import { base, isEcho, languageOf, progressLine, spokenText } from './voice-model.js';
 
 // The interval while the settings give none, in seconds, as the Ona cockpit has it.
 export const EVERY = 45;
@@ -58,6 +58,7 @@ export class Progress {
     this.acks = 0;
     this.stills = 0;
     this.compactions = 0;
+    this.lines = [];
   }
 
   get enabled() {
@@ -182,6 +183,17 @@ export class Progress {
     return line;
   }
 
+  // A line read to its end in this turn.
+  heard(line) {
+    this.lines.push(line);
+  }
+
+  // Whether `text`, the agent's answer, was read whole as a line of this turn.
+  covers(text) {
+    const line = progressLine(text, this.language);
+    return line !== '' && this.lines.includes(line) && isEcho(spokenText(text, this.language), line);
+  }
+
   // A line that could not be said now, kept for the next interval.
   queue(line) {
     if (this.active) this.queued = line;
@@ -221,8 +233,9 @@ export function speakProgress(talk, line) {
   talk.progressReading = true;
   talk.reader.read(line, {
     key: talk.readingKey(),
-    onEnd: () => {
+    onEnd: (done) => {
       if (ticket !== talk.ticket) return;
+      if (done) talk.progress?.heard(line);
       talk.progressReading = false;
       talk.cancel(talk.echoTimer);
       talk.echoTimer = talk.later(() => { talk.echoLine = null; }, ECHO);
