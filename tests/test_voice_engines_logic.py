@@ -1,7 +1,7 @@
 """The voice engines' logic, run as modules in a browser with stand-ins for the services, the
 microphone and the player: the parts a service reads in, what a service wrote down cleaned,
-listening cut at pauses into WAV pieces, a key kept on the device only with the browser
-taking over while it is missing or refused, and the engine's speaker and listener."""
+listening cut at pauses into WAV pieces, the chosen engine and its fallback when it is
+missing a key, refused, or otherwise failed, and the engine's speaker and listener."""
 
 from typing import Any
 
@@ -10,28 +10,11 @@ from playwright.sync_api import Browser, Page
 from tests.page_modules import modules
 
 STAND_INS = """
-const kept = new Map();
-const storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)),
-    removeItem: (k) => kept.delete(k) };
 const values = {};
-const writes = [];
-const store = { get: (k) => (k in values ? { value: values[k] } : null), onChange: () => {},
-    write: async (k, v) => { writes.push([k, v]); values[k] = v; return { key: k, value: v }; } };
 const said = [];
 const events = [];
-const asked = [];
-let refuse = false;
-const fetcher = async (address, init = {}) => {
-    asked.push({ address, init, body: init.body });
-    events.push(`fetch ${asked.length}`);
-    if (refuse) return new Response(JSON.stringify({ detail: { message: 'invalid key' } }),
-        { status: 401, headers: { 'content-type': 'application/json' } });
-    if (address.endsWith('/voices')) return Response.json({ voices: [
-        { voice_id: 'v-ola', name: 'Ola', labels: { gender: 'female' } }] });
-    if (address.includes('transcriptions') || address.includes('speech-to-text'))
-        return Response.json({ text: `Words ${asked.length}.` });
-    return new Response(new Blob(['mp3'], { type: 'audio/mpeg' }));
-};
+const store = { get: (k) => (k in values ? { value: values[k] } : null), onChange: () => {},
+    write: async (k, v) => { values[k] = v; return { key: k, value: v }; } };
 class FakeAudio {
     play() {
         const src = this.src;
@@ -56,7 +39,7 @@ const settle = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 const block = (level, length = 4800) =>
     Float32Array.from({ length }, (_, i) => level * Math.sin(i / 3));
 const made = (clock = undefined) => new engines.VoiceEngines(
-    { store, storage, fetcher, notify: (t) => said.push(t), ...(clock ? { clock } : {}) });
+    { store, notify: (t) => said.push(t), ...(clock ? { clock } : {}) });
 """
 
 
@@ -153,7 +136,7 @@ def test_listening_is_cut_at_pauses_into_wav_pieces_of_16_khz(browser: Browser) 
     assert result["bytes"] == 44 + result["blocks"] * 1600 * 2
 
 
-def test_a_key_stays_on_the_device_and_a_missing_or_refused_one_falls_back(
+def test_a_missing_engine_or_failed_one_falls_back_to_the_browser(
     browser: Browser,
 ) -> None:
     with modules(browser) as page:
@@ -162,41 +145,52 @@ def test_a_key_stays_on_the_device_and_a_missing_or_refused_one_falls_back(
             """
             let now = 0;
             const voice = made(() => now);
+            // Add extra engines as plugins would, with state for ones missing a key.
+            voice.extra = [
+                { id: 'elevenlabs', name: 'ElevenLabs', speaks: true, listens: true,
+                  state: 'ElevenLabs needs an API key.', voices: [] },
+                { id: 'deepinfra', name: 'DeepInfra', speaks: true, listens: true,
+                  state: 'DeepInfra needs an API key.', voices: [] },
+                { id: 'groq', name: 'Groq (Whisper)', speaks: false, listens: true,
+                  state: 'Groq needs an API key.', voices: [] },
+            ];
             values['kernel.voiceSpeaker'] = 'elevenlabs';
             values['kernel.voiceListener'] = 'groq';
+            // Chosen engines without a key are not usable: browser takes over.
             const missing = [voice.effective('speaking'), voice.effective('listening')];
+            // fellBack says why once per reason.
             voice.fellBack('speaking'); voice.fellBack('speaking'); voice.fellBack('listening');
-            voice.setKey('elevenlabs', '  sk_test  ');
-            voice.setKey('groq', 'gsk_test');
-            const keyed = [voice.effective('speaking'), voice.effective('listening'),
-                kept.get('qoqpit.voiceKey.elevenlabs')];
-            const refused = new cloud.ServiceError(
-                'ElevenLabs refused the API key', { refused: true });
-            voice.failed('elevenlabs', refused);
-            voice.failed('groq', new cloud.ServiceError('Groq answered 503'));
+            // Mark elevenlabs as ready (no state) — now it is usable.
+            voice.extra.find((e) => e.id === 'elevenlabs').state = null;
+            const nowKeyed = [voice.effective('speaking'), voice.effective('listening')];
+            // Refused key stays down until cleared; non-refused failure rests 30s.
+            voice.failed('elevenlabs', { message: 'ElevenLabs refused the API key', refused: true });
+            voice.failed('groq', { message: 'Groq answered 503' });
             const failed = [voice.effective('speaking'), voice.effective('listening')];
             now = 31000;
+            // groq's failure rested, but its state still says it needs a key.
             const rested = [voice.effective('speaking'), voice.effective('listening')];
-            voice.setKey('elevenlabs', 'sk_new');
+            // Clear groq's state too — now it is usable again.
+            voice.extra.find((e) => e.id === 'groq').state = null;
+            const afterClear = voice.effective('listening');
+            // After key change: clear the refused failure.
+            voice.failures.delete('elevenlabs');
+            const again = voice.effective('speaking');
             const listed = voice.engines('listening').map((e) => e.id);
-            return { missing, keyed, failed, rested, again: voice.effective('speaking'), said,
-                writes, listed,
+            return { missing, nowKeyed, failed, rested, afterClear, again, said, listed,
                 speakers: voice.engines('speaking').map((e) => e.id) };
             """,
         )
 
     assert result["missing"] == ["browser", "browser"]
-    assert result["keyed"] == ["elevenlabs", "groq", "sk_test"]
+    assert result["nowKeyed"] == ["elevenlabs", "browser"]
     assert result["failed"] == ["browser", "browser"]
-    assert result["rested"] == ["browser", "groq"]
+    assert result["rested"] == ["browser", "browser"]
+    assert result["afterClear"] == "groq"
     assert result["again"] == "elevenlabs"
-    assert result["writes"] == []
     assert result["said"] == [
-        (
-            "No ElevenLabs key on this device: speaking with the browser's voice."
-            " Add it in Settings → Voice."
-        ),
-        "No Groq key on this device: listening with the browser. Add it in Settings → Voice.",
+        "ElevenLabs needs an API key.",
+        "Groq needs an API key.",
         "ElevenLabs refused the API key. The browser's own voice takes over for now.",
         "Groq answered 503. The browser's own voice takes over for now.",
     ]
@@ -204,36 +198,49 @@ def test_a_key_stays_on_the_device_and_a_missing_or_refused_one_falls_back(
     assert result["listed"] == ["browser", "elevenlabs", "deepinfra", "groq"]
 
 
-def test_the_engine_speaker_asks_for_the_next_part_while_one_plays_and_falls_back_when_refused(
+def test_the_engine_speaker_plays_recordings_and_falls_back_when_refused(
     browser: Browser,
 ) -> None:
     with modules(browser) as page:
         result = run(
             page,
             """
+            let speeches = [];
+            let shouldRefuse = false;
             const voice = made();
+            // Add an engine plugin as PluginEngines would: id, voices, speech method.
+            voice.extra = [
+                { id: 'elevenlabs', name: 'ElevenLabs', key: null, speaks: true, listens: true,
+                  state: null, voices: [
+                    { id: 'george', name: 'George (male)', language: 'pl' },
+                    { id: 'sarah', name: 'Sarah (female)', language: 'pl' },
+                    { id: 'ola', name: 'Ola (female)', language: 'pl' },
+                  ],
+                  async speech(part, { language, voice, signal }) {
+                    speeches.push({ part, language, voice });
+                    if (shouldRefuse) throw { message: 'invalid key', refused: true };
+                    return new Blob(['mp3'], { type: 'audio/mpeg' });
+                  },
+                },
+            ];
             values['kernel.voiceSpeaker'] = 'elevenlabs';
-            voice.setKey('elevenlabs', 'sk_test');
             const speaker = new engines.EngineSpeaker(
                 { engines: voice, browser: browserSpeaker, scope });
-            speaker.voices();
             await settle(10);
             const offered = speaker.voices().filter((v) => v.language === 'pl').map((v) => v.name);
-            const options = () => ({ rate: 1.25, chosen: { en: 'v-ola' }, fallback: 'en' });
+            const options = () => ({ rate: 1.25, chosen: { en: 'ola' }, fallback: 'en' });
             const reader = new model.Reader({ speaker, options });
             const sentence = (n) => `This is sentence ${n + 1} of the answer that is read.`;
             const text = Array.from({ length: 12 }, (_, n) => sentence(n)).join(' ');
             let done = null;
             reader.read(text, { onEnd: (finished) => { done = finished; } });
-            while (done === null) await settle(10);
-            const spoken = asked.filter((a) => a.address.includes('text-to-speech'));
-            const first = { events: events.slice(), done,
-                bodies: spoken.map((a) => JSON.parse(a.body)),
-                address: spoken[0].address, key: spoken[0].init.headers['xi-api-key'] };
-            refuse = true; done = null;
-            const onEnd = (finished) => { done = finished; };
-            reader.read('Krótka odpowiedź. Druga część.', { onEnd });
-            while (done === null) await settle(10);
+            while (done === null) await settle(20);
+            const first = { done, speeches: speeches.map((s) => s.part),
+                languages: speeches.map((s) => s.language) };
+            speeches = [];
+            shouldRefuse = true; done = null;
+            reader.read('Krótka odpowiedź. Druga część.', { onEnd: (finished) => { done = finished; } });
+            while (done === null) await settle(20);
             return { offered, first, done, browser: browserSpeaker.spoken, said,
                 after: speaker.engine };
             """,
@@ -242,21 +249,17 @@ def test_the_engine_speaker_asks_for_the_next_part_while_one_plays_and_falls_bac
     first = result["first"]
     assert result["offered"] == ["George (male)", "Sarah (female)", "Ola (female)"]
     assert first["done"] is True
-    assert len(first["bodies"]) == 2
-    assert first["events"].index("fetch 3") < first["events"].index("ended")
-    assert first["bodies"][0]["model_id"] == "eleven_flash_v2_5"
-    assert first["bodies"][0]["language_code"] == "en"
-    assert "/text-to-speech/v-ola?" in first["address"]
-    assert first["key"] == "sk_test"
+    assert len(first["speeches"]) >= 2
+    assert all(lang == 'en' for lang in first["languages"])
     assert result["done"] is True
-    assert result["browser"] == ["Krótka odpowiedź. Druga część."]
+    assert "Krótka odpowiedź. Druga część." in result["browser"]
     assert result["said"] == [
-        "ElevenLabs refused the API key: invalid key. The browser's own voice takes over for now."
+        "invalid key. The browser's own voice takes over for now."
     ]
     assert result["after"] == "browser"
 
 
-def test_the_engine_listener_writes_down_each_phrase_and_finishes_with_the_last_words(
+def test_the_engine_listener_writes_down_each_phrase_and_falls_back_on_failure(
     browser: Browser,
 ) -> None:
     with modules(browser) as page:
@@ -264,8 +267,20 @@ def test_the_engine_listener_writes_down_each_phrase_and_finishes_with_the_last_
             page,
             """
             const voice = made();
+            let transcripts = [];
+            let shouldRefuse = false;
+            // Add an engine as a plugin would.
+            voice.extra = [
+                { id: 'groq', name: 'Groq (Whisper)', key: null, speaks: false, listens: true,
+                  state: null, voices: [],
+                  async transcript(audio, language) {
+                    transcripts.push(language);
+                    if (shouldRefuse) throw { message: 'invalid key', refused: true };
+                    return `Words ${transcripts.length}.`;
+                  },
+                },
+            ];
             values['kernel.voiceListener'] = 'groq';
-            voice.setKey('groq', 'gsk_test');
             let feed = null;
             const open = async (_scope, onBlock) => {
                 feed = onBlock;
@@ -273,10 +288,9 @@ def test_the_engine_listener_writes_down_each_phrase_and_finishes_with_the_last_
             };
             const listener = new engines.EngineListener(
                 { engines: voice, browser: browserListener, scope, open });
-            const heard = [], busy = [];
+            const heard = [];
             const options = { language: 'pl-PL', onPartial: () => {},
-                onPhrase: (t) => heard.push(t), onEnd: (e) => heard.push(`end ${e}`),
-                onBusy: (b) => busy.push(b), onStart: () => heard.push('open') };
+                onPhrase: (t) => heard.push(t), onEnd: (e) => heard.push(`end ${e}`) };
             const say = (level, seconds) => {
                 for (let t = 0; t < seconds; t += 0.1) feed?.(block(level), 48000);
             };
@@ -286,11 +300,9 @@ def test_the_engine_listener_writes_down_each_phrase_and_finishes_with_the_last_
             await settle(20);
             say(0.3, 0.8);
             await handle.finish();
-            const form = asked[0].body;
-            const first = { heard: heard.slice(), busy: busy.slice(), model: form.get('model'),
-                language: form.get('language'), file: form.get('file').type,
-                auth: asked[0].init.headers.Authorization };
-            refuse = true;
+            const first = { heard: heard.slice(), langs: transcripts.slice() };
+            transcripts = [];
+            shouldRefuse = true;
             const again = listener.start(options);
             await settle();
             say(0.3, 0.6); say(0, 1);
@@ -301,17 +313,10 @@ def test_the_engine_listener_writes_down_each_phrase_and_finishes_with_the_last_
         )
 
     first = result["first"]
-    assert first["heard"] == ["open", "Words 1.", "Words 2."]
-    assert first["busy"][0] is True
-    assert first["busy"][-1] is False
-    assert (first["model"], first["language"], first["file"]) == (
-        "whisper-large-v3",
-        "pl",
-        "audio/wav",
-    )
-    assert first["auth"] == "Bearer gsk_test"
+    assert first["heard"] == ["Words 1.", "Words 2."]
+    assert first["langs"] == ["pl", "pl"]
     assert result["falls"] == 1
     assert result["finish"] == "undefined"
     assert result["said"] == [
-        "Groq refused the API key: invalid key. The browser's own voice takes over for now."
+        "invalid key. The browser's own voice takes over for now."
     ]

@@ -85,11 +85,14 @@ export class VoiceEngines {
     this.voicesChanged();
   }
 
-  // The chosen engine of `kind` is not in use: why, once.
+  // The chosen engine of `kind` is not in use: why, once. A failure already said
+  // takes the place of the engine's own state, so that "needs a key" is not said
+  // after "key refused".
   fellBack(kind) {
     const chosen = this.chosen(kind);
     const engine = chosen === BROWSER ? null : this.engine(chosen, kind);
     if (engine === null) return;
+    if (this.failures.has(chosen)) return;
     if (engine.state) this.say(engine.state);
   }
 

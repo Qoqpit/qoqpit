@@ -7,7 +7,8 @@ import binascii
 import json
 import urllib.error
 import urllib.request
-from typing import TYPE_CHECKING
+from collections.abc import Sequence
+from typing import Any
 
 import anyio
 import anyio.to_thread
@@ -31,7 +32,7 @@ CHATTERBOX_VOICE = "chatterbox"
 TIMEOUT = 90
 
 
-def _error(answer: urllib.request._UrlopenRet) -> VoiceEngineError:
+def _error(answer: Any) -> VoiceEngineError:
     try:
         body = json.loads(answer.read() or "{}")
     except (json.JSONDecodeError, OSError):
