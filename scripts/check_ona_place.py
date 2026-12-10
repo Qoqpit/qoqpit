@@ -321,7 +321,7 @@ async def prepare(run: argparse.Namespace, data: Path) -> tuple[Kernel, Smoke]:
         "ona-place.runningLimit": run.running_limit,
         "ona-place.totalLimit": run.total_limit,
         "kernel.carryCredentials": False,
-        **{f"{id}.enabled": False for id in ("claude-code", "codex", "copilot", "ssh-place")},
+        **{f"{id}.enabled": False for id in ("claude-code", "codex", "container-place", "copilot", "ssh-place")},
     }
     write_json(data / "settings.json", {"shared": settings})
     return Kernel(data), Smoke(ona, inventory.names, allocated, name)
