@@ -250,12 +250,10 @@ def test_the_engine_speaker_plays_recordings_and_falls_back_when_refused(
     assert result["offered"] == ["George (male)", "Sarah (female)", "Ola (female)"]
     assert first["done"] is True
     assert len(first["speeches"]) >= 2
-    assert all(lang == 'en' for lang in first["languages"])
+    assert all(lang == "en" for lang in first["languages"])
     assert result["done"] is True
     assert "Krótka odpowiedź. Druga część." in result["browser"]
-    assert result["said"] == [
-        "invalid key. The browser's own voice takes over for now."
-    ]
+    assert result["said"] == ["invalid key. The browser's own voice takes over for now."]
     assert result["after"] == "browser"
 
 
@@ -317,6 +315,4 @@ def test_the_engine_listener_writes_down_each_phrase_and_falls_back_on_failure(
     assert first["langs"] == ["pl", "pl"]
     assert result["falls"] == 1
     assert result["finish"] == "undefined"
-    assert result["said"] == [
-        "invalid key. The browser's own voice takes over for now."
-    ]
+    assert result["said"] == ["invalid key. The browser's own voice takes over for now."]
