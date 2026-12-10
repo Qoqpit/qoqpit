@@ -1991,8 +1991,24 @@
       },
       "EngineVoice": {
         "additionalProperties": false,
-        "description": "A voice an engine reads in: its id, its name with whose voice it is, and its\nlanguage.",
+        "description": "A voice an engine reads in: its id, its name with whose voice it is, its language and,\nwhere the engine knows it, whether it is a woman's or a man's, by which the page picks\na woman's and a man's voice until the person chooses them.",
         "properties": {
+          "gender": {
+            "anyOf": [
+              {
+                "enum": [
+                  "woman",
+                  "man"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Gender"
+          },
           "id": {
             "title": "Id",
             "type": "string"

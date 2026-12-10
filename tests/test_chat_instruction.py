@@ -240,24 +240,24 @@ async def test_browser_voices_stay_on_the_device_and_the_others_hold_everywhere(
     kernel = Kernel()
     browser = '{"browser": {"woman": {"pl": "Zosia"}}}'
     local = '{"local": {"woman": {"pl": "dorota"}, "man": {"pl": "jerzy"}}}'
-    for key, value in (
+    for name, given in (
         ("kernel.voiceBrowserPicks", browser),
         ("kernel.voicePicks", local),
         ("kernel.voiceListening", "pl-PL"),
         ("kernel.voiceSide", "woman"),
     ):
-        await kernel.call("kernel.settings.set", {"key": key, "value": value, "device": "phone"})
+        await kernel.call("kernel.settings.set", {"key": name, "value": given, "device": "phone"})
     phone = (await kernel.call("kernel.settings.list", {"device": "phone"}))["settings"]
     laptop = (await kernel.call("kernel.settings.list", {"device": "laptop"}))["settings"]
 
-    def value(settings: list[dict[str, object]], key: str) -> object:
+    def held(settings: list[dict[str, object]], key: str) -> object:
         return next(s["value"] for s in settings if s["key"] == key)
 
-    assert value(phone, "kernel.voiceBrowserPicks") == browser
-    assert value(phone, "kernel.voiceListening") == "pl-PL"
-    assert value(laptop, "kernel.voiceBrowserPicks") == "{}"
-    assert value(laptop, "kernel.voicePicks") == local
-    assert value(laptop, "kernel.voiceSide") == "woman"
+    assert held(phone, "kernel.voiceBrowserPicks") == browser
+    assert held(phone, "kernel.voiceListening") == "pl-PL"
+    assert held(laptop, "kernel.voiceBrowserPicks") == "{}"
+    assert held(laptop, "kernel.voicePicks") == local
+    assert held(laptop, "kernel.voiceSide") == "woman"
 
 
 async def test_a_spoken_message_and_an_agent_message_each_appear_once_from_their_sender() -> None:
