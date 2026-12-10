@@ -305,14 +305,14 @@ def tool_results(
             )
 
 
-def pictures(content: object) -> tuple[EventImage, ...]:
+def pictures(content: object) -> list[EventImage]:
     """The pictures of a message's or a tool result's image blocks, in order."""
     found = (
         event_image(source.get("media_type"), source.get("data"))
         for part in blocks(content)
         if part.get("type") == "image" and isinstance(source := part.get("source"), dict)
     )
-    return tuple(image for image in found if image is not None)
+    return [image for image in found if image is not None]
 
 
 def enqueued(

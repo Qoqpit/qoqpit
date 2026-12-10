@@ -94,7 +94,7 @@ def output_of(output: object) -> str:
     return output if isinstance(output, str) else words(output)
 
 
-def images_of(content: object) -> tuple[EventImage, ...]:
+def images_of(content: object) -> list[EventImage]:
     """The pictures of a message's or a tool output's parts, each a `data:` address."""
     content = content.get("content") if isinstance(content, dict) else content
     found = (
@@ -102,7 +102,7 @@ def images_of(content: object) -> tuple[EventImage, ...]:
         for part in (content if isinstance(content, list) else [])
         if isinstance(part, dict) and part.get("type") in ("input_image", "image")
     )
-    return tuple(image for image in found if image is not None)
+    return [image for image in found if image is not None]
 
 
 def tool_result(
