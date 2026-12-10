@@ -121,10 +121,9 @@ def test_the_field_is_one_card_with_the_model_chip_and_send_in_its_bottom_row(
     page.locator(".chat-list").focus()
     expect(card).to_have_css("border-top-color", colour(page, "--line-strong"))
 
-    context = page.locator(".compose-context")
-    expect(context.locator(".compose-folder")).to_have_text("/w")
-    expect(context.locator(".compose-place")).not_to_have_text("")
-    expect(context.locator(".compose-branch")).to_be_hidden()
+    expect(page.locator(".compose-context")).to_have_count(0)
+    foot = box(page.locator(".chat-foot"))
+    assert foot["y"] + foot["height"] - (outer["y"] + outer["height"]) <= 12
     opened.close()
 
 

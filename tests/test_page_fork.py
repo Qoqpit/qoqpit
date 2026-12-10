@@ -160,7 +160,11 @@ def test_fork_makes_a_new_session_in_a_worktree_right_after_its_original(
         " & Node.DOCUMENT_POSITION_PRECEDING)"
     )
     assert copied_above
-    expect(page.locator("#chat .compose-context")).to_contain_text("release-notes-copy")
+    expect(page.locator("#chat .compose-context")).to_have_count(0)
+    head_menu(page).get_by_role("menuitem", name="Properties").click()
+    branch = page.get_by_role("dialog", name="Properties").locator('[data-key="branch"]')
+    expect(branch.locator(".property-value")).to_have_text("release-notes-copy")
+    page.keyboard.press("Escape")
     [fork] = [s for s in kernel.call("kernel.sessions.list")["sessions"] if s.get("fork")]
     assert (fork["fork"]["session"], fork["folder"]) == (id, f"{repo}-release-notes")
     shown.close()

@@ -1,9 +1,9 @@
 """A session's Properties in a browser against a kernel with the fake harness: opened from
 its head's More, by mouse and by keyboard, and from the Files panel's menu, whose head names
-no folder; the folder, the agent with its mark, the model, the id, when it started and the
-group, each copied with one click and said so to a screen reader; Escape and Close give the
-focus back to what opened it; the dialog fits a telephone. And the logic of its rows, run as
-a module: a folder kept as typed, a worktree and a plain terminal."""
+no folder; the place, the folder, the agent with its mark, the model, the id, when it started
+and the group, each copied with one click and said so to a screen reader; Escape and Close
+give the focus back to what opened it; the dialog fits a telephone. And the logic of its rows,
+run as a module: a folder kept as typed, a worktree with its branch and a plain terminal."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -21,8 +21,8 @@ from tests.sessions import IN_A_TERMINAL
 
 Scheme = Literal["light", "dark"]
 NAME = "Release notes"
-LABELS = ["Folder", "Agent", "Model", "Session ID", "Started", "Group"]
-KEYS = ["folder", "agent", "model", "id", "started", "group"]
+LABELS = ["Place", "Folder", "Agent", "Model", "Session ID", "Started", "Group"]
+KEYS = ["place", "folder", "agent", "model", "id", "started", "group"]
 
 
 @pytest.fixture
@@ -76,7 +76,9 @@ def test_the_heads_more_opens_properties_which_copies_each_value_and_closes_by_k
     dialog = properties(page)
     expect(dialog).to_have_accessible_description(NAME)
     expect(dialog.get_by_role("term")).to_have_text(LABELS)
+    expect(value(dialog, "place").locator(".property-value")).to_have_text("Fake place")
     expect(value(dialog, "folder").locator(".property-value")).to_have_text("/work/release")
+    expect(value(dialog, "branch")).to_have_count(0)
     expect(value(dialog, "agent").locator(".property-value")).to_have_text("Fake")
     expect(value(dialog, "agent").locator(".agent-glyph")).to_have_text("F")
     expect(value(dialog, "id").locator(".property-value")).to_have_text(made["id"])
@@ -144,8 +146,11 @@ ROWS = """async () => {
   const { propertyRows, AS_TYPED } = await import('/session-properties.js');
   const names = {
     harnesses: new Map([['claude', 'Claude Code']]), marks: new Map([['claude', '/m.svg']]),
+    places: new Map([['local', 'This computer']]),
   };
-  const base = { id: 's1', name: 'One', harness: 'claude', created: '2026-12-09T10:00:00Z' };
+  const base = {
+    id: 's1', name: 'One', harness: 'claude', place: 'local', created: '2026-12-09T10:00:00Z',
+  };
   const rows = (session, group = null) => propertyRows({ ...base, ...session }, names, group);
   const pick = (all, key) => all.find((row) => row.key === key);
   const typed = rows({ folder: 'proby', model: 'claude-sonnet-5-5', effort: 'xhigh' });
@@ -160,20 +165,27 @@ ROWS = """async () => {
       pick(typed, 'agent').mark,
     ],
     full: [pick(full, 'folder').help, pick(full, 'group').value, pick(full, 'group').help],
-    tree: [pick(tree, 'folder').value, pick(tree, 'folder').help],
+    tree: [pick(tree, 'folder').value, pick(tree, 'folder').help, pick(tree, 'branch').value],
+    keys: [tree.map((row) => row.key), full.map((row) => row.key)],
+    place: [pick(full, 'place').value, pick(rows({ folder: '/w', place: 'gone' }), 'place').value],
     plain: plain.map((row) => row.key),
     alone: pick(rows({ folder: '/w' }), 'group').help,
   };
 }"""
 
 
-def test_the_rows_say_a_folder_kept_as_typed_a_worktree_and_leave_a_plain_terminal_no_agent(
+def test_the_rows_say_the_place_a_typed_folder_a_worktree_s_branch_and_a_plain_terminal(
     browser: Browser,
 ) -> None:
     with modules(browser) as page:
         found = page.evaluate(ROWS)
     assert found["typed"] == [True, "Sonnet 5.5 · Extra high", {"drawing": "/m.svg"}]
     assert found["full"] == [None, "Work", None]
-    assert found["tree"] == ["/w/.trees/a", "Worktree on branch qoqpit/a"]
-    assert found["plain"] == ["folder", "id", "started", "group"]
+    assert found["tree"] == ["/w/.trees/a", "Worktree of /w", "qoqpit/a"]
+    assert found["keys"] == [
+        ["place", "folder", "branch", "agent", "model", "id", "started", "group"],
+        ["place", "folder", "agent", "model", "id", "started", "group"],
+    ]
+    assert found["place"] == ["This computer", "gone"]
+    assert found["plain"] == ["place", "folder", "id", "started", "group"]
     assert found["alone"] == "Not in a group"

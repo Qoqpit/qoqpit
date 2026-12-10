@@ -3,8 +3,7 @@
 // cockpit's order: the plus and its menu (compose-plus.js), the voice's buttons (voice-view.js
 // puts them in `voiceTools`), the length of the answers asked for as an icon
 // (answer-length.js), and at its end the model chip (model-menu.js), Stop while the agent works
-// and Send, grey while the box is empty. Under the card, where the session works: its
-// computer, its folder and its branch. Every part keeps its size from the first drawing, so
+// and Send, grey while the box is empty. Every part keeps its size from the first drawing, so
 // that the chat above keeps following its newest message.
 
 import { LengthChip } from './answer-length.js';
@@ -21,24 +20,12 @@ export function homeShort(folder) {
   return folder.replace(/^\/(?:home|Users)\/[^/]+(?=\/|$)/, '~').replace(/^\/root(?=\/|$)/, '~');
 }
 
-// Where a session works, as the line under the card says it: its computer by name, its
-// folder and the branch of its worktree, each null where it is not known.
-export function workplace(session, placeName) {
-  return {
-    place: placeName ?? session.place ?? null,
-    folder: session.folder ? homeShort(session.folder) : null,
-    branch: session.worktree?.branch ?? null,
-  };
-}
-
 export class Composer {
-  // `placeOf(id)` gives a computer's name by its id; `chat` is the chat (chat.js), which
-  // keeps the drafts and the quotes, takes the keys, sends and shows the question the agent
-  // waits on; `settings` gives the default answer length; `storage` keeps the files
-  // attached. `offers(session)` gives the plus's rows after Attach a file, none until it is
-  // set.
-  constructor({ kernel, settings = null, placeOf = () => null, chat, storage = null }) {
-    this.placeOf = placeOf;
+  // `chat` is the chat (chat.js), which keeps the drafts and the quotes, takes the keys,
+  // sends and shows the question the agent waits on; `settings` gives the default answer
+  // length; `storage` keeps the files attached. `offers(session)` gives the plus's rows
+  // after Attach a file, none until it is set.
+  constructor({ kernel, settings = null, chat, storage = null }) {
     this.question = () => chat.questions?.placeholder ?? null;
     this.session = null;
     this.canSend = false;
@@ -82,11 +69,6 @@ export class Composer {
       event.preventDefault();
       chat.sendMessage();
     });
-    this.context = element('div', 'compose-context');
-    this.place = fact('place');
-    this.folder = fact('folder');
-    this.branch = fact('branch');
-    this.context.append(this.place.root, this.folder.root, this.branch.root);
   }
 
   // The session shown, with what its state allows (chat-model.js's `stateLine`) and its
@@ -103,10 +85,6 @@ export class Composer {
     this.stop.hidden = !canStop;
     this.length.show(session, canSend);
     this.model.show(session, capabilities);
-    const where = workplace(session, this.placeOf(session.place));
-    this.place.show(where.place);
-    this.folder.show(where.folder, session.folder);
-    this.branch.show(where.branch);
   }
 
   drawPlaceholder() {
@@ -142,17 +120,4 @@ function button(className, label, ...content) {
   node.setAttribute('aria-label', label);
   node.append(...content);
   return node;
-}
-
-// A fact of the line under the card: its icon and its words, gone while it has none.
-function fact(name) {
-  const root = element('span', `compose-${name}`);
-  const words = element('span', 'compose-words');
-  root.append(icon(name), words);
-  const show = (text, title = text) => {
-    root.hidden = !text;
-    words.textContent = text ?? '';
-    root.title = title ?? '';
-  };
-  return { root, show };
 }
