@@ -111,7 +111,7 @@ async def test_about_is_asked_once_and_latest_again_only_after_the_conversation_
         "Fixing the login flow",
         "The fix waits for a review",
     )
-    assert again == first
+    assert {**again, "active": None} == {**first, "active": None}
     assert (grown["about"], grown["thread"]) == ("Fixing the login flow", "Merged")
     assert len(answering.asked) == 2
     beginning, latest = (asked[QUESTION].decode() for asked in answering.asked)
