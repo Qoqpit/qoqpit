@@ -9297,6 +9297,89 @@
         "title": "WakeShown",
         "type": "object"
       },
+      "Whereabouts": {
+        "additionalProperties": false,
+        "properties": {
+          "api": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "log": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log"
+          },
+          "pid": {
+            "title": "Pid",
+            "type": "integer"
+          },
+          "python": {
+            "title": "Python",
+            "type": "string"
+          },
+          "repository": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository"
+          },
+          "started": {
+            "format": "date-time",
+            "title": "Started",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "pid",
+          "started",
+          "python",
+          "code",
+          "repository",
+          "data",
+          "log",
+          "api"
+        ],
+        "title": "Whereabouts",
+        "type": "object"
+      },
       "WorkspaceOptions": {
         "additionalProperties": false,
         "properties": {
@@ -14099,6 +14182,18 @@
         }
       },
       "summary": "Wake the agent of the session the key names at these minutes of each hour."
+    },
+    {
+      "name": "kernel.whereabouts",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Whereabouts"
+        }
+      },
+      "summary": "Where this kernel runs: its version, process, start, Python, code with the Git checkout holding it, data folder, log file and API address. Reads nothing secret and changes nothing."
     },
     {
       "name": "ona-place.check",

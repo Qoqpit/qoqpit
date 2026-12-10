@@ -44,9 +44,7 @@ with sync_playwright() as playwright:
     browser = playwright.chromium.launch()
     for theme in ("light", "dark"):
         for width, height in ((1440, 900), (390, 844)):
-            page = browser.new_page(
-                color_scheme=theme, viewport={"width": width, "height": height}
-            )
+            page = browser.new_page(color_scheme=theme, viewport={"width": width, "height": height})
             page.on("console", lambda message: print(message.type, message.text))
             page.goto(f"http://127.0.0.1:{port}/")
             page.wait_for_load_state("networkidle")

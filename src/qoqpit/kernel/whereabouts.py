@@ -50,7 +50,7 @@ def _repository(folder: Path) -> str | None:
 
 def _log() -> str | None:
     try:
-        target = Path(os.readlink(STANDARD_ERROR))
+        target = STANDARD_ERROR.readlink()
     except OSError:
         return None
     return str(target) if target.is_file() else None
