@@ -6865,6 +6865,18 @@
             ],
             "title": "Thread"
           },
+          "unasked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unasked"
+          },
           "waitingFor": {
             "anyOf": [
               {
@@ -12703,7 +12715,7 @@
           "$ref": "#/components/schemas/SessionPeek"
         }
       },
-      "summary": "What a session's card tells without opening it: its name, state and when it was active; while it waits, what it waits on, word for word; and, written by its harness's smallest model when its harness can be asked a question, what it is about (once per conversation) and its latest thread (again once the conversation grew), with `error` saying why they could not be written now."
+      "summary": "What a session's card tells without opening it: its name, state and when it was active; while it waits, what it waits on, word for word; and, written by its harness's smallest model when its harness can be asked a question, what it is about (once per conversation) and its latest thread (again once the conversation grew), with `error` saying why they could not be written now and `unasked` why they never are."
     },
     {
       "name": "kernel.sessions.remove",

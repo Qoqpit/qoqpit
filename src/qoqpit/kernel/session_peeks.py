@@ -8,7 +8,8 @@ harness can be asked a question (`Capabilities.one_shot`), as a session is named
 (`session_naming.py`): what the session is about, once per conversation from its start, and
 its latest thread, again only when the latest messages changed since. Both are kept in the
 session's record, so a peek shows them at once; a second peek of the session waits for the
-one asking, and a model that fails leaves what was written, with the reason.
+one asking, and a model that fails leaves what was written, with the reason. A session whose
+lines are never written says why (`SessionPeek.unasked`).
 """
 
 import hashlib
@@ -67,6 +68,10 @@ class SessionPeek(ApiModel):
     """While it waits, what it waits on, word for word; None otherwise."""
     error: str | None
     """Why the two lines could not be written now; what was written before stays."""
+    unasked: str | None = None
+    """Why the two lines are never written for this session: its harness is not available or
+    cannot be asked a question, or the session runs on another model source than its
+    harness's own login; None where they can be."""
 
 
 class PeekId(ApiModel):
@@ -145,11 +150,14 @@ class Peeks:
     sessions: Sessions
     locks: dict[str, anyio.Lock] = field(default_factory=dict)
 
-    def askable(self, record: SessionRecord) -> bool:
-        if record.source != OWN_LOGIN:
-            return False
+    def unasked(self, record: SessionRecord) -> str | None:
+        """Why the session's harness is never asked for its lines, or None."""
         available = self.sessions.sources.available(record)
-        return not isinstance(available, str) and available[0].capabilities.one_shot is not None
+        if isinstance(available, str):
+            return available
+        if available[0].capabilities.one_shot is None:
+            return f"{available[0].name} cannot be asked for one"
+        return None if record.source == OWN_LOGIN else "it runs on another model source"
 
     async def peek(self, id: str) -> SessionPeek:
         record, info = self.sessions.record(id), self.sessions.info(id)
@@ -164,9 +172,10 @@ class Peeks:
             thread=None,
             question=waiting_on(events, info),
             error=None,
+            unasked=self.unasked(record),
         )
         said = messages(events)
-        if not said or not self.askable(record):
+        if not said or shown.unasked is not None:
             return shown
         async with self.locks.setdefault(id, anyio.Lock()):
             kept, error = await self.written(id, said)
@@ -221,5 +230,6 @@ def declare(kernel: Namespace, sessions: Sessions) -> None:
         active; while it waits, what it waits on, word for word; and, written by its
         harness's smallest model when its harness can be asked a question, what it is about
         (once per conversation) and its latest thread (again once the conversation grew),
-        with `error` saying why they could not be written now."""
+        with `error` saying why they could not be written now and `unasked` why they never
+        are."""
         return await peeks.peek(params.id)

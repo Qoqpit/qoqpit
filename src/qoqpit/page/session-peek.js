@@ -5,8 +5,9 @@
 // stands), and, only while it waits, its Question word for word and highlighted; Open session
 // opens it as a click on its row does. One card shows at a time; Esc, a click outside, the eye
 // or Space again close it, and the focus goes back to the eye. What the card read last shows
-// at once while it is read again, else grey lines; a failure is a quiet line with Retry. The
-// functions above `Peeks` hold its logic and know nothing of the page.
+// at once while it is read again, else grey lines; a failure is a quiet line with Retry, and a
+// session whose lines are never written says why in a quiet line without it. The functions
+// above `Peeks` hold its logic and know nothing of the page.
 
 import { icon } from './icons.js';
 import { element, stateLabel } from './session-row.js';
@@ -51,6 +52,11 @@ export function peekParts(peek, busy) {
 export function failureLine(peek, failure) {
   if (failure) return `Could not read it: ${failure}`;
   return peek?.error ? `Could not write it now: ${peek.error}` : null;
+}
+
+// The quiet line of a session whose lines are never written, saying why; null for another.
+export function unaskedLine(peek) {
+  return peek?.unasked ? `No summary: ${peek.unasked}` : null;
 }
 
 // Where the card stands beside a row's box, inside the window.
@@ -208,6 +214,7 @@ export class Peeks {
       sections.push(section('Question', question));
     }
     const said = failureLine(peek, failure);
+    const why = unaskedLine(peek);
     if (said) {
       const line = element('p', 'peek-failure', `${said} `);
       const retry = element('button', 'link', 'Retry');
@@ -218,6 +225,8 @@ export class Peeks {
       });
       line.append(retry);
       sections.push(line);
+    } else if (why) {
+      sections.push(element('p', 'peek-failure', why));
     }
     parts.body.replaceChildren(...sections.filter(Boolean));
     place();

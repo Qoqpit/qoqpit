@@ -1,6 +1,6 @@
 """A session's peek (`kernel.sessions.peek`): its state and, while it waits, what it waits on,
 and two lines its harness's smallest model writes only when asked, About once per
-conversation and Latest again only after the conversation grew."""
+conversation and Latest again only after the conversation grew, or why they never are."""
 
 import json
 from dataclasses import replace
@@ -12,8 +12,9 @@ import pytest
 
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harness_questions import QUESTION
-from qoqpit.kernel.harnesses import AgentState
-from qoqpit.kernel.places import CommandResult
+from qoqpit.kernel.harnesses import HARNESSES, AgentState
+from qoqpit.kernel.model_sources import MODEL_SOURCES
+from qoqpit.kernel.places import PLACES, CommandResult
 from qoqpit.kernel.questions import Question, choice
 from qoqpit.kernel.session_records import now
 from qoqpit.testing.fake_harness import (
@@ -27,7 +28,11 @@ from qoqpit.testing.fake_harness import (
     TurnStep,
 )
 from qoqpit.testing.harness_questions import FAKE_ONE_SHOT, AnsweringPlace, answered
+from qoqpit.testing.model_sources import FakeModelSource
 from tests.chats import chat, usage
+from tests.codex import codex
+from tests.codex_stand_in_exec import events
+from tests.codex_stand_in_exec import lines as codex_answer
 from tests.sessions import create, running
 
 pytestmark = pytest.mark.anyio
@@ -198,8 +203,28 @@ async def test_a_failure_leaves_what_was_written_with_the_reason_and_is_asked_ag
     assert len(answering.asked) == 3
 
 
-async def test_without_a_conversation_or_a_harness_to_ask_no_line_is_written() -> None:
-    answering, other = place(), place()
+async def test_a_codex_session_is_given_its_lines_by_codexs_smallest_model() -> None:
+    one_shot = codex().capabilities.one_shot
+    assert one_shot is not None
+    agent = FakeHarness(capabilities=replace(CAPABILITIES, one_shot=one_shot))
+    output = codex_answer(events(LINES)).encode()
+    answering = AnsweringPlace(one_shot, CommandResult(0, output, b"", timed_out=False))
+    async with running(None, agent, answering) as kernel:
+        id = (await create(kernel, name="Login"))["id"]
+        await played(kernel, agent, id, *exchange("Fix the login flow.", "Fixed it."))
+        shown = await peek(kernel, id)
+
+    assert (shown["about"], shown["thread"], shown["error"], shown["unasked"]) == (
+        "Fixing the login flow",
+        "The fix waits for a review",
+        None,
+        None,
+    )
+    assert answering.asked[0][QUESTION].decode().startswith("BEGINNING:\nPERSON: Fix the login")
+
+
+async def test_a_session_whose_harness_is_never_asked_says_why() -> None:
+    answering, other, sourced = place(), place(), place()
     async with running(None, harness(), answering) as kernel:
         quiet = await peek(kernel, (await create(kernel, name="Quiet"))["id"])
     plain = harness(one_shot=False)
@@ -207,7 +232,21 @@ async def test_without_a_conversation_or_a_harness_to_ask_no_line_is_written() -
         id = (await create(kernel, name="Plain"))["id"]
         await played(kernel, plain, id, *exchange("Fix the login flow.", "Fixed it."))
         unasked = await peek(kernel, id)
+    agent, kernel = harness(), Kernel()
+    kernel.contributions.add(HARNESSES, "test", agent)
+    kernel.contributions.add(PLACES, "test", sourced)
+    kernel.contributions.add(MODEL_SOURCES, "test", FakeModelSource())
+    async with kernel.running():
+        gateway = {"name": "Gateway", "source": "fake-source", "model": "gateway-small"}
+        id = (await create(kernel, **gateway))["id"]
+        await played(kernel, agent, id, *exchange("Fix the login flow.", "Fixed it."))
+        elsewhere = await peek(kernel, id)
 
-    assert answering.asked == other.asked == []
-    for shown in (quiet, unasked):
+    assert answering.asked == other.asked == sourced.asked == []
+    assert (quiet["about"], quiet["thread"], quiet["error"], quiet["unasked"]) == (None,) * 4
+    for shown in (unasked, elsewhere):
         assert (shown["about"], shown["thread"], shown["error"]) == (None, None, None)
+    assert [shown["unasked"] for shown in (unasked, elsewhere)] == [
+        "Fake cannot be asked for one",
+        "it runs on another model source",
+    ]

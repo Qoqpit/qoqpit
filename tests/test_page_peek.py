@@ -1,8 +1,9 @@
 """A session's peek in the page, in a browser against a kernel with the fake harness and a
 place that answers its one-shot questions: the eye among a row's actions and Space on the
 focused row open the card beside the row and close it again, with the focus back on the eye;
-a waiting session's card shows its question; a failure is a quiet line with Retry; and Open
-session opens the session as a click on its row does."""
+a waiting session's card shows its question; a failure is a quiet line with Retry, and a
+session never asked says why in one without it; and Open session opens the session as a click
+on its row does."""
 
 import time
 from collections.abc import Callable, Iterator
@@ -32,8 +33,15 @@ def answering() -> AnsweringPlace:
 
 
 @pytest.fixture
-def kernel(tmp_path: Path, answering: AnsweringPlace) -> Iterator[Served]:
-    harness = FakeHarness(capabilities=replace(CAPABILITIES, one_shot=FAKE_ONE_SHOT))
+def asks() -> bool:
+    """Whether the harness can be asked a question."""
+    return True
+
+
+@pytest.fixture
+def kernel(tmp_path: Path, answering: AnsweringPlace, *, asks: bool) -> Iterator[Served]:
+    one_shot = FAKE_ONE_SHOT if asks else None
+    harness = FakeHarness(capabilities=replace(CAPABILITIES, one_shot=one_shot))
     with served(tmp_path / "data", free_port(), harness, place=answering) as serving:
         yield serving
 
@@ -156,6 +164,22 @@ def test_a_failure_is_a_quiet_line_with_retry(
     assert len(answering.asked) == 2
 
 
+@pytest.mark.parametrize("asks", [False])
+def test_a_session_never_asked_says_why_in_a_quiet_line_without_retry(
+    opened: Opened, kernel: Served, answering: AnsweringPlace
+) -> None:
+    talked(kernel, "Login")
+    page, row = opened.page, opened.row("Login")
+    row.hover()
+    row.get_by_role("button", name='Peek at "Login"').click()
+    shown = card(page)
+    expect(shown.locator(".peek-failure")).to_have_text("No summary: Fake cannot be asked for one")
+    expect(shown.get_by_role("button", name="Retry")).to_have_count(0)
+    expect(shown.get_by_role("heading", name="About")).to_have_count(0)
+    assert answering.asked == []
+    assert opened.errors == []
+
+
 def test_the_card_words_and_place_come_from_the_peek(browser: Browser) -> None:
     with modules(browser) as page:
         found = run(
@@ -178,6 +202,11 @@ def test_the_card_words_and_place_come_from_the_peek(browser: Browser) -> None:
                 peek.failureLine(read, 'gone'),
                 peek.failureLine(null, null),
               ],
+              unasked: [
+                peek.unaskedLine({ unasked: 'Codex cannot be asked for one' }),
+                peek.unaskedLine(read),
+                peek.unaskedLine(null),
+              ],
               beside: peek.besideRow({ right: 260, top: 700 }, card, room),
               edge: peek.besideRow({ right: 1100, top: 10 }, card, room),
             };
@@ -191,6 +220,7 @@ def test_the_card_words_and_place_come_from_the_peek(browser: Browser) -> None:
         "again": {"about": "A", "thread": None, "question": None},
         "asks": "Q",
         "failures": ["Could not write it now: busy", "Could not read it: gone", None],
+        "unasked": ["No summary: Codex cannot be asked for one", None, None],
         "beside": {"left": 266, "top": 592},
         "edge": {"left": 912, "top": 10},
     }
