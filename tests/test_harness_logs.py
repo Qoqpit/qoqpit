@@ -6,7 +6,6 @@ await must not orphan the consumer: the captured event object stays set even aft
 wake() replaces self._changed, so the consumer does not block on an unset event."""
 
 from datetime import UTC, datetime
-from typing import Any
 
 import anyio
 import pytest
@@ -64,7 +63,7 @@ async def test_concurrent_wake_does_not_orphan_wait() -> None:
     history.start(datetime(2026, 1, 1, tzinfo=UTC))
 
     # Capture the event before wake() replaces it.
-    event = history._changed
+    event = history._changed  # noqa: SLF001 - test of the internal mechanism
     # Wake: set old event, replace with new unset one.
     history.wake()
     # The old captured event is still set, so this returns immediately.

@@ -10,7 +10,6 @@ import anyio.to_thread
 
 from qoqpit.plugin_api import (
     VOICE_ENGINES,
-    ApiModel,
     EngineVoice,
     Plugin,
     Setting,
@@ -67,19 +66,19 @@ class GroqVoice:
     def templates(self) -> Sequence[EngineVoice]:
         return ()
 
-    async def copy(self, name: str, audio: bytes) -> EngineVoice:
+    async def copy(self, name: str, audio: bytes) -> EngineVoice:  # noqa: ARG002 - stub
         raise VoiceEngineError("Groq does not make custom voices.")
 
-    async def rename(self, voice: str, name: str) -> None:
+    async def rename(self, voice: str, name: str) -> None:  # noqa: ARG002 - stub
         raise VoiceEngineError("Groq cannot rename voices.")
 
-    async def remove(self, voice: str) -> None:
+    async def remove(self, voice: str) -> None:  # noqa: ARG002 - stub
         raise VoiceEngineError("Groq cannot remove voices.")
 
-    async def speak(self, text: str, language: VoiceLanguage, voice: str | None) -> bytes:
+    async def speak(self, text: str, language: VoiceLanguage, voice: str | None) -> bytes:  # noqa: ARG002 - stub
         raise VoiceEngineError("Groq does not read aloud.")
 
-    async def transcribe(self, audio: bytes, language: VoiceLanguage) -> str:
+    async def transcribe(self, audio: bytes, language: VoiceLanguage) -> str:  # noqa: ARG002 - language for future use
         if not self._key:
             raise VoiceEngineError("No Groq key is set.")
         boundary = "qoqpit-groq"
@@ -98,7 +97,7 @@ class GroqVoice:
             + audio
             + f"\r\n--{boundary}--\r\n".encode()
         )
-        request = urllib.request.Request(
+        request = urllib.request.Request(  # noqa: S310 - the voice service's address
             f"{GROQ}/audio/transcriptions",
             data=body,
             headers={
@@ -131,7 +130,7 @@ def setup(plugin: Plugin) -> None:
     plugin.contribute(VOICE_ENGINES, engine)
 
     def update() -> None:
-        engine._key = plugin.value(key)
+        engine._key = plugin.value(key)  # noqa: SLF001 - setup updates its own engine
 
     update()
     plugin.watch(key, lambda _value, _device: update())
