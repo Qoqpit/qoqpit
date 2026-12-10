@@ -5179,6 +5179,11 @@
             "default": null,
             "title": "Reason"
           },
+          "unavailable": {
+            "default": false,
+            "title": "Unavailable",
+            "type": "boolean"
+          },
           "worktreeOnly": {
             "default": false,
             "title": "Worktreeonly",
