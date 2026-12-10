@@ -65,14 +65,20 @@ class DeepInfraVoice:
 
     def voices(self) -> Sequence[EngineVoice]:
         own = [
-            EngineVoice(id=CHATTERBOX_VOICE, name="Chatterbox's own voice", language="pl", is_default=True),
-            EngineVoice(id=CHATTERBOX_VOICE, name="Chatterbox's own voice", language="en", is_default=True),
+            EngineVoice(
+                id=CHATTERBOX_VOICE, name="Chatterbox's own voice", language="pl", is_default=True
+            ),
+            EngineVoice(
+                id=CHATTERBOX_VOICE, name="Chatterbox's own voice", language="en", is_default=True
+            ),
         ]
         for voice in self._account_voices:
-            own.extend([
-                EngineVoice(id=voice.id, name=voice.name, language="pl"),
-                EngineVoice(id=voice.id, name=voice.name, language="en"),
-            ])
+            own.extend(
+                [
+                    EngineVoice(id=voice.id, name=voice.name, language="pl"),
+                    EngineVoice(id=voice.id, name=voice.name, language="en"),
+                ]
+            )
         return own
 
     async def prepare(self) -> None:
@@ -81,12 +87,14 @@ class DeepInfraVoice:
     async def speak(self, text: str, language: VoiceLanguage, voice: str | None) -> bytes:
         if not self._key:
             raise VoiceEngineError("No DeepInfra key is set.")
-        data = json.dumps({
-            "text": text,
-            "language_id": language,
-            "response_format": "mp3",
-            **({} if voice is None or voice == CHATTERBOX_VOICE else {"voice_id": voice}),
-        }).encode()
+        data = json.dumps(
+            {
+                "text": text,
+                "language_id": language,
+                "response_format": "mp3",
+                **({} if voice is None or voice == CHATTERBOX_VOICE else {"voice_id": voice}),
+            }
+        ).encode()
         request = urllib.request.Request(
             f"{DEEPINFRA}/inference/{CHATTERBOX}",
             data=data,
@@ -123,14 +131,21 @@ class DeepInfraVoice:
             raise VoiceEngineError("No DeepInfra key is set.")
         boundary = "qoqpit-deepinfra"
         body = (
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="audio"; filename="speech.wav"\r\n'
-            f"Content-Type: audio/wav\r\n\r\n"
-        ).encode() + audio + f"\r\n--{boundary}--\r\n".encode()
+            (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="audio"; filename="speech.wav"\r\n'
+                f"Content-Type: audio/wav\r\n\r\n"
+            ).encode()
+            + audio
+            + f"\r\n--{boundary}--\r\n".encode()
+        )
         request = urllib.request.Request(
             f"{DEEPINFRA}/inference/openai/whisper-large-v3",
             data=body,
-            headers={"Authorization": f"Bearer {self._key}", "Content-Type": f"multipart/form-data; boundary={boundary}"},
+            headers={
+                "Authorization": f"Bearer {self._key}",
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+            },
             method="POST",
         )
         result = await anyio.to_thread.run_sync(_fetch, request)

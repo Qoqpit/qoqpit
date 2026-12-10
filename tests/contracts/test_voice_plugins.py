@@ -140,7 +140,11 @@ class TestVoicePluginsInKernel:
         assert found[0]["isSet"] is False
 
     def test_setting_the_key_makes_the_engine_ready(self, kernel: Kernel) -> None:
-        anyio.run(kernel.call, "kernel.settings.set", {"key": "elevenlabs-voice.key", "value": "sk_test_secret"})
+        anyio.run(
+            kernel.call,
+            "kernel.settings.set",
+            {"key": "elevenlabs-voice.key", "value": "sk_test_secret"},
+        )
         engines = anyio.run(kernel.call, "kernel.voiceEngines.list", {})
         eleven = [e for e in engines["engines"] if e["id"] == "elevenlabs"][0]
         assert eleven["state"] is None  # Ready once the key is set
