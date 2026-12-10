@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 import anyio
-from pydantic import Field, JsonValue
 
 from qoqpit.kernel.agent_kind_list import AgentKinds
 from qoqpit.kernel.agent_kind_methods import declare as declare_agent_kinds
@@ -19,24 +18,41 @@ from qoqpit.kernel.api.table import (
     API_VERSION,
     INVALID_PARAMS,
     NEEDS_WEBSOCKET,
-    ApiModel,
     Caller,
     MethodTable,
     NoParams,
     RpcError,
 )
 from qoqpit.kernel.appearance import TEXT_SIZE, THEME
-from qoqpit.kernel.change_records import KINDS
 from qoqpit.kernel.chat_methods import declare as declare_chats
 from qoqpit.kernel.chat_records import Kept
 from qoqpit.kernel.chats import CHAT_CHANGED
 from qoqpit.kernel.copy_destinations import CopySnapshot
+from qoqpit.kernel.core_models import (
+    CapabilitiesInfo,
+    HarnessInfo,
+    HarnessList,
+    KernelInfo,
+    ModelInfo,
+    Ping,
+    Pinged,
+    PluginId,
+    PluginList,
+    SettingKey,
+    SettingList,
+    SettingsQuery,
+    SettingWrite,
+    Subscribe,
+    Subscription,
+    Unsubscribe,
+    changed,
+)
 from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.data_copy import COPY_CHANGED, DataCopy
 from qoqpit.kernel.data_copy import declare as declare_copies
 from qoqpit.kernel.harness_context import Context, same_size, size_of
 from qoqpit.kernel.harness_marks import mark_address
-from qoqpit.kernel.harnesses import HARNESSES, ChangeKind, Changes
+from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.kernel.kinds import Contributions
 from qoqpit.kernel.message_methods import declare as declare_messages
 from qoqpit.kernel.messages import Messages
@@ -57,8 +73,8 @@ from qoqpit.kernel.question_methods import declare as declare_answers
 from qoqpit.kernel.screens import declare as declare_screens
 from qoqpit.kernel.session_changes import SessionChanges
 from qoqpit.kernel.session_changes import declare as declare_changes
-from qoqpit.kernel.session_defaults import StartInfo, start_info
 from qoqpit.kernel.session_defaults import declare as declare_defaults
+from qoqpit.kernel.session_defaults import start_info
 from qoqpit.kernel.session_kinds import SessionKinds
 from qoqpit.kernel.session_methods import declare as declare_sessions
 from qoqpit.kernel.session_records import now
@@ -68,7 +84,7 @@ from qoqpit.kernel.session_sources import declare as declare_sources
 from qoqpit.kernel.sessions import CHANGED as SESSIONS_CHANGED
 from qoqpit.kernel.sessions import REMOVED as SESSION_REMOVED
 from qoqpit.kernel.sessions import Sessions
-from qoqpit.kernel.settings import Device, SettingChanged, SettingInfo, Settings
+from qoqpit.kernel.settings import SettingChanged, SettingInfo, Settings
 from qoqpit.kernel.terminals import CHANGED, RESIZED, Terminals
 from qoqpit.kernel.usage import UsageBook
 from qoqpit.kernel.usage_methods import declare as declare_usage
@@ -78,105 +94,6 @@ from qoqpit.kernel.wakes import Wakes
 
 NAME = "qoqpit"
 SETTINGS_CHANGED = "kernel.settings.changed"
-
-
-class KernelInfo(ApiModel):
-    name: str
-    version: str
-    api_version: str
-
-
-class Subscribe(ApiModel):
-    topics: list[str]
-    after: int | None = Field(default=None, ge=0)
-    run: str | None = None
-    """The kernel run `after` counts in, as an earlier subscription gave it."""
-    device: Device | None = None
-
-
-class Subscription(ApiModel):
-    sequence: int
-    reload: bool
-    run: str
-    """This run of the kernel; sequence numbers count anew when the kernel starts again."""
-
-
-class Unsubscribe(ApiModel):
-    topics: list[str] | None = None
-
-
-class Ping(ApiModel):
-    message: str = "ping"
-
-
-class Pinged(ApiModel):
-    sequence: int
-
-
-class PluginId(ApiModel):
-    id: str
-
-
-class PluginList(ApiModel):
-    plugins: list[PluginInfo]
-
-
-class SettingsQuery(ApiModel):
-    device: Device | None = None
-
-
-class SettingList(ApiModel):
-    settings: list[SettingInfo]
-
-
-class SettingKey(ApiModel):
-    key: str
-    device: Device | None = None
-
-
-class SettingWrite(ApiModel):
-    key: str
-    value: JsonValue
-    device: Device | None = None
-
-
-class ModelInfo(ApiModel):
-    id: str
-    name: str
-
-
-class CapabilitiesInfo(ApiModel):
-    terminal: bool
-    resume: bool
-    reports_state: bool
-    models: list[ModelInfo]
-    login_transfer: bool = False
-    stop_waiting_for_permission: bool = Field(default=False, exclude_if=lambda value: not value)
-    workspace_trust_on_start: bool = Field(default=False, exclude_if=lambda value: not value)
-    reads_models: bool = Field(default=False, exclude_if=lambda value: not value)
-    """Its own login's models are read on each computer and account, and listed by
-    `kernel.modelSources.list` rather than in `models`."""
-    changes: list[ChangeKind] = Field(default_factory=list, exclude_if=lambda value: not value)
-    """What its running sessions can change for themselves (`kernel.sessions.change`)."""
-    start: StartInfo | None = Field(default=None, exclude_if=lambda value: value is None)
-    """What a new session can start with besides its model (`kernel.sessions.create`)."""
-
-
-def changed(changes: Changes | None) -> list[ChangeKind]:
-    return [] if changes is None else [kind for kind in KINDS if kind in changes.kinds]
-
-
-class HarnessInfo(ApiModel):
-    id: str
-    name: str
-    plugin: str
-    capabilities: CapabilitiesInfo
-    mark: str | None = Field(default=None, exclude_if=lambda value: value is None)
-    """Where the kernel serves the mark its plugin gives; absent for the letters of its name."""
-
-
-class HarnessList(ApiModel):
-    harnesses: list[HarnessInfo]
 
 
 class Kernel:
