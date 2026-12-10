@@ -46,7 +46,7 @@ export function talkView(talk) {
       answering: {
         phase: 'thinking',
         status: notice ?? (queued ? 'Queued until the agent is free' : 'Thinking…'),
-        said: quote(heard),
+        said: heard !== '' ? quote(heard) : talk.progressSaid ?? '',
         press: manual ? 'Start your turn' : heard === '' ? null : 'Send now',
       },
       speaking: { phase: 'speaking', status: speaking, said: quote(talk.reader.piece ?? ''), press: 'Stop reading' },
