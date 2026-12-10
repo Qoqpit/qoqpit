@@ -28,7 +28,7 @@ from qoqpit.kernel.places import (
 )
 from qoqpit.kernel.ssh_place import SshPlace
 from qoqpit.kernel.ssh_transport import Transport
-from qoqpit.testing.place_reading import POLISH, read_until
+from qoqpit.testing.places import POLISH, read_until
 from tests.ssh_place import (
     Computer,
     GatedEnter,
@@ -45,8 +45,7 @@ from tests.ssh_place import (
 pytestmark = pytest.mark.anyio
 STAND_IN = Path(__file__).with_name("claude_stand_in.py")
 WAIT = 8
-DRAFT_END = ("\u2500" * TerminalSpec.width, "  Fixture status")
-"""The end of the stand-in's draft box, whose borders span the session's terminal."""
+DRAFT_END = ("─" * TerminalSpec.width, "  Fixture status")
 
 
 @pytest.fixture
