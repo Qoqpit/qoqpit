@@ -90,6 +90,39 @@ class VoiceEngineError(Exception):
     """An engine could not read aloud or write down; the message says why, in a sentence."""
 
 
+class VoiceTemplate(ApiModel):
+    """An engine's own custom voice template, from a recording or a file."""
+
+    id: str
+    name: str
+
+
+class CopyVoice(ApiModel):
+    engine: str
+    name: str = Field(min_length=1)
+    """The name of the new voice."""
+    audio: str = Field(max_length=AUDIO_LIMIT)
+    """The recording, as base64, in WAV or another format the engine reads."""
+
+
+class CopyVoiceResult(ApiModel):
+    voice: EngineVoice
+
+
+class RenameVoice(ApiModel):
+    engine: str
+    voice: str
+    """The id of the custom voice."""
+    name: str = Field(min_length=1)
+    """The new name."""
+
+
+class RemoveVoice(ApiModel):
+    engine: str
+    voice: str
+    """The id of the custom voice to remove."""
+
+
 @runtime_checkable
 class VoiceEngine(Protocol):
     """An engine that reads aloud, writes down what is said, or both.
@@ -100,6 +133,8 @@ class VoiceEngine(Protocol):
     be used yet, or None. `prepare()` starts what the engine needs before it is used, such
     as an install, and returns at once. `speak` gives a WAV recording of `text` in `voice`,
     `transcribe` the words of a recording; both raise `VoiceEngineError` with the reason.
+    An engine that can make a voice from a recording gives `templates()` and `copy`; one
+    that can rename or remove them gives `rename` and `remove`.
     """
 
     @property
@@ -123,6 +158,24 @@ class VoiceEngine(Protocol):
     async def speak(self, text: str, language: VoiceLanguage, voice: str | None) -> bytes: ...
 
     async def transcribe(self, audio: bytes, language: VoiceLanguage) -> str: ...
+
+    def templates(self) -> Sequence[VoiceTemplate]:
+        """The custom voices kept in the person's account on the service, each with an
+        id and a name; empty when the service does not make custom voices."""
+        ...
+
+    async def copy(self, name: str, audio: bytes) -> EngineVoice:
+        """Make a custom voice from a recording, named `name`, and return its voice; raises
+        `VoiceEngineError` when it fails."""
+        ...
+
+    async def rename(self, voice: str, name: str) -> None:
+        """Rename the custom voice `voice`; raises `VoiceEngineError` on failure."""
+        ...
+
+    async def remove(self, voice: str) -> None:
+        """Remove the custom voice `voice`; raises `VoiceEngineError` on failure."""
+        ...
 
 
 VOICE_ENGINES: Kind[VoiceEngine] = Kind("voice-engines", VoiceEngine, lambda engine: engine.id)
@@ -201,6 +254,53 @@ def declare(namespace: Namespace, contributions: Contributions) -> None:
         """What was said in the recording of one phrase, written down by an engine. Refused,
         with the reason, while the engine cannot listen."""
         return await transcript(engine_of(contributions, params.engine), params)
+
+    @namespace.method("voiceEngines.templates")
+    async def templates(params: EngineRef) -> VoiceTemplateList:
+        """The custom voices kept in the person's account on the service."""
+        engine = engine_of(contributions, params.engine)
+        return VoiceTemplateList(templates=list(engine.templates()))
+
+    @namespace.method("voiceEngines.copyVoice")
+    async def copy_voice(params: CopyVoice) -> CopyVoiceResult:
+        """Make a custom voice from a recording, with the given name."""
+        engine = engine_of(contributions, params.engine)
+        try:
+            audio = base64.b64decode(params.audio, validate=True)
+        except binascii.Error as error:
+            raise RpcError(INVALID_PARAMS, "The recording is not base64") from error
+        try:
+            voice = await engine.copy(params.name, audio)
+        except VoiceEngineError as error:
+            raise refused(engine, error) from error
+        return CopyVoiceResult(voice=voice)
+
+    @namespace.method("voiceEngines.renameVoice")
+    async def rename_voice(params: RenameVoice) -> EngineVoice:
+        """Rename a custom voice."""
+        engine = engine_of(contributions, params.engine)
+        try:
+            await engine.rename(params.voice, params.name)
+        except VoiceEngineError as error:
+            raise refused(engine, error) from error
+        for voice in engine.voices():
+            if voice.id == params.voice:
+                return voice
+        raise RpcError(INVALID_PARAMS, "The voice is no longer listed")
+
+    @namespace.method("voiceEngines.removeVoice")
+    async def remove_voice(params: RemoveVoice) -> NoParams:
+        """Remove a custom voice."""
+        engine = engine_of(contributions, params.engine)
+        try:
+            await engine.remove(params.voice)
+        except VoiceEngineError as error:
+            raise refused(engine, error) from error
+        return NoParams()
+
+
+class VoiceTemplateList(ApiModel):
+    templates: list[VoiceTemplate]
 
 
 def _name(engine: VoiceEngine) -> str:

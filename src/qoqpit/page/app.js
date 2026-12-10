@@ -81,7 +81,7 @@ const submissions = new Submissions(kernel, pageStorage(() => window.sessionStor
 const store = new SettingStore({ kernel, device });
 followAppearance(store, storage);
 const settings = new SettingsWindow({ store, root: document.body, opener: document.getElementById('open-settings') });
-const engines = new VoiceEngines({ store, storage, notify: (text) => showToast(text) });
+const engines = new VoiceEngines({ store, notify: (text) => showToast(text) });
 new PluginEngines({ kernel, engines }).start();
 const listener = new EngineListener({ engines, browser: new BrowserListener() });
 const speaker = new EngineSpeaker({ engines, browser: new BrowserSpeaker() });

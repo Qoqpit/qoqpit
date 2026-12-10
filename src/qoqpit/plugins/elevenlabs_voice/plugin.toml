@@ -1,0 +1,8 @@
+id = "elevenlabs-voice"
+name = "ElevenLabs voice"
+version = "0.1.0"
+api = "v1"
+description = "Read aloud and write down what is said with ElevenLabs: reads with Flash v2.5 or Multilingual v2, writes down with Scribe. Paid by your plan's credits."
+module = "plugin.py"
+
+[contributes.voice-engines]

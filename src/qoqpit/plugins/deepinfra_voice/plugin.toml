@@ -1,0 +1,8 @@
+id = "deepinfra-voice"
+name = "DeepInfra voice"
+version = "0.1.0"
+api = "v1"
+description = "Read aloud and write down with DeepInfra: Chatterbox reads Polish and English for about a dollar per million characters, Whisper writes down for a fraction of a cent a minute."
+module = "plugin.py"
+
+[contributes.voice-engines]
