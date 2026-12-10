@@ -77,6 +77,7 @@ def test_the_place_says_once_and_quietly_why_it_cannot_work_here(
     expect(banner.locator(".place-banner-text")).to_have_text(words)
     expect(page.get_by_text(words)).to_have_count(1)
     expect(view.locator(".place-section-title")).to_have_text(["Sessions"])
+    expect(view.locator(".place-empty")).to_have_text("No sessions here.")
     expect(view.locator(".place-facts .place-state")).to_have_text("Unavailable")
     expect(view.get_by_role("button", name="New session")).to_have_count(0)
     expect(view.get_by_role("button", name="Hide from sidebar")).to_be_visible()

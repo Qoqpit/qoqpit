@@ -222,7 +222,8 @@ export class PlacePage {
   sessionList(place, sessions) {
     const mine = placeSessions(place, sessions);
     const card = element('div', 'place-card');
-    if (mine.length === 0) card.append(element('p', 'place-empty', 'No sessions here yet. New session starts one in this place.'));
+    const empty = unavailable(place) ? 'No sessions here.' : 'No sessions here yet. New session starts one in this place.';
+    if (mine.length === 0) card.append(element('p', 'place-empty', empty));
     for (const session of mine) {
       const row = element('div', 'place-session-row');
       const open = sessionLine(session, this.places.sidebar.names, 'button');
