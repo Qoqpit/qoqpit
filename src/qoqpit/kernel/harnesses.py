@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequen
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 from uuid import uuid4
 
 from qoqpit.kernel.input_confirmation import INPUT_RECOVERY, InputPosition, WaitingInput
@@ -24,7 +24,7 @@ from qoqpit.kernel.start_choices import StartChoices
 from qoqpit.kernel.terminal_order import TerminalInputOrder
 
 Activity = Literal["starting", "working", "idle", "waiting", "ended"]
-WaitingFor = Literal["question", "permission"]
+WaitingFor = Literal["question", "permission", "login"]
 EventKind = Literal[
     "person", "assistant", "tool-call", "tool-result", "notice", "input-accepted", "command-result"
 ]
@@ -188,6 +188,11 @@ class Login:
     transfer: Callable[[], "LoginTransfer"] | None = None
 
 
+if TYPE_CHECKING:
+    from qoqpit.kernel.event_images import EventImage  # noqa: F401 - type annotation
+    from qoqpit.kernel.harness_endpoint import Endpoint
+
+
 @dataclass(frozen=True)
 class Capabilities:
     """What a harness can do, declared once."""
@@ -214,6 +219,8 @@ class Capabilities:
     """Asks its smallest model one question; without it, the kernel asks none."""
     start: StartChoices | None = field(default=None, kw_only=True)
     """What a new session can start with besides its model; None for nothing."""
+    endpoint: "Endpoint | None" = field(default=None, kw_only=True)
+    """Where the harness's own endpoint reads its models, when it has one."""
 
 
 FILES = "{files}"
@@ -341,7 +348,10 @@ class AgentState:
     """The question the agent waits on, when the harness recognised it completely."""
 
     def __post_init__(self) -> None:
-        if (self.activity == "waiting") != (self.waiting_for is not None):
+        if self.activity == "waiting" and self.waiting_for is None:
+            raise ValueError("an agent waits for something exactly while it is waiting")
+        if self.activity != "waiting" and self.waiting_for is not None:
+            raise ValueError("an agent is not waiting while it waits for something")
             raise ValueError("an agent waits for something exactly while it is waiting")
         if self.question is not None and self.activity != "waiting":
             raise ValueError("an agent asks a question only while it is waiting")
@@ -412,6 +422,8 @@ class ConversationEvent:
     """For input: the start of its record in the followed transcript."""
     result: str | None = None
     """For a command result: what the harness reported about the submitted text."""
+    images: list[Any] = field(default_factory=list)
+    """For an assistant event: the filenames of images to show."""
 
 
 def uncertain_input_notice() -> ConversationEvent:

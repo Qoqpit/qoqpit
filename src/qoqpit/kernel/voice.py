@@ -14,7 +14,7 @@ from typing import Any
 
 from qoqpit.kernel.settings import Setting
 
-BRIEF = (
+BRIEF_INSTRUCTION = BRIEF = (
     "[Spoken conversation: the person said the message above aloud, and your answer will be"
     " read to them aloud. Answer in two or three short sentences of plain, everyday words, in"
     " the language of the message. Leave out code, tables, lists and links unless asked for"

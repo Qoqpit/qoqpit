@@ -44,10 +44,12 @@ from qoqpit.kernel.model_sources import MODEL_SOURCES, OwnLogin
 from qoqpit.kernel.note_methods import declare as declare_notes
 from qoqpit.kernel.notes import COMMAND as NOTE_COMMAND
 from qoqpit.kernel.notes import Notes
+from qoqpit.kernel.pages import Pages
 from qoqpit.kernel.place_lifecycle import ManagedPlace
 from qoqpit.kernel.place_methods import PHASE_CHANGED, phase_changed, phase_of
 from qoqpit.kernel.place_methods import declare as declare_places
 from qoqpit.kernel.places import PlaceState
+from qoqpit.kernel.plain_terminals import PlainTerminals
 from qoqpit.kernel.plugin_cleanup import close_callbacks
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
 from qoqpit.kernel.prices import PriceSource
@@ -60,6 +62,7 @@ from qoqpit.kernel.session_defaults import declare as declare_defaults
 from qoqpit.kernel.session_kinds import SessionKinds
 from qoqpit.kernel.session_methods import declare as declare_sessions
 from qoqpit.kernel.session_records import now
+from qoqpit.kernel.session_sleep import Sleeps
 from qoqpit.kernel.session_sources import SessionSources
 from qoqpit.kernel.session_sources import declare as declare_sources
 from qoqpit.kernel.sessions import CHANGED as SESSIONS_CHANGED
@@ -70,7 +73,8 @@ from qoqpit.kernel.terminals import CHANGED, RESIZED, Terminals
 from qoqpit.kernel.usage import UsageBook
 from qoqpit.kernel.usage_methods import declare as declare_usage
 from qoqpit.kernel.usage_methods import prices
-from qoqpit.kernel.voice import BRIEF_INSTRUCTION, LISTENING, RATE, READ_NEW, VOICE, VOICES
+from qoqpit.kernel.voice import BRIEF_ANSWERS, LISTENING, RATE, READ_NEW, VOICE, VOICES
+from qoqpit.kernel.wakes import Wakes
 
 NAME = "qoqpit"
 SETTINGS_CHANGED = "kernel.settings.changed"
@@ -228,6 +232,12 @@ class Kernel:
             data, self.sessions, self.events.publish, self.settings, self.data_writer
         )
         self.changes = SessionChanges(self.sessions, self.events.publish, made=self.usage.again)
+        self.sleeps = Sleeps(self.sessions, self.messages, self.changes, self.events.listen)
+        self.wakes = Wakes(self.sessions, self.messages, self.events.listen)
+        self.pages = Pages(self.events)
+        self.plain_terminals = PlainTerminals(
+            data, self.sessions, self.events.publish, self.data_writer
+        )
         self.sessions.chats.waiting_before = self._waiting_before
         self.events.listen(SESSIONS_CHANGED, self.messages.session_changed)
         self.events.listen(SESSION_REMOVED, self.messages.session_removed)
@@ -337,17 +347,24 @@ class Kernel:
         declare_copies(self.table.namespace("kernel"), self.copies)
         declare_agent_kinds(self.table.namespace("kernel"), self.agent_kinds)
         self._declare_harnesses()
-        declare_places(self.table.namespace("kernel"), self.contributions, self.sessions)
+        declare_places(
+            self.table.namespace("kernel"),
+            self.contributions,
+            self.sessions,
+            lambda: self._started,
+        )
         self.terminals.declare(self.table.namespace("kernel"))
-        declare_sessions(self.table.namespace("kernel"), self.sessions, self.usage)
+        declare_sessions(
+            self.table.namespace("kernel"), self.sessions, self.usage, self.plain_terminals
+        )
         declare_changes(self.table.namespace("kernel"), self.changes)
         declare_usage(
             self.table.namespace("kernel"), self.sessions, self.usage, self.settings, self.sources
         )
-        declare_chats(self.table.namespace("kernel"), self.sessions)
+        declare_chats(self.table.namespace("kernel"), self.sessions, self.sleeps)
         declare_answers(self.table.namespace("kernel"), self.sessions, self.events, self.settings)
-        declare_messages(self.table.namespace("kernel"), self.messages)
-        declare_notes(self.table.namespace("kernel"), self.notes)
+        declare_messages(self.table.namespace("kernel"), self.messages, self.wakes, self.sleeps)
+        declare_notes(self.table.namespace("kernel"), self.notes, self.pages)
         declare_sources(self.table.namespace("kernel"), self.sources)
         declare_defaults(self.table.namespace("kernel"), self.sources)
         declare_screens(self.table.namespace("kernel"), self.contributions)
@@ -428,8 +445,9 @@ class Kernel:
         for flag in (VOICE, READ_NEW):
             self.settings.declare("kernel", flag)
         self.settings.declare("kernel", RATE)
-        for text in (BRIEF_INSTRUCTION, LISTENING, VOICES):
-            self.settings.declare("kernel", text)
+        self.settings.declare("kernel", BRIEF_ANSWERS)
+        self.settings.declare("kernel", LISTENING)
+        self.settings.declare("kernel", VOICES)
 
         kernel.topic(
             "settings.changed",

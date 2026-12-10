@@ -249,7 +249,7 @@ class FakeSession(FakeSideWork):
                         now(),
                         text,
                         position=position or self._position(),
-                        images=images,
+                        images=list(images) if images else [],
                     )
                 )
                 self._become("working")
@@ -268,7 +268,7 @@ class FakeSession(FakeSideWork):
             case Returns(call, output, error, images):
                 id = self._next_id()
                 result = ConversationEvent(id, "tool-result", now(), output, call=call, error=error)
-                self._events.add(replace(result, images=images))
+                self._events.add(replace(result, images=list(images) if images else []))
                 self._become("working")
             case Finishes() | Interrupted():
                 asked = self._asked and isinstance(step, Finishes)

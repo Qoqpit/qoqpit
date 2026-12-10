@@ -16,6 +16,7 @@ from qoqpit.kernel import session_records, session_start, worktrees
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
 from qoqpit.kernel.chat_records import PERSON, Sender, Sent
 from qoqpit.kernel.chats import Chats, Outgoing
+from qoqpit.kernel.copies import Copies
 from qoqpit.kernel.data import DataWriter, KeptFiles
 from qoqpit.kernel.harnesses import Harness, HarnessSession, Running, SourceLaunch
 from qoqpit.kernel.kinds import Contributions
@@ -48,6 +49,8 @@ from qoqpit.kernel.session_records import (
 )
 from qoqpit.kernel.session_resume import Resumes
 from qoqpit.kernel.session_sources import SessionSources, scrub
+from qoqpit.kernel.session_switch import Switches
+from qoqpit.kernel.side_chats import SideChats
 from qoqpit.kernel.terminal_launch import mark_launch
 from qoqpit.kernel.terminals import Terminals
 
@@ -79,12 +82,18 @@ class Sessions:
     resumes: Resumes = field(init=False)
     naming: Naming = field(init=False)
     record_lock: anyio.Lock = field(default_factory=anyio.Lock)
+    switches: Switches = field(init=False)
+    copies: Copies = field(init=False)
+    side_chats: SideChats = field(init=False)
     _tasks: TaskGroup | None = None
 
     def __post_init__(self) -> None:
         self.chats = Chats(self.data, self.publish, self.writer)
         self.resumes = Resumes(self)
         self.naming = Naming(self)
+        self.switches = Switches(self)
+        self.copies = Copies(lambda: self.records)
+        self.side_chats = SideChats(self)
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
@@ -103,6 +112,10 @@ class Sessions:
             finally:
                 self._tasks = None
                 tasks.cancel_scope.cancel()
+
+    async def open_session(self, opening: "Opening") -> "Live":
+        """Open a session's agent in its harness; returns the live record."""
+        raise NotImplementedError("recovery open_session")  # placeholder
 
     async def keep_records(self, records: dict[str, SessionRecord]) -> None:
         if (data := self.data) is None:
