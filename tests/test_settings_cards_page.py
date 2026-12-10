@@ -84,6 +84,7 @@ def test_a_plugin_that_failed_marks_plugins_and_shows_why_under_its_row(
         expect(plugin.locator(".plugin-state")).to_have_text("Failed to load")
         expect(plugin.locator(".set-problem-title")).to_have_text("The plugin failed to load.")
         every = page.locator(".plugin[data-id=every-setting]")
+        expect(every.locator(".plugin-state")).to_have_count(0)
         every.get_by_role("button", name="Settings of Every setting").click()
         expect(page.locator("#settings-page-title")).to_have_text("Every setting")
         opened.close()

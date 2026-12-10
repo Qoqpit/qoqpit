@@ -1,6 +1,6 @@
 // The list of plugins, a page of the settings window: one card with a row per plugin, its
-// icon, its name with its state, what it does and its kinds, its Settings where it has a
-// page, and a switch that enables or disables it at once. A plugin that failed, and each
+// icon, its name with a state its switch cannot show (Failed to load), what it does and its
+// kinds, its Settings where it has a page, and a switch that enables or disables it at once. A plugin that failed, and each
 // problem the kernel names for a plugin's page, shows under it in a tinted row. The
 // functions above `PluginList` hold its logic and know nothing of the page.
 
@@ -15,7 +15,7 @@ const KINDS = {
   screens: 'Screens',
   setup: 'Set-up checklist',
 };
-const STATES = { enabled: 'Enabled', disabled: 'Disabled', failed: 'Failed to load' };
+const STATES = { enabled: null, disabled: null, failed: 'Failed to load' };
 // The icon of a plugin and of its page, from the first of its kinds named here.
 const KIND_ICONS = [
   ['places', 'place'],
@@ -36,7 +36,7 @@ export function describePlugin(plugin) {
     kinds: plugin.kinds.map((kind) => KINDS[kind] ?? kind).join(', '),
     icon: kindIcon(plugin.kinds),
     state: plugin.state,
-    stateLabel: STATES[plugin.state] ?? plugin.state,
+    stateLabel: plugin.state in STATES ? STATES[plugin.state] : plugin.state,
     reason: plugin.reason ?? null,
     enabled: plugin.state === 'enabled',
     sites: plugin.sites.length ? `Loads from ${plugin.sites.join(', ')}` : '',
@@ -110,7 +110,8 @@ export class PluginList {
     const about = document.createElement('div');
     about.className = 'set-text';
     const head = text('div', 'set-label-line', '');
-    head.append(text('span', 'set-label plugin-name', plugin.name), text('span', 'plugin-state', plugin.stateLabel));
+    head.append(text('span', 'set-label plugin-name', plugin.name));
+    if (plugin.stateLabel !== null) head.append(text('span', 'plugin-state', plugin.stateLabel));
     about.append(head);
     for (const [className, line] of [['plugin-description', plugin.description], ['plugin-kinds', plugin.kinds], ['plugin-sites', plugin.sites]]) {
       if (line) about.append(text('p', className, line));

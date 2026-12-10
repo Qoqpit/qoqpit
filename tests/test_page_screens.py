@@ -345,7 +345,9 @@ def test_a_screen_that_throws_and_loops_leaves_the_page_usable(
         "placeholder", "Message Fix the login flow"
     )
     open_settings(page, "Plugins")
-    expect(page.locator(".plugin[data-id=faulty] .plugin-state")).to_have_text("Enabled")
+    plugin = page.locator(".plugin[data-id=faulty]")
+    expect(plugin.locator(".plugin-state")).to_have_count(0)
+    expect(plugin.get_by_role("switch", name="Enable Faulty")).to_be_checked()
     page.click("#settings-close")
 
     page.locator(".screen-tab", has_text="Faulty").click()
