@@ -61,9 +61,41 @@ export function progressLine(text, language) {
   const { spoken } = readingOf(plain, { language, fallback: language, names: UNNAMED });
   const words = tidy(spoken.replace(ADDRESS, ' ').replace(EMAIL, ' '))
     .replace(/^(?:[-*•]\s*)+/, '');
-  const first = (words.match(/[^.!?…]+[.!?…]?/)?.[0] ?? '').trim();
+  const clean = dropFiles(words);
+  const first = firstSentence(clean);
   if (first === '') return '';
   return shorten(/[.!?…]$/.test(first) ? first : `${first}.`, PROGRESS_MAX);
+}
+
+const EXT = /\b[\w./-]+\.[a-z]{1,6}\b/gi;
+const PATH = /(?:\/(?:\w[-\w]*\/)+[\w.-]+|\b\w[-\w]*(?:\/\w[-\w]*)+[\w.-]*)/g;
+
+// Drop anything that looks like a file path or a filename with an extension.
+function dropFiles(words) {
+  return words.replace(PATH, ' ').replace(EXT, ' ').replace(/\s+/g, ' ').trim();
+}
+
+// The first sentence of `words`, split at [.!?…] before whitespace or end of text;
+// a part ending with a short abbreviation or a digit followed by a period is merged
+// with the next part when it starts lowercase; a trailing ":" becomes "."; the first
+// sentence with fewer than 3 alphanumeric words is skipped.
+function firstSentence(words) {
+  const parts = words.split(/(?<=[.!?…])\s+/);
+  if (parts.length === 0) return '';
+  let sentence = parts[0].trim();
+  let i = 1;
+  while (i < parts.length) {
+    if (/(?:\d|\b\w{1,2})\.$/.test(sentence) && !/^[\p{Lu}\p{Lt}]/u.test(parts[i])) {
+      sentence = `${sentence} ${parts[i].trim()}`;
+      i += 1;
+    } else {
+      break;
+    }
+  }
+  sentence = sentence.replace(/:$/, '.');
+  const wordCount = sentence.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  if (wordCount < 3 && i < parts.length) return firstSentence(parts.slice(i).join(' '));
+  return sentence;
 }
 
 function shorten(text, size) {
