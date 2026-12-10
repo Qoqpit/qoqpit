@@ -3,6 +3,7 @@ account's own login, or in PRoot with a session's home. The question is written 
 private folder of the place, which is removed once the answer is in."""
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import anyio
 
@@ -10,6 +11,10 @@ from qoqpit.kernel.harnesses import Harness, HarnessError
 from qoqpit.kernel.one_shot import OneShotAnswer
 from qoqpit.kernel.places import Place, PlaceError
 from qoqpit.kernel.session_isolation import isolated
+
+if TYPE_CHECKING:
+    from qoqpit.kernel.session_records import SessionRecord
+    from qoqpit.kernel.sessions import Sessions
 
 INSTRUCTIONS = "instructions.txt"
 QUESTION = "question.txt"
@@ -55,3 +60,21 @@ async def ask(
         return one_shot.answer(result.stdout)
     except ValueError as error:
         raise HarnessError(str(error)) from error
+
+
+async def ask_for(
+    sessions: "Sessions", record: "SessionRecord", launch: str, question: Question
+) -> OneShotAnswer:
+    """The answer of the session's harness, asked in the place its agent runs in, else its
+    own, or in PRoot with its home; HarnessError with the reason it could not be had."""
+    available = sessions.sources.available(record)
+    if isinstance(available, str):
+        raise HarnessError(available)
+    harness, place = available
+    live = sessions.live.get(record.id)
+    if live is not None and live.place is not None:
+        place = live.place
+    home = record.proot_home if record.run_in_proot else None
+    if record.run_in_proot and home is None:
+        raise HarnessError("the session's PRoot home is not ready")
+    return await ask(harness, place, launch, question, home=home)

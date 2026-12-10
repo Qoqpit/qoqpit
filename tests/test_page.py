@@ -138,6 +138,8 @@ PAGE_FILES = (
     "session-wake.css",
     "session-sleep.js",
     "session-sleep.css",
+    "session-peek.js",
+    "session-peek.css",
     "note-notice.js",
     "note-notice.css",
     "places.js",

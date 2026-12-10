@@ -4932,6 +4932,20 @@
         "title": "PageVersion",
         "type": "object"
       },
+      "PeekId": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "PeekId",
+        "type": "object"
+      },
       "Peer": {
         "additionalProperties": false,
         "properties": {
@@ -6770,6 +6784,111 @@
           "name"
         ],
         "title": "SessionName",
+        "type": "object"
+      },
+      "SessionPeek": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "About"
+          },
+          "active": {
+            "format": "date-time",
+            "title": "Active",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "state": {
+            "enum": [
+              "starting",
+              "working",
+              "idle",
+              "waiting",
+              "interrupted",
+              "unknown",
+              "sleeping",
+              "ended"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "thread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread"
+          },
+          "waitingFor": {
+            "anyOf": [
+              {
+                "enum": [
+                  "question",
+                  "permission",
+                  "login"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Waitingfor"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "state",
+          "active",
+          "about",
+          "thread",
+          "question",
+          "error"
+        ],
+        "title": "SessionPeek",
         "type": "object"
       },
       "SessionPlace": {
@@ -12559,6 +12678,27 @@
         }
       },
       "summary": "Every session, the oldest first, ended ones too until they are removed; the person's order and groups are `kernel.sessionGroups.list`. Side chats are `kernel.sideChats.list`."
+    },
+    {
+      "name": "kernel.sessions.peek",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "title": "Id",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionPeek"
+        }
+      },
+      "summary": "What a session's card tells without opening it: its name, state and when it was active; while it waits, what it waits on, word for word; and, written by its harness's smallest model when its harness can be asked a question, what it is about (once per conversation) and its latest thread (again once the conversation grew), with `error` saying why they could not be written now."
     },
     {
       "name": "kernel.sessions.remove",

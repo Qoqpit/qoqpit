@@ -21,6 +21,7 @@ from qoqpit.kernel.harness_side_work import SessionWork
 from qoqpit.kernel.harnesses import AgentState, Harness, HarnessSession, Launch, WaitingFor
 from qoqpit.kernel.model_sources import OWN_LOGIN
 from qoqpit.kernel.operation_keys import OperationKey, StartOperation, fingerprint
+from qoqpit.kernel.peek_records import KeptPeek
 from qoqpit.kernel.places import Place, PlaceError
 from qoqpit.kernel.prices import REGION, VERSION
 from qoqpit.kernel.questions import AgentQuestion
@@ -239,6 +240,8 @@ class SessionRecord(Record):
     """A switch of its agent under way, or the last one, which failed (`session_switch.py`)."""
     fork: ForkOf | None = Field(default=None, exclude_if=lambda value: value is None)
     """For a fork, the session it was forked from; None for one started anew."""
+    peek: KeptPeek | None = Field(default=None, exclude_if=lambda value: value is None)
+    """What its peek wrote of its conversation (`session_peeks.py`); None before the first."""
 
     def run(self) -> AgentRun:
         """What it runs its agent with now."""

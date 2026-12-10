@@ -62,7 +62,7 @@ def opened_on(
     browser: Browser, kernel: Served, scheme: Scheme = "light", size: ViewportSize = WIDE
 ) -> Opened:
     opened = Opened(browser.new_context(color_scheme=scheme, viewport=size), kernel.address)
-    opened.row("Probe").click()
+    opened.row("Probe").locator(".row-main").click()
     return opened
 
 

@@ -210,6 +210,8 @@
   --note-point-surface: color-mix(in srgb, var(--accent) 5%, transparent);
   --property-label: 88px;
   --files-head-height: 36px;
+  --peek-width: 360px;
+  --peek-height: 520px;
 }
 
 :root[data-theme="dark"] {

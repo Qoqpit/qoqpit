@@ -6,6 +6,7 @@ import { Submissions, pageStorage } from './api.js';
 import { icon } from './icons.js';
 import { modelChoices } from './model-field.js';
 import { NameField } from './session-name.js';
+import { Peeks } from './session-peek.js';
 import { Resumes } from './session-resume.js';
 import { Sleeps } from './session-sleep.js';
 import { Wakes } from './session-wake.js';
@@ -101,6 +102,7 @@ export class Sidebar {
     this.wakes = new Wakes({ kernel, redraw: () => this.draw(), describe: errorText });
     this.sleeps = sleeps;
     sleeps.onChange(() => this.draw());
+    this.peeks = new Peeks({ kernel, container: this.container, find: (id) => this.list.get(id), choose: (id) => this.choose(id), describe: errorText });
     this.container.before(this.resumes.places);
     this.plain = new PlainTerminals({ kernel, sidebar: this, root });
     kernel.on('kernel.sessions.changed', (session) => this.changed(() => this.list.change(session)));
@@ -220,7 +222,8 @@ export class Sidebar {
     const rename = iconButton('rename', `Rename ${shown.name}`, () => this.naming.open(session));
     const wake = this.wakes.buttons(session, shown.name);
     const sleep = this.sleeps.buttons(session, shown.name);
-    return this.rowActions(session, [...(resume === null ? [] : [resume]), ...sleep, ...wake, rename, action]);
+    const peek = this.peeks.button(session, shown.name);
+    return this.rowActions(session, [peek, ...(resume === null ? [] : [resume]), ...sleep, ...wake, rename, action]);
   }
 
   // A row's actions, and the button that opens its menu in their place on a telephone.

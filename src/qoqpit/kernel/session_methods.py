@@ -11,6 +11,7 @@ from qoqpit.kernel.full_folders import full_folder
 from qoqpit.kernel.places import PlaceError
 from qoqpit.kernel.plain_terminals import PlainTerminals
 from qoqpit.kernel.session_groups import SessionGroupStore, declare_groups
+from qoqpit.kernel.session_peeks import declare as declare_peeks
 from qoqpit.kernel.session_placement import worktree_host
 from qoqpit.kernel.session_records import (
     Name,
@@ -98,13 +99,14 @@ def declare_lengths(kernel: Namespace, sessions: Sessions) -> None:
 def declare(
     kernel: Namespace, sessions: Sessions, usage: UsageBook, terminals: PlainTerminals
 ) -> SessionGroupStore:
-    """Declare `kernel.sessions.*`, `kernel.sessions.commands` and forks among them,
+    """Declare `kernel.sessions.*`, `kernel.sessions.commands`, forks and peeks among them,
     `kernel.sideChats.*`, and `kernel.sessionGroups.*`, whose store it returns."""
     declare_workspace(kernel, sessions)
     declare_lengths(kernel, sessions)
     declare_commands(kernel, sessions)
     declare_side_chats(kernel, sessions, usage)
     declare_switch(kernel, sessions.switches)
+    declare_peeks(kernel, sessions)
     usage.copied = sessions.copies.copied
     groups = declare_groups(kernel, sessions, terminals)
     declare_forks(kernel, sessions, usage, groups)

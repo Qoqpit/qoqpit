@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 import anyio
 
 from qoqpit.kernel.chat_records import ChatEvent
-from qoqpit.kernel.harness_questions import Question, ask
+from qoqpit.kernel.harness_questions import Question, ask_for
 from qoqpit.kernel.harnesses import AgentState, HarnessError
 from qoqpit.kernel.model_sources import OWN_LOGIN
 from qoqpit.kernel.one_shot import OneShotAnswer
@@ -169,21 +169,11 @@ class Naming:
         return None
 
     async def ask(self, record: "SessionRecord", asked: str, answered: str) -> str | None:
-        available = self.sessions.sources.available(record)
-        if isinstance(available, str):
-            return None
-        harness, place = available
-        live = self.sessions.live.get(record.id)
-        if live is not None and live.place is not None:
-            place = live.place
         taken = [other.name for other in self.others(record)]
         text = question(record.folder, taken, asked, answered)
-        home = record.proot_home if record.run_in_proot else None
-        if record.run_in_proot and home is None:
-            return None
         try:
-            answer = await ask(
-                harness, place, f"name-{record.id}", Question(INSTRUCTIONS, text), home=home
+            answer = await ask_for(
+                self.sessions, record, f"name-{record.id}", Question(INSTRUCTIONS, text)
             )
         except HarnessError as error:
             log.info("session %s was not named: %s", record.id, error)
