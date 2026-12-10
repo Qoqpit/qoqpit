@@ -350,6 +350,9 @@ def test_tabs_views_and_plugins_are_drawn_from_what_the_kernel_lists(page: Page)
           chosen: [screens.chosenTab('board', [board])?.id, screens.chosenTab('gone', [board])],
           gone: screens.gone([board, facts], [{ ...board, title: 'Tasks' }]).map((s) => s.id),
           plugins: [plugins.describePlugin(failed), plugins.describePlugin(shown)],
+          labels: ['disabled', 'loading'].map(
+            (state) => plugins.describePlugin({ ...shown, state }).stateLabel,
+          ),
           ordered: plugins.ordered([shown, failed]).map((p) => p.id),
         };
         """,
@@ -364,6 +367,8 @@ def test_tabs_views_and_plugins_are_drawn_from_what_the_kernel_lists(page: Page)
     assert result["plugins"][0]["reason"] == "bad"
     assert result["plugins"][0]["enabled"] is False
     assert result["plugins"][1]["kinds"] == "Screens, Model sources"
+    assert result["plugins"][1]["stateLabel"] is None
+    assert result["labels"] == [None, "loading"]
     assert result["plugins"][1]["sites"] == "Loads from https://cdn.example.com"
     assert result["plugins"][1]["enabled"] is True
     assert result["ordered"] == ["board", "odd"]

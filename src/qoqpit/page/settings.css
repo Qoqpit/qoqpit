@@ -154,7 +154,6 @@
 .plugin-icon svg { width: 18px; height: 18px; }
 .plugin .set-row, .place-row { flex-wrap: nowrap; }
 .plugin .set-row > .set-text, .place-row > .set-text { flex: 1 1 auto; }
-.plugin[data-state="enabled"] .plugin-state { background: var(--state-working-surface); color: var(--state-working); }
 .plugin[data-state="failed"] .plugin-state { background: color-mix(in srgb, var(--danger) 12%, var(--surface-raised)); color: var(--danger); }
 .plugin .set-problem { border-top: 1px solid var(--line); }
 .place-row .place-unreachable { color: var(--danger); }
