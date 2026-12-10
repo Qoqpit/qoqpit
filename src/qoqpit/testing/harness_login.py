@@ -7,6 +7,7 @@ import pytest
 
 from qoqpit.kernel.change_records import KINDS
 from qoqpit.kernel.core import Kernel
+from qoqpit.kernel.harness_info import endpoint_info
 from qoqpit.kernel.harnesses import FILES, HARNESSES, Harness, LoginTransfer
 from qoqpit.kernel.places import CommandResult, TerminalSpec
 from qoqpit.kernel.session_logins import (
@@ -60,6 +61,8 @@ class HarnessLoginContract:
                 "permissionDefault": start.permission_default,
                 "compactDefault": start.compact_default,
             }
+        if (endpoint := endpoint_info(capabilities.endpoint)) is not None:
+            info["endpoint"] = endpoint.model_dump(by_alias=True, exclude_none=True)
         assert {
             "id": harness.id,
             "name": harness.name,
