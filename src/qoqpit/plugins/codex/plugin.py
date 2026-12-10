@@ -48,9 +48,9 @@ moment: Callable[[object], datetime] = ROLLOUT["moment"]
 words: Callable[[object], str] = ROLLOUT["words"]
 tool_call: Callable[[str, str, dict[str, Any], datetime], ConversationEvent] = ROLLOUT["tool_call"]
 output_of: Callable[[object], str] = ROLLOUT["output_of"]
-tool_result: Callable[
-    [str, dict[str, Any], datetime, set[object]], ConversationEvent
-] = ROLLOUT["tool_result"]
+tool_result: Callable[[str, dict[str, Any], datetime, set[object]], ConversationEvent] = ROLLOUT[
+    "tool_result"
+]
 Replies, Sent = ROLLOUT["Replies"], ROLLOUT["Sent"]
 State = tuple[Activity, WaitingFor | None]
 RESULTS = ("function_call_output", "custom_tool_call_output")
