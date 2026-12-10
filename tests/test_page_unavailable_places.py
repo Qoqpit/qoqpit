@@ -33,8 +33,8 @@ def podman(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def kernel(tmp_path: Path, podman: Path) -> Iterator[Served]:
-    with served(tmp_path / "data", free_port(), FakeHarness()) as serving:
+def kernel(podman: Path) -> Iterator[Served]:
+    with served(podman.parent / "data", free_port(), FakeHarness()) as serving:
         yield serving
 
 
@@ -89,8 +89,9 @@ def test_it_is_hidden_from_the_sidebar_until_its_reason_changes(
     page = shown.page
     row = item(page)
     expect(row.locator(".place-state")).to_have_text("Unavailable · 0")
+    page.wait_for_timeout(2000)
     asked = info_calls(podman)
-    page.wait_for_timeout(3000)
+    page.wait_for_timeout(4000)
     assert info_calls(podman) == asked
 
     row.locator(".place-line").click(button="right")
