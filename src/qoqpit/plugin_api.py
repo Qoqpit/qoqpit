@@ -112,7 +112,8 @@ from qoqpit.kernel.questions import (
 )
 from qoqpit.kernel.screen_questions import ScreenQuestions
 from qoqpit.kernel.screens import SCREENS, Screen
-from qoqpit.kernel.settings import Setting
+from qoqpit.kernel.settings import CheckResult, OfferedValue, OfferedValues, Setting
+from qoqpit.kernel.setting_lists import ItemField, SettingList
 from qoqpit.kernel.ssh_bootstrap import SshPreparation
 from qoqpit.kernel.ssh_place import SSH_OPTIONS, SshEndpoint, SshPlace, ssh_identity, ssh_worker
 from qoqpit.kernel.start_choices import PermissionMode, Start, StartChoices
@@ -163,6 +164,7 @@ __all__ = [
     "ChangeOutcome",
     "Changes",
     "ChangingSession",
+    "CheckResult",
     "Choice",
     "CommandResult",
     "ContainerPlace",
@@ -189,6 +191,7 @@ __all__ = [
     "InputEventsSession",
     "InputPosition",
     "InputUncertainError",
+    "ItemField",
     "JoinedScreen",
     "JsonlReader",
     "Launch",
@@ -214,6 +217,8 @@ __all__ = [
     "NoParams",
     "OneShot",
     "OneShotAnswer",
+    "OfferedValue",
+    "OfferedValues",
     "PermissionMode",
     "Phase",
     "Place",
@@ -233,6 +238,7 @@ __all__ = [
     "SecretPlace",
     "SessionEndedError",
     "Setting",
+    "SettingList",
     "ShareOf",
     "SharedTmux",
     "SourceCheck",

@@ -43,6 +43,24 @@ from qoqpit.kernel.places import (
 from qoqpit.kernel.shell_children import CHILDREN
 from qoqpit.testing.place_reading import POLISH, STOPPED_WITHIN, WAIT, next_line, read_until, shape
 
+__all__ = [
+    "POLISH",
+    "STOPPED_WITHIN",
+    "WAIT",
+    "next_line",
+    "read_until",
+    "shape",
+    "CLEAR",
+    "POLL",
+    "FakeTerminal",
+    "FakeAttachment",
+    "FakeFile",
+    "FakePlace",
+    "PlaceFiles",
+    "FakeFiles",
+    "PlaceContract",
+]
+
 CLEAR = b"\x1b[H\x1b[2J"
 POLL = 0.05
 

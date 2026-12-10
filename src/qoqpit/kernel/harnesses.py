@@ -333,6 +333,8 @@ class Running:
     """The order of terminal API writes while the kernel is following this session."""
     trust_workspace: bool = field(default=False, kw_only=True)
     """The person consented to ordinary workspace trust when starting this agent."""
+    side_chat: bool = field(default=False, kw_only=True)
+    """Whether the session is a side chat, a copy of another session's conversation."""
 
 
 @dataclass(frozen=True)
@@ -422,7 +424,7 @@ class ConversationEvent:
     """For input: the start of its record in the followed transcript."""
     result: str | None = None
     """For a command result: what the harness reported about the submitted text."""
-    images: list[Any] = field(default_factory=list)
+    images: list[EventImage] = field(default_factory=list)
     """For an assistant event: the filenames of images to show."""
 
 
