@@ -379,6 +379,9 @@ class Sessions:
         needs = None
         try:
             record = await full_folders.full_record(self, id)
+            mode = self.sources.defaults.permission_mode(record.permission_mode, harness)
+            if mode != record.permission_mode:
+                record = await self.update(id, permission_mode=mode)
             if record.run_in_proot:
                 await require_proot(place, harness)
             await worktrees.check_resume(worktree_host(place), record.worktree, record.conversation)

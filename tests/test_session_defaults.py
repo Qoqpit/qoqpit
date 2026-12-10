@@ -1,7 +1,8 @@
 """A new session's reasoning effort, permission mode and auto-compact size: named when it is
 created, or else each harness's own defaults in Settings, given through the harness's start
-options for that session only, kept in its record for a resume, and refused where the
-harness or the model does not take them."""
+options for that session only, kept in its record for a resume, a permission mode kept as
+none resumed in the default, and refused where the harness or the model does not take
+them."""
 
 from dataclasses import replace
 from pathlib import Path
@@ -15,6 +16,7 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES
 from qoqpit.testing.fake_harness import STARTING, Ends, FakeHarness
 from qoqpit.testing.model_sources import FakeModelSource
+from qoqpit.testing.start_choices import holds
 from tests.sessions import create, refusal
 from tests.test_model_sources import running, set_setting
 from tests.test_session_changes import changing
@@ -245,6 +247,38 @@ async def test_an_effort_or_size_changed_for_the_session_is_the_one_it_resumes_w
         await kernel.call("kernel.sessions.resume", {"id": id})
 
     assert harness.launches[id].command[-4:] == ["--effort", "high", "--compact", "200k"]
+
+
+async def test_a_session_kept_with_no_permission_mode_resumes_in_the_default_and_keeps_it(
+    tmp_path: Path,
+) -> None:
+    assert STARTING.start is not None
+    harness = changing(replace(STARTING, start=replace(STARTING.start, permission_default="auto")))
+    async with running(tmp_path, harness) as kernel:
+        bare = {**where(), "useDefaults": False}
+        first, second = [(await kernel.call("kernel.sessions.create", bare))["id"] for _ in "12"]
+        started = [list(harness.launches[id].command) for id in (first, second)]
+        for id in (first, second):
+            harness.session(id).play(Ends())
+        await anyio.wait_all_tasks_blocked()
+
+    async with running(tmp_path, harness) as kernel:
+        resumed = await kernel.call("kernel.sessions.resume", {"id": first})
+        await defaults(kernel, permissionMode="ask")
+        picked = await kernel.call("kernel.sessions.resume", {"id": second})
+        commands = [list(harness.launches[id].command) for id in (first, second)]
+        for id in (first, second):
+            harness.session(id).play(Ends())
+        await anyio.wait_all_tasks_blocked()
+
+    async with running(tmp_path, harness) as kernel:
+        kept = await kernel.call("kernel.sessions.get", {"id": first})
+
+    assert not any("--permission-mode" in command for command in started)
+    assert holds(commands[0], ["--permission-mode", "auto"])
+    assert holds(commands[1], ["--permission-mode", "ask"])
+    assert (resumed["permissionMode"], picked["permissionMode"]) == ("auto", "ask")
+    assert kept["permissionMode"] == "auto"
 
 
 def ours(listed: dict[str, Any]) -> list[dict[str, Any]]:

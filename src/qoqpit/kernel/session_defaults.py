@@ -2,8 +2,9 @@
 source, model, reasoning effort, permission mode and auto-compact size. They are Qoqpit's
 own settings, given to the harness through its start options (`Capabilities.start`) for
 that session only; nothing is written to the harness's own configuration. Until the person
-picks a permission mode, a harness starts in the one in which its agent may do the most
-(`StartChoices.permission_default`); a session keeps the mode it started with.
+picks a permission mode, a harness starts in its own default, one in which its agent acts
+without asking (`StartChoices.permission_default`); a session keeps the mode it started
+with, and one kept with none resumes, or is forked, in the default.
 
 A harness without defaults of its own takes the source and model of the settings
 `kernel.sessions.source` and `kernel.sessions.model`, which every harness shared before;
@@ -126,8 +127,8 @@ class StartInfo(ApiModel):
     compact: list[str]
     """The auto-compact sizes, such as `auto`, `200k` and `1m`; empty where it takes none."""
     permission_default: str | None = None
-    """The permission mode a new session starts in until the person picks another, the one
-    in which the agent may do the most; null where the harness's own is the default."""
+    """The permission mode a new session starts in until the person picks another, one in
+    which the agent acts without asking; null where the harness's own is the default."""
     compact_default: str | None = None
     """The size a new session starts with where nothing names one; None for the program's
     own."""
@@ -205,9 +206,8 @@ class SessionDefaults:
         return stored
 
     def of(self, harness: str, start: StartChoices | None = None) -> HarnessDefaults:
-        """The harness's defaults; with its start choices, the permission mode not picked
-        is the one in which its agent may do the most, and the auto-compact size not
-        picked is the one its sessions start with."""
+        """The harness's defaults; with its start choices, the permission mode and the
+        auto-compact size not picked are the ones its sessions start with."""
         entry = self.stored().get(harness)
         if entry is None:
             model = self.settings.value(self.model) or None
@@ -240,6 +240,15 @@ class SessionDefaults:
             picked(params.permission_mode, defaults.permission_mode, modes, "permission mode"),
             picked(params.compact, defaults.compact, choices.compact, "auto-compact size"),
         )
+
+    def permission_mode(self, kept: str | None, harness: Harness) -> str | None:
+        """A session's permission mode `kept`, else, for one kept with none, such as one
+        started before its harness named a default, the harness's default."""
+        if kept is not None:
+            return kept
+        choices = harness.capabilities.start or NOTHING
+        modes = [mode.id for mode in choices.permission_modes]
+        return picked(None, self.of(harness.id, choices).permission_mode, modes, "permission mode")
 
     async def keep(self, defaults: HarnessDefaults, harness: Harness) -> HarnessDefaults:
         choices = harness.capabilities.start or NOTHING

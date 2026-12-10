@@ -1,11 +1,12 @@
 """The New session form's Effort and Permission mode beside its Model under Advanced, and
 Settings → Default sessions, one page per harness: each offers only what the harness and the
-chosen model take, opens with the harness's defaults, Claude Code's and Codex's auto-compact
-sizes the Ona cockpit's, names a mode in which the agent acts without asking, and Advanced's
-summary says what the session will start with."""
+chosen model take, opens with the harness's defaults, Codex in Full access, Claude Code's
+and Codex's auto-compact sizes the Ona cockpit's, names a mode in which the agent acts without
+asking, and Advanced's summary says what the session will start with."""
 
 import json
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from playwright.sync_api import Browser, Locator, Page, WebSocketRoute, expect
@@ -22,15 +23,21 @@ def kernel() -> Iterator[Served]:
         yield serving
 
 
-def fake_models_only(socket: WebSocketRoute) -> None:
+def fake_models_only(socket: WebSocketRoute, asked: list[dict[str, Any]] | None = None) -> None:
     """Answer a reading of the built-in harnesses' models without the kernel, so that no
-    real program or login of the computer is asked."""
+    real program or login of the computer is asked; with `asked`, keep there each start of
+    a built-in harness's session and refuse it."""
     server = socket.connect_to_server()
 
     def request(message: str | bytes) -> None:
         call = json.loads(message)
-        if call.get("method") == "kernel.modelSources.list" and call["params"]["harness"] != "fake":
+        method, params = call.get("method"), call.get("params") or {}
+        if method == "kernel.modelSources.list" and params["harness"] != "fake":
             error = {"code": -32004, "message": "Not read in this test"}
+            socket.send(json.dumps({"jsonrpc": "2.0", "id": call["id"], "error": error}))
+        elif method == "kernel.sessions.create" and asked is not None:
+            asked.append(params)
+            error = {"code": -32004, "message": "Not started in this test"}
             socket.send(json.dumps({"jsonrpc": "2.0", "id": call["id"], "error": error}))
         else:
             server.send(message)
@@ -162,6 +169,38 @@ def test_claude_code_and_codex_start_at_the_ona_cockpit_s_auto_compact_sizes(
     expect(dialog.get_by_label("Auto-compact")).to_have_value("400k")
     choose_agent(dialog, "codex")
     expect(dialog.get_by_label("Auto-compact")).to_have_value("350k")
+
+
+def test_codex_opens_in_full_access_and_a_new_session_from_the_page_starts_in_it(
+    browser: Browser, kernel: Served
+) -> None:
+    asked: list[dict[str, Any]] = []
+    context = browser.new_context(color_scheme="light")
+    context.route_web_socket("**/api/v1/ws", lambda socket: fake_models_only(socket, asked))
+    opened = Opened(context, kernel.address)
+    page = opened.page
+    card = harness_page(page, "Codex")
+    mode = card.get_by_label("Permission mode")
+    note = "Acts without asking you, across the computer and the network."
+
+    expect(mode).to_have_value("full-access")
+    expect(mode.locator("option").first).not_to_have_text("Default")
+    expect(card.locator(".mode-note")).to_have_text(note)
+    page.click("#settings-close")
+    page.click("#new-session")
+    dialog = page.get_by_role("dialog", name="New session")
+    choose_agent(dialog, "codex")
+    unfold_advanced(dialog).get_by_label("Place").select_option("fake")
+    expect(dialog.get_by_label("Permission mode")).to_have_value("full-access")
+    expect(dialog.locator("#mode-note")).to_have_class("note-text mode-note attention")
+    dialog.get_by_role("textbox", name="Folder").fill("/work")
+    dialog.get_by_role("button", name="Start").click()
+    expect(dialog.locator(".start-error")).to_be_visible()
+    opened.close()
+
+    assert [(start["harness"], start["permissionMode"]) for start in asked] == [
+        ("codex", "full-access")
+    ]
 
 
 def test_the_choices_and_the_line_are_drawn_from_the_harness_and_the_model(

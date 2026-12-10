@@ -56,7 +56,8 @@ class StartChoices:
     """The auto-compact sizes it starts with (`auto`, `200k`, `1m`)."""
     permission_default: str | None = None
     """The permission mode a new session starts in until the person picks another in
-    Settings → Default sessions: the one in which the agent may do the most."""
+    Settings → Default sessions, one in which the agent acts without asking; a session kept
+    with none resumes in it."""
     compact_default: str | None = None
     """The one of `compact` a new session starts with where neither the person nor the
     settings name one; None leaves it to the program."""

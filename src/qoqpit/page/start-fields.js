@@ -2,7 +2,7 @@
 // and auto-compact size. Each offers only what the harness and the chosen model take, as
 // the kernel reads them from the harness (its `start` capability and each model's
 // `efforts`), with "Default" first, which leaves the choice to the harness; a harness that
-// names its own default, `permissionDefault` (the mode in which its agent may do the most)
+// names its own default, `permissionDefault` (one in which its agent acts without asking)
 // or `compactDefault`, offers that field's choices alone and starts with its default until
 // another is picked. The New session form and Settings → Default sessions both draw them; a
 // permission mode in which the agent acts without asking says so under its field. In the
