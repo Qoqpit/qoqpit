@@ -26,8 +26,8 @@ not the running one: `kernel.whereabouts` at `http://127.0.0.1:$PORT/api/v1` giv
 `env -i` passes no token or login, and the empty home holds no harness's sign-in, so the
 real agents show as not signed in. Never copy a login into it. For a change in how sessions
 behave, test it the repository's way: its tests serve the page with the fake harness and
-place (`tests/page.py`) and play the agents with stand-ins (`tests/claude_stand_in.py`,
-`tests/copilot_stand_in.py`, the driver in `tests/codex.py`). A real agent only when correctness depends
+place (`tests/page.py`) and play the real agents with stand-ins kept beside them in
+`tests/`. A real agent only when correctness depends
 on its behaviour, as the repository's `AGENTS.md` says.
 
 ## Look at the page
