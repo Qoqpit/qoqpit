@@ -81,11 +81,13 @@ class ElevenLabsVoice:
         if not self._key:
             raise VoiceEngineError("No ElevenLabs key is set.")
         voice_id = voice or "JBFqnCBsd6RMkjVDRZzb"
-        data = json.dumps({
-            "text": text,
-            "model_id": self._model,
-            **({"language_code": language} if self._model.startswith("eleven_flash") else {}),
-        }).encode()
+        data = json.dumps(
+            {
+                "text": text,
+                "model_id": self._model,
+                **({"language_code": language} if self._model.startswith("eleven_flash") else {}),
+            }
+        ).encode()
         request = urllib.request.Request(
             f"{ELEVEN}/text-to-speech/{voice_id}?output_format=mp3_44100_128",
             data=data,
@@ -111,20 +113,27 @@ class ElevenLabsVoice:
             raise VoiceEngineError("No ElevenLabs key is set.")
         boundary = "qoqpit-elevenlabs"
         body = (
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="model_id"\r\n\r\n'
-            f"scribe_v2\r\n"
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="tag_audio_events"\r\n\r\n'
-            f"false\r\n"
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="file"; filename="speech.wav"\r\n'
-            f"Content-Type: audio/wav\r\n\r\n"
-        ).encode() + audio + f"\r\n--{boundary}--\r\n".encode()
+            (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="model_id"\r\n\r\n'
+                f"scribe_v2\r\n"
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="tag_audio_events"\r\n\r\n'
+                f"false\r\n"
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="file"; filename="speech.wav"\r\n'
+                f"Content-Type: audio/wav\r\n\r\n"
+            ).encode()
+            + audio
+            + f"\r\n--{boundary}--\r\n".encode()
+        )
         request = urllib.request.Request(
             f"{ELEVEN}/speech-to-text",
             data=body,
-            headers={"xi-api-key": self._key, "Content-Type": f"multipart/form-data; boundary={boundary}"},
+            headers={
+                "xi-api-key": self._key,
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+            },
             method="POST",
         )
         result = await anyio.to_thread.run_sync(_fetch, request)

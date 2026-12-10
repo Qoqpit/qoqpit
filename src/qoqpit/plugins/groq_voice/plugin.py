@@ -84,20 +84,27 @@ class GroqVoice:
             raise VoiceEngineError("No Groq key is set.")
         boundary = "qoqpit-groq"
         body = (
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="model"\r\n\r\n'
-            f"whisper-large-v3\r\n"
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="temperature"\r\n\r\n'
-            f"0\r\n"
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="file"; filename="speech.wav"\r\n'
-            f"Content-Type: audio/wav\r\n\r\n"
-        ).encode() + audio + f"\r\n--{boundary}--\r\n".encode()
+            (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="model"\r\n\r\n'
+                f"whisper-large-v3\r\n"
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="temperature"\r\n\r\n'
+                f"0\r\n"
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="file"; filename="speech.wav"\r\n'
+                f"Content-Type: audio/wav\r\n\r\n"
+            ).encode()
+            + audio
+            + f"\r\n--{boundary}--\r\n".encode()
+        )
         request = urllib.request.Request(
             f"{GROQ}/audio/transcriptions",
             data=body,
-            headers={"Authorization": f"Bearer {self._key}", "Content-Type": f"multipart/form-data; boundary={boundary}"},
+            headers={
+                "Authorization": f"Bearer {self._key}",
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+            },
             method="POST",
         )
         result = await anyio.to_thread.run_sync(_fetch, request)
