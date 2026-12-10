@@ -44,21 +44,21 @@ from qoqpit.kernel.shell_children import CHILDREN
 from qoqpit.testing.place_reading import POLISH, STOPPED_WITHIN, WAIT, next_line, read_until, shape
 
 __all__ = [
+    "CLEAR",
     "POLISH",
+    "POLL",
     "STOPPED_WITHIN",
     "WAIT",
+    "FakeAttachment",
+    "FakeFile",
+    "FakeFiles",
+    "FakePlace",
+    "FakeTerminal",
+    "PlaceContract",
+    "PlaceFiles",
     "next_line",
     "read_until",
     "shape",
-    "CLEAR",
-    "POLL",
-    "FakeTerminal",
-    "FakeAttachment",
-    "FakeFile",
-    "FakePlace",
-    "PlaceFiles",
-    "FakeFiles",
-    "PlaceContract",
 ]
 
 CLEAR = b"\x1b[H\x1b[2J"

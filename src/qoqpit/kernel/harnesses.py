@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequen
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 from uuid import uuid4
 
 from qoqpit.kernel.input_confirmation import INPUT_RECOVERY, InputPosition, WaitingInput
@@ -189,7 +189,7 @@ class Login:
 
 
 if TYPE_CHECKING:
-    from qoqpit.kernel.event_images import EventImage  # noqa: F401 - type annotation
+    from qoqpit.kernel.event_images import EventImage
     from qoqpit.kernel.harness_endpoint import Endpoint
 
 
