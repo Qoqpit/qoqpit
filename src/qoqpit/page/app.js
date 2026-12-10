@@ -23,6 +23,7 @@ import { FocusMode } from './focus-mode.js';
 import { ForkForm } from './fork.js';
 import { SessionApprovals } from './session-approvals.js';
 import { HeadMenu } from './head-menu.js';
+import { ListTabs } from './list-tabs.js';
 import { MainArea } from './main-area.js';
 import { MessageHistory } from './message-history.js';
 import { CHANGE_TOPICS } from './session-changes.js';
@@ -272,6 +273,7 @@ addCloseButtons(document.body);
 sidebar.resumes.attachChat(chat.status);
 new MessageHistory(chat);
 const frame = new SidebarFrame({ root: document.body, storage });
+new ListTabs({ root: document.body });
 // A telephone shows one thing at a time: the list of sessions while nothing else is shown.
 const showNothing = () => {
   frame.setEmpty(main.session === null && main.tab === null);

@@ -245,6 +245,7 @@ PAGE_FILES = (
     "list-drag.js",
     "list-groups.js",
     "list-groups.css",
+    "list-tabs.js",
     "sidebar.css",
     "dialogs.css",
     "dialogs.js",

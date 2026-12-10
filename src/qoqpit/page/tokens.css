@@ -166,6 +166,10 @@
   --inline-button: 22px;
   --code-head: 32px;
   --code-copy: 26px;
+  --side-tab-height: 24px;
+  --side-tab-padding: 5px;
+  --side-tab-gap: 1px;
+  --tab-fade: 28px;
   --step-height: 28px;
   --step-chevron: 12px;
   --working-mark: 16px;
