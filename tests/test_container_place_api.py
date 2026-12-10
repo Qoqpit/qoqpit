@@ -159,9 +159,11 @@ async def test_the_container_image_is_chosen_from_the_images_podman_lists(
             {"value": "localhost/py:3", "label": "localhost/py:3"},
         ],
         "reason": None,
+        "unfinished": False,
     }
     assert failed == {
         "values": [],
         "reason": "Podman could not list the images installed on this computer. Run "
         "`podman --remote=false images` in a terminal to see why, then open this page again.",
+        "unfinished": False,
     }
