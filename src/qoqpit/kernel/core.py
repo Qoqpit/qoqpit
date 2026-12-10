@@ -110,7 +110,7 @@ from qoqpit.kernel.terminals import CHANGED, RESIZED, Terminals
 from qoqpit.kernel.usage import UsageBook
 from qoqpit.kernel.usage_methods import declare as declare_usage
 from qoqpit.kernel.usage_methods import prices
-from qoqpit.kernel.voice import BRIEF_ANSWERS, LISTENING, RATE, READ_NEW, VOICE, VOICES
+from qoqpit.kernel.voice import BRIEF_ANSWERS, ENGINES, LISTENING, RATE, READ_NEW, VOICE, VOICES
 from qoqpit.kernel.wakes import Wakes
 
 NAME = "qoqpit"
@@ -386,6 +386,8 @@ class Kernel:
         self.settings.declare("kernel", BRIEF_ANSWERS)
         self.settings.declare("kernel", LISTENING)
         self.settings.declare("kernel", VOICES)
+        for each in ENGINES:
+            self.settings.declare("kernel", each)
 
         kernel.topic(
             "settings.changed",
