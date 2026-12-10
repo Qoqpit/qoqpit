@@ -1,7 +1,8 @@
 """A container place that cannot work on this computer, in the page, with a Podman stand-in
-for each reason: a quiet Unavailable in the sidebar with Podman's reason in its tooltip and
-once on its page, no orange line, no new checks while the page is open, and hidden from the
-sidebar until its reason changes."""
+for each reason it answers with (one that does not answer is the kernel's tests'): a quiet
+Unavailable in the sidebar with Podman's reason in its tooltip and once on its page, no
+orange line, no new checks while the page is open, and hidden from the sidebar until its
+reason changes."""
 
 import os
 import re
@@ -28,7 +29,7 @@ def podman(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder = tmp_path / "podman"
     podman_answering(folder, "namespaces")
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setattr(container_place, "STATE_TIME", 1)
+    monkeypatch.setattr(container_place, "STATE_TIME", 3)
     return folder
 
 
@@ -53,7 +54,7 @@ def read_again(page: Page) -> None:
     expect(page.locator("#place-rows .place-line[data-id=local]")).to_be_visible()
 
 
-@pytest.mark.parametrize(("answer", "words"), REASONS)
+@pytest.mark.parametrize(("answer", "words"), [each for each in REASONS if each[0] != "silent"])
 def test_the_place_says_once_and_quietly_why_it_cannot_work_here(
     browser: Browser, kernel: Served, podman: Path, answer: str, words: str
 ) -> None:

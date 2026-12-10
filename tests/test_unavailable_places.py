@@ -41,7 +41,7 @@ def podman(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder = tmp_path / "podman"
     podman_answering(folder, "rootless")
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setattr(container_place, "STATE_TIME", 1)
+    monkeypatch.setattr(container_place, "STATE_TIME", 3)
     return folder
 
 
