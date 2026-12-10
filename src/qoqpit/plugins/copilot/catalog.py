@@ -40,6 +40,21 @@ async def stopped(starting: Awaitable[asyncio.subprocess.Process]) -> None:
         await process.wait()
 
 
+async def finished(work: Awaitable[None]) -> None:
+    """Run `work` to its end even if the caller is cancelled meanwhile, once or again; the
+    cancellation is raised after it."""
+    running = asyncio.ensure_future(work)
+    cancellation: asyncio.CancelledError | None = None
+    while not running.done():
+        try:
+            await asyncio.shield(running)
+        except asyncio.CancelledError as error:
+            cancellation = cancellation or error
+    running.result()
+    if cancellation is not None:
+        raise cancellation
+
+
 async def started(start: Awaitable[asyncio.subprocess.Process]) -> asyncio.subprocess.Process:
     """The process `start` starts. Asyncio leaves a process running when its start is
     cancelled, so a cancelled caller lets the start finish and ends the process, even if it is
@@ -48,11 +63,22 @@ async def started(start: Awaitable[asyncio.subprocess.Process]) -> asyncio.subpr
     try:
         return await asyncio.shield(starting)
     except asyncio.CancelledError:
-        cleanup = asyncio.ensure_future(stopped(starting))
-        while not cleanup.done():
-            with suppress(asyncio.CancelledError):
-                await asyncio.shield(cleanup)
+        await finished(stopped(starting))
         raise
+
+
+async def ended(process: asyncio.subprocess.Process) -> None:
+    """`process` given its end of input and a short grace to exit, then killed and collected."""
+    if process.stdin is not None:
+        process.stdin.close()
+    try:
+        with suppress(TimeoutError):
+            await asyncio.wait_for(process.wait(), EXIT_GRACE_SECONDS)
+    finally:
+        if process.returncode is None:
+            with suppress(ProcessLookupError):
+                process.kill()
+            await process.wait()
 
 
 async def request(program: str, environment: Mapping[str, str], method: str) -> dict[str, Any]:
@@ -82,16 +108,9 @@ async def request(program: str, environment: Mapping[str, str], method: str) -> 
         result = reply.get("result") if isinstance(reply, dict) and reply.get("id") == 1 else None
         return result if isinstance(result, dict) else {}
     finally:
-        if process.stdin is not None:
-            process.stdin.close()
-        try:
-            with suppress(TimeoutError):
-                await asyncio.wait_for(process.wait(), EXIT_GRACE_SECONDS)
-        finally:
-            if process.returncode is None:
-                with suppress(ProcessLookupError):
-                    process.kill()
-                await process.wait()
+        # A cancelled caller, such as a plugin job whose kernel stops, is cancelled again at
+        # each await, so the process is ended and collected out of its reach.
+        await finished(ended(process))
 
 
 async def read_models(
