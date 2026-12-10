@@ -17,6 +17,12 @@ from uuid import uuid4
 
 from qoqpit.kernel.event_images import EventImage
 from qoqpit.kernel.harnesses_models import Model, ModelReader
+
+__all__ = [
+    "Model",
+    "ModelReader",
+]
+
 from qoqpit.kernel.input_confirmation import INPUT_RECOVERY, InputPosition, WaitingInput
 from qoqpit.kernel.kinds import Kind
 from qoqpit.kernel.one_shot import OneShot

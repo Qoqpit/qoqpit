@@ -26,6 +26,12 @@ from qoqpit.kernel.prices import REGION, VERSION
 from qoqpit.kernel.questions import AgentQuestion, Question
 from qoqpit.kernel.record_files import Record, Remainder, load_records, save_records
 from qoqpit.kernel.session_sleep_records import Sleep, asleep
+
+__all__ = [
+    "Sleep",
+    "asleep",
+]
+
 from qoqpit.kernel.wake_records import Wake, WakeInfo, shown
 from qoqpit.kernel.worktrees import Worktree
 
