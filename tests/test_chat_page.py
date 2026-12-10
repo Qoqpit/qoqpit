@@ -99,7 +99,13 @@ def test_a_scripted_conversation_shows_words_markdown_and_folded_tool_calls(
 
     chat = page.locator("#chat")
     expect(chat.locator(".msg.person .msg-body").first).to_have_text("Why does the login fail?")
-    steps = chat.locator(".tools").first.locator("details.tool > .fold-line")
+    run = chat.locator(".tools").first.locator("details.tool-run")
+    latest = run.locator(":scope > .fold-line")
+    expect(latest.locator(".tool-hint, .tool-more, .tool-outcome")).to_have_text(
+        ["pytest tests/test_login.py", "+2", "Failed"]
+    )
+    latest.click()
+    steps = run.locator("details.tool > .fold-line")
     expect(steps).to_have_text(
         ["Readsrc/login.py", 'Searched for"retry"', "Ranpytest tests/test_login.pyFailed"]
     )
