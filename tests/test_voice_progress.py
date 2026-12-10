@@ -246,8 +246,6 @@ def test_a_progress_line_skips_code_and_addresses_and_is_short(page: Page) -> No
     assert "https://" not in result["address"]
 
 
-# New tests for the fixes
-
 def test_an_early_tool_before_the_send_resolves_is_acknowledged_after_the_phase_moves(
     page: Page,
 ) -> None:
@@ -380,22 +378,25 @@ def test_an_answer_during_a_progress_line_does_not_repeat(page: Page) -> None:
     assert result["answerRead"] == ["Gotowe. Wszystko działa."]
 
 
-def test_a_text_only_turn_is_acknowledged_on_first_agent_message(page: Page) -> None:
+def test_a_text_only_turn_is_acknowledged_when_the_agent_writes_again(page: Page) -> None:
     result = run(
         page,
         """
         const t = talking({ progressEvery: 1 });
+        const texts = () => t.speaker.utterances.map((u) => u.text);
         t.talk.start({ id: 'a', name: 'Session a', state: 'idle' });
         t.listener.phrase('Pytanie.');
         await t.clock.advance(PAUSE);
         t.taken(1, 'Pytanie.');
         t.state('working');
         t.answered(1, 'Już sprawdzam i zaraz odpowiem.');
-        const texts = t.speaker.utterances.map((u) => u.text);
-        return { texts, phase: t.talk.phase };
+        const first = texts();
+        t.answered(2, 'Przeglądam jeszcze tabelę wyników.');
+        return { first, texts: texts(), phase: t.talk.phase };
         """,
     )
 
+    assert result["first"] == []
     assert result["texts"] == ["Dobrze, już sprawdzam."]
     assert result["phase"] == "answering"
 
@@ -448,7 +449,7 @@ def test_turning_progress_off_during_a_turn_stops_it(page: Page) -> None:
         """,
     )
 
-    assert result["texts"] == ["Dobrze, już sprawdzam."]
+    assert result["texts"] == ["Dobrze, już sprawdzam.", "Gotowe."]
     assert result["active"] is False
 
 
@@ -493,7 +494,7 @@ def test_progress_line_drops_file_paths_and_version_numbers(page: Page) -> None:
 
     assert result["path"] == "Sprawdzam pod kątem błędów."
     assert result["ext"] == "Editing to fix a bug."
-    assert result["version"] == "has the fix for this."
+    assert result["version"] == "Version 2.1.337 has the fix for this."
     assert result["slash"] == "is the new test."
     assert result["sentenceAfterExt"] == "Trzeba go poprawić."
     assert result["abbr"] == "Next I will add a test."

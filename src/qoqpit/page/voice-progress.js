@@ -107,11 +107,14 @@ export class Progress {
   }
 
   // What the agent wrote since the last line, kept in a buffer until a tool shows it is
-  // still working, so the final answer is never read twice.
+  // still working, so the final answer is never read twice; whether earlier words of the
+  // agent were kept, which shows it went on after them.
   note(text) {
-    if (!this.active || !this.enabled) return;
+    if (!this.active || !this.enabled) return false;
+    const before = this.buffer !== null;
     const said = String(text ?? '').trim();
     if (said !== '') this.buffer = said;
+    return before;
   }
 
   // A tool came after agent text: the buffered words are now the progress line.
@@ -272,7 +275,8 @@ export function stopProgress(talk) {
 }
 
 // An event of the turn: the agent's first step, which is acknowledged, and what it wrote
-// since the last line, shown only after the next tool confirms it is still working.
+// since the last line, shown only after the next tool confirms it is still working. Words
+// alone are acknowledged once the agent writes again, so the answer itself never is.
 export function progressChanged(talk, turn, change) {
   if (talk.pending !== turn || !turn.taken || !talk.progress) return;
   const { event } = change;
@@ -281,7 +285,7 @@ export function progressChanged(talk, turn, change) {
     const line = talk.progress.step();
     if (line !== null) speakProgress(talk, line);
   } else if (event.kind === 'message' && event.sender.kind === 'agent' && !event.waiting) {
-    talk.progress.note(event.text);
+    if (!talk.progress.note(event.text)) return;
     const line = talk.progress.step();
     if (line !== null) speakProgress(talk, line);
   }
