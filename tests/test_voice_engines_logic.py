@@ -164,7 +164,8 @@ def test_a_missing_engine_or_failed_one_falls_back_to_the_browser(
             voice.extra.find((e) => e.id === 'elevenlabs').state = null;
             const nowKeyed = [voice.effective('speaking'), voice.effective('listening')];
             // Refused key stays down until cleared; non-refused failure rests 30s.
-            voice.failed('elevenlabs', { message: 'ElevenLabs refused the API key', refused: true });
+            voice.failed('elevenlabs',
+                { message: 'ElevenLabs refused the API key', refused: true });
             voice.failed('groq', { message: 'Groq answered 503' });
             const failed = [voice.effective('speaking'), voice.effective('listening')];
             now = 31000;
@@ -239,7 +240,8 @@ def test_the_engine_speaker_plays_recordings_and_falls_back_when_refused(
                 languages: speeches.map((s) => s.language) };
             speeches = [];
             shouldRefuse = true; done = null;
-            reader.read('Krótka odpowiedź. Druga część.', { onEnd: (finished) => { done = finished; } });
+            reader.read('Krótka odpowiedź. Druga część.',
+                { onEnd: (finished) => { done = finished; } });
             while (done === null) await settle(20);
             return { offered, first, done, browser: browserSpeaker.spoken, said,
                 after: speaker.engine };
