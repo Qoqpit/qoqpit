@@ -164,7 +164,7 @@ def as_rows(text: str) -> str | None:
 def described(harness: Mapping[str, Any]) -> Endpoint | None:
     """The endpoint a harness's entry of `kernel.harnesses.list` describes; None for a
     harness that takes none."""
-    endpoint = harness.get("endpoint")
+    endpoint = harness.get("capabilities", {}).get("endpoint")
     if not endpoint:
         return None
     return Endpoint(
