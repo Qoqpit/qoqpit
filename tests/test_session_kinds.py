@@ -103,6 +103,32 @@ async def test_the_helpful_assistant_starts_with_its_instructions_and_reference(
     }
 
 
+async def test_the_qoqpit_engineer_starts_with_its_instructions_and_reference(
+    tmp_path: Path,
+) -> None:
+    harness, place = Noting(), FakePlace()
+    folder = BUILT_IN / "basic-agents" / "agents" / "qoqpit-engineer"
+    reference = sorted(p.name for p in folder.iterdir() if p.name != "AGENT.md")
+    async with running(tmp_path, harness, place) as kernel:
+        listed = (await kernel.call("kernel.agentKinds.list"))["agentKinds"]
+        session = await create(kernel, kind="qoqpit-engineer")
+        kept = await kernel.call("kernel.sessions.instructions", {"id": session["id"]})
+        files = handed(place, session["id"])
+
+    kind = next(kind for kind in listed if kind["id"] == "qoqpit-engineer")
+    assert (kind["name"], kind["icon"], kind["state"]) == ("Qoqpit engineer", "wrench", "ready")
+    assert kind["use"] == "When Qoqpit itself misbehaves, or should change."
+    assert (kind["plugin"], kind["harness"]) == ("basic-agents", None)
+    assert "kernel.whereabouts" in kept["text"]
+    assert all(f"`{name}`" in kept["text"] for name in reference)
+    assert kept["files"] == reference
+    assert harness.requests[0].instructions == f"{kept['text']}{GUIDE}"
+    assert files == {
+        "instructions.md": f"{kept['text']}{GUIDE}".encode(),
+        **{f"reference/{name}": (folder / name).read_bytes() for name in reference},
+    }
+
+
 @pytest.mark.parametrize("kind", ["general", "analyst", None])
 async def test_a_session_with_commands_gets_their_instructions(
     tmp_path: Path, kind: str | None

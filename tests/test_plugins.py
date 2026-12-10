@@ -16,7 +16,7 @@ from tests.plugin_folders import manifest, write_guide_examples, write_plugin
 pytestmark = pytest.mark.anyio
 
 AGENT_FILE = "---\nname: Helper\n---\nHelp.\n"
-BUILT_IN_KINDS = ["general", "helpful-assistant"]
+BUILT_IN_KINDS = ["general", "helpful-assistant", "qoqpit-engineer"]
 
 
 async def started(data: Path) -> Kernel:
