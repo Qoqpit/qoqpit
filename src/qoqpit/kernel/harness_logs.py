@@ -66,23 +66,27 @@ class HarnessHistory:
         self._changed = anyio.Event()
 
     async def wait(self) -> None:
-        await self._changed.wait()
+        event = self._changed
+        await event.wait()
 
     async def until(self, done: Callable[[], bool], seconds: float) -> None:
         with anyio.move_on_after(seconds):
+            event = self._changed
             while not done():
-                await self.wait()
+                await event.wait()
+                event = self._changed
 
     async def _items[T](
         self, items: list[T], at: int, done: Callable[[], bool]
     ) -> AsyncIterator[T]:
         while True:
+            event = self._changed
             while at < len(items):
                 yield items[at]
                 at += 1
             if done():
                 return
-            await self.wait()
+            await event.wait()
 
     def states(self, done: Callable[[], bool]) -> AsyncIterator[AgentState]:
         return self._items(self._states, len(self._states) - 1, done)
