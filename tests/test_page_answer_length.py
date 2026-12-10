@@ -55,7 +55,9 @@ def test_the_menu_is_worked_from_the_keyboard_and_the_choice_is_the_session_s_ev
     expect(menu.locator(".menu-heading")).to_have_text("Answer length")
     offered = kernel.call("kernel.answerLengths.list")["options"]
     expect(menu.locator(".menu-row .menu-label")).to_have_text(
-        ["Use defaultVery short, from Settings"] + [o["label"] + o["about"] for o in offered]
+        ["Use defaultVery short, from Settings"]
+        + [o["label"] + o["about"] for o in offered]
+        + ["Read new answers aloudFor this session, in this browser"]
     )
     expect(menu.locator(".menu-text")).to_have_text(APPLIES)
     expect(menu.get_by_role("menuitemradio")).to_have_text("Use defaultVery short, from Settings")
@@ -216,6 +218,9 @@ def test_settings_keep_the_default_length_very_short_until_changed_and_no_note_i
     expect(page.locator(".set-item", has_text="All agents")).to_be_visible()
     search.fill("")
     page.locator(".set-item", has_text="All agents").click()
-    body.get_by_role("button", name="Open Voice").click()
-    expect(page.locator("#settings-page-title")).to_have_text("Voice")
+    voice = body.locator(".set-row", has_text="Voice conversations")
+    expect(voice).to_contain_text(
+        "Always ask for two or three short sentences of plain words, to be read aloud."
+    )
+    expect(voice.get_by_role("button")).to_have_count(0)
     opened.close()

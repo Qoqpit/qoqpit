@@ -1,6 +1,6 @@
-"""New answers read by themselves, run as modules in a browser with stand-ins and a clock the
-test moves: read once the turn is over, and never once the person turned it off, nor later
-when they turn it on again."""
+"""New answers read by themselves, a switch of each session's chat, run as modules in a
+browser with stand-ins and a clock the test moves: off for a new session, read once the turn
+is over, and never once the person turned it off, nor later when they turn it on again."""
 
 from collections.abc import Iterator
 from typing import Any
@@ -31,13 +31,21 @@ def run(page: Page, body: str) -> Any:
             const {{ VoiceView }} = await import('/voice-view.js');
             const {{ QUIET }} = await import('/voice-model.js');
             const support = await import('/voice-support.js');
-            const store = support.standInStore({{ 'kernel.voiceReadNew': true }});
+            const store = support.standInStore();
+            const kept = new Map([['qoqpit.readAloud', '["a"]']]);
+            const storage = {{
+                getItem: (key) => kept.get(key) ?? null,
+                setItem: (key, value) => kept.set(key, value),
+                removeItem: (key) => kept.delete(key),
+            }};
             const speaker = support.standInSpeaker();
             const clock = support.fakeClock();
             const view = new VoiceView({{
                 store, listener: support.standInListener(), speaker, send: async () => ({{}}),
-                later: clock.later, cancel: clock.cancel,
+                later: clock.later, cancel: clock.cancel, storage,
             }});
+            const turn = (key, on) => (key === 'kernel.voice'
+                ? store.set(key, on) : view.readNew.set('a', on));
             const session = {{ id: 'a', name: 'Session a', state: 'idle' }};
             let n = 0;
             const answer = (text) => view.changed({{ session: 'a', event: {{
@@ -67,7 +75,31 @@ def test_a_new_answer_is_read_once_the_turn_is_over(page: Page) -> None:
     assert result == {"during": [], "after": ["Gotowe."], "later": ["Gotowe."]}
 
 
-@pytest.mark.parametrize("key", ["kernel.voice", "kernel.voiceReadNew"])
+def test_new_answers_are_read_only_in_a_session_whose_switch_is_on(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const other = { id: 'b', name: 'Session b', state: 'idle' };
+        view.show(other, true);
+        const answerOf = (text) => view.changed({ session: 'b', event: {
+            id: `b${++n}`, kind: 'message', sender: { kind: 'agent' }, waiting: false, text,
+        } });
+        answerOf('Nowa sesja.');
+        await clock.advance(QUIET);
+        const fresh = read();
+        view.readNew.set('b', true);
+        answerOf('Teraz czytam.');
+        await clock.advance(QUIET);
+        const turned = read();
+        view.readNew.set('a', false);
+        return { fresh, turned, kept: JSON.parse(kept.get('qoqpit.readAloud')) };
+        """,
+    )
+
+    assert result == {"fresh": [], "turned": ["Teraz czytam."], "kept": ["b"]}
+
+
+@pytest.mark.parametrize("key", ["kernel.voice", "switch"])
 def test_an_answer_waiting_to_be_read_is_dropped_when_reading_is_turned_off(
     page: Page, key: str
 ) -> None:
@@ -76,10 +108,10 @@ def test_an_answer_waiting_to_be_read_is_dropped_when_reading_is_turned_off(
         f"""
         answer('Pierwsza odpowiedź.');
         await clock.advance(QUIET / 2);
-        store.set('{key}', false);
+        turn('{key}', false);
         await clock.advance(QUIET);
         const off = read();
-        store.set('{key}', true);
+        turn('{key}', true);
         await clock.advance(QUIET);
         const again = read();
         answer('Druga odpowiedź.');
@@ -101,7 +133,7 @@ def test_an_answer_read_by_itself_stops_when_reading_new_answers_is_turned_off(
         answer('Długa odpowiedź.');
         view.stateChanged(session);
         const reading = view.reader.key;
-        store.set('kernel.voiceReadNew', false);
+        view.readNew.set('a', false);
         return { reading, stopped: speaker.current.stopped, key: view.reader.key };
         """,
     )

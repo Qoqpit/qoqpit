@@ -32,13 +32,15 @@ VoiceLanguage = Literal["pl", "en"]
 
 
 class EngineVoice(ApiModel):
-    """A voice an engine reads in: its id, its name with whose voice it is, and its
-    language."""
+    """A voice an engine reads in: its id, its name with whose voice it is, its language and,
+    where the engine knows it, whether it is a woman's or a man's, by which the page picks
+    a woman's and a man's voice until the person chooses them."""
 
     id: str
     name: str
     language: VoiceLanguage
     is_default: bool = False
+    gender: Literal["woman", "man"] | None = None
 
 
 class VoiceEngineInfo(ApiModel):
@@ -95,7 +97,7 @@ class VoiceEngine(Protocol):
     """An engine that reads aloud, writes down what is said, or both.
 
     `id` is unique among the engines and is the value `kernel.voiceSpeaker` and
-    `kernel.voiceListener` keep; `name` is shown in Settings → Voice. `state()` is read
+    `kernel.voiceWriter` keep; `name` is shown in Settings → Voice. `state()` is read
     each time the page lists the engines and costs nothing; it gives why the engine cannot
     be used yet, or None. `prepare()` starts what the engine needs before it is used, such
     as an install, and returns at once. `speak` gives a WAV recording of `text` in `voice`,

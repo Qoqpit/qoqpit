@@ -281,6 +281,8 @@ button.icon.voice-read.on { color: var(--accent); }
 .voice[data-place="full"] .voice-head { position: absolute; top: 0; left: 0; right: 0; height: auto; padding: max(var(--space-6), env(safe-area-inset-top)) var(--space-4) var(--space-6) var(--space-8); border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .voice[data-place="full"] .voice-kind { display: inline; }
 .voice[data-place="full"] .voice-head .voice-mute { display: none; }
+/* The conversation's menu opens over the figure, also when it takes the whole window. */
+.menu.voice-menu-list { z-index: 61; }
 .voice[data-place="full"] .voice-heard { display: block; max-width: 300px; min-height: calc(2 * var(--leading) * 1em); margin: 0; color: var(--text); font-size: var(--text-lg); text-align: center; overflow-wrap: anywhere; }
 .voice[data-place="full"] .voice-orb { width: var(--voice-orb-large); height: var(--voice-orb-large); }
 .voice[data-place="full"] .voice-orb svg { width: var(--voice-orb-large-icon); height: var(--voice-orb-large-icon); }

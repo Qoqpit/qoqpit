@@ -1,7 +1,7 @@
 // The voice engines: the browser's own speech (voice.js), first and chosen by default, and
 // the cloud services of voice-cloud.js, chosen in Settings → Voice as in the Ona cockpit:
-// one engine reads aloud for every device (`kernel.voiceSpeaker`) and each device chooses the
-// one that writes down what is said (`kernel.voiceListener`). A service's key is this
+// one engine reads aloud (`kernel.voiceSpeaker`) and one writes down what is said
+// (`kernel.voiceWriter`), each for every device. A service's key is this
 // device's alone, kept in the browser's storage, never in Qoqpit's data, settings or
 // copies. `EngineSpeaker` and `EngineListener` are the speaker and the listener of
 // voice-model.js that everything spoken and heard goes through: the chosen engine while it
@@ -14,7 +14,7 @@ import { base } from './voice-model.js';
 
 export const BROWSER = 'browser';
 export const SPEAKER = 'kernel.voiceSpeaker';
-export const LISTENER = 'kernel.voiceListener';
+export const WRITER = 'kernel.voiceWriter';
 const KEY = 'qoqpit.voiceKey.';
 const MODEL = 'qoqpit.voiceModel.elevenlabs';
 // How long an engine that failed for another reason than its key rests before it is tried
@@ -61,7 +61,7 @@ export class VoiceEngines {
   }
 
   chosen(kind) {
-    const value = this.store.get(kind === 'speaking' ? SPEAKER : LISTENER)?.value;
+    const value = this.store.get(kind === 'speaking' ? SPEAKER : WRITER)?.value;
     return typeof value === 'string' && value !== '' ? value : BROWSER;
   }
 

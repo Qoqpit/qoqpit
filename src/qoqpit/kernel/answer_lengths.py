@@ -121,8 +121,8 @@ class LengthOptions(ApiModel):
     default: AnswerLength
     """The length a session without its own choice asks for (`kernel.sessions.answerLength`)."""
     spoken: str
-    """The note given after a message said aloud in the voice conversation, while the setting
-    `kernel.voiceBriefAnswers` is on; it replaces the typed answer length's note."""
+    """The note given after every message said aloud in the voice conversation, asking for
+    two or three short sentences of plain words; it replaces the typed answer length's note."""
 
 
 def chosen(value: str) -> AnswerLength:

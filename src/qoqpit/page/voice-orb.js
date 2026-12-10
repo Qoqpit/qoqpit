@@ -1,5 +1,5 @@
 // The voice conversation as the cockpit draws it, its figure: a head with the session's
-// name, Mute and Close, the orb in the colour and shape of its phase and a bubble with what
+// name, its menu (Commands, the help on what can be said, voice-help.js), Mute and Close, the orb in the colour and shape of its phase and a bubble with what
 // was heard or said, or why listening was refused with Try again, in one of three places
 // (voice-start.js): docked at the bottom right of the chat card, floating over it where the
 // person drags it by its head, or full, the whole window with the heard words above a large
@@ -8,6 +8,7 @@
 // for a screen reader.
 
 import { icon } from './icons.js';
+import { Menu } from './menu.js';
 import { hint } from './shortcut-keys.js';
 
 const ICONS = { ready: 'mic', listening: 'mic', hearing: 'talk', sending: 'send', thinking: 'more', speaking: 'speak' };
@@ -24,8 +25,9 @@ const LEAP = 64;
 export class VoiceOrb {
   // `press()` is a press on the orb, `mute(muted)` turns the microphone off and on,
   // `leave()` ends the conversation, `retry()` is Try again after a refusal and `moved(spot)`
-  // keeps where the floating figure was put; the group floats in `foot` beside `compose`.
-  constructor({ foot, compose, press, mute, leave, retry = () => {}, moved = () => {} }) {
+  // keeps where the floating figure was put and `commands()` shows the help on the spoken
+  // commands; the group floats in `foot` beside `compose`.
+  constructor({ foot, compose, press, mute, leave, retry = () => {}, moved = () => {}, commands = () => {} }) {
     this.foot = foot;
     this.compose = compose;
     this.mute = mute;
@@ -41,11 +43,19 @@ export class VoiceOrb {
     this.grip = button(null, 'voice-grip', () => {});
     label(this.grip, 'Move the conversation');
     this.grip.addEventListener('keydown', (event) => this.nudge(event));
+    this.menu = new Menu();
+    this.menu.node.classList.add('voice-menu-list');
+    const more = button('more', 'icon voice-menu', () => this.menu.show({ anchor: more, label: 'Conversation', items: [
+      { label: 'Commands', icon: 'question', description: 'What you can say, in Polish and English', action: commands },
+    ] }));
+    label(more, 'Conversation menu');
+    more.setAttribute('aria-haspopup', 'menu');
+    more.setAttribute('aria-expanded', 'false');
     this.muteButton = button('mic-off', 'icon voice-mute', () => this.mute(!this.muted));
     const close = button('close', 'icon voice-close', leave);
     label(close, 'End the conversation', 'talk');
     this.head = element('div', 'voice-head');
-    this.head.append(this.grip, title, this.muteButton, close);
+    this.head.append(this.grip, title, more, this.muteButton, close);
     this.head.addEventListener('pointerdown', (event) => this.drag(event));
     this.heard = element('p', 'voice-heard');
     this.orb = button(ICONS.ready, 'voice-orb', press);
@@ -87,7 +97,10 @@ export class VoiceOrb {
   draw(view, on) {
     const opened = on && this.group.hidden;
     this.group.hidden = !on;
-    if (!on) return;
+    if (!on) {
+      this.menu.close(false);
+      return;
+    }
     this.muted = view.muted;
     this.group.dataset.phase = view.phase;
     this.group.setAttribute('aria-label', `Voice conversation with ${view.name}`);

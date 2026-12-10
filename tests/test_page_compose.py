@@ -220,6 +220,7 @@ def test_the_answer_length_goes_to_the_agent_after_the_words_and_stays_with_the_
             "MediumUp to 1,500 characters",
             "ShortUp to 800 characters",
             "Very shortUp to 500 characters",
+            "Read new answers aloudFor this session, in this browser",
         ]
     )
     expect(menu.locator(".menu-text")).to_have_text(

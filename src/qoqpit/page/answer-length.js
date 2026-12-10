@@ -64,6 +64,9 @@ export class LengthChip {
     this.button.addEventListener('click', () => this.open());
     this.menu = new Menu();
     this.menu.node.classList.add('length-menu');
+    // The chat's other choices for the session, after the lengths (voice-read-new.js);
+    // `close()` closes the menu.
+    this.extra = () => [];
     settings?.onChange((key) => (key === null || key === LENGTH_SETTING) && this.session && this.draw());
   }
 
@@ -133,6 +136,7 @@ export class LengthChip {
       { label: 'Use default', description: `${fallback.label}, from Settings`, current: own === null, action: pick(null) },
       ...rows,
       { text: LENGTH_APPLIES },
+      ...this.extra(() => this.menu.close()),
     ];
     this.menu.show({ anchor: this.button, label: 'Answer length', items, above: true });
   }
@@ -140,33 +144,21 @@ export class LengthChip {
 
 // The Answers section of Settings → Default sessions: the length sessions without their own
 // ask for (`kernel.sessions.answerLength`), as the Ona cockpit's setting, its name, what it
-// is, the choice and Reset, and where the voice conversation's own length is set. The note
-// the kernel gives the agent is not shown.
+// is, the choice and Reset, and that a voice conversation always asks for a brief answer.
+// The note the kernel gives the agent is not shown.
 export class LengthSettings {
-  // `settings` is the settings window (settings-window.js); `openVoice` shows the Voice page.
-  constructor({ settings, openVoice }) {
+  // `settings` is the settings window (settings-window.js).
+  constructor({ settings }) {
     this.settings = settings;
-    this.openVoice = openVoice;
   }
 
   nodes() {
     const card = this.settings.settingRows([LENGTH_SETTING]);
-    card.append(row('Voice conversations', 'Have their own answer length, in Voice.', textButton('Open Voice', this.openVoice)));
+    const node = element('div', 'set-row');
+    const text = element('div', 'set-text');
+    text.append(element('span', 'set-label', 'Voice conversations'), element('p', '', 'Always ask for two or three short sentences of plain words, to be read aloud.'));
+    node.append(text);
+    card.append(node);
     return [element('h4', 'set-section', 'Answers'), card];
   }
-}
-
-function row(label, about, content) {
-  const node = element('div', 'set-row');
-  const text = element('div', 'set-text');
-  text.append(element('span', 'set-label', label), element('p', '', about));
-  node.append(text, content);
-  return node;
-}
-
-function textButton(label, action) {
-  const button = element('button', 'small', label);
-  button.type = 'button';
-  button.addEventListener('click', action);
-  return button;
 }

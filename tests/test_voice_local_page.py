@@ -40,7 +40,7 @@ def kernel(tmp_path: Path, given: StandIns) -> Iterator[Served]:  # noqa: ARG001
 
 def to_engines(page: Page) -> None:
     """Scroll to the engines' card, which is drawn again as the engines' list changes."""
-    page.evaluate("document.querySelector('.voice-engines').scrollIntoView()")
+    page.evaluate("document.querySelector('.voice-speaking').scrollIntoView()")
 
 
 def shoot_both(page: Page, name: str) -> None:
@@ -80,9 +80,12 @@ def test_the_local_voice_installs_when_chosen_then_reads_and_writes_down(
     shoot_both(page, "installing")
     given.hold.unlink()
     expect(note).to_have_count(0, timeout=20000)
-    polish = page.get_by_label("Voice for Polish")
-    expect(polish.locator("option", has_text="Dorota (woman)")).to_have_count(1)
-    polish.select_option(label="Dorota (woman) (Local)")
+    woman = page.locator("#voice-woman option:checked")
+    expect(woman).to_have_text("Automatic: Dorota (woman) (Local)")
+    expect(page.locator("#voice-man option:checked")).to_have_text("Automatic: Jerzy (man) (Local)")
+    side = page.get_by_role("radiogroup", name="The conversation speaks with")
+    expect(side.get_by_role("radio", name="Man's voice")).to_have_attribute("aria-checked", "true")
+    side.get_by_role("radio", name="Woman's voice").click()
     expect(page.locator("#settings-saved")).to_have_text("Saved")
     page.locator("#voice-engine-listening").select_option("local")
     expect(page.locator("[data-voice-key]")).to_have_count(0)

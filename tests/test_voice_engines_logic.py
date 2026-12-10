@@ -163,7 +163,7 @@ def test_a_key_stays_on_the_device_and_a_missing_or_refused_one_falls_back(
             let now = 0;
             const voice = made(() => now);
             values['kernel.voiceSpeaker'] = 'elevenlabs';
-            values['kernel.voiceListener'] = 'groq';
+            values['kernel.voiceWriter'] = 'groq';
             const missing = [voice.effective('speaking'), voice.effective('listening')];
             voice.fellBack('speaking'); voice.fellBack('speaking'); voice.fellBack('listening');
             voice.setKey('elevenlabs', '  sk_test  ');
@@ -264,7 +264,7 @@ def test_the_engine_listener_writes_down_each_phrase_and_finishes_with_the_last_
             page,
             """
             const voice = made();
-            values['kernel.voiceListener'] = 'groq';
+            values['kernel.voiceWriter'] = 'groq';
             voice.setKey('groq', 'gsk_test');
             let feed = null;
             const open = async (_scope, onBlock) => {

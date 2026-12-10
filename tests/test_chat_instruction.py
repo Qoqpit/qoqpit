@@ -149,26 +149,33 @@ async def test_the_voice_settings_are_declared_shared_and_for_the_device() -> No
 
     assert {key: (s["scope"], s["listed"]) for key, s in voice.items()} == {
         "kernel.voice": ("shared", False),
-        "kernel.voiceReadNew": ("shared", False),
         "kernel.voiceRate": ("shared", False),
-        "kernel.voiceBriefAnswers": ("shared", False),
         "kernel.voiceListening": ("device", False),
-        "kernel.voices": ("device", False),
         "kernel.voiceMode": ("shared", False),
         "kernel.voicePause": ("shared", False),
         "kernel.voiceTones": ("shared", False),
         "kernel.voiceProgress": ("shared", False),
         "kernel.voiceProgressEvery": ("shared", False),
         "kernel.voiceSpeaker": ("shared", False),
+        "kernel.voiceWriter": ("shared", False),
+        "kernel.voiceSide": ("shared", False),
+        "kernel.voicePicks": ("shared", False),
+        "kernel.voiceBrowserPicks": ("device", False),
+        "kernel.voices": ("device", False),
         "kernel.voiceListener": ("device", False),
     }
-    assert (voice["kernel.voiceSpeaker"]["value"], voice["kernel.voiceListener"]["value"]) == (
+    assert (voice["kernel.voiceSpeaker"]["value"], voice["kernel.voiceWriter"]["value"]) == (
         "browser",
         "browser",
     )
-    assert (voice["kernel.voice"]["value"], voice["kernel.voiceReadNew"]["value"]) == (True, False)
+    assert voice["kernel.voiceSide"]["choices"] == ["woman", "man"]
+    assert voice["kernel.voiceSide"]["choiceLabels"] == ["Woman's voice", "Man's voice"]
+    assert (voice["kernel.voicePicks"]["value"], voice["kernel.voiceBrowserPicks"]["value"]) == (
+        "{}",
+        "{}",
+    )
+    assert voice["kernel.voice"]["value"] is True
     assert voice["kernel.voiceListening"]["value"] == ""
-    assert voice["kernel.voiceBriefAnswers"]["value"] is True
     assert lengths["spoken"] == VOICE_BRIEF
     assert (voice["kernel.voiceMode"]["value"], voice["kernel.voicePause"]["value"]) == (
         "auto",
@@ -179,6 +186,25 @@ async def test_the_voice_settings_are_declared_shared_and_for_the_device() -> No
     assert voice["kernel.voiceProgressEvery"]["value"] == 45
 
 
+async def test_brief_spoken_answers_and_reading_new_answers_are_no_longer_kept(
+    tmp_path: Path,
+) -> None:
+    kept = {
+        "shared": {"kernel.voiceBriefAnswers": False, "kernel.voiceReadNew": True},
+        "devices": {"phone": {"kernel.voiceReadNew": True, "kernel.voiceListening": "pl-PL"}},
+    }
+    (tmp_path / "settings.json").write_text(json.dumps(kept))
+    kernel = Kernel(tmp_path)
+    listed = (await kernel.call("kernel.settings.list", {"device": "phone"}))["settings"]
+    await kernel.call("kernel.settings.set", {"key": "kernel.voiceRate", "value": 1.25})
+
+    assert not {"kernel.voiceBriefAnswers", "kernel.voiceReadNew"} & {s["key"] for s in listed}
+    assert json.loads((tmp_path / "settings.json").read_text()) == {
+        "shared": {"kernel.voiceRate": 1.25},
+        "devices": {"phone": {"kernel.voiceListening": "pl-PL"}},
+    }
+
+
 @pytest.mark.parametrize(
     ("key", "value", "reason"),
     [
@@ -186,8 +212,12 @@ async def test_the_voice_settings_are_declared_shared_and_for_the_device() -> No
         ("kernel.voices", "[]", "An object"),
         ("kernel.voices", "{not json", "An object"),
         ("kernel.voiceSpeaker", "Eleven Labs", "A voice engine's id"),
-        ("kernel.voiceListener", "", "A voice engine's id"),
+        ("kernel.voiceWriter", "", "A voice engine's id"),
         ("kernel.voices", '{"pl": 3}', "An object"),
+        ("kernel.voicePicks", '{"local": {"girl": {"pl": "dorota"}}}', "An object of each"),
+        ("kernel.voicePicks", '{"local": {"woman": {"pl": 3}}}', "An object of each"),
+        ("kernel.voiceBrowserPicks", '{"browser": []}', "An object of each"),
+        ("kernel.voiceSide", "child", "Input should be one of"),
         ("kernel.voiceRate", 3.0, "one of 0.8"),
         ("kernel.voiceRate", 1.3, "one of 0.8"),
         ("kernel.voiceMode", "push", "Input should be one of"),
@@ -206,22 +236,28 @@ async def test_a_voice_setting_that_does_not_fit_is_refused(
     assert reason in refused.data["reason"]
 
 
-async def test_a_voice_setting_that_fits_is_kept_for_its_device() -> None:
+async def test_browser_voices_stay_on_the_device_and_the_others_hold_everywhere() -> None:
     kernel = Kernel()
-    params = {"key": "kernel.voices", "value": '{"pl": "Zosia"}', "device": "phone"}
-    await kernel.call("kernel.settings.set", params)
-    await kernel.call(
-        "kernel.settings.set", {"key": "kernel.voiceListening", "value": "pl-PL", "device": "phone"}
-    )
+    browser = '{"browser": {"woman": {"pl": "Zosia"}}}'
+    local = '{"local": {"woman": {"pl": "dorota"}, "man": {"pl": "jerzy"}}}'
+    for key, value in (
+        ("kernel.voiceBrowserPicks", browser),
+        ("kernel.voicePicks", local),
+        ("kernel.voiceListening", "pl-PL"),
+        ("kernel.voiceSide", "woman"),
+    ):
+        await kernel.call("kernel.settings.set", {"key": key, "value": value, "device": "phone"})
     phone = (await kernel.call("kernel.settings.list", {"device": "phone"}))["settings"]
     laptop = (await kernel.call("kernel.settings.list", {"device": "laptop"}))["settings"]
 
     def value(settings: list[dict[str, object]], key: str) -> object:
         return next(s["value"] for s in settings if s["key"] == key)
 
-    assert value(phone, "kernel.voices") == '{"pl": "Zosia"}'
+    assert value(phone, "kernel.voiceBrowserPicks") == browser
     assert value(phone, "kernel.voiceListening") == "pl-PL"
-    assert value(laptop, "kernel.voices") == "{}"
+    assert value(laptop, "kernel.voiceBrowserPicks") == "{}"
+    assert value(laptop, "kernel.voicePicks") == local
+    assert value(laptop, "kernel.voiceSide") == "woman"
 
 
 async def test_a_spoken_message_and_an_agent_message_each_appear_once_from_their_sender() -> None:

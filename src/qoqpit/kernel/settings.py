@@ -282,6 +282,18 @@ class Settings:
             del self.declared[key]
             self._watchers.pop(key, None)
 
+    def drop(self, *keys: str) -> None:
+        """Forget the stored values of settings no longer declared, such as one a release
+        retired; the next write leaves them out of the file."""
+        stored = self._stored
+        shared = {key: value for key, value in stored.shared.items() if key not in keys}
+        devices = {
+            device: kept
+            for device, values in stored.devices.items()
+            if (kept := {key: value for key, value in values.items() if key not in keys})
+        }
+        self._stored = Stored(shared, devices, dict(stored.secrets))
+
     def setting(self, key: str) -> Setting[Any]:
         setting = self.declared.get(key)
         if setting is None:

@@ -1,8 +1,8 @@
 """The conversation's ways of listening in the page, against a kernel with the fake harness
 and stand-ins for the browser's listening, speaking and tones: the Voice settings of the
-conversation and its spoken commands, the popover that starts a conversation with the way of
-listening and the figure's place, both kept for the session, Manual turns by Space, Esc, and
-the command to send in Auto."""
+conversation, folded under More, the help on its spoken commands in its own menu, the popover
+that starts a conversation with the way of listening and the figure's place, both kept for the
+session, Manual turns by Space, Esc, and the command to send in Auto."""
 
 import time
 from collections.abc import Iterator
@@ -17,7 +17,8 @@ from tests.chats import usage
 from tests.kernel import free_port
 from tests.page import Served, served
 from tests.test_chat_page import choose, create
-from tests.test_voice_page import hear, open_page, voice_page
+from tests.test_voice_engines_page import shoot_themes
+from tests.test_voice_page import hear, more, open_page, voice_page
 
 
 @pytest.fixture
@@ -31,15 +32,31 @@ def listening(page: Page) -> int:
     return int(page.evaluate("window.__voice.listening().length"))
 
 
-def test_the_voice_settings_set_the_way_of_listening_the_pause_and_tones_and_show_the_commands(
+def test_the_voice_settings_hold_two_engines_and_fold_the_way_of_listening_under_more(
     browser: Browser, kernel: Served
 ) -> None:
     opened = open_page(browser, kernel)
     page = opened.page
     voice_page(page)
 
-    expect(page.locator(".set-section")).to_have_text(
-        ["Voice engine", "Conversation", "Spoken commands", "Listening", "Voices"]
+    expect(page.locator(".voice-speaking .set-label")).to_have_text(
+        ["Reads aloud", "Woman's voice", "Man's voice", "The conversation speaks with"]
+    )
+    expect(page.locator(".voice-listening .set-label")).to_have_text(["Writes down"])
+    expect(page.locator(".voice-commands")).to_have_count(0)
+    expect(page.get_by_role("switch", name="Turn tones")).to_be_hidden()
+    more(page)
+    expect(page.locator(".voice-more .set-label")).to_have_text(
+        [
+            "Voice",
+            "Speed",
+            "Listening language",
+            "Listening",
+            "Pause before sending",
+            "Turn tones",
+            "Speak progress",
+            "Progress every",
+        ]
     )
     modes = page.get_by_role("radiogroup", name="Listening")
     expect(modes.get_by_role("radio", name="Auto")).to_have_attribute("aria-checked", "true")
@@ -48,24 +65,6 @@ def test_the_voice_settings_set_the_way_of_listening_the_pause_and_tones_and_sho
     expect(page.get_by_role("switch", name="Turn tones")).to_be_checked()
     expect(page.get_by_role("switch", name="Speak progress")).to_be_checked()
     expect(page.get_by_label("Progress every").locator("option:checked")).to_have_text("45 seconds")
-    commands = page.locator(".voice-commands .set-row")
-    expect(commands.locator(".set-label")).to_have_text(
-        ["Send the turn now", "Add to the queue", "Stop", "Go on reading"]
-    )
-    expect(commands.locator(".voice-word")).to_have_text(
-        [
-            "„Koniec przekazu”",
-            "“Over”",
-            "„Dodaj jeszcze”",
-            "“Add more”",
-            "„Zatrzymaj”",
-            "„Zatrzymaj przetwarzanie”",
-            "“Stop”",
-            "“Stop processing”",
-            "„Dalej”",
-            "“Go on”",
-        ]
-    )
 
     modes.get_by_role("radio", name="Manual").click()
     expect(page.locator("#settings-saved")).to_have_text("Saved")
@@ -77,6 +76,7 @@ def test_the_voice_settings_set_the_way_of_listening_the_pause_and_tones_and_sho
     page.reload()
     expect(page.locator("body")).to_have_attribute("data-connection", "connected")
     voice_page(page)
+    more(page)
     expect(modes.get_by_role("radio", name="Manual")).to_have_attribute("aria-checked", "true")
     expect(page.get_by_label("Pause before sending").locator("option:checked")).to_have_text(
         "3 seconds"
@@ -144,6 +144,7 @@ def test_a_manual_conversation_chosen_at_its_start_takes_turns_by_space_and_ends
     expect(line).to_be_hidden()
 
     voice_page(page)
+    more(page)
     auto = page.get_by_role("radiogroup", name="Listening").get_by_role("radio", name="Auto")
     expect(auto).to_have_attribute("aria-checked", "true")
     opened.close()
@@ -229,3 +230,48 @@ def test_in_auto_the_command_to_send_sends_at_once_and_is_never_sent_itself(
     ]
     assert spoken == 1
     assert tones == []
+
+
+def test_the_spoken_commands_are_help_in_the_conversation_s_own_menu_in_polish_and_english(
+    browser: Browser, kernel: Served
+) -> None:
+    create(kernel, "Release notes")
+    opened = open_page(browser, kernel)
+    page = opened.page
+    choose(page, "Release notes")
+    page.get_by_role("button", name="Talk to this session").click()
+    page.get_by_role("button", name="Start talking").click()
+    line = page.locator(".voice")
+    expect(line.locator(".voice-step")).to_have_text("Listening…")
+
+    line.get_by_role("button", name="Conversation menu").click()
+    page.get_by_role("menuitem", name="Commands").click()
+    help = page.get_by_role("dialog", name="Spoken commands")
+    expect(help).to_be_visible()
+    commands = help.get_by_role("list", name="Commands").get_by_role("listitem")
+    expect(commands.locator(".voice-command-label")).to_have_text(
+        ["Send the turn now", "Add to the queue", "Stop", "Go on reading"]
+    )
+    words = help.locator(".voice-word")
+    expect(words).to_have_text(
+        [
+            "„Koniec przekazu”",
+            "“Over”",
+            "„Dodaj jeszcze”",
+            "“Add more”",
+            "„Zatrzymaj”",
+            "„Zatrzymaj przetwarzanie”",
+            "“Stop”",
+            "“Stop processing”",
+            "„Dalej”",
+            "“Go on”",
+        ]
+    )
+    languages = words.evaluate_all("(nodes) => nodes.map((node) => node.lang)")
+    shoot_themes(page, "commands", "#voice-commands")
+    help.get_by_role("button", name="Close").first.click()
+    expect(help).to_be_hidden()
+    expect(line.locator(".voice-step")).to_have_text("Listening…")
+    opened.close()
+
+    assert languages == ["pl", "en", "pl", "en", "pl", "pl", "en", "en", "pl", "en"]
