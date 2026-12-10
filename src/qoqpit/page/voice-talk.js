@@ -3,11 +3,13 @@
 // of a passage the person chose to talk about, the spoken commands of voice-commands.js,
 // reading the answer, and listening again, with the listener and the reader of
 // voice-model.js; reading a note the person asks for, paused by their voice and going on or
-// stopping as they say; muting; and a tone for each step the person hears. A turn's own steps
+// stopping as they say; what the conversation says while the agent works
+// (voice-progress.js); muting; and a tone for each step the person hears. A turn's own steps
 // are voice-turns.js's, and what the orb shows of it all voice-talk-view.js's.
 
 import { commandOf } from './voice-commands.js';
 import { isEcho, listeningError } from './voice-model.js';
+import { Progress, progressEcho, progressReady, speakProgress, stopProgress } from './voice-progress.js';
 import { Turns } from './voice-turns.js';
 
 // The pause that ends a turn in Auto while the settings give none, in milliseconds.
@@ -23,7 +25,8 @@ export const MODES = ['manual', 'auto'];
 // may carry a quote, once, in the form of quote-draft.js (`about`). `send(id, text,
 // instruction)` sends through the chat and gives the kernel's answer, `stop(id)` stops the
 // agent and `tone(kind)` marks a step with its tone; `options()` gives `{ language,
-// instruction, mode, pause }`, the pause in seconds; `later` and `cancel` keep time, and
+// instruction, mode, pause, progress, progressEvery }`, the pause and the interval in
+// seconds; `later` and `cancel` keep time, and
 // `onChange` learns of every step. `notes`, when given, are the session's notes it
 // may read: `held(session)` and `open(session)`, the notes it holds (`{ id, title }`) and the
 // id of the one open beside the chat, and `read(id)`, which gives `{ id, title, text }`, the
@@ -37,6 +40,13 @@ export class Talk extends Turns {
     this.mode = 'auto';
     this.ticket = 0;
     this.ear = 0;
+    this.progress = new Progress({
+      options: () => this.options(),
+      ready: () => progressReady(this),
+      say: (line) => speakProgress(this, line),
+      later: this.later,
+      cancel: this.cancel,
+    });
     this.reset();
   }
 
@@ -71,6 +81,13 @@ export class Talk extends Turns {
     this.reading = null;
     this.held = null;
     this.hushed = false;
+    // The progress said while the agent works, the line read now and the microphone's late
+    // echo of it, with the line last said shown in the orb.
+    this.progress?.stop();
+    this.progressSaid = null;
+    this.progressReading = false;
+    this.echoLine = null;
+    this.echoTimer = null;
   }
 
   get on() {
@@ -84,6 +101,11 @@ export class Talk extends Turns {
   // Whether the agent works on a turn: its session says so, or a turn sent awaits its answer.
   get busy() {
     return this.state === 'working' || this.phase === 'sending' || this.phase === 'answering';
+  }
+
+  // The setting turned progress off: a line being read stops now.
+  endProgress() {
+    stopProgress(this);
   }
 
   // Start talking with `session` (`{ id, name, state }`), listening in `mode`, else in the
@@ -114,6 +136,7 @@ export class Talk extends Turns {
     this.quote = null;
     this.cancel(this.pauseTimer);
     this.cancel(this.quietTimer);
+    stopProgress(this);
     const handle = this.handle;
     this.handle = null;
     handle?.stop();
@@ -278,6 +301,7 @@ export class Talk extends Turns {
 
   heardPartial(text) {
     if (this.phase === 'speaking' && !this.interrupts(text)) return;
+    if (progressEcho(this, text)) return;
     this.partial = text;
     if (text.trim() !== '') {
       this.notice = null;
@@ -289,6 +313,7 @@ export class Talk extends Turns {
 
   heardPhrase(text) {
     if (this.phase === 'speaking' && !this.interrupts(text)) return;
+    if (progressEcho(this, text)) return;
     this.partial = '';
     const command = commandOf(text, this.held !== null);
     if (command !== null) {
@@ -353,6 +378,7 @@ export class Talk extends Turns {
   stopAgent() {
     const { id } = this.session;
     this.pending = null;
+    stopProgress(this);
     this.cancel(this.quietTimer);
     this.quietTimer = null;
     if (this.phase === 'sending' || this.phase === 'answering') this.move(this.idle());
