@@ -190,9 +190,9 @@ export class PlacePage {
   }
 
   // Its disk and memory, or why they are not measured; nothing without the Place state
-  // plugin.
+  // plugin, nor for a place that cannot work on this computer, whose banner says why.
   resources(place) {
-    const shown = resources(this.places.figures.get(place.id));
+    const shown = unavailable(place) ? null : resources(this.places.figures.get(place.id));
     if (shown === null) return null;
     const card = element('div', 'place-card');
     for (const row of shown.rows) {
@@ -212,7 +212,7 @@ export class PlacePage {
     if (shown.unmeasured) {
       const line = element('div', 'place-resource unmeasured');
       const words = element('div', 'place-resource-words');
-      words.append(element('span', 'place-resource-label', shown.rows.length ? 'Not measured now' : 'Disk and memory'), element('span', 'place-resource-why', `${capital(shown.unmeasured)}.`));
+      words.append(element('span', 'place-resource-label', shown.rows.length ? 'Not measured now' : 'Disk and memory'), element('span', 'place-resource-why', `${capital(shown.unmeasured).replace(/\.$/, '')}.`));
       line.append(words);
       card.append(line);
     }
