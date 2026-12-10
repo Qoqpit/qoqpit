@@ -191,7 +191,7 @@ def test_three_turns_of_the_conversation_run_hands_free_and_stop_with_the_sessio
         man.select_option("en-daniel")
         expect(page.locator("#settings-saved")).to_have_text("Saved")
         page.get_by_label("Listening language").select_option("pl-PL")
-        expect(man.locator("option", has_text="Zosia")).to_have_count(1)
+        expect(man.locator("option").last).to_have_text("Zosia (this device)")
         page.click("#settings-close")
         page.click(".voice-talk-button")
         page.get_by_role("button", name="Start talking").click()
@@ -421,7 +421,7 @@ def test_the_settings_say_where_the_sound_goes_and_keep_a_voice_for_this_device(
     page = opened.page
     voice_page(page)
 
-    expect(page.locator(".voice-where").first).to_contain_text(
+    expect(page.locator(".voice-listening .voice-where")).to_contain_text(
         "sends the sound of your voice to Google's speech service"
     )
     more(page)
@@ -451,7 +451,9 @@ def test_the_voice_settings_and_the_microphone_work_in_the_real_browser_without_
     choose(page, "Real")
     for _ in range(2):
         voice_page(page)
-        expect(page.locator(".voice-where").first).to_contain_text("Google's speech service")
+        expect(page.locator(".voice-listening .voice-where")).to_contain_text(
+            "Google's speech service"
+        )
         page.click("#settings-close")
         expect(page.locator("#settings")).not_to_be_visible()
 

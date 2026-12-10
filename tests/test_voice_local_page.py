@@ -1,7 +1,8 @@
 """The local voice in the page, with stand-ins for what it installs (tests/local_voice.py)
 and for the browser's microphone and speech: chosen in Settings → Voice, it says it is
-being installed while the browser reads, then offers its voices; an answer is read aloud
-in the voice chosen and dictation is written down by it. Its screenshots go to the folder
+being installed while the browser reads, then offers its woman's and man's voices; an answer
+is read aloud in the woman's voice once the conversation speaks with it, and dictation is
+written down by it. Its screenshots go to the folder
 `QOQPIT_SHOTS` names, as local-*."""
 
 import os
@@ -81,8 +82,8 @@ def test_the_local_voice_installs_when_chosen_then_reads_and_writes_down(
     given.hold.unlink()
     expect(note).to_have_count(0, timeout=20000)
     woman = page.locator("#voice-woman option:checked")
-    expect(woman).to_have_text("Automatic: Dorota (woman) (Local)")
-    expect(page.locator("#voice-man option:checked")).to_have_text("Automatic: Jerzy (man) (Local)")
+    expect(woman).to_have_text("Automatic: Emma (woman) (Local)")
+    expect(page.locator("#voice-man option:checked")).to_have_text("Automatic: James (man) (Local)")
     side = page.get_by_role("radiogroup", name="The conversation speaks with")
     expect(side.get_by_role("radio", name="Man's voice")).to_have_attribute("aria-checked", "true")
     side.get_by_role("radio", name="Woman's voice").click()
