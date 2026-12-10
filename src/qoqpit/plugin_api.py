@@ -14,7 +14,7 @@ from qoqpit.kernel.copy_destinations import (
     CopyHead,
     CopySnapshot,
 )
-from qoqpit.kernel.event_images import EventImage, event_image
+from qoqpit.kernel.event_images import EventImage, addressed_image, event_image
 from qoqpit.kernel.file_lines import FileLine, LineBuffer, line_bytes
 from qoqpit.kernel.harness_commands import Command
 from qoqpit.kernel.harness_context import Context, ContextSession, ShareOf
@@ -322,6 +322,7 @@ __all__ = [
     "WorkspaceDialog",
     "WorkspaceTrust",
     "WorktreePlace",
+    "addressed_image",
     "asks",
     "choice",
     "columns",
