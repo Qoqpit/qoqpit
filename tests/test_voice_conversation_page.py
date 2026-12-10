@@ -246,13 +246,13 @@ def test_the_spoken_commands_are_help_in_the_conversation_s_own_menu_in_polish_a
 
     line.get_by_role("button", name="Conversation menu").click()
     page.get_by_role("menuitem", name="Commands").click()
-    help = page.get_by_role("dialog", name="Spoken commands")
-    expect(help).to_be_visible()
-    commands = help.get_by_role("list", name="Commands").get_by_role("listitem")
+    guide = page.get_by_role("dialog", name="Spoken commands")
+    expect(guide).to_be_visible()
+    commands = guide.get_by_role("list", name="Commands").get_by_role("listitem")
     expect(commands.locator(".voice-command-label")).to_have_text(
         ["Send the turn now", "Add to the queue", "Stop", "Go on reading"]
     )
-    words = help.locator(".voice-word")
+    words = guide.locator(".voice-word")
     expect(words).to_have_text(
         [
             "„Koniec przekazu”",
@@ -269,8 +269,8 @@ def test_the_spoken_commands_are_help_in_the_conversation_s_own_menu_in_polish_a
     )
     languages = words.evaluate_all("(nodes) => nodes.map((node) => node.lang)")
     shoot_themes(page, "commands", "#voice-commands")
-    help.get_by_role("button", name="Close").first.click()
-    expect(help).to_be_hidden()
+    guide.get_by_role("button", name="Close").first.click()
+    expect(guide).to_be_hidden()
     expect(line.locator(".voice-step")).to_have_text("Listening…")
     opened.close()
 
