@@ -122,12 +122,12 @@ class Sent:
     the message, the `message` it writes just before."""
 
     def __init__(self) -> None:
-        self.copy: tuple[EventImage, ...] = ()
+        self.copy: list[EventImage] = []
 
     def see(self, entry: dict[str, Any]) -> None:
         payload = obj(entry.get("payload"))
         if entry.get("type") == "response_item" and payload.get("type") == "message":
-            self.copy = images_of(payload.get("content")) if payload.get("role") == "user" else ()
+            self.copy = images_of(payload.get("content")) if payload.get("role") == "user" else []
 
     def person(
         self, id: str, item: dict[str, Any], at: datetime, position: InputPosition | None
@@ -135,8 +135,8 @@ class Sent:
         content = item.get("content")
         parts = content if isinstance(content, list) else []
         named = any(isinstance(part, dict) and part.get("type") == "local_image" for part in parts)
-        images = images_of(parts) or (self.copy if named else ())
-        self.copy = ()
+        images = images_of(parts) or (self.copy if named else [])
+        self.copy = []
         text = words(content).strip()
         return ConversationEvent(id, "person", at, text, position=position, images=images)
 
