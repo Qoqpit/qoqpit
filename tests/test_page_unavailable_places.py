@@ -50,7 +50,7 @@ def item(page: Page) -> Locator:
 def read_again(page: Page) -> None:
     page.reload()
     expect(page.locator("body")).to_have_attribute("data-connection", "connected")
-    expect(page.locator("#place-rows .place-line", has_text="This computer")).to_be_visible()
+    expect(page.locator("#place-rows .place-line[data-id=local]")).to_be_visible()
 
 
 @pytest.mark.parametrize(("answer", "words"), REASONS)
