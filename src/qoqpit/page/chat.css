@@ -83,51 +83,11 @@
 .markdown .code-block > pre { border: 0; border-radius: 0; }
 .code-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--code-head); padding: 0 var(--space-2) 0 var(--space-6); border-bottom: 1px solid var(--line); color: var(--text-muted); font-size: var(--text-sm); user-select: none; }
 .code-language { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.code-block .hljs-section, .code-block .hljs-strong, .tool-input .hljs-section, .tool-input .hljs-strong, .tool-result .hljs-section, .tool-result .hljs-strong { font-weight: inherit; }
+.code-block .hljs-section, .code-block .hljs-strong { font-weight: inherit; }
 /* A long block's parts of whole lines (code-colours.js), one under another, each laid out
    alone as it takes its colours, with no room added between them. */
 .code-part { display: inline-block; width: 100%; vertical-align: top; }
 @media (max-width: 600px) { .markdown table { font-size: var(--text-sm); } }
-
-/* The steps of the agent's work: a run of them is one quiet line, the latest step with a count
-   of the earlier ones, which opens to every step, one under another; a step has an icon, a
-   verb and what it touched, the counts of an edit or that it failed at the end, a chevron on
-   hover and when open; open, its input and output in grey blocks. */
-.tools { display: flex; flex-direction: column; gap: 0; min-width: 0; }
-.tool, .tool-run { min-width: 0; color: var(--text-muted); font-size: var(--text-md); }
-.fold-line { position: relative; display: flex; align-items: center; gap: var(--space-4); min-width: 0; height: var(--step-height); margin: 0 calc(-1 * var(--space-3)); padding: 0 var(--space-3); border-radius: var(--radius); cursor: pointer; list-style: none; white-space: nowrap; }
-.fold-line::-webkit-details-marker { display: none; }
-.fold-line:hover { background: var(--hover); color: var(--text); }
-.fold-line:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.fold-line > svg { flex: none; width: var(--small-icon); height: var(--small-icon); }
-.fold-line .chev { display: inline-flex; flex: none; color: var(--text-muted); opacity: 0; transition: rotate .12s; }
-.fold-line .chev svg { width: var(--step-chevron); height: var(--step-chevron); }
-.fold-line:hover .chev, .fold-line:focus-visible .chev, details[open] > .fold-line .chev { opacity: 1; }
-details[open] > .fold-line .chev { rotate: 90deg; }
-.tool-name { flex: none; color: inherit; }
-.tool-hint { flex: 0 1 auto; min-width: 0; overflow: hidden; font-family: var(--font-mono); font-size: var(--text-sm); text-overflow: ellipsis; }
-.tool-outcome { flex: none; margin-left: auto; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.tool-outcome:empty { display: none; }
-.tool-outcome:empty + .chev { margin-left: auto; }
-.tool-more { flex: none; font-size: var(--text-sm); font-variant-numeric: tabular-nums; opacity: .75; }
-.tool-all { display: none; }
-.tool-run[open] > .fold-line > :not(.chev, .tool-all) { display: none; }
-.tool-run[open] > .fold-line .tool-all { display: inline; }
-.tool-run[open] > .fold-line .chev { margin-left: auto; }
-.tool-run > .fold-content { gap: 0; padding: 0; }
-[data-outcome="failed"] > .fold-line { color: var(--danger); }
-[data-outcome="failed"] > .fold-line .tool-hint { color: var(--text-muted); }
-[data-outcome="running"] > .fold-line :is(.tool-name, .tool-hint) {
-  background: linear-gradient(90deg, var(--text-muted) 0%, var(--text-muted) 35%, var(--text) 50%, var(--text-muted) 65%, var(--text-muted) 100%);
-  background-size: 200% 100%;
-  background-clip: text;
-  color: transparent;
-  animation: chat-shimmer 1.8s linear infinite;
-}
-@keyframes chat-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-.fold-content { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) 0 var(--space-3) calc(var(--small-icon) + var(--space-4)); }
-.tool-input, .tool-result { max-height: 20em; margin: 0; overflow: auto; padding: var(--space-4) var(--space-5); border-radius: var(--radius-group); background: var(--surface-code); color: var(--text); font: var(--text-sm) / var(--leading-chat) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.tool-result.failed { box-shadow: inset 3px 0 var(--danger); }
 
 /* The session's state at the end of the conversation (chat-activity.js). Working: the
    cockpit's pulsing mark, the verb, the time and Esc to stop, what the agent does under it.
@@ -146,7 +106,7 @@ details[open] > .fold-line .chev { rotate: 90deg; }
 .chat-stop::before { content: "· " / ""; }
 .chat-stop::after { content: ""; position: absolute; inset: calc(-1 * var(--hit-slop)); }
 .chat-stop:hover { color: var(--text); }
-.chat-doing { display: flex; grid-area: doing; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
+.chat-doing { display: flex; grid-area: doing; gap: var(--space-2); min-width: 0; min-height: 1lh; font-size: var(--text-sm); }
 .chat-doing-tool { flex: none; }
 .chat-doing-words { flex: 1; min-width: 0; overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; }
 .chat-new, .chat-resume { display: none; }
@@ -180,7 +140,7 @@ details[open] > .fold-line .chev { rotate: 90deg; }
 .chat-resume > button[aria-disabled="true"] { opacity: .5; cursor: default; }
 .chat-status[data-look="ended"]:has(.chat-resume-text:not([hidden])) > .chat-state-note { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .chat-spin[data-moving], .chat-bg-spin, [data-outcome="running"] > .fold-line :is(.tool-name, .tool-hint) { animation: none; }
+  .chat-spin[data-moving], .chat-bg-spin { animation: none; }
 }
 
 .chat-foot { position: relative; flex: none; padding-bottom: var(--space-4); background: var(--surface); }

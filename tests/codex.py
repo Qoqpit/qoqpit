@@ -55,6 +55,28 @@ APPROVAL = (
 )
 PASTED = re.compile(rb"\x1b\[200~(.*?)\x1b\[201~", re.DOTALL)
 COMPACTING = "\u2022 Compacting context (3s \u2022 esc to interrupt)\r\n"
+EXEC_RUN = (
+    'const r=await tools.exec_command({cmd:"git status --short",max_output_tokens:2000});text(r);'
+)
+EXEC_SEARCH = (
+    'const r=await tools.web__run({search_query:[{q:"codex code mode exec"}],'
+    'response_length:"short"});text(r);'
+)
+EXEC_MANY = (
+    "const cmds=[\n`sed -n '1,40p' src/app.py`,\n\"rg -n 'login' src\"\n];\n"
+    "const r=await Promise.allSettled(cmds.map((cmd)=>tools.exec_command({cmd})));\n"
+    "r.forEach((v)=>text(v));"
+)
+EXEC_PATCH = (
+    "text(await tools.apply_patch(`*** Begin Patch\n*** Update File: src/app.py\n@@\n-old\n"
+    "+new\n*** End Patch`));"
+)
+EXEC_OPEN = (
+    'text(await tools.web__run({open:[{ref_id:"https://example.com/docs"}],'
+    'response_length:"short"}));'
+)
+"""Code Codex 0.175 runs through `exec`, its code mode's one tool, as its session files hold
+it: a command, a web search, several commands at once, a patch, a page opened."""
 
 
 def draft_screen(text: str) -> str:
@@ -208,10 +230,11 @@ class CodexDriver:
         )
 
     def call(self, tool: str, text: str, call: str, usage: Usage) -> None:
-        self.line(
-            "response_item",
-            {"type": "function_call", "name": tool, "arguments": text, "call_id": call},
-        )
+        """A call as Codex writes it: `exec`, its code mode's tool, with the code it runs as its
+        input, any other tool with its arguments."""
+        given = {"input": text} if tool == "exec" else {"arguments": text}
+        kind = "custom_tool_call" if tool == "exec" else "function_call"
+        self.line("response_item", {"type": kind, "name": tool, "call_id": call} | given)
         self.usage(usage)
 
     async def play(self, *steps: Step) -> None:

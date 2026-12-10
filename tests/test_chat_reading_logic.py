@@ -1,6 +1,5 @@
 """What helps reading a chat, as modules in a browser: the date beside a message's hour, the
-places kept per session, the languages of a step's code and the parts a long block of code
-is coloured in."""
+places kept per session and the parts a long block of code is coloured in."""
 
 from collections.abc import Iterator
 
@@ -83,36 +82,6 @@ def test_places_are_kept_for_the_sessions_used_lately_and_a_chat_at_its_end_keep
         "s1": {"block": "m9", "into": 0},
         "broken": [None, None, None],
     }
-
-
-def test_a_steps_code_is_named_by_its_input_and_the_file_it_read(page: Page) -> None:
-    result = run(
-        page,
-        """
-        const { stepLanguages } = await import('/chat-steps.js');
-        const patch = '*** Begin Patch\\n*** Update File: a.py\\n-old\\n+new\\n*** End Patch';
-        const steps = [
-          { tool: 'Read', text: '{"file_path": "src/login.py"}' },
-          { tool: 'view', text: '{"path": "notes/README.md"}' },
-          { tool: 'Bash', text: '{"command": "ls"}' },
-          { tool: 'Read', text: '{"file_path": "LICENSE"}' },
-          { tool: 'apply_patch', text: patch },
-          { tool: 'apply_patch', text: JSON.stringify({ input: patch }) },
-          { tool: 'Edit', text: 'not json' },
-        ];
-        return steps.map((step) => stepLanguages({ id: 't', kind: 'tool', ...step }));
-        """,
-    )
-
-    assert result == [
-        {"input": "json", "result": "python"},
-        {"input": "json", "result": "markdown"},
-        {"input": "json", "result": None},
-        {"input": "json", "result": None},
-        {"input": "diff", "result": None},
-        {"input": "json", "result": None},
-        {"input": None, "result": None},
-    ]
 
 
 def test_a_long_blocks_colours_come_in_parts_of_whole_lines_that_keep_its_text(

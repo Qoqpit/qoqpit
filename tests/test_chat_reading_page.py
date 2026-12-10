@@ -1,5 +1,5 @@
 """Reading a chat in a browser against a kernel with the fake harness: code in its
-language's colours in answers and steps, a message's date beside its hour, and each chat
+language's colours in answers, a message's date beside its hour, and each chat
 opening where it was left, kept by its message."""
 
 from collections.abc import Iterator
@@ -22,12 +22,8 @@ PLACES = "qoqpit.chatPlaces"
 WORDS = " ".join(["the part reads well and keeps its place"] * 12)
 PLAIN = "Two more:\n\n```\nplain words\n```\n\n```kotlin\nval a = 1\n```"
 LONG_FUNCTIONS = 6000
-COLOURS = (
-    "vendor/highlight/core.js",
-    "vendor/highlight/languages/python.js",
-    "vendor/highlight/languages/json.js",
-)
-"""What the page loads to colour the scripted Python and a step's JSON."""
+COLOURS = ("vendor/highlight/core.js", "vendor/highlight/languages/python.js")
+"""What the page loads to colour the scripted Python."""
 
 
 @pytest.fixture
@@ -136,7 +132,7 @@ def kept(page: Page) -> dict[str, Any]:
     return places
 
 
-def test_code_is_coloured_by_its_language_in_answers_and_steps_and_follows_the_theme(
+def test_code_is_coloured_by_its_language_in_answers_and_follows_the_theme(
     opened: Opened, kernel: Served
 ) -> None:
     page = opened.page
@@ -156,29 +152,11 @@ def test_code_is_coloured_by_its_language_in_answers_and_steps_and_follows_the_t
     for each in plain.all():
         assert each.evaluate("(code) => code.children.length") == 0
 
-    run = chat.locator("details.tool-run").first
-    run.locator(":scope > .fold-line").click()
-    steps = run.locator("details.tool")
-    expect(steps).to_have_count(3)
-    read = steps.first
-    read.locator(".fold-line").click()
-    expect(read.locator(".tool-input .hljs-attr")).to_have_text('"file_path"')
-    expect(read.locator(".tool-result .hljs-keyword")).to_have_text("def")
-    expect(read.locator(".tool-result")).to_have_text("def login(form): ...")
-    ran = steps.nth(2)
-    ran.locator(".fold-line").click()
-    expect(ran.locator(".tool-input .hljs-string")).to_have_text('"pytest tests/test_login.py"')
-    expect(ran.locator(".tool-result")).to_have_text("1 failed")
-    assert ran.locator(".tool-result").evaluate("(pre) => pre.children.length") == 0
-
     keyword = code.locator(".hljs-keyword").first
-    step_key = read.locator(".tool-input .hljs-attr")
     expect(keyword).to_have_css("color", "rgb(207, 34, 46)")
-    expect(step_key).to_have_css("color", "rgb(5, 80, 174)")
     page.emulate_media(color_scheme="dark")
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     expect(keyword).to_have_css("color", "rgb(255, 123, 114)")
-    expect(step_key).to_have_css("color", "rgb(121, 192, 255)")
 
     origin = kernel.address.rstrip("/")
     api = {f"{origin}/api/v1", f"ws://{origin.removeprefix('http://')}/api/v1/ws"}

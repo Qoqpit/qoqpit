@@ -1,5 +1,5 @@
 """The chat's activity line, its logic and its view on a fake kernel, run in a browser: where
-a turn begins, what the agent does now, a tool call in a few words cut in its middle, the
+a turn begins, the turn's latest tool call, a tool call in a few words cut in its middle, the
 length of each finished turn on its answer, a compaction asked for under way, and one
 announcement for a screen reader."""
 
@@ -84,7 +84,7 @@ def test_the_turn_under_way_keeps_its_start_through_a_permission_and_after_a_sto
     ]
 
 
-def test_the_agent_does_its_newest_running_tool_else_writes_or_thinks(page: Page) -> None:
+def test_the_line_under_working_is_the_turns_latest_call_returned_or_not(page: Page) -> None:
     result = run(
         page,
         """
@@ -96,16 +96,18 @@ def test_the_agent_does_its_newest_running_tool_else_writes_or_thinks(page: Page
           activity.doing(turn, 0),
           activity.doing([...done(turn), agent('a1', 3)], 0),
           activity.doing([...done(turn), notice('n', 3)], 0),
-          activity.doing([tool('old', 0), person('p2', 1)], 1),
+          activity.doing([person('p2', 0), agent('a2', 1)], 0),
+          activity.doing([tool('old', 0), person('p3', 1)], 1),
         ];
         """,
     )
 
     assert result == [
         {"kind": "tool", "tool": "Read", "words": "src/app.ts"},
-        {"kind": "writing"},
-        {"kind": "thinking"},
-        {"kind": "thinking"},
+        {"kind": "tool", "tool": "Read", "words": "src/app.ts"},
+        {"kind": "tool", "tool": "Read", "words": "src/app.ts"},
+        None,
+        None,
     ]
 
 
@@ -113,7 +115,8 @@ def test_a_tool_call_in_a_few_words_and_cut_in_its_middle(page: Page) -> None:
     result = run(
         page,
         """
-        const words = (text, name = 'Tool') => activity.toolWords({ tool: name, text }).words;
+        const { toolWords } = await import('/call-words.js');
+        const words = (text, name = 'Tool') => toolWords({ tool: name, text }).words;
         const code = 'text(await tools.exec_command({cmd:"ls -a",workdir:"/w"}));';
         return [
           words('{"description": "Run them", "command": "npm   test  -- --watch"}'),
@@ -122,7 +125,7 @@ def test_a_tool_call_in_a_few_words_and_cut_in_its_middle(page: Page) -> None:
           words('{"limit": 3, "symbol": "Kernel"}'),
           words('*** Begin Patch'),
           words(JSON.stringify({ input: code })),
-          activity.toolWords({ text: '{}' }),
+          toolWords({ text: '{}' }),
           activity.middleCut('/workspaces/project/src/very/deep/file.ts', 21),
           activity.middleCut('short', 21),
           [5, 75, 3725].map((seconds) => activity.duration(seconds * 1000)),
@@ -190,13 +193,14 @@ def test_the_view_shows_the_turn_under_way_then_its_length_on_the_answer(page: P
         new MutationObserver(() => announced.push(said.textContent))
           .observe(said, { childList: true, characterData: true, subtree: true });
         await t.change({ session: 'a', event: { ...running, result: '3 passed' } });
-        const thinking = line();
+        const after = line();
         const answer = event('a1', { text: 'All pass.', at: new Date().toISOString() });
         await t.change({ session: 'a', event: answer });
-        const writing = line();
+        const done = line();
         t.chat.show({ ...working, state: 'idle', since: answer.at });
         await settle();
-        return { first, thinking: thinking.doing, writing: writing.doing, idle: line(), announced };
+        const [returned, answered] = [after.doing, done.doing];
+        return { first, returned, answered, idle: line(), announced };
         """,
     )
 
@@ -208,7 +212,7 @@ def test_the_view_shows_the_turn_under_way_then_its_length_on_the_answer(page: P
         "said": "The agent is working.",
         "took": [],
     }
-    assert (result["thinking"], result["writing"]) == ("Thinking", "Writing")
+    assert (result["returned"], result["answered"]) == ("Bash: npm test", "Bash: npm test")
     assert result["idle"] == {
         "label": "Idle",
         "moving": False,

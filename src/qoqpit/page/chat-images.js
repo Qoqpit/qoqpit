@@ -42,11 +42,6 @@ export function folderName(path) {
   return parts.slice(0, -1).join('/');
 }
 
-// The line a run of steps shows for the pictures the agent looked at.
-export function lookedLine(count) {
-  return count === 1 ? 'Looked at 1 image' : `Looked at ${count} images`;
-}
-
 // What a reading of a picture shows: its address, or why it is not shown.
 export function shownPicture(read) {
   if (read.large || read.data === null) return { reason: `${sizeText(read.size)}, too large to show here` };
@@ -94,15 +89,14 @@ export class ChatPictures {
     )));
   }
 
-  // The pictures of the steps of a run: those each tool gave the agent, under the path it
-  // looked at.
+  // The pictures the tools gave the agent, under its answer, each under the path it looked at.
   looked(seen) {
     const id = this.session()?.id;
     return this.gallery(seen.map(({ event, index, image, caption }, at) => this.thumbnail(
       { id, event: event.id, index, size: image.size, large: image.large },
       caption || `Image ${at + 1}`,
       caption || null,
-    )), 'msg-images looked-images');
+    )));
   }
 
   // The image files an answer names (`pictureNames`), as thumbnails under it.

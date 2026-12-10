@@ -1,5 +1,6 @@
-"""A scripted conversation for the chat's browser tests: words, Markdown with code, tool
-calls alone and in runs, a failed one, and a message from another session's agent."""
+"""A scripted conversation for the chat's browser tests: words, Markdown with code, two turns
+of tool calls with words between them, a failed call, and a message from another session's
+agent."""
 
 import json
 
@@ -18,6 +19,8 @@ def login(form):
 
 See [the guide](https://example.com/guide)."""
 
+SAID_BETWEEN = "Let me look at the form."
+FOLLOW_UP = "Is the markup shown as text?"
 MARKUP = 'Shown as text: <script>window.ran = true</script> <img src=x onerror="window.ran = true">'
 
 
@@ -32,7 +35,7 @@ def call(tool: str, given: dict[str, str], id: str, reply: str = "r1") -> Calls:
 def steps() -> list[Step]:
     return [
         Takes("Why does the login fail?"),
-        Says("Let me look at the form.", usage("r1")),
+        Says(SAID_BETWEEN, usage("r1")),
         call("Read", {"file_path": "src/login.py"}, "c1"),
         Returns("c1", "def login(form): ..."),
         call("Grep", {"pattern": "retry"}, "c2"),
@@ -40,6 +43,8 @@ def steps() -> list[Step]:
         call("Bash", {"command": "pytest tests/test_login.py"}, "c3"),
         Returns("c3", "1 failed", error=True),
         Says(ANSWER, usage("r1")),
+        Finishes(),
+        Takes(FOLLOW_UP),
         call("Edit", {"file_path": "src/login.py"}, "c4", "r2"),
         Returns("c4", "done"),
         Says(MARKUP, usage("r2")),

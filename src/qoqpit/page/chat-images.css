@@ -1,8 +1,8 @@
 /* The chat's pictures (chat-images.js): thumbnails in a box of their final size from the
    first drawing, a hairline and a 6 px corner, under the person's message on its side and
-   under the agent's words; the pictures the agent looked at, unfolded under the steps with
-   their paths; one that cannot be shown as its name and reason in a dashed frame; and a
-   picture at another site's address as a link marked as not loaded. */
+   under the agent's answer, those its tools gave it with their paths; one that cannot be
+   shown as its name and reason in a dashed frame; and a picture at another site's address
+   as a link marked as not loaded. */
 
 .msg-images { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-2); min-width: 0; }
 .msg.person .msg-images { justify-content: flex-end; }
@@ -13,8 +13,6 @@
 .msg-image-picture { display: block; width: 100%; height: 100%; object-fit: contain; }
 .msg-image:not([data-loaded]) .msg-image-picture { visibility: hidden; }
 .msg-image-caption { width: var(--thumb-width); max-width: 100%; height: var(--thumb-caption); overflow: hidden; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-sm); line-height: var(--thumb-caption); text-overflow: ellipsis; white-space: nowrap; }
-
-.looked-images { gap: var(--space-5); margin-top: 0; padding-bottom: var(--space-2); }
 
 .msg-image-missing { display: flex; flex-basis: 100%; min-width: 0; margin: 0; }
 .msg.person .msg-image-missing { justify-content: flex-end; }

@@ -1,18 +1,10 @@
-// The elements shared by the chat's steps, separators, notices and controls.
+// The elements shared by the chat's messages, separators, notices and controls.
 
 import { icon } from './icons.js';
 import { isNoteNotice, noteLine } from './note-notice.js';
 import { REFUSED_PREFIX, refusedParts } from './session-sleep.js';
 import { SWITCHED_PREFIX } from './session-switch.js';
 import { wakeText } from './session-wake.js';
-
-export function toolDetail(event) {
-  const parts = [element('pre', 'tool-input', event.text)];
-  if (event.result !== null && event.result !== undefined) {
-    parts.push(element('pre', `tool-result${event.error ? ' failed' : ''}`, event.result));
-  }
-  return parts;
-}
 
 export function messageResult(event) {
   return event.result == null ? [] : [element('p', `msg-result${event.error ? ' failed' : ''}`, event.result)];

@@ -1,6 +1,7 @@
 """The chat in a browser against a kernel with the fake harness and a scripted conversation:
 what is drawn, loading in parts, following, sending, drafts and the session's state."""
 
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Literal
@@ -85,7 +86,7 @@ def at_end(page: Page) -> bool:
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_a_scripted_conversation_shows_words_markdown_and_folded_tool_calls(
+def test_a_scripted_conversation_shows_words_and_markdown_and_no_tool_calls(
     browser: Browser, kernel: Served, scheme: Scheme
 ) -> None:
     other, id = create(kernel, "Review the API"), create(kernel, "Fix the login flow")
@@ -99,16 +100,17 @@ def test_a_scripted_conversation_shows_words_markdown_and_folded_tool_calls(
 
     chat = page.locator("#chat")
     expect(chat.locator(".msg.person .msg-body").first).to_have_text("Why does the login fail?")
-    run = chat.locator(".tools").first.locator("details.tool-run")
-    latest = run.locator(":scope > .fold-line")
-    expect(latest.locator(".tool-hint, .tool-more, .tool-outcome")).to_have_text(
-        ["pytest tests/test_login.py", "+2", "Failed"]
+    expect(chat.locator(".msg .msg-body")).to_have_text(
+        [
+            "Why does the login fail?",
+            re.compile("sends the password"),
+            chat_script.FOLLOW_UP,
+            chat_script.MARKUP,
+            text,
+        ]
     )
-    latest.click()
-    steps = run.locator("details.tool > .fold-line")
-    expect(steps).to_have_text(
-        ["Readsrc/login.py", 'Searched for"retry"', "Ranpytest tests/test_login.pyFailed"]
-    )
+    expect(chat.locator(".chat-items > :not(.msg)")).to_have_count(0)
+    expect(chat.get_by_text(chat_script.SAID_BETWEEN)).to_have_count(0)
     answer = chat.locator(".msg.agent .markdown", has_text="sends the password")
     expect(answer.locator("strong")).to_have_text("twice")
     expect(answer.locator("pre code.language-python")).to_contain_text("def login(form):")

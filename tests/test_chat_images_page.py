@@ -1,5 +1,5 @@
 """The chat's pictures on the page: a thumbnail under the person's message, the pictures the
-agent looked at folded with its steps, the files its answer names read from the session's
+agent looked at under its answer, the files its answer names read from the session's
 computer, what cannot be shown as its name and reason, an address of another site left a
 link, and a picture opened over the page with the mouse or the keyboard."""
 
@@ -11,7 +11,7 @@ import pytest
 from playwright.sync_api import Browser, Page, expect
 
 from qoqpit.kernel.event_images import EventImage
-from qoqpit.testing.fake_harness import Calls, FakeHarness, Finishes, Returns, Says, Takes
+from qoqpit.testing.fake_harness import Calls, FakeHarness, Finishes, Returns, Says, Step, Takes
 from tests.chats import usage
 from tests.kernel import free_port
 from tests.page import Opened, Served, served
@@ -88,15 +88,12 @@ def test_the_pictures_of_a_turn_show_where_they_belong(
     assert (round(box["width"]), round(box["height"])) == (200, 130)
     assert sent.locator("img").evaluate("(img) => img.naturalWidth") == 120
 
-    looked = page.locator("#chat details.tool.looked")
-    expect(looked.locator(".fold-line")).to_have_text("Looked at 1 image")
-    expect(looked.locator(".msg-image")).to_have_count(0)
-    looked.locator(".fold-line").click()
+    answer = page.locator("#chat .msg.agent").last
+    expect(page.locator("#chat .chat-items > *")).to_have_count(2)
+    looked = answer.locator(".msg-images").first
     expect(looked.locator(".msg-image-caption")).to_contain_text("release-notes/checks.png")
     expect(looked.locator(".msg-image[data-loaded]")).to_have_count(1)
-
-    answer = page.locator("#chat .msg.agent").last
-    shown = answer.locator(".msg-images .msg-image")
+    shown = answer.locator(".msg-images").nth(1).locator(".msg-image")
     expect(shown).to_have_count(2)
     expect(shown.nth(0)).to_have_accessible_name("Open checks.png")
     expect(shown.nth(1)).to_have_accessible_name("Open Build time")
@@ -117,10 +114,10 @@ def test_a_picture_opens_over_the_page_and_closes_where_the_chat_was(
     page = opened.page
     converse(kernel, work, "Charts")
     choose(page, "Charts")
-    answer = page.locator("#chat .msg.agent").last
-    loaded(page, "#chat .msg.agent .msg-image")
-    thumbnail = answer.locator(".msg-image").first
-    expect(answer.locator(".msg-image[data-loaded]")).to_have_count(2)
+    named = page.locator("#chat .msg.agent").last.locator(".msg-images").nth(1)
+    loaded(page, "#chat .msg.agent .msg-images >> nth=1 >> .msg-image")
+    thumbnail = named.locator(".msg-image").first
+    expect(named.locator(".msg-image[data-loaded]")).to_have_count(2)
     expect(thumbnail.locator("img")).to_have_attribute("alt", "checks.png")
     place = page.locator(".chat-list").evaluate("(list) => list.scrollTop")
     thumbnail.click()
@@ -152,7 +149,9 @@ def test_pictures_arriving_at_the_end_keep_the_chat_at_its_end(
     page = opened.page
     params = {"harness": "fake", "place": "fake", "folder": str(work), "name": "Long"}
     id: str = kernel.call("kernel.sessions.create", params)["id"]
-    lines = [Says(f"Line {n} of a long answer.\n\n" * 3, usage(f"r{n}")) for n in range(30)]
+    lines: list[Step] = []
+    for n in range(30):
+        lines += [Takes(f"Part {n}"), Says(f"Line {n} of a long answer.\n\n" * 3, usage(f"r{n}"))]
     play(kernel, id, *lines)
     choose(page, "Long")
     expect(page.locator("#chat .msg.agent")).to_have_count(30)

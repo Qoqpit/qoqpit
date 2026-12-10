@@ -1,11 +1,12 @@
 // The session's state at the end of the chat: while the agent works, a pulsing mark, how
-// long the turn has taken and what the agent does now; a compaction under way, whoever began
+// long the turn has taken and under it the turn's latest tool call; a compaction under way, whoever began
 // it; how long each finished turn took, under its answer; and what still runs in the
 // background after the answer, each with its own time, apart from the agent's own work.
 // Everything comes from the conversation as the kernel keeps it, with the harness's times,
 // and from the session's state and side work (`work`), so that a reload, a second page or a
 // restarted kernel shows the same.
 
+import { toolWords } from './call-words.js';
 import { clock, element, separator } from './chat-elements.js';
 import { stateLine } from './chat-model.js';
 import { fullness } from './context-ring.js';
@@ -14,9 +15,6 @@ import { switchFailure } from './session-switch.js';
 
 const NEAR = 10_000;
 const TICK = 1000;
-const KEYS = ['command', 'cmd', 'file_path', 'path', 'pattern', 'url', 'query', 'description', 'prompt', 'input'];
-const SHELLS = new Set(['-c', '-lc']);
-const INNER = /\b(?:command|cmd|file_path|path|pattern|url|query)"?\s*:\s*"((?:[^"\\]|\\.)*)"/;
 const ASKED = 'Choose an answer below, or answer in the terminal.';
 const ANNOUNCED = { working: 'The agent is working.', compacting: 'The agent is compacting the conversation.' };
 const ENDED = { ended: 'This session ended.', interrupted: 'This session was interrupted.', unknown: 'This session may have stopped.' };
@@ -60,48 +58,12 @@ export function currentTurn(events, session) {
   return { start, began: Date.parse(events[start].at) };
 }
 
-// A tool call in a few words: the tool and the most telling part of its input, whole; the
-// view cuts it to fit.
-export function toolWords(event) {
-  let input = event.text;
-  try {
-    input = JSON.parse(event.text);
-  } catch {
-    // Not JSON: the text itself.
-  }
-  let words = typeof input === 'string' ? inner(input) : '';
-  if (typeof input === 'object' && input !== null) {
-    const key = KEYS.find((name) => typeof input[name] === 'string' || Array.isArray(input[name]));
-    const value = key === undefined ? Object.values(input).find((each) => typeof each === 'string') ?? '' : input[key];
-    words = Array.isArray(value) ? commandLine(value) : key === 'input' ? inner(value) : value;
-  }
-  return { tool: event.tool ?? 'Tool', words: words.replace(/\s+/g, ' ').trim() };
-}
-
-// Code that calls a tool, as an agent may send its tool call: that call's command or path.
-function inner(code) {
-  const found = INNER.exec(code);
-  if (found === null) return code;
-  try {
-    return JSON.parse(`"${found[1]}"`);
-  } catch {
-    return found[1];
-  }
-}
-
-function commandLine(parts) {
-  const texts = parts.filter((part) => typeof part === 'string');
-  return texts.length === 3 && SHELLS.has(texts[1]) ? texts[2] : texts.join(' ');
-}
-
-// What the agent does now: the newest tool call of the turn that has not returned, or
-// writing after its words, or thinking.
+// What the agent does now, as in the Ona cockpit: the turn's latest tool call, returned or
+// not; none before its first.
 export function doing(events, start) {
   const turn = start === null ? events : events.slice(start + 1);
-  const running = turn.findLast((event) => event.kind === 'tool' && (event.result === null || event.result === undefined));
-  if (running !== undefined) return { kind: 'tool', ...toolWords(running) };
-  const newest = turn.findLast((event) => event.kind !== 'notice');
-  return { kind: newest !== undefined && isAnswer(newest) ? 'writing' : 'thinking' };
+  const latest = turn.findLast((event) => event.kind === 'tool');
+  return latest === undefined ? null : { kind: 'tool', ...toolWords(latest) };
 }
 
 // How long each finished turn took, by the id of the answer it ended with: from its start
@@ -148,7 +110,7 @@ export function startedBy(trigger, session, agent) {
 }
 
 // What the line shows for a session: whether the agent works or compacts, whoever began the
-// compaction, since when, and what it does now or who began it.
+// compaction, since when, and the turn's latest tool call or who began the compaction.
 export function activity(session, events, changes = null, agent = 'the agent') {
   const making = changes?.id === session.id && changes.making?.kind === 'compaction' ? changes.making : null;
   const compacting = session.work?.compacting ?? null;
@@ -179,7 +141,7 @@ export function lookOf(state, now) {
 }
 
 // The session's state at the end of the conversation, which this part draws: while the agent
-// works, a pulsing mark, the turn's time, Esc to stop and what the agent does now; what a
+// works, a pulsing mark, the turn's time, Esc to stop and under it the latest tool call; what a
 // waiting session waits for; a card for a session that ended, with New session and the way
 // on, or for one whose switch to another agent failed, with its warning and time; nothing for
 // an idle one. Each look keeps its height while it is shown, so that the
@@ -283,7 +245,7 @@ export class ActivityLine {
     this.dot.dataset.state = line.state;
     this.spin.toggleAttribute('data-moving', now !== null);
     this.elapsed.hidden = now === null || now.began === null || Number.isNaN(now.began);
-    this.doing.hidden = now?.doing == null;
+    this.doing.hidden = now === null;
     const failed = look === 'ended' ? switchFailure(this.session) : null;
     this.status.dataset.switch = failed ? 'failed' : '';
     this.when.hidden = !failed?.at;
@@ -294,7 +256,7 @@ export class ActivityLine {
     this.note.textContent = note ?? '';
     this.note.hidden = note === null || look === 'working' || look === 'quiet';
     this.stop.hidden = !line.canStop;
-    if (now?.doing) this.drawDoing(now.doing);
+    this.drawDoing(now?.doing ?? null);
     const said = ANNOUNCED[now?.kind] ?? '';
     if (said !== this.shown) {
       this.shown = said;
@@ -337,12 +299,12 @@ export class ActivityLine {
     }
   }
 
+  // The latest call under the line, or who began a compaction; empty before the first call.
   drawDoing(now) {
-    const words = now.kind === 'tool' ? now.words : '';
-    const named = now.kind === 'tool' || now.kind === 'started';
-    const tool = named ? now.tool : now.kind === 'writing' ? 'Writing' : 'Thinking';
-    this.doing.title = words ? `${now.tool}: ${words}` : tool;
-    this.doing.dataset.kind = now.kind;
+    const words = now?.words ?? '';
+    const tool = now?.tool ?? '';
+    this.doing.title = words ? `${tool}: ${words}` : tool;
+    this.doing.dataset.kind = now?.kind ?? '';
     if (this.tool.textContent === tool && this.full === words) return;
     this.tool.textContent = tool;
     this.full = words;

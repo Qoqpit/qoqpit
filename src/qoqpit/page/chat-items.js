@@ -1,18 +1,15 @@
 // What the chat draws for each block of its conversation (chat-model.js `blocks`): the
-// person's and the agents' messages, the person's quotes as quotes (quotes.js) and the files
-// a message carried (attachments.js), a run of tool calls as one quiet line with its latest
-// call and how many came before it, opening to all its steps (chat-steps.js), each opening
-// to its input and result in their languages' colours, and kernel notices and days as
-// centred separators. A block drawn once is kept while its events stay the same, and a run
-// or a step opened stays open while the conversation changes around it.
+// person's and the agents' messages, the person's quotes as quotes (quotes.js), the files
+// a message carried (attachments.js) and the pictures the tools gave the agent under its
+// answer, and kernel notices and days as centred separators. A block drawn once is kept
+// while its events stay the same.
 
 import { lengthMark } from './answer-length.js';
 import { sentFiles } from './attachments.js';
-import { lookedLine, markRemote } from './chat-images.js';
-import { clock, element, isQuiet, messageResult, noticeLine, quietLine, separator, toolDetail } from './chat-elements.js';
+import { toolWords } from './call-words.js';
+import { markRemote } from './chat-images.js';
+import { clock, element, isQuiet, messageResult, noticeLine, quietLine, separator } from './chat-elements.js';
 import { dayLabel, senderLabel } from './chat-model.js';
-import { stepLanguages, stepLine } from './chat-steps.js';
-import { colourText } from './code-colours.js';
 import { icon } from './icons.js';
 import { answer, colourCode, pictureNames } from './markdown.js';
 import { drawMessageText } from './quotes.js';
@@ -32,7 +29,6 @@ export class ChatItems {
     this.remove = remove;
     this.session = session;
     this.nodes = new Map();
-    this.open = new Set();
     this.texts = new WeakMap();
   }
 
@@ -49,8 +45,7 @@ export class ChatItems {
     let node;
     if (block.kind === 'notice') node = noticeLine(block.events[0]);
     else if (block.kind === 'day') node = separator('chat-day', dayLabel(block.events[0].at));
-    else if (block.kind === 'message') node = this.message(block.events[0], false);
-    else node = this.steps(block.events);
+    else node = this.message(block.events[0], false, block.events.slice(1));
     // The chat keeps its place by the block at its top edge (chat-place.js); a day's
     // separator is drawn only once the day before it is read, so it is never that block.
     if (block.kind !== 'day') node.dataset.block = block.key;
@@ -58,7 +53,9 @@ export class ChatItems {
     return node;
   }
 
-  message(event, waiting) {
+  // A message; an answer with the pictures the tool calls `looked` gave the agent, under the
+  // path each looked at.
+  message(event, waiting, looked = []) {
     if (isQuiet(event)) return quietLine(event, waiting);
     const { kind } = event.sender;
     // A summary sent back from the side chat stands with the person's words, under its label.
@@ -77,7 +74,7 @@ export class ChatItems {
     } else {
       body.textContent = event.text;
     }
-    node.append(body, ...this.messagePictures(event, kind), ...sentFiles(event), ...messageResult(event));
+    node.append(body, ...this.messagePictures(event, kind, looked), ...sentFiles(event), ...messageResult(event));
     const queued = waiting && !event.result;
     const foot = element('div', queued ? 'msg-foot queued-tag' : 'msg-foot');
     const time = element('time', 'msg-time', clock(event.at));
@@ -121,83 +118,14 @@ export class ChatItems {
     return colourCode(html.cloneNode(true));
   }
 
-  // The pictures under a message: those it holds, and those an answer names.
-  messagePictures(event, kind) {
+  // The pictures under a message: those it holds, those its tools gave the agent, and those
+  // an answer names.
+  messagePictures(event, kind, looked) {
     if (this.pictures === null) return [];
     const held = this.pictures.ofEvent(event);
+    const seen = looked.flatMap((step) => step.images.map((image, index) => ({ event: step, index, image, caption: toolWords(step).words })));
+    const tools = seen.length > 0 ? this.pictures.looked(seen) : null;
     const named = kind === 'agent' ? this.pictures.named(pictureNames(event.text)) : null;
-    return [held, named].filter((node) => node !== null);
-  }
-
-  // A run of tool calls: one line with its latest call and a count of the earlier ones,
-  // opening to every step, one under another with no gap; a run of one is that step. The
-  // pictures the tools gave the agent are folded in one line under it.
-  steps(events) {
-    const run = element('div', 'tools');
-    run.append(events.length === 1 ? this.step(events[0]) : this.latest(events));
-    const seen = events.flatMap((event) => (event.images ?? []).map((image, index) => ({ event, index, image, caption: stepLine(event).target })));
-    if (seen.length > 0 && this.pictures !== null) run.append(this.looked(events[0].id, seen));
-    return run;
-  }
-
-  latest(events) {
-    const node = this.foldable('tool-run', `run:${events[0].id}`, () => events.map((event) => this.step(event)));
-    this.stepSummary(node, events.at(-1)).before(element('span', 'tool-more', `+${events.length - 1}`));
-    node.summary.prepend(element('span', 'tool-all', `${events.length} steps`));
-    return node.root;
-  }
-
-  looked(key, seen) {
-    const node = this.foldable('tool looked', `looked:${key}`, () => [this.pictures.looked(seen)]);
-    const chevron = element('span', 'chev');
-    chevron.append(icon('chev-right'));
-    node.summary.append(icon('image'), element('span', 'tool-name', lookedLine(seen.length)), chevron);
-    return node.root;
-  }
-
-  step(event) {
-    const node = this.foldable('tool', event.id, () => {
-      const [input, result] = toolDetail(event);
-      const languages = stepLanguages(event);
-      colourText(input, languages.input);
-      if (result !== undefined) colourText(result, languages.result);
-      return result === undefined ? [input] : [input, result];
-    });
-    this.stepSummary(node, event);
-    return node.root;
-  }
-
-  stepSummary(node, event) {
-    const line = stepLine(event);
-    node.dataset.outcome = line.outcome;
-    node.summary.title = line.title;
-    const chevron = element('span', 'chev');
-    chevron.append(icon('chev-right'));
-    const end = element('span', 'tool-outcome', line.end);
-    node.summary.append(icon(line.icon), element('span', 'tool-name', line.verb), element('span', 'tool-hint', line.target), end, chevron);
-    return end;
-  }
-
-  // A line opened on demand; what it holds is drawn when it is first opened, and stays
-  // open while the conversation changes around it.
-  foldable(className, key, content) {
-    const root = element('details', className);
-    const summary = element('summary', 'fold-line');
-    const inside = element('div', 'fold-content');
-    root.append(summary, inside);
-    const fill = () => inside.childElementCount === 0 && inside.append(...content());
-    root.addEventListener('toggle', () => {
-      if (root.open) {
-        this.open.add(key);
-        fill();
-      } else {
-        this.open.delete(key);
-      }
-    });
-    if (this.open.has(key)) {
-      root.open = true;
-      fill();
-    }
-    return { root, summary, dataset: root.dataset };
+    return [held, tools, named].filter((node) => node !== null);
   }
 }

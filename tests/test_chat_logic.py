@@ -116,88 +116,53 @@ def test_an_older_part_goes_in_front_and_keeps_changes_that_came_before_it(page:
     assert result == {"shown": False, "added": 2, "events": ["anew", "b", "c", "d"], "more": False}
 
 
-def test_runs_of_tool_calls_are_one_block_and_a_new_day_starts_with_its_separator(
+def test_the_chat_shows_no_steps_and_of_the_agents_words_only_its_answer_with_its_pictures(
     page: Page,
 ) -> None:
     result = run(
         page,
         """
         const tool = (id, name, fields) => event(id, { kind: 'tool', tool: name, ...fields });
+        const seen = { mime: 'image/png', size: 9, large: false };
+        const by = (kind) => ({ kind, session: null });
         const events = [
-          event('m'),
-          tool('t1', 'Read', { text: '{"file_path": "src/a.py", "limit": 3}', result: 'x' }),
-          tool('t2', 'Read', { text: '{"file_path": "src/b.py"}', result: 'x' }),
-          tool('t3', 'Bash', { text: '{"command": "pytest\\n -q"}', result: '1', error: true }),
-          event('n', { kind: 'notice' }),
-          tool('t4', 'Edit', { text: 'not json' }),
-          tool('t5', 'Read', { at: '2026-12-05T10:00:00Z', text: '{"file_path": "c.py"}' }),
-          event('o', { at: '2026-12-05T11:00:00Z' }),
+          event('ask', { sender: by('person') }),
+          event('looking'),
+          tool('t1', 'Read', { text: '{"file_path": "src/a.py"}', result: 'x' }),
+          tool('t2', 'view', { text: '{"path": "shot.png"}', result: 'x', images: [seen] }),
+          event('found'),
+          tool('t3', 'Bash', { text: '{"command": "pytest"}', result: '1', error: true }),
+          event('answer'),
+          event('n', { kind: 'notice', sender: by('kernel') }),
+          tool('t4', 'exec', { text: '{"input": "text(1)"}' }),
+          event('again', { sender: by('person'), at: '2026-12-05T10:00:00Z' }),
+          tool('t5', 'Read', { at: '2026-12-05T10:00:01Z', text: '{"file_path": "c.py"}' }),
+          event('working', { at: '2026-12-05T10:00:02Z' }),
+          tool('t6', 'Read', { at: '2026-12-05T10:00:03Z', text: '{"file_path": "d.py"}' }),
         ];
         const now = new Date(2026, 11, 6, 12);
         const days = [new Date(2026, 11, 6, 9), new Date(2026, 11, 5, 23), new Date(2026, 10, 30),
           new Date(2025, 11, 31)];
         return {
-          drawn: model.blocks(events).map((b) => [b.kind, b.key, b.events.length]),
+          drawn: model.blocks(events).map((b) => [b.kind, b.key, b.events.map((e) => e.id)]),
           days: days.map((day) => model.dayLabel(day.toISOString(), now)),
         };
         """,
     )
 
     assert result["drawn"] == [
-        ["message", "m", 1],
-        ["tools", "t1", 3],
-        ["notice", "n", 1],
-        ["tools", "t4", 1],
-        ["day", "day:t5", 1],
-        ["tools", "t5", 1],
-        ["message", "o", 1],
+        ["message", "ask", ["ask"]],
+        ["message", "answer", ["answer", "t2"]],
+        ["notice", "n", ["n"]],
+        ["day", "day:again", ["again"]],
+        ["message", "again", ["again"]],
+        ["message", "working", ["working"]],
     ]
     assert result["days"] == [
         "Today",
         "Yesterday",
         "Monday, November 30",
         "Wednesday, December 31, 2025",
-    ]
-
-
-def test_each_tool_call_is_one_step_with_a_verb_its_target_and_an_edits_counts(
-    page: Page,
-) -> None:
-    result = page.evaluate(
-        """async () => {
-            const steps = await import('/chat-steps.js');
-            const step = (tool, input, fields = {}) => steps.stepLine({
-              kind: 'tool', tool, text: typeof input === 'string' ? input : JSON.stringify(input),
-              result: 'ok', error: false, ...fields,
-            });
-            const patch = ['*** Begin Patch', '*** Update File: src/app.ts', '@@', '-old', '+new',
-              '+more', '*** End Patch'].join('\\n');
-            return [
-              step('Read', { file_path: 'src/auth/login.ts' }),
-              step('Grep', { pattern: 'returnTo', path: 'src/' }),
-              step('Edit', { file_path: 'src/a.ts', old_string: 'a\\nb\\nc', new_string: 'x' }),
-              step('Write', { file_path: 'src/b.ts', content: 'one\\ntwo\\n' }),
-              step('apply_patch', { input: patch }),
-              step('Bash', { command: 'npm test -- auth' }, { result: '1 failed', error: true }),
-              step('shell', { command: ['bash', '-lc', 'cargo build'] }, { result: null }),
-              step('Edit', { file_path: 'src/c.ts' }),
-              step('WebFetch', { url: 'https://example.com' }),
-              step('TodoWrite', { todos: [] }),
-            ].map(({ icon, verb, target, end, outcome }) => [icon, verb, target, end, outcome]);
-        }"""
-    )
-
-    assert result == [
-        ["file", "Read", "src/auth/login.ts", "", "done"],
-        ["search", "Searched for", '"returnTo" in src/', "", "done"],
-        ["rename", "Edited", "src/a.ts", "+1 \u22123", "done"],
-        ["rename", "Edited", "src/b.ts", "+2", "done"],
-        ["rename", "Edited", "src/app.ts", "+2 \u22121", "done"],
-        ["terminal", "Ran", "npm test -- auth", "Failed", "failed"],
-        ["terminal", "Running", "cargo build", "", "running"],
-        ["rename", "Edited", "src/c.ts", "", "done"],
-        ["globe", "Fetched", "https://example.com", "", "done"],
-        ["bolt", "TodoWrite", "", "", "done"],
     ]
 
 

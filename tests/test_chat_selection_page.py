@@ -112,9 +112,12 @@ LONG_TURNS = 8
 
 
 def conversation(kernel: Served) -> str:
-    """A session with prose, code, a run of tool calls and later turns that make it scroll."""
+    """A session with an earlier turn, prose, code, tool calls and later turns that make it
+    scroll."""
+    changes = "\n\n".join(f"Change {n} of yesterday is in the notes." for n in range(8))
+    earlier = [Takes("What changed yesterday?"), Says(changes, chat_script.usage("e1")), Finishes()]
     spaces = [Takes("Show the spaces"), Says(SPACES, chat_script.usage("s1")), Finishes()]
-    steps = [*chat_script.steps(), *spaces, *chat_script.long_steps(LONG_TURNS)]
+    steps = [*earlier, *chat_script.steps(), *spaces, *chat_script.long_steps(LONG_TURNS)]
     return create(kernel, "Fix the login flow", *steps)
 
 
@@ -292,9 +295,9 @@ def test_no_bar_for_the_message_field_the_terminal_or_a_selection_across_control
         page.wait_for_timeout(400)
         expect(bar(page)).to_be_hidden()
 
-    select(items, "Why does the login", "look at the form")
+    select(items, "Why does the login", "sends the password")
     hidden_after()
-    select(items, "look at the form", "sends the password")
+    select(items, "sends the password", "markup shown")
     hidden_after()
     box = page.locator("#chat .chat-text")
     box.fill("A draft to select")

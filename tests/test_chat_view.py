@@ -48,7 +48,8 @@ def test_older_parts_stop_after_a_refusal_until_asked_or_reconnected(page: Page)
         """
         const t = await fakeChat();
         const reads = () => t.pending('kernel.sessions.chat');
-        const latest = { events: [event('e3'), event('e4')], more: true, waiting: [] };
+        const asked = (id) => event(id, { sender: { kind: 'person', session: null } });
+        const latest = { events: [asked('e3'), event('e4')], more: true, waiting: [] };
         t.chat.show(session('a'));
         await t.reply(reads()[0], latest);
         const steps = [reads().map((r) => r.params.before ?? null)];
@@ -71,7 +72,7 @@ def test_older_parts_stop_after_a_refusal_until_asked_or_reconnected(page: Page)
         t.kernel.socket().reply({ sequence: 1, reload: false, run: 'r' });
         await settle();
         const again = t.pending('kernel.sessions.chat').at(-1);
-        await t.reply(again, { events: [event('e1'), event('e2')], more: false, waiting: [] });
+        await t.reply(again, { events: [asked('e1'), event('e2')], more: false, waiting: [] });
         steps.push(again.params.before, t.shown(), t.root.querySelector('.chat-earlier').hidden);
         return steps;
         """,
@@ -81,12 +82,12 @@ def test_older_parts_stop_after_a_refusal_until_asked_or_reconnected(page: Page)
         [None, "e3"],
         2,
         False,
-        ["msg agent:e3", "msg agent:e4"],
+        ["msg person:e3", "msg agent:e4"],
         3,
         4,
         False,
         "e3",
-        ["msg agent:e1", "msg agent:e2", "msg agent:e3", "msg agent:e4"],
+        ["msg person:e1", "msg agent:e2", "msg person:e3", "msg agent:e4"],
         True,
     ]
 

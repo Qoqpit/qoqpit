@@ -65,7 +65,6 @@ def test_sizes_counts_and_details_read_as_people_read_them(page: Page) -> None:
             const MB = 1024 * 1024;
             return {
                 sizes: [512, 18 * 1024, 4.2 * MB, 42 * MB].map(images.sizeText),
-                lines: [1, 2].map(images.lookedLine),
                 names: ['release-notes/checks.png', 'checks.png']
                     .map((p) => [images.fileName(p), images.folderName(p)]),
                 details: images.pictureDetails(
@@ -82,7 +81,6 @@ def test_sizes_counts_and_details_read_as_people_read_them(page: Page) -> None:
 
     assert result == {
         "sizes": ["512 B", "18 KB", "4.2 MB", "42 MB"],
-        "lines": ["Looked at 1 image", "Looked at 2 images"],
         "names": [["checks.png", "release-notes"], ["checks.png", ""]],
         "details": "release-notes · 1200 \N{MULTIPLICATION SIGN} 616 · 18 KB",
         "large": {"reason": "42 MB, too large to show here"},

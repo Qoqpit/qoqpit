@@ -144,21 +144,40 @@ export class InputWarnings {
   }
 }
 
-// The blocks the conversation is drawn in: each message and notice on its own, each run of
-// tool calls next to each other as one, keyed by its first event, and a day's separator
-// before the first event of a day after another's.
+// The blocks the conversation is drawn in, as in the Ona cockpit: no tool calls, and of the
+// agent's words between two other events only the last, its answer, with the tool calls that
+// gave it pictures since the event before; each message and notice on its own, keyed by its
+// event, and a day's separator before the first event of a day after another's.
 export function blocks(events) {
   const drawn = [];
   let day = null;
-  for (const event of events) {
-    const last = drawn.at(-1);
+  for (const [event, looked] of answers(events)) {
     const today = dayOf(event.at);
     if (day !== null && today !== null && today !== day) drawn.push({ key: `day:${event.id}`, kind: 'day', events: [event] });
     if (today !== null) day = today;
-    if (event.kind === 'tool' && last?.kind === 'tools' && drawn.at(-1) === last) last.events.push(event);
-    else drawn.push({ key: event.id, kind: event.kind === 'tool' ? 'tools' : event.kind, events: [event] });
+    drawn.push({ key: event.id, kind: event.kind, events: [event, ...looked] });
   }
   return drawn;
+}
+
+function answers(events) {
+  const shown = [];
+  let words = null;
+  let looked = [];
+  for (const event of events) {
+    if (event.kind === 'tool') {
+      if ((event.images ?? []).length > 0) looked.push(event);
+    } else if (event.kind === 'message' && event.sender?.kind === 'agent') {
+      words = event;
+    } else {
+      if (words !== null) shown.push([words, looked]);
+      shown.push([event, []]);
+      words = null;
+      looked = [];
+    }
+  }
+  if (words !== null) shown.push([words, looked]);
+  return shown;
 }
 
 function dayOf(at) {
