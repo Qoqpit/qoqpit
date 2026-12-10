@@ -24,10 +24,16 @@
 
 /* The lists as the cockpit's tabs: Sessions, Notes and the plugins' sidebar screens, the
    chosen one raised, its count on the accent. A screen open in the main area is the chosen
-   tab over the list the sidebar shows. */
-.list-tabs { display: flex; gap: var(--space-1); margin: var(--space-3) var(--space-4) var(--space-2); padding: var(--space-1); overflow-x: auto; border-radius: var(--radius-group); background: var(--hover); scrollbar-width: none; }
+   tab over the list the sidebar shows. The group is as wide as its tabs, each sized to its
+   words; when they do not fit, the row scrolls sideways with no bar and fades at a side
+   that hides tabs (list-tabs.js). */
+.list-tabs { display: inline-flex; align-self: flex-start; box-sizing: border-box; max-width: calc(100% - 2 * var(--space-4)); gap: var(--side-tab-gap); margin: var(--space-3) var(--space-4) var(--space-2); padding: var(--space-1); overflow-x: auto; overscroll-behavior-x: contain; scroll-behavior: smooth; border-radius: var(--radius-group); background: var(--hover); scrollbar-width: none; }
+.list-tabs::-webkit-scrollbar { display: none; }
+.list-tabs.fade-r { mask-image: linear-gradient(to right, #000 calc(100% - var(--tab-fade)), transparent); }
+.list-tabs.fade-l { mask-image: linear-gradient(to left, #000 calc(100% - var(--tab-fade)), transparent); }
+.list-tabs.fade-l.fade-r { mask-image: linear-gradient(to right, transparent, #000 var(--tab-fade), #000 calc(100% - var(--tab-fade)), transparent); }
 .screen-tabs { display: contents; }
-.list-tab, .screen-tab { all: unset; box-sizing: border-box; cursor: pointer; position: relative; flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-3); min-width: 0; height: 28px; padding: 0 var(--space-5); border-radius: var(--radius); color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
+.list-tab, .screen-tab { all: unset; box-sizing: border-box; cursor: pointer; position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: var(--side-tab-height); padding: 0 var(--side-tab-padding); border-radius: var(--radius); color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
 :is(.list-tab, .screen-tab)::after { content: ""; position: absolute; inset: -2px 0; }
 :is(.list-tab, .screen-tab):hover { color: var(--text); }
 :is(.list-tab, .screen-tab):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
