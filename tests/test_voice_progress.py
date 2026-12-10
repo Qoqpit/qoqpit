@@ -271,7 +271,7 @@ def test_an_early_tool_before_the_send_resolves_is_acknowledged_after_the_phase_
     assert result["phase"] == "answering"
 
 
-def test_waiting_then_working_resumes_progress(page: Page) -> None:
+def test_waiting_before_an_answer_then_working_goes_on_with_progress(page: Page) -> None:
     result = run(
         page,
         """
@@ -284,23 +284,72 @@ def test_waiting_then_working_resumes_progress(page: Page) -> None:
         t.state('working');
         t.tool(1);
         t.speaker.finish();
-        t.answered(1, 'Odpowiedź.');
-        t.tool(2);
-        await t.clock.advance(1000);
-        const progressLine = texts();
-        t.speaker.finish();
         t.state('waiting');
         t.state('working');
-        t.answered(2, 'Jeszcze sprawdzam.');
-        t.tool(3);
+        t.answered(1, 'Jeszcze sprawdzam tabelę.');
+        t.tool(2);
         await t.clock.advance(1000);
-        const resumed = texts();
-        return { progressLine, resumed };
+        return { texts: texts(), phase: t.talk.phase };
         """,
     )
 
-    assert result["progressLine"] == ["Dobrze, już sprawdzam.", "Odpowiedź."]
-    assert "Jeszcze sprawdzam" in result["resumed"][-1]
+    assert result["texts"] == ["Dobrze, już sprawdzam.", "Jeszcze sprawdzam tabelę."]
+    assert result["phase"] == "answering"
+
+
+@pytest.mark.parametrize("state", ["waiting", "idle"])
+def test_an_answer_said_whole_as_progress_ends_the_turn_without_being_read_again(
+    page: Page, state: str
+) -> None:
+    result = run(
+        page,
+        """
+        const t = talking({ progressEvery: 1 });
+        const texts = () => t.speaker.utterances.map((u) => u.text);
+        t.talk.start({ id: 'a', name: 'Session a', state: 'idle' });
+        t.listener.phrase('Pytanie.');
+        await t.clock.advance(PAUSE);
+        t.taken(1, 'Pytanie.');
+        t.state('working');
+        t.tool(1);
+        t.speaker.finish();
+        t.answered(1, 'Sprawdzam wydrukowaną tabelę.');
+        t.tool(2);
+        await t.clock.advance(1000);
+        t.speaker.finish();
+        t.state(arg);
+        await t.clock.advance(QUIET);
+        return { texts: texts(), phase: t.talk.phase, pending: t.talk.pending };
+        """,
+        state,
+    )
+
+    assert result["texts"] == ["Dobrze, już sprawdzam.", "Sprawdzam wydrukowaną tabelę."]
+    assert result["phase"] == "listening"
+    assert result["pending"] is None
+
+
+def test_an_answer_the_agent_wrote_before_it_waits_is_read(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const t = talking({ progressEvery: 1 });
+        const texts = () => t.speaker.utterances.map((u) => u.text);
+        t.talk.start({ id: 'a', name: 'Session a', state: 'idle' });
+        t.listener.phrase('Pytanie.');
+        await t.clock.advance(PAUSE);
+        t.taken(1, 'Pytanie.');
+        t.state('working');
+        t.tool(1);
+        t.speaker.finish();
+        t.answered(1, 'Czy mogę usunąć stary plik?');
+        t.state('waiting');
+        return { texts: texts(), phase: t.talk.phase };
+        """,
+    )
+
+    assert result["texts"] == ["Dobrze, już sprawdzam.", "Czy mogę usunąć stary plik?"]
+    assert result["phase"] == "speaking"
 
 
 def test_an_answer_during_a_progress_line_does_not_repeat(page: Page) -> None:

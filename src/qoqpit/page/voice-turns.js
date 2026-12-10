@@ -128,6 +128,11 @@ export class Turns {
     if (this.phase !== 'answering' || answer === undefined || answer === null) return;
     this.pending = null;
     stopProgress(this);
+    if (this.progress?.covers(answer.text)) {
+      this.move(this.idle());
+      this.tell();
+      return;
+    }
     this.move('speaking');
     this.reader.read(answer.text, {
       key: this.readingKey(),
