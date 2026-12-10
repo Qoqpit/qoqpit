@@ -15,6 +15,7 @@ from qoqpit.plugin_api import (
     Setting,
     VoiceEngineError,
     VoiceLanguage,
+    VoiceTemplate,
 )
 
 ELEVEN = "https://api.elevenlabs.io/v1"
@@ -94,7 +95,7 @@ class ElevenLabsVoice:
         )
         return await anyio.to_thread.run_sync(_fetch, request)
 
-    def templates(self) -> Sequence[EngineVoice]:
+    def templates(self) -> Sequence[VoiceTemplate]:
         return ()
 
     async def copy(self, name: str, audio: bytes) -> EngineVoice:  # noqa: ARG002 - stub

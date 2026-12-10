@@ -10,7 +10,7 @@ import re
 from collections.abc import Callable, Sequence
 from typing import Protocol
 
-from qoqpit.plugin_api import Choice, Found, Question, WaitingFor, choice, moves
+from qoqpit.plugin_api import Asks, Choice, Found, Question, WaitingFor, choice, moves
 
 CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
 RULE = re.compile(r"─{10,}")
@@ -36,9 +36,14 @@ class Asking(Protocol):
 
 def reader(session: Asking) -> Callable[[bytes], Found | None]:
     """Reads the question the session's hooks report waiting on, as the whole screen shows it."""
-    return lambda screen: (
-        question_of(screen, session.base[1] or "question") if session.asking else None
-    )
+
+    def read(screen: bytes) -> Found | None:
+        waiting = session.base[1] or "question"
+        if not session.asking or waiting == "login":
+            return None
+        return question_of(screen, waiting)
+
+    return read
 
 
 def plain_lines(screen: bytes) -> list[str]:
@@ -49,7 +54,7 @@ def plain_lines(screen: bytes) -> list[str]:
     return lines
 
 
-def question_of(screen: bytes, asks: WaitingFor) -> Found | None:
+def question_of(screen: bytes, asks: Asks) -> Found | None:
     lines = plain_lines(screen)
     rules = [at for at, line in enumerate(lines) if RULE.fullmatch(line.strip())]
     if not rules or not lines or not HINT.fullmatch(lines[-1].strip()):

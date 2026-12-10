@@ -15,6 +15,7 @@ from qoqpit.plugin_api import (
     Setting,
     VoiceEngineError,
     VoiceLanguage,
+    VoiceTemplate,
 )
 
 GROQ = "https://api.groq.com/openai/v1"
@@ -63,7 +64,7 @@ class GroqVoice:
     async def prepare(self) -> None:
         pass
 
-    def templates(self) -> Sequence[EngineVoice]:
+    def templates(self) -> Sequence[VoiceTemplate]:
         return ()
 
     async def copy(self, name: str, audio: bytes) -> EngineVoice:  # noqa: ARG002 - stub

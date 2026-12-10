@@ -1,6 +1,7 @@
 """DeepInfra voice engine: reads aloud with Chatterbox and writes down with Whisper."""
 
 import base64
+import binascii
 import json
 import urllib.error
 import urllib.request
@@ -109,7 +110,7 @@ class DeepInfraVoice:
                 _, encoded = audio.split(",", 1)
                 return base64.b64decode(encoded)
             return base64.b64decode(audio) if audio else b""
-        except (json.JSONDecodeError, base64.binascii.Error, ValueError):
+        except (json.JSONDecodeError, binascii.Error, ValueError):
             return content
 
     def templates(self) -> Sequence[VoiceTemplate]:
