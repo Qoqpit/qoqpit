@@ -1,9 +1,11 @@
 """Groq voice engine: writes down what is said with Whisper large-v3."""
 
+from __future__ import annotations
+
 import json
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 import anyio
 import anyio.to_thread
@@ -17,6 +19,9 @@ from qoqpit.plugin_api import (
     VoiceLanguage,
     VoiceTemplate,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 GROQ = "https://api.groq.com/openai/v1"
 TIMEOUT = 60

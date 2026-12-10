@@ -37,6 +37,15 @@ export function foldable(open, className, key, content) {
   return { root, summary, dataset: root.dataset };
 }
 
+export function stopButton(onClick) {
+  const button = element('button', 'chat-stop', 'Stop');
+  button.type = 'button';
+  button.prepend(icon('stop'));
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+
 export function messageResult(event) {
   return event.result == null ? [] : [element('p', `msg-result${event.error ? ' failed' : ''}`, event.result)];
 }
