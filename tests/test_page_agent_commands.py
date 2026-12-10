@@ -217,8 +217,10 @@ def test_the_logic_finds_a_thing_by_its_name_and_keeps_a_voice_for_its_language(
                     byWords: named(pages, 'set')?.id,
                     several: named(pages, 'e'),
                     none: named(pages, 'weather'),
-                    kept: voicesWith({ en: 'a' }, { id: 'Zosia', language: 'pl-PL' }),
-                    automatic: voicesWith({ en: 'a' }, null),
+                    kept: voicesWith(
+                        { browser: { man: { en: 'a' } } }, { id: 'Zosia', language: 'pl-PL' }),
+                    automatic: voicesWith({ browser: { man: { en: 'a' } },
+                        elevenlabs: { woman: { pl: 'v' } } }, null, 'elevenlabs', 'woman'),
                     views: viewsOf(views, { terminal: false }, []).map((view) => view.id),
                 };
             }"""
@@ -229,7 +231,10 @@ def test_the_logic_finds_a_thing_by_its_name_and_keeps_a_voice_for_its_language(
         "byWords": "setup",
         "several": None,
         "none": None,
-        "kept": '{"en":"a","pl":"Zosia"}',
-        "automatic": "{}",
+        "kept": {
+            "key": "kernel.voiceBrowserPicks",
+            "value": '{"browser":{"man":{"en":"a","pl":"Zosia"}}}',
+        },
+        "automatic": {"key": "kernel.voicePicks", "value": '{"elevenlabs":{"woman":{}}}'},
         "views": ["chat"],
     }

@@ -68,8 +68,10 @@ class FakeVoiceEngine:
 
     def voices(self) -> Sequence[EngineVoice]:
         return (
-            EngineVoice(id="ola", name="Ola (woman)", language="pl", is_default=True),
-            EngineVoice(id="tom", name="Tom (man)", language="en", is_default=True),
+            EngineVoice(
+                id="ola", name="Ola (woman)", language="pl", is_default=True, gender="woman"
+            ),
+            EngineVoice(id="tom", name="Tom (man)", language="en", is_default=True, gender="man"),
         )
 
     async def prepare(self) -> None:

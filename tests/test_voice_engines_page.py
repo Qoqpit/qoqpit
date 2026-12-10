@@ -122,17 +122,18 @@ def shoot(page: Page, name: str) -> None:
         page.screenshot(path=Path(shots) / f"{name}.png")
 
 
-def shoot_themes(page: Page) -> None:
-    page.locator(".voice-engines").scroll_into_view_if_needed()
-    shoot(page, "cloud-light-wide")
-    page.emulate_media(color_scheme="dark")
-    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
-    shoot(page, "cloud-dark-wide")
-    page.set_viewport_size(NARROW)
-    page.locator(".voice-engines").scroll_into_view_if_needed()
-    shoot(page, "cloud-dark-narrow")
+def shoot_themes(page: Page, name: str = "cloud", at: str = ".voice-speaking") -> None:
+    """Shoot `name` in both themes, wide and on a telephone, with `at` in view, and leave the
+    page wide and light."""
+    for viewport, width in ((WIDE, "wide"), (NARROW, "narrow")):
+        page.set_viewport_size(viewport)
+        for scheme in ("light", "dark"):
+            page.emulate_media(color_scheme=scheme)
+            expect(page.locator("html")).to_have_attribute("data-theme", scheme)
+            page.locator(at).first.scroll_into_view_if_needed()
+            shoot(page, f"{name}-{scheme}-{width}")
+    page.set_viewport_size(WIDE)
     page.emulate_media(color_scheme="light")
-    shoot(page, "cloud-light-narrow")
 
 
 def test_the_engines_are_chosen_in_settings_and_a_key_stays_in_this_browser(
@@ -147,7 +148,7 @@ def test_the_engines_are_chosen_in_settings_and_a_key_stays_in_this_browser(
     expect(listening).to_have_value("browser")
     offered = speaking.locator("option").all_text_contents()
     heard = listening.locator("option").all_text_contents()
-    page.locator(".voice-engines").scroll_into_view_if_needed()
+    page.locator(".voice-speaking").scroll_into_view_if_needed()
     shoot(page, "browser-light-wide")
 
     speaking.select_option("elevenlabs")
@@ -164,8 +165,12 @@ def test_the_engines_are_chosen_in_settings_and_a_key_stays_in_this_browser(
     expect(row.locator(".set-secret")).to_have_text("Set")
     expect(row.get_by_role("button", name="Replace")).to_be_visible()
     expect(page.locator("[data-engine=speaking] .voice-engine-note")).to_have_count(0)
-    polish = page.get_by_label("Voice for Polish")
-    expect(polish.locator("option", has_text="Ola (female) (ElevenLabs)")).to_have_count(1)
+    woman = page.locator("#voice-woman")
+    expect(woman.locator("option", has_text="Ola (female) (ElevenLabs)")).to_have_count(1)
+    expect(woman.locator("option:checked")).to_have_text("Automatic: Sarah (female) (ElevenLabs)")
+    expect(page.locator("#voice-man option:checked")).to_have_text(
+        "Automatic: George (male) (ElevenLabs)"
+    )
     expect(page.locator("#voice-eleven-model")).to_have_value("eleven_flash_v2_5")
 
     listening.select_option("groq")
@@ -201,6 +206,52 @@ def test_the_engines_are_chosen_in_settings_and_a_key_stays_in_this_browser(
     assert KEY not in json.dumps(values)
     assert not any(KEY.encode() in data for data in files)
     assert services.keys == [KEY]
+
+
+def test_the_voices_follow_the_engine_and_each_engine_keeps_its_own(
+    browser: Browser, kernel: Served, services: Services
+) -> None:
+    opened = open_page(browser, kernel, services, keys=True, viewport=WIDE)
+    page = opened.page
+    voice_page(page)
+    woman = page.locator("#voice-woman")
+    expect(woman.locator("option")).to_have_text(
+        ["Automatic: Samantha (this device)", "Samantha (this device)"]
+    )
+    expect(page.locator("[data-side=woman] .set-scope")).to_have_text("This device only")
+    woman.select_option(label="Samantha (this device)")
+    expect(page.locator("#settings-saved")).to_have_text("Saved")
+
+    page.locator("#voice-engine-speaking").select_option("elevenlabs")
+    expect(woman.locator("option", has_text="Ola (female) (ElevenLabs)")).to_have_count(1)
+    expect(page.locator("[data-side=woman] .set-scope")).to_have_count(0)
+    woman.select_option(label="Ola (female) (ElevenLabs)")
+    expect(page.locator("#settings-saved")).to_have_text("Saved")
+    page.locator(".voice-more > summary").click()
+    shoot_themes(page, "voices")
+    page.locator("#voice-engine-speaking").select_option("browser")
+    expect(woman.locator("option:checked")).to_have_text("Samantha (this device)")
+    page.locator("#voice-engine-speaking").select_option("elevenlabs")
+    expect(woman.locator("option:checked")).to_have_text("Ola (female) (ElevenLabs)")
+    page.reload()
+    voice_page(page)
+    expect(page.locator("#voice-woman option:checked")).to_have_text("Ola (female) (ElevenLabs)")
+    device = page.evaluate("localStorage.getItem('qoqpit.device')")
+    opened.close()
+
+    def values(device: str) -> dict[str, str]:
+        settings = kernel.call("kernel.settings.list", {"device": device})["settings"]
+        return {s["key"]: s["value"] for s in settings}
+
+    this, other = values(device), values("other")
+    assert json.loads(this["kernel.voicePicks"]) == {"elevenlabs": {"woman": {"en": "v-ola"}}}
+    assert json.loads(this["kernel.voiceBrowserPicks"]) == {
+        "browser": {"woman": {"en": "en-samantha"}}
+    }
+    assert (other["kernel.voicePicks"], other["kernel.voiceBrowserPicks"]) == (
+        this["kernel.voicePicks"],
+        "{}",
+    )
 
 
 def test_reading_dictation_and_the_conversation_use_the_chosen_engines(
@@ -284,7 +335,7 @@ def test_a_refused_key_is_said_in_its_row_and_the_browser_reads_instead(
         "ElevenLabs refused the API key: Invalid API key. Meanwhile answers are read in this"
         " browser's voice."
     )
-    expect(page.get_by_label("Voice for Polish").locator("option").first).to_contain_text("Zosia")
+    expect(page.locator("#voice-woman option").first).to_contain_text("Sarah")
     opened.close()
 
     assert (spoken["text"], spoken["lang"]) == ("The build is green.", "en")

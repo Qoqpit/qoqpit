@@ -110,7 +110,7 @@ export class ChatView {
     ({ compose: this.compose, box: this.box, send: this.send } = this.composer);
     const foot = element('div', 'chat-foot');
     foot.append(this.latest, this.questions.card, this.unsent, this.questions.quick, this.compose);
-    this.voice?.attach({ tools: this.composer.voiceTools, box: this.box, foot, before: this.compose });
+    this.voice?.attach({ tools: this.composer.voiceTools, box: this.box, foot, before: this.compose, length: this.composer.length });
     this.composer.attachments.dropOn(this.view);
     this.view.append(this.list, foot);
     this.empty = element('p', 'placeholder', NO_SESSION);

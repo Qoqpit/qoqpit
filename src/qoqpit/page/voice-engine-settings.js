@@ -1,12 +1,13 @@
-// The Voice engine section of Settings → Voice (voice-settings.js): which engine reads aloud,
-// for every device, and which writes down what is said on this device (voice-engines.js),
-// each a list with the browser first and chosen by default; under a chosen engine, why it is
-// not in use when it is not, the key of its service, kept on this device only and shown only
-// as set or not, and ElevenLabs' model. Choosing a service whose key this device lacks asks
-// for the key at once; a key is typed in a field shown on demand, so no empty field waits.
+// The two cards of Settings → Voice (voice-settings.js): Reads aloud, the engine that reads
+// aloud, and Writes down, the engine that writes down what is said (voice-engines.js), each
+// chosen once for every device from a list with the browser first and chosen by default;
+// under a chosen engine, why it is not in use when it is not, the key of its service, kept
+// on this device only and shown only as set or not, and ElevenLabs' model, then what the
+// Voice page adds to the card. Choosing a service whose key this device lacks asks for the
+// key at once; a key is typed in a field shown on demand, so no empty field waits.
 
 import { ELEVEN_MODELS, SERVICES } from './voice-cloud.js';
-import { BROWSER, LISTENER, SPEAKER } from './voice-engines.js';
+import { BROWSER, SPEAKER, WRITER } from './voice-engines.js';
 import { element } from './setting-row.js';
 
 const KINDS = {
@@ -17,9 +18,9 @@ const KINDS = {
     instead: 'answers are read in this browser\'s voice',
   },
   listening: {
-    key: LISTENER,
+    key: WRITER,
     label: 'Writes down',
-    about: 'What you dictate and say in the conversation, on this device. A cloud service hears a recording of each phrase, cut at your pauses, and its words arrive a moment after the pause.',
+    about: 'What you dictate and say in the conversation, on every device. A cloud service hears a recording of each phrase, cut at your pauses, and its words arrive a moment after the pause.',
     instead: 'this browser listens',
   },
 };
@@ -43,20 +44,24 @@ export class EngineSettings {
     this.asking = null;
   }
 
-  // The section's card: both engines, then the keys and the model their choices need.
-  card() {
-    const card = element('div', 'set-card voice-engines');
-    card.append(this.choice('speaking'), this.choice('listening'));
-    const services = new Set(['speaking', 'listening']
-      .map((kind) => this.engines.engine(this.engines.chosen(kind), kind)?.key)
-      .filter(Boolean));
-    for (const service of services) card.append(this.keyRow(service));
-    if (this.engines.chosen('speaking') === 'elevenlabs') card.append(this.modelRow());
+  // The card of `kind`: its engine, the key its service needs, unless reading aloud already
+  // asks for it, and ElevenLabs' model; then `rows`, and `about` under the engine.
+  card(kind, { rows = [], about = null } = {}) {
+    const card = element('div', `set-card voice-engines voice-${kind}`);
+    card.append(this.choice(kind, about));
+    const service = this.service(kind);
+    if (service !== null && (kind === 'speaking' || service !== this.service('speaking'))) card.append(this.keyRow(service));
+    if (kind === 'speaking' && this.engines.chosen(kind) === 'elevenlabs') card.append(this.modelRow());
+    card.append(...rows);
     return card;
   }
 
-  choice(kind) {
-    const { key, label, about } = KINDS[kind];
+  service(kind) {
+    return this.engines.engine(this.engines.chosen(kind), kind)?.key ?? null;
+  }
+
+  choice(kind, about = null) {
+    const { label } = KINDS[kind];
     const chosen = this.engines.chosen(kind);
     const id = `voice-engine-${kind}`;
     const select = document.createElement('select');
@@ -76,8 +81,8 @@ export class EngineSettings {
     const name = element('label', 'set-label', label);
     name.htmlFor = id;
     line.append(name);
-    if (kind === 'listening') line.append(element('span', 'set-scope', 'This device only'));
-    text.append(line, element('p', '', about));
+    text.append(line, element('p', '', KINDS[kind].about));
+    if (about !== null) text.append(about);
     const note = engineNote(this.engines, kind, chosen);
     if (note !== null) {
       const warning = element('p', 'set-foot warn voice-engine-note', note);

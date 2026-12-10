@@ -143,7 +143,12 @@ async def test_it_is_installed_in_the_background_on_first_use_then_reads_and_wri
         assert process is not None
     assert before["name"] == "Local"
     assert "not installed on this computer yet" in before["state"]
-    assert [v["id"] for v in before["voices"]] == ["jerzy", "dorota", "james", "emma"]
+    assert [(v["id"], v["gender"]) for v in before["voices"]] == [
+        ("jerzy", "man"),
+        ("dorota", "woman"),
+        ("james", "man"),
+        ("emma", "woman"),
+    ]
     assert "being installed in the background" in installing
     assert ready["state"] is None
     assert base64.b64decode(polish["audio"]).startswith(b"RIFF")

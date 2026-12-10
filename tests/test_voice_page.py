@@ -65,8 +65,15 @@ def voice_page(page: Page) -> None:
     page.click(".set-item[data-page=voice]")
 
 
+def more(page: Page) -> None:
+    """Unfold More on the Voice page, where the listening language and the rest are."""
+    if page.locator(".voice-more").get_attribute("open") is None:
+        page.locator(".voice-more > summary").click()
+
+
 def set_listening(page: Page, language: str) -> None:
     voice_page(page)
+    more(page)
     page.get_by_label("Listening language").select_option(language)
     expect(page.locator("#settings-saved")).to_have_text("Saved")
     page.click("#settings-close")
@@ -176,10 +183,15 @@ def test_three_turns_of_the_conversation_run_hands_free_and_stop_with_the_sessio
         opened = open_page(browser, kernel, ANOTHER_ENGLISH_VOICE)
         page = opened.page
         choose(page, "Talking")
-        set_listening(page, "pl-PL")
         voice_page(page)
-        page.get_by_label("Voice for English").select_option("en-daniel")
+        more(page)
+        page.get_by_label("Listening language").select_option("en-GB")
+        man = page.locator("#voice-man")
+        expect(man.locator("option", has_text="Daniel")).to_have_count(1)
+        man.select_option("en-daniel")
         expect(page.locator("#settings-saved")).to_have_text("Saved")
+        page.get_by_label("Listening language").select_option("pl-PL")
+        expect(man.locator("option", has_text="Zosia")).to_have_count(1)
         page.click("#settings-close")
         page.click(".voice-talk-button")
         page.get_by_role("button", name="Start talking").click()
@@ -412,18 +424,21 @@ def test_the_settings_say_where_the_sound_goes_and_keep_a_voice_for_this_device(
     expect(page.locator(".voice-where").first).to_contain_text(
         "sends the sound of your voice to Google's speech service"
     )
-    polish = page.get_by_label("Voice for Polish")
-    expect(polish.locator("option")).to_have_text(
+    more(page)
+    page.get_by_label("Listening language").select_option("pl-PL")
+    woman = page.locator("#voice-woman")
+    expect(woman.locator("option")).to_have_text(
         ["Automatic: Zosia (this device)", "Zosia (this device)"]
     )
-    polish.select_option("pl-zosia")
+    expect(page.locator("[data-side=woman] .set-scope")).to_have_text("This device only")
+    woman.select_option("pl-zosia")
     expect(page.locator("#settings-saved")).to_have_text("Saved")
-    page.locator(".voice-voices button", has_text="Try").first.click()
+    page.get_by_role("button", name="Try the woman's voice").click()
     page.wait_for_function("window.__voice.spoken.at(-1)?.voice === 'Zosia'")
     page.reload()
     expect(page.locator("body")).to_have_attribute("data-connection", "connected")
     voice_page(page)
-    expect(page.get_by_label("Voice for Polish")).to_have_value("pl-zosia")
+    expect(page.locator("#voice-woman")).to_have_value("pl-zosia")
     opened.close()
 
 

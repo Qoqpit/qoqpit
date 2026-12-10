@@ -13,7 +13,8 @@
 // A speaker: `{ available, voices(), utter(text, { language, voice, rate, onEnd, next }) }`, where
 // `utter` gives `{ stop() }`, calls `onEnd(error)` with null or the browser's error code, and
 // a voice is `{ id, name, language, local, isDefault }`, with `service` naming the service of
-// a voice engine's (voice-engines.js); `next` is the piece read after this one, which a
+// a voice engine's (voice-engines.js) and `gender`, 'woman' or 'man', where the engine knows
+// whose voice it is; `next` is the piece read after this one, which a
 // speaker may prepare meanwhile, and a speaker's `pieces(spoken)`, when it gives them, are
 // the pieces it reads a text in. A listener's `start` may also take `onBusy(busy)`, told
 // while speech is heard and not yet written down, and its handle may have `finish()`, which
@@ -177,25 +178,23 @@ export function languageOf(text, fallback = 'en') {
   return base(fallback) || 'en';
 }
 
-// The voice that reads `language`: the one chosen for it on this device while the device
-// still has it, else the device's default for the language, else one on the device, else
-// any for it; null when the device has none, and the browser then picks.
-export function chooseVoice(voices, language, chosen = {}) {
+// The voice that reads `language`: the one chosen for it while the voices still have it,
+// else one chosen for another language that reads this one too, as a cloud voice reads
+// both; else, for `side` ('woman' or 'man'), the default of that side's voices or any of
+// them where the engine knows whose voice it is; else the default for the language, else one
+// on the device, else any for it; null when there is none, and the browser then picks.
+export function chooseVoice(voices, language, chosen = {}, side = null) {
   const wanted = base(language);
   const own = voices.filter((voice) => base(voice.language) === wanted);
-  const kept = own.find((voice) => voice.id === chosen[wanted]);
-  return kept ?? own.find((voice) => voice.isDefault) ?? own.find((voice) => voice.local) ?? own[0] ?? null;
+  const kept = own.find((voice) => voice.id === chosen[wanted]) ?? own.find((voice) => Object.values(chosen).includes(voice.id));
+  const sided = side === null ? [] : own.filter((voice) => voice.gender === side);
+  return kept ?? sided.find((voice) => voice.isDefault) ?? sided[0]
+    ?? own.find((voice) => voice.isDefault) ?? own.find((voice) => voice.local) ?? own[0] ?? null;
 }
 
-// The languages the voice settings offer a voice for: Polish and English, the listening
-// language, and any with a voice chosen already.
-export function voiceLanguages(listening, chosen = {}) {
-  return [...new Set(['pl', 'en', base(listening), ...Object.keys(chosen)].filter(Boolean))];
-}
-
-// The chosen voices as kept in the device setting `kernel.voices`, the browser's by their
-// language and a voice engine's as `<engine>:<language>`; nothing for a value that is not
-// an object of names.
+// The voices kept before each engine had a woman's and a man's voice, in the device setting
+// `kernel.voices`: the browser's by their language and a voice engine's as
+// `<engine>:<language>`; nothing for a value that is not an object of names.
 export function readVoices(text) {
   try {
     const voices = JSON.parse(text ?? '{}');
@@ -203,24 +202,6 @@ export function readVoices(text) {
   } catch {
     return {};
   }
-}
-
-// The voices chosen for `engine`, by their language.
-export function engineVoices(voices, engine = 'browser') {
-  const prefix = engine === 'browser' ? '' : `${engine}:`;
-  return Object.fromEntries(Object.entries(voices)
-    .filter(([key]) => (prefix === '' ? !key.includes(':') : key.startsWith(prefix)))
-    .map(([key, id]) => [key.slice(prefix.length), id]));
-}
-
-// The value of `kernel.voices` with `id` chosen for `language` of `engine`, every other
-// choice kept; an empty id goes back to the automatic voice.
-export function keepVoice(voices, language, id, engine = 'browser') {
-  const kept = { ...voices };
-  const key = engine === 'browser' ? base(language) : `${engine}:${base(language)}`;
-  if (id === '') delete kept[key];
-  else kept[key] = id;
-  return JSON.stringify(kept);
 }
 
 // The pieces an answer is read in, a few sentences each, since some browsers cut off a
@@ -309,8 +290,10 @@ export function listeningError(code) {
   return reasons[code] ?? `Listening stopped (${code}).`;
 }
 
-// An answer read aloud, in pieces, one reading at a time: by its own language's voice from
-// this device's, at the chosen speed. `options()` gives `{ rate, chosen, fallback }`.
+// An answer read aloud, in pieces, one reading at a time: by its own language's voice of
+// the side the conversation speaks with, at the chosen speed. `options()` gives `{ rate,
+// chosen, fallback, side, sides }`, `sides` the voices chosen for each side by language and
+// `chosen` those of `side`.
 export class Reader {
   constructor({ speaker, options }) {
     this.speaker = speaker;
@@ -333,12 +316,14 @@ export class Reader {
   // Read the answer `text` under `key`; `onEnd(done, error)` follows when it was read to its
   // end (true) or stopped (false), with the browser's error code when speech failed. A piece
   // that fails ends the reading there. `from` is the piece to start at, as `at` told it of an
-  // earlier reading of the same text, and `subject` says what is read, such as `{ note }`.
-  read(text, { key = null, onEnd = () => {}, from = 0, subject = null } = {}) {
+  // earlier reading of the same text, `subject` says what is read, such as `{ note }`, and
+  // `side` reads it in that side's voice in place of the conversation's.
+  read(text, { key = null, onEnd = () => {}, from = 0, subject = null, side = null } = {}) {
     this.stop();
-    const { rate, chosen, fallback } = this.options();
+    const { rate, chosen, fallback, side: speaking = null, sides = {} } = this.options();
     const { language, spoken } = readingOf(text, { fallback });
-    const voice = chooseVoice(this.speaker.voices(), language, chosen);
+    const reading = side ?? speaking;
+    const voice = chooseVoice(this.speaker.voices(), language, sides[reading] ?? chosen, reading);
     const ticket = ++this.ticket;
     this.key = key;
     this.subject = subject;

@@ -68,6 +68,7 @@ import { showToast } from './toast.js';
 import { BrowserListener, BrowserSpeaker, BrowserTones } from './voice.js';
 import { EngineListener, EngineSpeaker, VoiceEngines } from './voice-engines.js';
 import { PluginEngines } from './voice-plugin-engines.js';
+import { carryVoices } from './voice-picks.js';
 import { VoiceSettings } from './voice-settings.js';
 import { VoiceView } from './voice-view.js';
 
@@ -81,6 +82,7 @@ const kernel = new KernelClient({
 const submissions = new Submissions(kernel, pageStorage(() => window.sessionStorage));
 const store = new SettingStore({ kernel, device });
 followAppearance(store, storage);
+carryVoices(store);
 const settings = new SettingsWindow({ store, root: document.body, opener: document.getElementById('open-settings') });
 const engines = new VoiceEngines({ store, storage, notify: (text) => showToast(text) });
 new PluginEngines({ kernel, engines }).start();
@@ -252,7 +254,7 @@ sidebar.plain.besideOpened = (info) => {
   main.showTerminal(info.beside);
 };
 // What an agent's page command moves here; the person's own choice of a view ends a follow.
-new PageCommands({ kernel, moves, sidebar, main, settings, store, speaker, chosenVoices: () => voiceSettings.options().voices });
+new PageCommands({ kernel, moves, sidebar, main, settings, store, speaker, voiceOptions: () => voiceSettings.options() });
 main.onChoose(() => moves.personMoved());
 const groups = new SessionGroups({ kernel, root: document.body, sidebar, files, properties });
 const more = document.getElementById('session-menu');

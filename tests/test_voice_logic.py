@@ -1,6 +1,6 @@
 """The voice's logic, run as modules in a browser with stand-ins for listening and speaking:
-the spoken text made from an answer, the language and voice it is read with, dictation, and
-where the sound goes."""
+the spoken text made from an answer, the language and voice it is read with, each engine's
+woman's and man's voice and what was kept before, dictation, and where the sound goes."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -267,11 +267,11 @@ def test_an_online_voice_is_named_without_guessing_whose_service_reads_it(page: 
     result = run(
         page,
         """
-        const settings = await import('/voice-settings.js');
+        const picks = await import('/voice-picks.js');
         return {
             online: voice.voiceNote(VOICES[0]),
             local: voice.voiceNote(VOICES[1]),
-            choices: settings.voiceChoices(VOICES, 'en', { en: 'en-online' })
+            choices: picks.sideChoices(VOICES, 'en', 'woman', { en: 'en-online' })
                 .map((c) => [c.label, c.chosen]),
         };
         """,
@@ -286,7 +286,124 @@ def test_an_online_voice_is_named_without_guessing_whose_service_reads_it(page: 
     ]
 
 
-def test_the_listening_language_is_a_choice_and_the_brief_note_only_switches_on(
+def test_each_engine_keeps_its_woman_s_and_man_s_voice_and_one_of_that_gender_comes_first(
+    page: Page,
+) -> None:
+    result = run(
+        page,
+        """
+        const picks = await import('/voice-picks.js');
+        const cloud = [
+            { id: 'v-1', name: 'Adam', language: 'pl', gender: 'man', service: 'ElevenLabs' },
+            { id: 'v-2', name: 'Ola', language: 'pl', gender: 'woman', service: 'ElevenLabs' },
+        ];
+        let kept = picks.allPicks('{}', '{}');
+        kept = picks.allPicks(picks.keepPick(kept, 'elevenlabs', 'man', 'pl-PL', 'v-2'), '{}');
+        const browser = picks.keepPick(kept, 'browser', 'woman', 'pl-PL', 'pl-1');
+        kept = picks.allPicks(picks.keepPick(kept, 'local', 'woman', 'pl-PL', 'dorota'), browser);
+        const automatic = picks.keepPick(kept, 'elevenlabs', 'man', 'pl', '');
+        const named = (list, side, chosen) =>
+            picks.sideChoices(list, 'pl-PL', side, chosen)[0].label;
+        return {
+            kept,
+            browser: JSON.parse(browser),
+            automatic: JSON.parse(automatic),
+            woman: voice.chooseVoice(cloud, 'pl', {}, 'woman').name,
+            man: voice.chooseVoice(cloud, 'pl', {}, 'man').name,
+            chosen: voice.chooseVoice(cloud, 'pl', { pl: 'v-1' }, 'woman').name,
+            unknown: voice.chooseVoice(VOICES, 'pl', {}, 'man').name,
+            listed: [named(cloud, 'woman', {}), named(cloud, 'man', {})],
+            sides: ['', 'woman', 'child'].map(picks.sideOf),
+            keys: ['browser', 'elevenlabs'].map(picks.picksKey),
+        };
+        """,
+    )
+
+    assert result["kept"] == {
+        "elevenlabs": {"man": {"pl": "v-2"}},
+        "local": {"woman": {"pl": "dorota"}},
+        "browser": {"woman": {"pl": "pl-1"}},
+    }
+    assert result["browser"] == {"browser": {"woman": {"pl": "pl-1"}}}
+    assert result["automatic"] == {
+        "elevenlabs": {"man": {}},
+        "local": {"woman": {"pl": "dorota"}},
+    }
+    assert (result["woman"], result["man"], result["chosen"]) == ("Ola", "Adam", "Adam")
+    assert result["unknown"] == "Zosia"
+    assert result["listed"] == ["Automatic: Ola (ElevenLabs)", "Automatic: Adam (ElevenLabs)"]
+    assert result["sides"] == ["man", "woman", "man"]
+    assert result["keys"] == ["kernel.voiceBrowserPicks", "kernel.voicePicks"]
+
+
+def test_the_reader_reads_in_the_voice_of_the_side_the_conversation_speaks_with(
+    page: Page,
+) -> None:
+    result = run(
+        page,
+        """
+        const view = await import('/voice-view.js');
+        const values = {
+            'kernel.voiceSide': 'woman',
+            'kernel.voiceBrowserPicks': JSON.stringify(
+                { browser: { woman: { pl: 'pl-1' }, man: { pl: 'pl-2' } } }),
+        };
+        let side = 'woman';
+        const get = (key) => (key === 'kernel.voiceSide' ? { value: side }
+            : key in values ? { value: values[key] } : undefined);
+        const speaker = standInSpeaker();
+        const options = () => ({ ...view.voiceOptions(get, 'pl-PL'), fallback: 'pl' });
+        const reader = new Reader({ speaker, options });
+        const said = 'Wszystkie testy przeszły.';
+        reader.read(said);
+        speaker.finish();
+        side = 'man';
+        reader.read(said);
+        speaker.finish();
+        reader.read(said, { side: 'woman' });
+        return speaker.utterances.map((u) => u.voice.name);
+        """,
+    )
+
+    assert result == ["Zosia", "Krzysztof", "Zosia"]
+
+
+def test_what_was_kept_before_is_carried_over_once_to_both_voices_and_every_device(
+    page: Page,
+) -> None:
+    result = run(
+        page,
+        """
+        const picks = await import('/voice-picks.js');
+        const former = {
+            'kernel.voiceListener': { value: 'groq', isSet: true },
+            'kernel.voices': {
+                value: JSON.stringify({ pl: 'pl-1', 'elevenlabs:pl': 'v-ola' }),
+                isSet: true,
+            },
+        };
+        const chosen = { ...former, 'kernel.voiceWriter': { value: 'deepinfra', isSet: true } };
+        return {
+            former: picks.carriedOver((key) => former[key]),
+            chosen: picks.carriedOver((key) => chosen[key]).writes.map(([key]) => key),
+            none: picks.carriedOver(() => undefined),
+        };
+        """,
+    )
+
+    assert result["former"] == {
+        "writes": [
+            ["kernel.voiceWriter", "groq"],
+            ["kernel.voiceBrowserPicks", '{"browser":{"woman":{"pl":"pl-1"},"man":{"pl":"pl-1"}}}'],
+            ["kernel.voicePicks", '{"elevenlabs":{"woman":{"pl":"v-ola"},"man":{"pl":"v-ola"}}}'],
+        ],
+        "resets": ["kernel.voiceListener", "kernel.voices"],
+    }
+    assert result["chosen"] == ["kernel.voiceBrowserPicks", "kernel.voicePicks"]
+    assert result["none"] == {"writes": [], "resets": []}
+
+
+def test_the_listening_language_is_a_choice_and_spoken_answers_are_always_asked_brief(
     page: Page,
 ) -> None:
     result = run(
@@ -316,4 +433,4 @@ def test_the_listening_language_is_a_choice_and_the_brief_note_only_switches_on(
     ]
     assert result["other"] == ["fi-FI", "Finnish (Finland)", True]
     assert result["count"] == 16
-    assert (result["on"], result["off"], result["unread"]) == ("[Spoken.]", "", "[Spoken.]")
+    assert (result["on"], result["off"], result["unread"]) == ("[Spoken.]",) * 3

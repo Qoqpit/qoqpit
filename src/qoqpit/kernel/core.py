@@ -87,16 +87,7 @@ from qoqpit.kernel.terminals import CHANGED, RESIZED, Terminals
 from qoqpit.kernel.usage import UsageBook
 from qoqpit.kernel.usage_methods import declare as declare_usage
 from qoqpit.kernel.usage_methods import prices
-from qoqpit.kernel.voice import (
-    BRIEF_ANSWERS,
-    ENGINES,
-    LISTENING,
-    RATE,
-    READ_NEW,
-    TALK,
-    VOICE,
-    VOICES,
-)
+from qoqpit.kernel.voice import ENGINES, FORMER, LISTENING, RATE, RETIRED, TALK, VOICE
 from qoqpit.kernel.voice_engines import declare as declare_voice_engines
 from qoqpit.kernel.wakes import Wakes
 
@@ -420,9 +411,10 @@ class Kernel:
 
     def _declare_settings(self) -> None:
         kernel = self.table.namespace("kernel")
-        known: tuple[Setting[Any], ...] = (THEME, TEXT_SIZE, COPY_ON_DRAG, VOICE, READ_NEW, RATE)
-        for setting in (*known, BRIEF_ANSWERS, LISTENING, VOICES, *TALK, *ENGINES):
+        known: tuple[Setting[Any], ...] = (THEME, TEXT_SIZE, COPY_ON_DRAG, VOICE, RATE)
+        for setting in (*known, LISTENING, *TALK, *ENGINES, *FORMER):
             self.settings.declare("kernel", setting)
+        self.settings.drop(*RETIRED)
 
         kernel.topic(
             "settings.changed",

@@ -1,7 +1,7 @@
 // Voice in the chat: a microphone in the message field's row that dictates into it, with a
 // meter of the sound it hears and the time it has listened, a control on
-// each answer that reads it aloud, new answers read by themselves when the person chose
-// so, and the conversation mode with the session shown, started from the popover of
+// each answer that reads it aloud, new answers read by themselves while the session's chat
+// asks for it (voice-read-new.js), and the conversation mode with the session shown, started from the popover of
 // voice-start.js in the way of listening and the place chosen there, or by Talk about it for
 // a selected passage (selection-talk.js), in the figure of voice-orb.js that names it the
 // whole time; a tap on it or Space does what its press does, and Esc ends it. Reading stops
@@ -13,8 +13,11 @@ import { pageStorage } from './api.js';
 import { icon } from './icons.js';
 import { hint } from './shortcut-keys.js';
 import { Dictation } from './voice-dictation.js';
-import { QUIET, Reader, engineVoices, readVoices } from './voice-model.js';
+import { VoiceHelp } from './voice-help.js';
+import { Reader } from './voice-model.js';
 import { VoiceOrb } from './voice-orb.js';
+import { BROWSER_PICKS, PICKS, SIDE, SIDES, allPicks, sideOf, sidePicks } from './voice-picks.js';
+import { ReadNew } from './voice-read-new.js';
 import { VoiceStart, keepPlace, placeOf } from './voice-start.js';
 import { MODES, PAUSE, Talk } from './voice-talk.js';
 import { refusedView, talkView } from './voice-talk-view.js';
@@ -24,11 +27,11 @@ import { refusedView, talkView } from './voice-talk-view.js';
 const OWN_KEYS = 'input, textarea, select, button, a[href], summary, [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="dialog"], dialog, iframe';
 const DEFAULTS = {
   'kernel.voice': true,
-  'kernel.voiceReadNew': false,
   'kernel.voiceRate': 1,
-  'kernel.voiceBriefAnswers': true,
   'kernel.voiceListening': '',
-  'kernel.voices': '{}',
+  [SIDE]: 'man',
+  [PICKS]: '{}',
+  [BROWSER_PICKS]: '{}',
   'kernel.voiceMode': 'auto',
   'kernel.voicePause': PAUSE / 1000,
   'kernel.voiceTones': true,
@@ -37,21 +40,24 @@ const DEFAULTS = {
 };
 
 // The values the voice follows, from the settings as the kernel told them, the defaults
-// until then, and the browser's language for listening while none is chosen; `chosen` are
-// the voices chosen for `engine`, the one reading aloud, and `voices` every engine's; the
-// note for a brief answer is the kernel's own (`spoken`), given while Brief spoken answers
-// is on.
+// until then, and the browser's language for listening while none is chosen; `sides` are
+// the voices chosen for each side of `engine`, the one reading aloud, by language, `chosen`
+// those of `side`, the one the conversation speaks with, and `picks` every engine's; the
+// note for a brief answer is the kernel's own (`spoken`), given with every spoken message.
 export function voiceOptions(get, browserLanguage, engine = 'browser', spoken = '') {
   const value = (key) => get(key)?.value ?? DEFAULTS[key];
-  const voices = readVoices(value('kernel.voices'));
+  const picks = allPicks(value(PICKS), value(BROWSER_PICKS));
+  const side = sideOf(value(SIDE));
+  const sides = Object.fromEntries(SIDES.map((each) => [each, sidePicks(picks, engine, each)]));
   return {
     on: value('kernel.voice'),
-    readNew: value('kernel.voiceReadNew'),
     rate: value('kernel.voiceRate'),
-    instruction: value('kernel.voiceBriefAnswers') ? spoken : '',
+    instruction: spoken,
     language: value('kernel.voiceListening') || browserLanguage || 'en-US',
-    chosen: engineVoices(voices, engine),
-    voices,
+    side,
+    sides,
+    chosen: sides[side],
+    picks,
     engine,
     mode: MODES.includes(value('kernel.voiceMode')) ? value('kernel.voiceMode') : DEFAULTS['kernel.voiceMode'],
     pause: value('kernel.voicePause'),
@@ -78,10 +84,6 @@ export class VoiceView {
     this.browserLanguage = language;
     this.session = null;
     this.visible = false;
-    this.fresh = null;
-    this.worked = false;
-    this.quiet = null;
-    this.auto = null;
     this.problem = null;
     this.retry = null;
     this.watchers = new Set();
@@ -89,10 +91,18 @@ export class VoiceView {
     this.cancel = cancel ?? ((timer) => clearTimeout(timer));
     this.dictation = new Dictation({ listener, language: () => this.options().language, later: this.later, changed: () => this.draw() });
     const options = () => {
-      const { rate, chosen, language: listening } = this.options();
-      return { rate, chosen, fallback: listening };
+      const { rate, chosen, side, sides, language: listening } = this.options();
+      return { rate, chosen, side, sides, fallback: listening };
     };
     this.reader = new Reader({ speaker, options });
+    this.readNew = new ReadNew({
+      storage,
+      reader: this.reader,
+      allowed: () => this.offers().read,
+      talking: () => this.talk.on,
+      later: this.later,
+      cancel: this.cancel,
+    });
     this.reader.onChange(() => { this.drawReading(); this.drawTalk(); });
     this.talk = new Talk({
       listener,
@@ -124,14 +134,16 @@ export class VoiceView {
 
   // Put the controls into the chat: the conversation mode and the microphone at the end of
   // the message field's `tools`, a problem's note in `foot` before the field, and the
-  // mode's orb floating in `foot`.
-  attach({ tools, box, foot, before }) {
+  // mode's orb floating in `foot`; the switch that reads new answers aloud goes into the menu
+  // of `length`, the answer length's chip.
+  attach({ tools, box, foot, before, length = null }) {
     this.box = box;
     this.mic = button('mic', 'Dictate', () => this.toggleDictation());
     this.mic.classList.add('voice-mic');
     this.talkButton = button('talk', 'Talk to this session', () => this.offerTalk());
     this.talkButton.classList.add('voice-talk-button');
     tools.append(this.talkButton, this.mic, this.dictation.node);
+    this.readNew.attach({ tools, length });
     this.note = element('p', 'voice-note');
     this.note.setAttribute('role', 'alert');
     foot.insertBefore(this.note, before);
@@ -143,6 +155,7 @@ export class VoiceView {
       leave: () => (this.refused() ? this.dismiss() : this.talk.leave()),
       retry: () => this.tryAgain(),
       moved: (spot) => this.talk.on && keepPlace(this.storage, this.talk.session.id, { spot }),
+      commands: () => (this.help ??= new VoiceHelp()).show(),
     });
     this.start = new VoiceStart({
       anchor: this.talkButton,
@@ -178,14 +191,11 @@ export class VoiceView {
       this.problem = null;
       this.retry = null;
       this.talk.error = null;
-      if (id !== (this.session?.id ?? null)) {
-        this.reader.stop();
-        this.fresh = null;
-        this.worked = false;
-      }
+      if (id !== (this.session?.id ?? null)) this.reader.stop();
     }
     this.session = session;
     this.visible = visible;
+    this.readNew.show(session);
     if (session !== null) this.stateChanged(session);
     this.draw();
   }
@@ -194,42 +204,14 @@ export class VoiceView {
   changed(change) {
     if (change.session !== this.session?.id) return;
     this.talk.changed(change);
-    const { event } = change;
-    if (event.kind === 'message' && event.sender.kind === 'agent' && !event.waiting && !this.talk.on && this.readsNew()) {
-      this.fresh = event;
-      this.maybeReadNew();
-    }
+    this.readNew.answered(change.event);
   }
 
   stateChanged(session) {
     if (session.id !== this.session?.id) return;
     this.session = session;
     this.talk.stateChanged(session);
-    if (session.state === 'working') this.worked = true;
-    this.maybeReadNew();
-  }
-
-  readsNew() {
-    const { on, readNew } = this.options();
-    return on && readNew && this.speaker.available;
-  }
-
-  // A new answer is read by itself, when the person chose so, once the turn is over, and
-  // only while they still choose so when it is read.
-  maybeReadNew() {
-    this.cancel(this.quiet);
-    this.quiet = null;
-    if (this.fresh === null || this.talk.on || this.session?.state === 'working') return;
-    const read = () => {
-      const answer = this.fresh;
-      this.fresh = null;
-      this.worked = false;
-      if (answer === null || !this.readsNew() || this.talk.on) return;
-      this.auto = answer.id;
-      this.reader.read(answer.text, { key: answer.id });
-    };
-    if (this.worked) read();
-    else this.quiet = this.later(read, QUIET);
+    this.readNew.stateChanged(session);
   }
 
   offers() {
@@ -237,17 +219,10 @@ export class VoiceView {
     return { read: on && this.speaker.available, listen: on && this.listener.available };
   }
 
-  // A setting changed: what it no longer allows stops at once. An answer waiting to be
-  // read by itself is forgotten, so that it is not read when the setting is on again.
+  // A setting changed: what it no longer allows stops at once.
   settingsChanged() {
     if (!this.options().progress) this.talk.endProgress();
-    if (!this.readsNew()) {
-      this.cancel(this.quiet);
-      this.quiet = null;
-      this.fresh = null;
-      this.worked = false;
-      if (this.auto !== null && this.reader.key === this.auto) this.reader.stop();
-    }
+    this.readNew.changed();
     if (!this.offers().listen) {
       this.start?.close(false);
       this.stopDictation();
@@ -422,6 +397,7 @@ export class VoiceView {
     this.talkButton.hidden = !listen || !read;
     this.talkButton.disabled = !usable;
     for (const node of this.box.closest('.chat-view')?.querySelectorAll('.voice-read') ?? []) node.hidden = !read;
+    this.readNew.draw();
     this.drawTalk();
     this.drawReading();
   }

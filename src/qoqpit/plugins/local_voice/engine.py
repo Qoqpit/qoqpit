@@ -33,10 +33,10 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 SERVER = Path(__file__).with_name("server.py")
 VOICES = (
-    EngineVoice(id="jerzy", name="Jerzy (man)", language="pl", is_default=True),
-    EngineVoice(id="dorota", name="Dorota (woman)", language="pl"),
-    EngineVoice(id="james", name="James (man)", language="en", is_default=True),
-    EngineVoice(id="emma", name="Emma (woman)", language="en"),
+    EngineVoice(id="jerzy", name="Jerzy (man)", language="pl", is_default=True, gender="man"),
+    EngineVoice(id="dorota", name="Dorota (woman)", language="pl", gender="woman"),
+    EngineVoice(id="james", name="James (man)", language="en", is_default=True, gender="man"),
+    EngineVoice(id="emma", name="Emma (woman)", language="en", gender="woman"),
 )
 SIZE = "about 2.5 GB"
 STARTING = 60.0

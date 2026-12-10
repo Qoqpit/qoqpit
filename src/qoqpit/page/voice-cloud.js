@@ -13,9 +13,11 @@ const GROQ = 'https://api.groq.com/openai/v1';
 // ElevenLabs' George and Sarah, which every account has; read in until the account's own
 // voices are known.
 const ELEVEN_VOICES = [
-  { id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George (male)', isDefault: true },
-  { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Sarah (female)', isDefault: false },
+  { id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George (male)', isDefault: true, gender: 'man' },
+  { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Sarah (female)', isDefault: false, gender: 'woman' },
 ];
+// Whose voice an account's voice is, as ElevenLabs labels it.
+const GENDERS = { female: 'woman', male: 'man' };
 // Chatterbox's own voice, read without a voice id.
 export const CHATTERBOX = 'chatterbox';
 export const ELEVEN_MODELS = [
@@ -94,7 +96,8 @@ function sentences(piece) {
 }
 
 // The voices of a service as a speaker gives them (voice-model.js), each reading both
-// languages: those of the account when known, else the service's own.
+// languages and saying whose voice it is where the service knows: those of the account when
+// known, else the service's own.
 export function serviceVoices(service, account = null) {
   const name = SERVICES[service].name;
   const own = service === 'elevenlabs'
@@ -108,6 +111,7 @@ export function serviceVoices(service, account = null) {
     local: false,
     service: name,
     isDefault: Boolean(voice.isDefault),
+    gender: voice.gender ?? null,
   })));
 }
 
@@ -122,6 +126,7 @@ export async function accountVoices(service, key, fetcher = fetch) {
       id: voice.voice_id,
       name: voice.labels?.gender ? `${voice.name} (${voice.labels.gender})` : voice.name,
       isDefault: false,
+      gender: GENDERS[voice.labels?.gender] ?? null,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }

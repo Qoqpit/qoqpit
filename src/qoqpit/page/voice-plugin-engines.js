@@ -62,6 +62,7 @@ export class PluginEngines {
         local: true,
         service: name,
         isDefault: voice.isDefault,
+        gender: voice.gender ?? null,
       })),
       chosen: () => this.prepare(id),
       async speech(part, { language, voice }) {

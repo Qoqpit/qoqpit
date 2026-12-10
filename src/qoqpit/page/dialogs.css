@@ -21,6 +21,15 @@
 .dialog .lead { margin: -6px 0 0; color: var(--text-muted); font-size: var(--text-base); }
 .dialog > .close { position: absolute; top: 14px; right: 14px; }
 .dialog > .close:hover:not(:disabled) { background: var(--hover); }
+/* The help on the voice conversation's spoken commands (voice-help.js): each command, what it
+   does and its words in Polish and English, each in its own pill. */
+.voice-commands { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.voice-command { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-5) 0; }
+.voice-command + .voice-command { border-top: 1px solid var(--line); }
+.voice-command-label { font-size: var(--text-base); font-weight: 600; }
+.voice-command-about { margin: 0; color: var(--text-muted); font-size: var(--text-md); }
+.voice-words { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-2) 0 0; }
+.voice-word { padding: var(--space-1) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-pill); color: var(--text); font-size: var(--text-sm); }
 
 /* A field: its name over its control, a muted help line and an error under it. */
 .field { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; color: var(--text-muted); font-size: var(--text-md); }

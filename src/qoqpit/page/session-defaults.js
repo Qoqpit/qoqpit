@@ -13,7 +13,6 @@ import { recentFolders, WINDOW_SETTINGS } from './session-create.js';
 import { placeChoices } from './session-preparation.js';
 import { errorText } from './settings-store.js';
 import { FIELDS, showModeNote, startChoices } from './start-fields.js';
-import { VOICE_PAGE } from './voice-settings.js';
 
 export const DEFAULT_SESSIONS = 'default-sessions';
 const GROUP = 'Default sessions';
@@ -59,7 +58,7 @@ export class DefaultSessions {
     this.settings = settings;
     this.sessions = sessions;
     this.harnesses = [];
-    this.lengths = new LengthSettings({ settings, openVoice: () => settings.open(VOICE_PAGE) });
+    this.lengths = new LengthSettings({ settings });
   }
 
   // Add All agents now and a page for each harness once the harnesses are read, again
