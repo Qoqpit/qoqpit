@@ -33,7 +33,9 @@ An agent in this place sends messages with `qoqpit-message` and moves the person
 with `qoqpit-page`, as on Qoqpit's own computer: both leave their requests in the session's
 outbox, which Qoqpit reads through its own connection to the place. When that connection
 does not answer, `qoqpit-page` says so in one line beginning `this place cannot carry
-qoqpit-page`; the move is not kept for later.Qoqpit uses your OpenSSH configuration, keys and agent to authenticate locally.
+qoqpit-page`; the move is not kept for later.
+
+Qoqpit uses your OpenSSH configuration, keys and agent to authenticate locally.
 Verify and enroll the SSH server's host key with OpenSSH first. Qoqpit uses
 strict host key checking and noninteractive authentication. It keeps no SSH
 password, private key or separately saved host key.
