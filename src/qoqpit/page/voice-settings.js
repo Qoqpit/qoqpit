@@ -15,7 +15,13 @@ import { COMMANDS } from './voice-commands.js';
 export const VOICE_PAGE = 'voice';
 const KEYS = ['kernel.voice', 'kernel.voiceReadNew', 'kernel.voiceRate', 'kernel.voiceBriefAnswers'];
 const LISTENING = 'kernel.voiceListening';
-const CONVERSATION = ['kernel.voiceMode', 'kernel.voicePause', 'kernel.voiceTones'];
+const CONVERSATION = [
+  'kernel.voiceMode',
+  'kernel.voicePause',
+  'kernel.voiceTones',
+  'kernel.voiceProgress',
+  'kernel.voiceProgressEvery',
+];
 const COMMANDS_LEAD = 'Say a command on its own, in Polish or English, in Auto or in your turn in Manual. Inside a longer sentence it is sent as words. A command is never sent to the agent.';
 // The languages offered for listening besides the browser's own.
 const SPOKEN = ['pl-PL', 'en-US', 'en-GB', 'de-DE', 'fr-FR', 'es-ES', 'it-IT', 'uk-UA', 'cs-CZ', 'nl-NL', 'pt-PT', 'pt-BR', 'sv-SE', 'ja-JP', 'zh-CN'];
