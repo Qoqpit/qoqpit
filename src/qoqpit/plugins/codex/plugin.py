@@ -3,7 +3,6 @@
 import json
 import math
 import runpy
-import threading
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field, replace
@@ -49,7 +48,10 @@ moment: Callable[[object], datetime] = ROLLOUT["moment"]
 words: Callable[[object], str] = ROLLOUT["words"]
 tool_call: Callable[[str, str, dict[str, Any], datetime], ConversationEvent] = ROLLOUT["tool_call"]
 output_of: Callable[[object], str] = ROLLOUT["output_of"]
-Replies = ROLLOUT["Replies"]
+tool_result: Callable[
+    [str, dict[str, Any], datetime, set[object]], ConversationEvent
+] = ROLLOUT["tool_result"]
+Replies, Sent = ROLLOUT["Replies"], ROLLOUT["Sent"]
 State = tuple[Activity, WaitingFor | None]
 RESULTS = ("function_call_output", "custom_tool_call_output")
 STOP, EXIT = b"\x1b", "/exit"
@@ -138,6 +140,7 @@ class CodexSession(api.ScreenQuestions):
         self.replies = Replies(command)
         self.pending: list[ConversationEvent] = []
         self.failed: set[object] = set()
+        self.sent = Sent()
         self.history = api.HarnessHistory(lambda s: question_of(s, self.history.snapshot()))
         self.reader = api.JsonlReader(place)
         self.base: State = ("idle", None)
@@ -270,6 +273,7 @@ class CodexSession(api.ScreenQuestions):
         self.input.read(path, line.data, offset=line.offset)
         activity: Activity = "idle" if self.input.offsets[path] <= self.old_bytes else "working"
         self._entry(f"{name}:{index}", parse(line.data), activity)
+        self.sent.see(entry := parse(line.data))
         self.heard = datetime.now(UTC)
         self.history.wake()
 
@@ -312,20 +316,16 @@ class CodexSession(api.ScreenQuestions):
     def _item(self, id: str, item: dict[str, Any], at: datetime, activity: Activity) -> None:
         if item.get("status") == "failed":
             self.failed.add(item.get("id"))
-        if item.get("type") == "UserMessage" and (text := words(item.get("content")).strip()):
+        if item.get("type") == "UserMessage" and words(item.get("content")).strip():
             self._flush(None)
-            self._add(ConversationEvent(id, "person", at, text, position=self.input.record))
+            self._add(self.sent.person(id, item, at, self.input.record))
             self._publish(at, (activity, None))
         elif item.get("type") == "AgentMessage" and (text := words(item.get("content"))):
             self.pending.append(ConversationEvent(id, "assistant", at, text))
 
     def _result(self, id: str, payload: dict[str, Any], at: datetime) -> None:
         self._flush(None)
-        call, output = payload.get("call_id"), payload.get("output")
-        error = call in self.failed or (isinstance(output, dict) and output.get("success") is False)
-        call = call if isinstance(call, str) else None
-        text = output_of(output)
-        self._add(ConversationEvent(id, "tool-result", at, text, None, None, call, error))
+        self._add(tool_result(id, payload, at, self.failed))
 
     def _finish(self, id: str, payload: dict[str, Any], at: datetime) -> None:
         """End the turn, showing any failure as an agent message."""
@@ -492,8 +492,8 @@ class CodexSession(api.ScreenQuestions):
 def setup(plugin: api.Plugin) -> None:
     codex = Codex()
 
-    def read_catalog() -> None:
-        codex.catalog = read_models()
+    async def read_catalog() -> None:
+        codex.catalog = await read_models()
 
-    threading.Thread(target=read_catalog, name="codex-models", daemon=True).start()
+    plugin.run(read_catalog)
     plugin.contribute(api.HARNESSES, codex)

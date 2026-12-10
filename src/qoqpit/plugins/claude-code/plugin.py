@@ -57,6 +57,10 @@ prompt_text: Callable[[list[str]], str] = TEXT["prompt_text"]
 enqueued: Callable[..., ConversationEvent | None] = TEXT["enqueued"]
 QUESTIONS = runpy.run_path(str(Path(__file__).with_name("questions.py")))
 question_reader: Callable[[Any], Callable[[bytes], api.Found | None]] = QUESTIONS["reader"]
+user_events: Callable[
+    [str, list[dict[str, Any]], list[str], datetime, api.InputPosition | None],
+    Iterator[ConversationEvent],
+] = TEXT["user_events"]
 tool_results: Callable[[str, list[dict[str, Any]], datetime], Iterator[ConversationEvent]] = TEXT[
     "tool_results"
 ]
@@ -306,10 +310,9 @@ class ClaudeSession(api.ScreenQuestions):
         if interrupted:
             self._later("idle", at)
             return
-        for event in tool_results(uuid, parts, at):
+        for event in user_events(uuid, parts, words, at, self.input.record):
             self._add(event)
             self._later("working", at)
-        self._person(uuid, words, at)
 
     def _person(self, uuid: str, words: list[str], at: datetime) -> None:
         if text := prompt_text(words):

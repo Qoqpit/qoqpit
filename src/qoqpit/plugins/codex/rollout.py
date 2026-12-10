@@ -21,9 +21,12 @@ from qoqpit.plugin_api import (
     ChangeOutcome,
     Context,
     ConversationEvent,
+    EventImage,
     FileBoundary,
+    InputPosition,
     Place,
     Usage,
+    addressed_image,
 )
 
 FIND = Path(__file__).with_name("find.py").read_text()
@@ -89,6 +92,53 @@ def tool_call(id: str, kind: str, payload: dict[str, Any], at: datetime) -> Conv
 def output_of(output: object) -> str:
     output = output.get("content") if isinstance(output, dict) else output
     return output if isinstance(output, str) else words(output)
+
+
+def images_of(content: object) -> tuple[EventImage, ...]:
+    """The pictures of a message's or a tool output's parts, each a `data:` address."""
+    content = content.get("content") if isinstance(content, dict) else content
+    found = (
+        addressed_image(part.get("image_url"))
+        for part in (content if isinstance(content, list) else [])
+        if isinstance(part, dict) and part.get("type") in ("input_image", "image")
+    )
+    return tuple(image for image in found if image is not None)
+
+
+def tool_result(
+    id: str, payload: dict[str, Any], at: datetime, failed: set[object]
+) -> ConversationEvent:
+    """A tool's output, with the pictures it gave the agent (`view_image`)."""
+    call, output = payload.get("call_id"), payload.get("output")
+    error = call in failed or (isinstance(output, dict) and output.get("success") is False)
+    call = call if isinstance(call, str) else None
+    text, images = output_of(output), images_of(output)
+    return ConversationEvent(id, "tool-result", at, text, call=call, error=error, images=images)
+
+
+class Sent:
+    """The pictures the person sent with a message. Codex names them by their paths in its
+    `UserMessage` (`local_image`) and gives them as `data:` addresses in the model's copy of
+    the message, the `message` it writes just before."""
+
+    def __init__(self) -> None:
+        self.copy: tuple[EventImage, ...] = ()
+
+    def see(self, entry: dict[str, Any]) -> None:
+        payload = obj(entry.get("payload"))
+        if entry.get("type") == "response_item" and payload.get("type") == "message":
+            self.copy = images_of(payload.get("content")) if payload.get("role") == "user" else ()
+
+    def person(
+        self, id: str, item: dict[str, Any], at: datetime, position: InputPosition | None
+    ) -> ConversationEvent:
+        content = item.get("content")
+        parts = content if isinstance(content, list) else []
+        named = any(isinstance(part, dict) and part.get("type") == "local_image" for part in parts)
+        images = images_of(parts) or (self.copy if named else ())
+        self.copy = ()
+        text = words(content).strip()
+        return ConversationEvent(id, "person", at, text, position=position, images=images)
 
 
 def usage_of(payload: dict[str, Any], at: datetime, effort: str | None = None) -> Usage | None:
