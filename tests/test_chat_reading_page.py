@@ -156,13 +156,16 @@ def test_code_is_coloured_by_its_language_in_answers_and_steps_and_follows_the_t
     for each in plain.all():
         assert each.evaluate("(code) => code.children.length") == 0
 
-    chat.locator("details.tool-run > .fold-line").first.click()
-    read = chat.locator("details.tool").first
+    run = chat.locator("details.tool-run").first
+    run.locator(":scope > .fold-line").click()
+    steps = run.locator("details.tool")
+    expect(steps).to_have_count(3)
+    read = steps.first
     read.locator(".fold-line").click()
     expect(read.locator(".tool-input .hljs-attr")).to_have_text('"file_path"')
     expect(read.locator(".tool-result .hljs-keyword")).to_have_text("def")
     expect(read.locator(".tool-result")).to_have_text("def login(form): ...")
-    ran = chat.locator("details.tool").nth(2)
+    ran = steps.nth(2)
     ran.locator(".fold-line").click()
     expect(ran.locator(".tool-input .hljs-string")).to_have_text('"pytest tests/test_login.py"')
     expect(ran.locator(".tool-result")).to_have_text("1 failed")
