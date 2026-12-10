@@ -198,6 +198,7 @@ def test_the_speed_of_reading_is_chosen_from_the_cockpits_list(
     page = opened.page
     page.click("#open-settings")
     page.click('.set-item[data-page="voice"]')
+    page.locator(".voice-more > summary").click()
     speed = page.locator('.set-row[data-key="kernel.voiceRate"]').get_by_role("combobox")
     times = "\N{MULTIPLICATION SIGN}"
     rates = ["0.8", "0.9", "1", "1.1", "1.25", "1.5", "1.75", "2"]

@@ -299,14 +299,14 @@ def test_each_engine_keeps_its_woman_s_and_man_s_voice_and_one_of_that_gender_co
         ];
         let kept = picks.allPicks('{}', '{}');
         kept = picks.allPicks(picks.keepPick(kept, 'elevenlabs', 'man', 'pl-PL', 'v-2'), '{}');
-        const browser = picks.keepPick(kept, 'browser', 'woman', 'pl-PL', 'pl-1');
-        kept = picks.allPicks(picks.keepPick(kept, 'local', 'woman', 'pl-PL', 'dorota'), browser);
+        const own = picks.keepPick(kept, 'browser', 'woman', 'pl-PL', 'pl-1');
+        kept = picks.allPicks(picks.keepPick(kept, 'local', 'woman', 'pl-PL', 'dorota'), own);
         const automatic = picks.keepPick(kept, 'elevenlabs', 'man', 'pl', '');
         const named = (list, side, chosen) =>
             picks.sideChoices(list, 'pl-PL', side, chosen)[0].label;
         return {
             kept,
-            browser: JSON.parse(browser),
+            browser: JSON.parse(own),
             automatic: JSON.parse(automatic),
             woman: voice.chooseVoice(cloud, 'pl', {}, 'woman').name,
             man: voice.chooseVoice(cloud, 'pl', {}, 'man').name,

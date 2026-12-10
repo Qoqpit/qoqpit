@@ -14,6 +14,7 @@ from tests.chats import usage
 from tests.kernel import free_port
 from tests.page import served
 from tests.test_chat_page import choose, create
+from tests.test_page_sleep import until
 from tests.test_voice_engines_page import shoot_themes
 from tests.test_voice_page import open_page
 
@@ -47,7 +48,7 @@ def test_new_answers_are_read_aloud_only_in_a_session_whose_chat_turned_it_on(
 
         page.fill(".chat-text", "Status?")
         page.press(".chat-text", "Enter")
-        page.wait_for_function("window.__voice.spoken.length === 1")
+        until(lambda: page.evaluate("window.__voice.spoken.length"), 1)
         page.reload()
         expect(page.locator("body")).to_have_attribute("data-connection", "connected")
         choose(page, "Reading")
