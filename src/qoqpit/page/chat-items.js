@@ -1,10 +1,10 @@
 // What the chat draws for each block of its conversation (chat-model.js `blocks`): the
 // person's and the agents' messages, the person's quotes as quotes (quotes.js) and the files
-// a message carried (attachments.js), a run of tool calls as quiet one-line steps
-// (chat-steps.js), each opening to its input and result in their languages' colours, and
-// kernel notices and days as centred separators. A block
-// drawn once is kept while its events stay the same, and a step opened stays open while
-// the conversation changes around it.
+// a message carried (attachments.js), a run of tool calls as one quiet line with its latest
+// call and how many came before it, opening to all its steps (chat-steps.js), each opening
+// to its input and result in their languages' colours, and kernel notices and days as
+// centred separators. A block drawn once is kept while its events stay the same, and a run
+// or a step opened stays open while the conversation changes around it.
 
 import { lengthMark } from './answer-length.js';
 import { sentFiles } from './attachments.js';
@@ -129,14 +129,22 @@ export class ChatItems {
     return [held, named].filter((node) => node !== null);
   }
 
-  // A run of tool calls: one step under another, with no gap, and the pictures the tools gave
-  // the agent folded in one line under them.
+  // A run of tool calls: one line with its latest call and a count of the earlier ones,
+  // opening to every step, one under another with no gap; a run of one is that step. The
+  // pictures the tools gave the agent are folded in one line under it.
   steps(events) {
     const run = element('div', 'tools');
-    run.append(...events.map((event) => this.step(event)));
+    run.append(events.length === 1 ? this.step(events[0]) : this.latest(events));
     const seen = events.flatMap((event) => (event.images ?? []).map((image, index) => ({ event, index, image, caption: stepLine(event).target })));
     if (seen.length > 0 && this.pictures !== null) run.append(this.looked(events[0].id, seen));
     return run;
+  }
+
+  latest(events) {
+    const node = this.foldable('tool-run', `run:${events[0].id}`, () => events.map((event) => this.step(event)));
+    this.stepSummary(node, events.at(-1)).before(element('span', 'tool-more', `+${events.length - 1}`));
+    node.summary.prepend(element('span', 'tool-all', `${events.length} steps`));
+    return node.root;
   }
 
   looked(key, seen) {
@@ -148,7 +156,6 @@ export class ChatItems {
   }
 
   step(event) {
-    const line = stepLine(event);
     const node = this.foldable('tool', event.id, () => {
       const [input, result] = toolDetail(event);
       const languages = stepLanguages(event);
@@ -156,18 +163,19 @@ export class ChatItems {
       if (result !== undefined) colourText(result, languages.result);
       return result === undefined ? [input] : [input, result];
     });
+    this.stepSummary(node, event);
+    return node.root;
+  }
+
+  stepSummary(node, event) {
+    const line = stepLine(event);
     node.dataset.outcome = line.outcome;
     node.summary.title = line.title;
     const chevron = element('span', 'chev');
     chevron.append(icon('chev-right'));
-    node.summary.append(
-      icon(line.icon),
-      element('span', 'tool-name', line.verb),
-      element('span', 'tool-hint', line.target),
-      element('span', 'tool-outcome', line.end),
-      chevron,
-    );
-    return node.root;
+    const end = element('span', 'tool-outcome', line.end);
+    node.summary.append(icon(line.icon), element('span', 'tool-name', line.verb), element('span', 'tool-hint', line.target), end, chevron);
+    return end;
   }
 
   // A line opened on demand; what it holds is drawn when it is first opened, and stays

@@ -89,11 +89,12 @@
 .code-part { display: inline-block; width: 100%; vertical-align: top; }
 @media (max-width: 600px) { .markdown table { font-size: var(--text-sm); } }
 
-/* The steps of the agent's work: quiet one-line rows, one under another, an icon, a verb and
-   what it touched, the counts of an edit or that it failed at the end, a chevron on hover
-   and when open; open, its input and output in grey blocks. */
+/* The steps of the agent's work: a run of them is one quiet line, the latest step with a count
+   of the earlier ones, which opens to every step, one under another; a step has an icon, a
+   verb and what it touched, the counts of an edit or that it failed at the end, a chevron on
+   hover and when open; open, its input and output in grey blocks. */
 .tools { display: flex; flex-direction: column; gap: 0; min-width: 0; }
-.tool { min-width: 0; color: var(--text-muted); font-size: var(--text-md); }
+.tool, .tool-run { min-width: 0; color: var(--text-muted); font-size: var(--text-md); }
 .fold-line { position: relative; display: flex; align-items: center; gap: var(--space-4); min-width: 0; height: var(--step-height); margin: 0 calc(-1 * var(--space-3)); padding: 0 var(--space-3); border-radius: var(--radius); cursor: pointer; list-style: none; white-space: nowrap; }
 .fold-line::-webkit-details-marker { display: none; }
 .fold-line:hover { background: var(--hover); color: var(--text); }
@@ -108,6 +109,12 @@ details[open] > .fold-line .chev { rotate: 90deg; }
 .tool-outcome { flex: none; margin-left: auto; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .tool-outcome:empty { display: none; }
 .tool-outcome:empty + .chev { margin-left: auto; }
+.tool-more { flex: none; font-size: var(--text-sm); font-variant-numeric: tabular-nums; opacity: .75; }
+.tool-all { display: none; }
+.tool-run[open] > .fold-line > :not(.chev, .tool-all) { display: none; }
+.tool-run[open] > .fold-line .tool-all { display: inline; }
+.tool-run[open] > .fold-line .chev { margin-left: auto; }
+.tool-run > .fold-content { gap: 0; padding: 0; }
 [data-outcome="failed"] > .fold-line { color: var(--danger); }
 [data-outcome="failed"] > .fold-line .tool-hint { color: var(--text-muted); }
 [data-outcome="running"] > .fold-line :is(.tool-name, .tool-hint) {

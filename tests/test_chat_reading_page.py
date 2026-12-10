@@ -156,6 +156,7 @@ def test_code_is_coloured_by_its_language_in_answers_and_steps_and_follows_the_t
     for each in plain.all():
         assert each.evaluate("(code) => code.children.length") == 0
 
+    chat.locator("details.tool-run > .fold-line").first.click()
     read = chat.locator("details.tool").first
     read.locator(".fold-line").click()
     expect(read.locator(".tool-input .hljs-attr")).to_have_text('"file_path"')
