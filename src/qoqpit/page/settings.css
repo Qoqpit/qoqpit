@@ -184,6 +184,8 @@
 @media (max-width: 600px) {
   /* A choice of a few, such as Listening's Manual and Auto, as tall as a finger. */
   .set-ctl .segmented button { height: var(--target); min-height: var(--target); }
+  /* A small button beside a choice, such as a voice's Try, as tall as the choice. */
+  .set-ctl > button.small { min-height: var(--target); }
   .settings-window { width: 100vw; height: 100vh; height: 100dvh; border: 0; border-radius: 0; }
   .settings-window[open] { grid-template-columns: minmax(0, 1fr); }
   .settings-window[data-view="nav"] .set-main, .settings-window:not([data-view="nav"]) .set-nav { display: none; }
