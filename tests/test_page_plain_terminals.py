@@ -68,7 +68,7 @@ def test_the_form_offers_a_plain_terminal_with_only_place_folder_and_name(
     expect(unfold_advanced(dialog).get_by_label("Model")).to_be_visible()
 
     plain.check()
-    for hidden in ("Kind of agent", "First message", "Model", "Work in", "Run in PRoot"):
+    for hidden in ("Kind of agent", "Model", "Work in", "Run in PRoot"):
         expect(dialog.get_by_label(hidden)).to_be_hidden()
     expect(dialog.get_by_label("Place")).to_be_visible()
     expect(dialog.locator(".advanced-summary")).to_have_text("Fake place")

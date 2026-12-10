@@ -55,7 +55,7 @@ def test_the_window_asks_only_for_the_agent_the_folder_and_the_kind_and_starts_s
     expect(dialog.get_by_role("radio", name="Fake")).to_be_checked()
     expect(dialog.get_by_role("textbox", name="Folder")).to_have_value(LAST)
     expect(dialog.get_by_role("button", name="Kind of agent")).to_contain_text("None")
-    expect(dialog.get_by_role("textbox", name="First message")).to_be_visible()
+    expect(dialog.get_by_role("textbox", name="First message")).to_have_count(0)
     for folded in ("Model", "Place", "Name", "Permission mode", "Work in", "Run in PRoot"):
         expect(dialog.get_by_label(folded)).to_be_hidden()
     expect(dialog.get_by_text("Start lets")).to_be_hidden()

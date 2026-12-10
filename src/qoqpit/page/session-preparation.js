@@ -5,8 +5,7 @@ import { markLetters } from './session-mark.js';
 // Form values for starting a session. A browsed path is already the computer's path.
 // The new session the form asks for. With the model list read, the form names every
 // choice, its "Default" ones being the harness's own; without it, the kernel takes the
-// harness's defaults for what the form does not name. A first message of only spaces is
-// none.
+// harness's defaults for what the form does not name.
 export function newSession({ harness, place, folder, name, model = '', workspace, runInProot, pickedFolder, trustWorkspace, ...start }) {
   const params = { harness, place, folder: pickedFolder ?? folder.trim() };
   if (trustWorkspace) params.trustWorkspace = true;
@@ -17,7 +16,6 @@ export function newSession({ harness, place, folder, name, model = '', workspace
   if (runInProot === 'on') params.runInProot = true;
   if (start.group) params.group = start.group;
   if (start.kind) params.kind = start.kind;
-  if (start.message?.trim()) params.message = start.message.trim();
   return params;
 }
 
