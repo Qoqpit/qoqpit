@@ -38,16 +38,15 @@ const NO_SESSION = 'Choose a session on the left, or start a new one with +.';
 export class ChatView {
   // `nameOf` gives a session's name by its id, for messages from other sessions' agents;
   // `voice`, when given, is the voice's view (voice-view.js), told what the chat shows;
-  // `placeOf` gives a computer's name by its id, for the line under the message field;
   // `settings`, the settings as the kernel told them, give the default answer length and
   // say whether quick answers are offered;
   // `quotes` keeps the drafts' quotes, the page's own in `storage` unless a test gives others;
   // `openFile(path)` opens a picture's file in Files.
-  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), nameOf = () => null, voice = null, placeOf, settings = null, quotes = quoteDraft, openFile = null }) {
+  constructor({ kernel, root, storage, submissions = new Submissions(kernel, pageStorage(() => storage)), nameOf = () => null, voice = null, settings = null, quotes = quoteDraft, openFile = null }) {
     this.kernel = kernel;
     this.quotes = quotes;
     quotes.use(storage);
-    this.composer = new Composer({ kernel, settings, placeOf, chat: this, storage });
+    this.composer = new Composer({ kernel, settings, chat: this, storage });
     this.submissions = submissions;
     this.voice = voice;
     this.root = root;
@@ -110,7 +109,7 @@ export class ChatView {
       sendAlert(() => this.retryMessage(), () => this.dismissMessage()));
     ({ compose: this.compose, box: this.box, send: this.send } = this.composer);
     const foot = element('div', 'chat-foot');
-    foot.append(this.latest, this.questions.card, this.unsent, this.questions.quick, this.compose, this.composer.context);
+    foot.append(this.latest, this.questions.card, this.unsent, this.questions.quick, this.compose);
     this.voice?.attach({ tools: this.composer.voiceTools, box: this.box, foot, before: this.compose });
     this.composer.attachments.dropOn(this.view);
     this.view.append(this.list, foot);

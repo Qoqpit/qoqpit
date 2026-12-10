@@ -1,6 +1,6 @@
 // A session's Properties (`#properties-dialog`), opened from its row's and its head's menu
-// (session-groups.js) and from the Files panel's (files.js): the folder it works in, its
-// agent by its harness's name and mark, its model and effort, its id, when it started and
+// (session-groups.js) and from the Files panel's (files.js): the place it works on, the
+// folder it works in and its worktree's branch, its agent by its harness's name and mark, its model and effort, its id, when it started and
 // its group, each with a button that copies it. It is one of the page's dialogs: Escape
 // and its close button close it, the focus goes back to what opened it, and a screen reader
 // hears its name, the session's name and each value by its label. A copy says in place
@@ -19,12 +19,12 @@ export const AS_TYPED = 'As typed; the agent starts in it under the place\'s hom
 
 // The folder a session works in, as its record gives it: its worktree while it has one,
 // else its folder, and a line under it. A folder kept as typed, not from the root or the
-// home folder, says so; the worktree names its branch.
+// home folder, says so; the worktree names the folder it was made from, and its branch.
 export function folderOf(session) {
   const path = rootOf(session) ?? '';
   const tree = session.worktree && !session.worktree.removed ? session.worktree : null;
-  if (tree) return { path, help: `Worktree on branch ${tree.branch}` };
-  return { path, help: path && !/^[/~]/.test(path) ? AS_TYPED : null };
+  if (tree) return { path, help: `Worktree of ${session.folder}`, branch: tree.branch };
+  return { path, help: path && !/^[/~]/.test(path) ? AS_TYPED : null, branch: null };
 }
 
 // When `at` was, as a person reads a date and a time, in the browser's own words.
@@ -36,12 +36,16 @@ export function startedWords(at) {
 
 // The rows of the view, in order: { key, label, value, what, help, mono, mark, title }, where
 // `what` names the value for its copy button and `mark` the harness's drawing or letters.
-// `names` are the sidebar's (harnesses and their marks); `group` is the session's group's
-// name, or null. A plain terminal runs no agent: it has no agent or model.
+// `names` are the sidebar's (harnesses, their marks and places); `group` is the session's
+// group's name, or null. A folder outside a worktree has no branch; a plain terminal runs no
+// agent: it has no agent or model.
 export function propertyRows(session, names, group) {
   const folder = folderOf(session);
+  const place = names.places?.get(session.place) ?? session.place ?? '';
   return [
+    { key: 'place', label: 'Place', value: place, what: 'place', title: session.place ?? '' },
     { key: 'folder', label: 'Folder', value: folder.path, what: 'folder', help: folder.help, mono: true },
+    ...(folder.branch === null ? [] : [{ key: 'branch', label: 'Branch', value: folder.branch, what: 'branch', mono: true }]),
     ...(session.plain ? [] : agentRows(session, names)),
     { key: 'id', label: 'Session ID', value: session.id, what: 'session ID', mono: true },
     { key: 'started', label: 'Started', value: startedWords(session.created), what: 'start time', title: session.created ?? '' },

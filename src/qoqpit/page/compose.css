@@ -1,6 +1,5 @@
 /* The message field (compose.js): one rounded card, the text on top and a row of controls
-   under it with the model chip and the round Send at its end; under the card, where the
-   session works. Every part keeps its height from the first drawing, so that the chat above
+   under it with the model chip and the round Send at its end. Every part keeps its height from the first drawing, so that the chat above
    keeps following its newest message. */
 .chat-compose { position: relative; display: flex; flex-direction: column; box-sizing: border-box; width: calc(100% - 2 * var(--space-7)); max-width: var(--chat-width); margin: var(--space-2) auto 0; border: 1px solid var(--line-strong); border-radius: var(--radius-composer); background: var(--surface-raised); }
 .chat-compose:has(.chat-text:focus) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -48,12 +47,6 @@
 .voice-level i { width: 3px; height: 3px; border-radius: 2px; background: var(--voice-listening); transition: height 80ms linear; }
 .dictation-time { color: var(--danger); font-weight: 600; font-variant-numeric: tabular-nums; }
 
-/* Under the card: the computer, the folder and the branch, in one muted line. */
-.compose-context { display: flex; align-items: center; gap: var(--space-6); box-sizing: border-box; width: calc(100% - 2 * var(--space-7)); max-width: var(--chat-width); height: var(--compose-context); margin: 0 auto; padding: 0 var(--space-3); overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
-.compose-context > span { display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; }
-.compose-context svg { flex: none; width: 13px; height: 13px; }
-.compose-words { overflow: hidden; text-overflow: ellipsis; }
-
 /* The model menu: its models with a line on each, its efforts as a segmented control. The
    length menu: the answer lengths. */
 .menu.model-menu { width: var(--model-menu-width); }
@@ -69,11 +62,10 @@
 .context-actions { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-3); }
 
 @media (max-width: 600px) {
-  .chat-compose, .compose-context { width: calc(100% - 2 * var(--space-4)); }
+  .chat-compose { width: calc(100% - 2 * var(--space-4)); }
   .chat-text { font-size: var(--text-base); }
   .compose-row { padding: 0 var(--space-2) var(--space-2); }
   .chip-model .chip-effort, .dictation-words { display: none; }
   /* While dictating, Attach and the length give their room to the meter, the model's name keeps its own. */
   .compose-tools:has(.voice-mic.on) > :is(.compose-attach, .compose-length) { display: none; }
-  .compose-context { font-size: var(--text-xs); }
 }

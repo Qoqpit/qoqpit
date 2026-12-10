@@ -125,7 +125,6 @@ const chat = new ChatView({
   root: document.getElementById('chat'),
   storage,
   nameOf: (id) => sidebar.list.get(id)?.name ?? null,
-  placeOf: (id) => sidebar.names.places.get(id) ?? null,
   voice,
   settings: store,
   openFile: (path) => {
@@ -140,7 +139,6 @@ const sideChat = new SideChatPanel({
   root: document.body,
   storage,
   nameOf: (id) => sidebar.list.get(id)?.name ?? null,
-  placeOf: (id) => sidebar.names.places.get(id) ?? null,
   settings: store,
   capabilitiesOf: (session) => sidebar.harnesses?.find((harness) => harness.id === session.harness)?.capabilities ?? {},
 });
