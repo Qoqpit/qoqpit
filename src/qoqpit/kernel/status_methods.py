@@ -1,7 +1,8 @@
 """The public API of what the page's sidebar shows besides the sessions: the indicators
 above Settings (`kernel.indicators.list`), the problems signed by Settings
 (`kernel.problems.list`), with the set-up checklist they draw on (`kernel.setup.list`,
-setup_methods.py), and the version of the page's files (`kernel.page.version`)."""
+setup_methods.py), the version of the page's files (`kernel.page.version`), and where the
+kernel runs (`kernel.whereabouts`, whereabouts.py)."""
 
 import logging
 from importlib.resources import files
@@ -29,6 +30,7 @@ from qoqpit.kernel.problems import (
 )
 from qoqpit.kernel.setup_methods import Checklist
 from qoqpit.kernel.setup_methods import declare as declare_setup
+from qoqpit.kernel.whereabouts import declare as declare_whereabouts
 
 if TYPE_CHECKING:
     from qoqpit.kernel.core import Kernel
@@ -57,6 +59,7 @@ def declare(namespace: Namespace, kernel: "Kernel") -> None:
     contributions.add(INDICATORS, "kernel", Spending(kernel.settings, kernel.usage))
     checklist = Checklist(kernel)
     declare_setup(namespace, checklist)
+    declare_whereabouts(namespace, kernel)
 
     @namespace.method("indicators.list")
     async def list_indicators(_params: NoParams) -> IndicatorList:

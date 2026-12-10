@@ -57,7 +57,7 @@ Review the change you are given. Report each bug with the line and the reason,
 most serious first, and say plainly when you found none.
 ```
 
-The built-in plugin `basic-agents` gives two kinds this way and names them with `files = ["agents/*.md", "agents/*/AGENT.md"]`: `general`, in one file, and `helpful-assistant`, named Helpful assistant, a folder whose `AGENT.md` points to its reference file `reporting.md`. Roles belong to the application built on Qoqpit, not to Qoqpit, so copy the Helpful assistant to write an application's own roles in its plugin.
+The built-in plugin `basic-agents` gives three kinds this way and names them with `files = ["agents/*.md", "agents/*/AGENT.md"]`: `general`, in one file, `helpful-assistant`, named Helpful assistant, a folder whose `AGENT.md` points to its reference file `reporting.md`, and `qoqpit-engineer`, named Qoqpit engineer, which looks after Qoqpit itself. Roles belong to the application built on Qoqpit, not to Qoqpit, so copy the Helpful assistant to write an application's own roles in its plugin.
 
 ## A kind of agent, by Python code
 

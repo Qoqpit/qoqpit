@@ -21,6 +21,7 @@ export const KIND_ICONS = {
   search: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M20 20l-4-4'],
   shield: ['M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z'],
   test: ['M9 3h6', 'M10 3v6l-5.6 9.6A1.6 1.6 0 0 0 5.8 21h12.4a1.6 1.6 0 0 0 1.4-2.4L14 9V3', 'M7.5 15h9'],
+  wrench: ['M19.8 7.7A5 5 0 1 1 16.3 4.2l-1.8 1.8 3.5 3.5z', 'M11.5 12.5l-7 7'],
   write: ['M12 20h8', 'M16 4.5a2.1 2.1 0 0 1 3 3L8 18.5l-4 1 1-4z'],
 };
 // A session without a kind, or whose kind names no icon of the set: an agent at a prompt.

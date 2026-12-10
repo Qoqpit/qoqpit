@@ -7,7 +7,7 @@ A kind of agent is a specialised agent: an analyst, a reviewer, a planner, or an
 - **Your own kinds** are files in the `agent-kinds` folder of the data directory: `~/.qoqpit/agent-kinds/`, or `$QOQPIT_HOME/agent-kinds/`. Drop a file there and it is listed within a second, without a restart; change or remove it and the list follows.
 - **A plugin's kinds** are files named in its manifest, under `[contributes.agent-kinds]` (see [Writing a plugin](plugins.md)). A kind that needs code is a plugin's Python object; the same guide shows one.
 
-The built-in plugin `basic-agents` gives two kinds, worked examples to copy. `general`, in `src/qoqpit/plugins/basic-agents/agents/general.md`, is a kind in one file. `helpful-assistant`, named Helpful assistant, in `src/qoqpit/plugins/basic-agents/agents/helpful-assistant/`, is a kind with reference material: a generic assistant for one person whose `AGENT.md` points to its one reference file, `reporting.md`. The Helpful assistant names its icon, `assistant`; `general` names none and its sessions get the plain icon. Roles belong to the application built on Qoqpit, not to Qoqpit, so copy the Helpful assistant to write an application's own roles.
+The built-in plugin `basic-agents` gives three kinds. Two are worked examples to copy. `general`, in `src/qoqpit/plugins/basic-agents/agents/general.md`, is a kind in one file. `helpful-assistant`, named Helpful assistant, in `src/qoqpit/plugins/basic-agents/agents/helpful-assistant/`, is a kind with reference material: a generic assistant for one person whose `AGENT.md` points to its one reference file, `reporting.md`. The Helpful assistant names its icon, `assistant`; `general` names none and its sessions get the plain icon. Roles belong to the application built on Qoqpit, not to Qoqpit, so copy the Helpful assistant to write an application's own roles. The third, `qoqpit-engineer`, named Qoqpit engineer, with the icon `wrench`, looks after Qoqpit itself: it finds out why Qoqpit misbehaves, from the running kernel's API, data folder, log and code, and changes Qoqpit when the person asks, tested in a scratch kernel; it learns where Qoqpit runs from `kernel.whereabouts`, and its reference files say how to reach the API and start a scratch kernel.
 
 ## A kind in one file
 
@@ -29,7 +29,7 @@ Between the `---` lines is the header, one `key: value` per line:
 | `description` | optional | What the kind does, in one line. |
 | `use` | optional | When to use it, in one line. |
 | `harness` | optional | The harness a session of this kind starts in when the person names none, such as `claude-code`. |
-| `icon` | optional | The icon that marks its sessions in the page's session list, by name: `assistant`, `book`, `chart`, `chat`, `code`, `eye`, `plan`, `review`, `search`, `shield`, `test` or `write`. Without it, or with a name the page does not ship, its sessions get the plain icon. |
+| `icon` | optional | The icon that marks its sessions in the page's session list, by name: `assistant`, `book`, `chart`, `chat`, `code`, `eye`, `plan`, `review`, `search`, `shield`, `test`, `wrench` or `write`. Without it, or with a name the page does not ship, its sessions get the plain icon. |
 | `id` | optional | Lowercase letters, digits and dashes, starting with a letter. Without it, the id is the file's name without `.md`. |
 
 Everything after the header is the instructions the session starts with. No other keys are taken. A kind given by Python code names its icon with an `icon` attribute (`AgentKindIcon`).
