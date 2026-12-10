@@ -1,6 +1,6 @@
-// The voice engines plugins add (`kernel.voiceEngines.*`), such as the local voice, offered
-// in Settings → Voice beside the browser and the cloud services (voice-engines.js): each
-// reads aloud and writes down through the kernel, the audio as base64. An engine says in its
+// The voice engines plugins contribute to `kernel.voiceEngines.*`, offered in Settings →
+// Voice beside the browser: each reads aloud and writes down through the kernel, the audio as
+// base64. An engine says in its
 // `state` why it cannot be used yet, such as while it installs; the browser stands in
 // meanwhile, and the list is read again until it is ready. A chosen engine that is not
 // ready is asked to get ready once per page, so that a voice whose folder was removed is

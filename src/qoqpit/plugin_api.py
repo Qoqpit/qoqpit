@@ -162,6 +162,7 @@ from qoqpit.kernel.voice_engines import (
     VoiceEngine,
     VoiceEngineError,
     VoiceLanguage,
+    VoiceTemplate,
 )
 from qoqpit.kernel.workspace_trust import WorkspaceDialog, WorkspaceTrust
 from qoqpit.remote.agent_text import asks
@@ -330,6 +331,7 @@ __all__ = [
     "VoiceEngine",
     "VoiceEngineError",
     "VoiceLanguage",
+    "VoiceTemplate",
     "WaitingFor",
     "WaitingInput",
     "WaitingInputSession",
