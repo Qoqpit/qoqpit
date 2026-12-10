@@ -1,5 +1,5 @@
 // A tool call in a few words, as the line under Working shows the latest one: the tool and
-// the most telling part of its input, whole; the view cuts it to fit. Codex's `exec` runs
+// the most telling part of its input, whole; the view cuts it to fit. A harness's `exec` that runs
 // code that calls its tools (`tools.exec_command({cmd: …})`): the first tool it calls is named
 // with what it was given, a web search by what it looks for. Knows nothing of the page.
 
