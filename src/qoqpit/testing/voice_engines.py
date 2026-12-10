@@ -88,17 +88,16 @@ class FakeVoiceEngine:
         return self.heard if audio else ""
 
     def templates(self) -> Sequence[VoiceTemplate]:
-        from qoqpit.kernel.voice_engines import VoiceTemplate
 
         return ()
 
-    async def copy(self, name: str, audio: bytes) -> EngineVoice:
+    async def copy(self, name: str, audio: bytes) -> EngineVoice:  # noqa: ARG002 - stub
         raise VoiceEngineError("The fake engine does not make custom voices.")
 
-    async def rename(self, voice: str, name: str) -> None:
+    async def rename(self, voice: str, name: str) -> None:  # noqa: ARG002 - stub
         raise VoiceEngineError("The fake engine cannot rename voices.")
 
-    async def remove(self, voice: str) -> None:
+    async def remove(self, voice: str) -> None:  # noqa: ARG002 - stub
         raise VoiceEngineError("The fake engine cannot remove voices.")
 
 

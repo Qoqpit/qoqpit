@@ -2,15 +2,16 @@
 returned. The speaking and writing-down tests that require a real API key are in the
 page-level test (test_voice_cloud_page.py) which routes the cloud services in the browser."""
 
+from typing import get_args
+
 import anyio
 import pytest
 
 from qoqpit.kernel.core import Kernel
-from qoqpit.kernel.voice_engines import ID, VOICE_ENGINES, VoiceEngine, VoiceLanguage
-from qoqpit.plugins.elevenlabs_voice.plugin import ElevenLabsVoice
+from qoqpit.kernel.voice_engines import ID, VoiceEngine, VoiceEngineError, VoiceLanguage
 from qoqpit.plugins.deepinfra_voice.plugin import DeepInfraVoice
+from qoqpit.plugins.elevenlabs_voice.plugin import ElevenLabsVoice
 from qoqpit.plugins.groq_voice.plugin import GroqVoice
-from typing import get_args
 
 
 class TestElevenLabsDeclarative:
@@ -32,7 +33,7 @@ class TestElevenLabsDeclarative:
 
     def test_its_voices_have_a_language_and_one_default_each(self, engine: ElevenLabsVoice) -> None:
         voices = list(engine.voices())
-        assert len(voices) == 4  # 2 languages × 2 voices
+        assert len(voices) == 4  # 2 languages x 2 voices
         for language in get_args(VoiceLanguage):
             defaults = [v for v in voices if v.language == language and v.is_default]
             assert len(defaults) == 1
@@ -101,12 +102,12 @@ class TestGroqDeclarative:
         assert engine.state() is not None
 
     def test_speaking_raises(self, engine: GroqVoice) -> None:
-        with pytest.raises(Exception):
+        with pytest.raises(VoiceEngineError, match="does not read aloud"):
             anyio.run(engine.speak, "Hello", "en", None)
 
     def test_transcribing_without_key_raises(self) -> None:
         engine = GroqVoice()
-        with pytest.raises(Exception):
+        with pytest.raises(VoiceEngineError, match="No Groq key"):
             anyio.run(engine.transcribe, b"\0\0" * 1600, "en")
 
 
@@ -146,7 +147,7 @@ class TestVoicePluginsInKernel:
             {"key": "elevenlabs-voice.key", "value": "sk_test_secret"},
         )
         engines = anyio.run(kernel.call, "kernel.voiceEngines.list", {})
-        eleven = [e for e in engines["engines"] if e["id"] == "elevenlabs"][0]
+        eleven = next(e for e in engines["engines"] if e["id"] == "elevenlabs")
         assert eleven["state"] is None  # Ready once the key is set
 
         # The value returned is null for a secret

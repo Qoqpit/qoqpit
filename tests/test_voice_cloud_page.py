@@ -53,7 +53,7 @@ def test_elevenlabs_is_listed_and_its_key_is_a_secret(kernel: Served, browser: B
     options = speaking.locator("option").evaluate_all(
         "options => options.map(o => ({ value: o.value, text: o.text, disabled: o.disabled }))"
     )
-    eleven = [o for o in options if o["value"] == "elevenlabs"][0]
+    eleven = next(o for o in options if o["value"] == "elevenlabs")
     assert eleven["value"] == "elevenlabs"
     assert "ElevenLabs" in eleven["text"]
 

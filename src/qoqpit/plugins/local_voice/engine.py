@@ -117,13 +117,13 @@ class LocalVoice:
     def templates(self) -> Sequence["VoiceTemplate"]:  # noqa: F821 - VoiceTemplate is imported at runtime
         return ()
 
-    async def copy(self, name: str, audio: bytes) -> "EngineVoice":  # noqa: F821 - EngineVoice is imported at runtime
+    async def copy(self, name: str, audio: bytes) -> "EngineVoice":  # noqa: ARG002 - stub
         raise VoiceEngineError("The local voice does not make custom voices.")
 
-    async def rename(self, voice: str, name: str) -> None:
+    async def rename(self, voice: str, name: str) -> None:  # noqa: ARG002 - stub
         raise VoiceEngineError("The local voice cannot rename voices.")
 
-    async def remove(self, voice: str) -> None:
+    async def remove(self, voice: str) -> None:  # noqa: ARG002 - stub
         raise VoiceEngineError("The local voice cannot remove voices.")
 
     async def ask(self, path: str, body: bytes, headers: dict[str, str]) -> bytes:

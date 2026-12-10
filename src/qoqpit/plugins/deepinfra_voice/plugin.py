@@ -11,7 +11,6 @@ import anyio.to_thread
 
 from qoqpit.plugin_api import (
     VOICE_ENGINES,
-    ApiModel,
     EngineVoice,
     Plugin,
     Setting,
@@ -95,14 +94,13 @@ class DeepInfraVoice:
                 **({} if voice is None or voice == CHATTERBOX_VOICE else {"voice_id": voice}),
             }
         ).encode()
-        request = urllib.request.Request(
+        request = urllib.request.Request(  # noqa: S310 - the voice service's address
             f"{DEEPINFRA}/inference/{CHATTERBOX}",
             data=data,
             headers={"Authorization": f"Bearer {self._key}", "Content-Type": "application/json"},
             method="POST",
         )
         content = await anyio.to_thread.run_sync(_fetch, request)
-        content_type = ""
         # Try to detect JSON responses from DeepInfra
         try:
             parsed = json.loads(content)
@@ -117,16 +115,16 @@ class DeepInfraVoice:
     def templates(self) -> Sequence[VoiceTemplate]:
         return tuple(VoiceTemplate(id=v.id, name=v.name) for v in self._account_voices)
 
-    async def copy(self, name: str, audio: bytes) -> EngineVoice:
+    async def copy(self, name: str, audio: bytes) -> EngineVoice:  # noqa: ARG002 - stub
         raise VoiceEngineError("DeepInfra custom voice cloning from a recording is not built yet.")
 
-    async def rename(self, voice: str, name: str) -> None:
+    async def rename(self, voice: str, name: str) -> None:  # noqa: ARG002 - stub
         raise VoiceEngineError("DeepInfra voice renaming is not built yet.")
 
-    async def remove(self, voice: str) -> None:
+    async def remove(self, voice: str) -> None:  # noqa: ARG002 - stub
         raise VoiceEngineError("DeepInfra voice removal is not built yet.")
 
-    async def transcribe(self, audio: bytes, language: VoiceLanguage) -> str:
+    async def transcribe(self, audio: bytes, language: VoiceLanguage) -> str:  # noqa: ARG002 - language for future use
         if not self._key:
             raise VoiceEngineError("No DeepInfra key is set.")
         boundary = "qoqpit-deepinfra"
@@ -139,7 +137,7 @@ class DeepInfraVoice:
             + audio
             + f"\r\n--{boundary}--\r\n".encode()
         )
-        request = urllib.request.Request(
+        request = urllib.request.Request(  # noqa: S310 - the voice service's address
             f"{DEEPINFRA}/inference/openai/whisper-large-v3",
             data=body,
             headers={
@@ -173,7 +171,7 @@ def setup(plugin: Plugin) -> None:
     plugin.contribute(VOICE_ENGINES, engine)
 
     def update() -> None:
-        engine._key = plugin.value(key)
+        engine._key = plugin.value(key)  # noqa: SLF001 - setup updates its own engine
 
     update()
     plugin.watch(key, lambda _value, _device: update())

@@ -10,9 +10,7 @@ import anyio.to_thread
 
 from qoqpit.plugin_api import (
     VOICE_ENGINES,
-    ApiModel,
     EngineVoice,
-    NoParams,
     Plugin,
     Setting,
     VoiceEngineError,
@@ -88,7 +86,7 @@ class ElevenLabsVoice:
                 **({"language_code": language} if self._model.startswith("eleven_flash") else {}),
             }
         ).encode()
-        request = urllib.request.Request(
+        request = urllib.request.Request(  # noqa: S310 - the voice service's address
             f"{ELEVEN}/text-to-speech/{voice_id}?output_format=mp3_44100_128",
             data=data,
             headers={"xi-api-key": self._key, "Content-Type": "application/json"},
@@ -96,19 +94,19 @@ class ElevenLabsVoice:
         )
         return await anyio.to_thread.run_sync(_fetch, request)
 
-    def templates(self) -> Sequence[EngineVoice]:  # noqa: ARG002 - ElevenLabs templates would need an API call
+    def templates(self) -> Sequence[EngineVoice]:
         return ()
 
-    async def copy(self, name: str, audio: bytes) -> EngineVoice:
+    async def copy(self, name: str, audio: bytes) -> EngineVoice:  # noqa: ARG002 - stub
         raise VoiceEngineError("ElevenLabs custom voice cloning from a recording is not built yet.")
 
-    async def rename(self, voice: str, name: str) -> None:
+    async def rename(self, voice: str, name: str) -> None:  # noqa: ARG002 - stub
         raise VoiceEngineError("ElevenLabs voice renaming is not built yet.")
 
-    async def remove(self, voice: str) -> None:
+    async def remove(self, voice: str) -> None:  # noqa: ARG002 - stub
         raise VoiceEngineError("ElevenLabs voice removal is not built yet.")
 
-    async def transcribe(self, audio: bytes, language: VoiceLanguage) -> str:
+    async def transcribe(self, audio: bytes, language: VoiceLanguage) -> str:  # noqa: ARG002 - language for future use
         if not self._key:
             raise VoiceEngineError("No ElevenLabs key is set.")
         boundary = "qoqpit-elevenlabs"
@@ -127,7 +125,7 @@ class ElevenLabsVoice:
             + audio
             + f"\r\n--{boundary}--\r\n".encode()
         )
-        request = urllib.request.Request(
+        request = urllib.request.Request(  # noqa: S310 - the voice service's address
             f"{ELEVEN}/speech-to-text",
             data=body,
             headers={
@@ -173,8 +171,8 @@ def setup(plugin: Plugin) -> None:
     plugin.contribute(VOICE_ENGINES, engine)
 
     def update() -> None:
-        engine._key = plugin.value(key)
-        engine._model = plugin.value(model_setting)
+        engine._key = plugin.value(key)  # noqa: SLF001 - setup updates its own engine
+        engine._model = plugin.value(model_setting)  # noqa: SLF001 - setup updates its own engine
 
     update()
     plugin.watch(key, lambda _value, _device: update())

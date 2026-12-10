@@ -227,7 +227,7 @@ async def transcript(engine: VoiceEngine, params: Transcribe) -> Transcript:
     return Transcript(text=text.strip())
 
 
-def declare(namespace: Namespace, contributions: Contributions) -> None:
+def _list_decl(namespace: Namespace, contributions: Contributions) -> None:
     @namespace.method("voiceEngines.list")
     async def list_engines(_params: NoParams) -> VoiceEngineList:
         """The voice engines the plugins add, by name, each with its voices and why it
@@ -235,6 +235,8 @@ def declare(namespace: Namespace, contributions: Contributions) -> None:
         engines = [given.implementation for given in contributions.of(VOICE_ENGINES).values()]
         return VoiceEngineList(engines=[info(engine) for engine in sorted(engines, key=_name)])
 
+
+def _prepare_decl(namespace: Namespace, contributions: Contributions) -> None:
     @namespace.method("voiceEngines.prepare")
     async def prepare(params: EngineRef) -> VoiceEngineInfo:
         """Ask an engine to get ready, as when the person chooses it: an engine not
@@ -243,24 +245,32 @@ def declare(namespace: Namespace, contributions: Contributions) -> None:
         await engine.prepare()
         return info(engine)
 
+
+def _speak_decl(namespace: Namespace, contributions: Contributions) -> None:
     @namespace.method("voiceEngines.speak")
     async def speak(params: Speak) -> Speech:
         """One part read aloud by an engine, as a WAV recording in base64. Refused, with
         the reason, while the engine cannot read."""
         return await speech(engine_of(contributions, params.engine), params)
 
+
+def _transcribe_decl(namespace: Namespace, contributions: Contributions) -> None:
     @namespace.method("voiceEngines.transcribe")
     async def transcribe(params: Transcribe) -> Transcript:
         """What was said in the recording of one phrase, written down by an engine. Refused,
         with the reason, while the engine cannot listen."""
         return await transcript(engine_of(contributions, params.engine), params)
 
+
+def _templates_decl(namespace: Namespace, contributions: Contributions) -> None:
     @namespace.method("voiceEngines.templates")
     async def templates(params: EngineRef) -> VoiceTemplateList:
         """The custom voices kept in the person's account on the service."""
         engine = engine_of(contributions, params.engine)
         return VoiceTemplateList(templates=list(engine.templates()))
 
+
+def _copy_voice_decl(namespace: Namespace, contributions: Contributions) -> None:
     @namespace.method("voiceEngines.copyVoice")
     async def copy_voice(params: CopyVoice) -> CopyVoiceResult:
         """Make a custom voice from a recording, with the given name."""
@@ -275,6 +285,8 @@ def declare(namespace: Namespace, contributions: Contributions) -> None:
             raise refused(engine, error) from error
         return CopyVoiceResult(voice=voice)
 
+
+def _rename_voice_decl(namespace: Namespace, contributions: Contributions) -> None:
     @namespace.method("voiceEngines.renameVoice")
     async def rename_voice(params: RenameVoice) -> EngineVoice:
         """Rename a custom voice."""
@@ -288,6 +300,8 @@ def declare(namespace: Namespace, contributions: Contributions) -> None:
                 return voice
         raise RpcError(INVALID_PARAMS, "The voice is no longer listed")
 
+
+def _remove_voice_decl(namespace: Namespace, contributions: Contributions) -> None:
     @namespace.method("voiceEngines.removeVoice")
     async def remove_voice(params: RemoveVoice) -> NoParams:
         """Remove a custom voice."""
@@ -297,6 +311,17 @@ def declare(namespace: Namespace, contributions: Contributions) -> None:
         except VoiceEngineError as error:
             raise refused(engine, error) from error
         return NoParams()
+
+
+def declare(namespace: Namespace, contributions: Contributions) -> None:
+    _list_decl(namespace, contributions)
+    _prepare_decl(namespace, contributions)
+    _speak_decl(namespace, contributions)
+    _transcribe_decl(namespace, contributions)
+    _templates_decl(namespace, contributions)
+    _copy_voice_decl(namespace, contributions)
+    _rename_voice_decl(namespace, contributions)
+    _remove_voice_decl(namespace, contributions)
 
 
 class VoiceTemplateList(ApiModel):
