@@ -3,6 +3,7 @@ their keys in secret settings that are never returned: the engines chosen in Set
 Voice, the consent to send the text or the sound with the key field, the browser taking over
 when the key is missing or the service refuses, and the notice said once per reason."""
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,7 @@ STAND_INS = Path(__file__).with_name("voice_stand_ins.js")
 
 
 @pytest.fixture
-def kernel(tmp_path: Path) -> Served:
+def kernel(tmp_path: Path) -> Iterator[Served]:
     harness = FakeHarness(answer=lambda _: [Says("Gotowe.", usage("r")), Finishes()])
     with served(tmp_path / "data", free_port(), harness) as serving:
         yield serving
@@ -98,17 +99,20 @@ def test_the_service_settings_describe_where_the_text_and_sound_go(
     page.click(".set-item[data-page='elevenlabs-voice']")
     key_desc = page.locator("[data-key='elevenlabs-voice.key'] p")
     desc_text = key_desc.text_content()
+    assert desc_text is not None
     assert "leaves this computer" in desc_text
     assert "charges" in desc_text
     assert "elevenlabs.io" in desc_text
 
     page.click(".set-item[data-page='deepinfra-voice']")
     deepinfra_desc = page.locator("[data-key='deepinfra-voice.key'] p").text_content()
+    assert deepinfra_desc is not None
     assert "leaves this computer" in deepinfra_desc
     assert "deepinfra.com" in deepinfra_desc
 
     page.click(".set-item[data-page='groq-voice']")
     groq_desc = page.locator("[data-key='groq-voice.key'] p").text_content()
+    assert groq_desc is not None
     assert "leaves this computer" in groq_desc
     assert "groq.com" in groq_desc
 

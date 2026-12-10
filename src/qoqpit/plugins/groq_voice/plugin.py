@@ -9,12 +9,13 @@ import anyio
 import anyio.to_thread
 
 from qoqpit.plugin_api import (
-    VOICE_ENGINES,
     EngineVoice,
     Plugin,
     Setting,
+    VOICE_ENGINES,
     VoiceEngineError,
     VoiceLanguage,
+    VoiceTemplate,
 )
 
 GROQ = "https://api.groq.com/openai/v1"
@@ -63,7 +64,7 @@ class GroqVoice:
     async def prepare(self) -> None:
         pass
 
-    def templates(self) -> Sequence[EngineVoice]:
+    def templates(self) -> Sequence[VoiceTemplate]:
         return ()
 
     async def copy(self, name: str, audio: bytes) -> EngineVoice:  # noqa: ARG002 - stub

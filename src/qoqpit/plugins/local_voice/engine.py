@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Literal
 import anyio
 import anyio.to_thread
 
-from qoqpit.plugin_api import EngineVoice, VoiceEngineError, VoiceLanguage
+from qoqpit.plugin_api import EngineVoice, VoiceEngineError, VoiceLanguage, VoiceTemplate
 
 from .install import Folder, InstallError, install
 
@@ -114,7 +114,7 @@ class LocalVoice:
         answer = await self.ask("/transcribe", audio, {"X-Language": language})
         return str(json.loads(answer).get("text", ""))
 
-    def templates(self) -> Sequence["VoiceTemplate"]:  # noqa: F821 - VoiceTemplate is imported at runtime
+    def templates(self) -> Sequence[VoiceTemplate]:
         return ()
 
     async def copy(self, name: str, audio: bytes) -> "EngineVoice":  # noqa: ARG002 - stub

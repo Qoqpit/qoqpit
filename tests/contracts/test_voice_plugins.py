@@ -2,6 +2,7 @@
 returned. The speaking and writing-down tests that require a real API key are in the
 page-level test (test_voice_cloud_page.py) which routes the cloud services in the browser."""
 
+from pathlib import Path
 from typing import get_args
 
 import anyio
@@ -119,7 +120,7 @@ class TestVoicePluginsInKernel:
         return "asyncio"
 
     @pytest.fixture
-    def kernel(self, tmp_path) -> Kernel:
+    def kernel(self, tmp_path: Path) -> Kernel:
         k = Kernel(tmp_path)
         anyio.run(k.start)
         return k
@@ -172,4 +173,4 @@ class TestVoicePluginsInKernel:
         assert len(found) == 1
         assert found[0]["type"] == "string"
         assert found[0]["secret"] is False
-        assert not any(KEY.encode() in str(found).encode() for KEY in [b"sk_test", b"secret"])
+        assert not any(KEY in str(found).encode() for KEY in [b"sk_test", b"secret"])
