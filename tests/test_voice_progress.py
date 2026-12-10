@@ -496,5 +496,5 @@ def test_progress_line_drops_file_paths_and_version_numbers(page: Page) -> None:
     assert result["ext"] == "Editing to fix a bug."
     assert result["version"] == "Version 2.1.337 has the fix for this."
     assert result["slash"] == "is the new test."
-    assert result["sentenceAfterExt"] == "Trzeba go poprawić."
-    assert result["abbr"] == "Next I will add a test."
+    assert result["sentenceAfterExt"] == "W pliku jest błąd."
+    assert result["abbr"] == "I changed line 5."

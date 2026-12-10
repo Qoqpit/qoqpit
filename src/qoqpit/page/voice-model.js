@@ -57,7 +57,8 @@ export function progressLine(text, language) {
   const plain = String(text ?? '')
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`[^`\n]*`/g, ' ')
-    .replace(/<[^>]*>/g, ' ');
+    .replace(/<[^>]*>/g, ' ')
+    .replace(FILE, ' ');
   const { spoken } = readingOf(plain, { language, fallback: language, names: UNNAMED });
   const words = tidy(spoken.replace(ADDRESS, ' ').replace(EMAIL, ' '))
     .replace(/^(?:[-*•]\s*)+/, '');
@@ -69,6 +70,7 @@ export function progressLine(text, language) {
 
 const EXT = /\b[\w./-]+\.[a-z]{1,6}\b/gi;
 const PATH = /(?:\/(?:\w[-\w]*\/)+[\w.-]+|\b\w[-\w]*(?:\/\w[-\w]*)+[\w.-]*)/g;
+const FILE = new RegExp(`(?<=^|\\s)(?:${PATH.source}|${EXT.source})`, 'gim');
 
 // Drop anything that looks like a file path or a filename with an extension.
 function dropFiles(words) {
