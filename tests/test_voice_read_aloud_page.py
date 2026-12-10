@@ -49,6 +49,7 @@ def test_new_answers_are_read_aloud_only_in_a_session_whose_chat_turned_it_on(
         page.fill(".chat-text", "Status?")
         page.press(".chat-text", "Enter")
         until(lambda: page.evaluate("window.__voice.spoken.length"), 1)
+        read = page.evaluate("window.__voice.spoken.map((said) => said.text)")
         page.reload()
         expect(page.locator("body")).to_have_attribute("data-connection", "connected")
         choose(page, "Reading")
@@ -70,5 +71,6 @@ def test_new_answers_are_read_aloud_only_in_a_session_whose_chat_turned_it_on(
         kept = page.evaluate("localStorage.getItem('qoqpit.readAloud')")
         opened.close()
 
-    assert spoken == ["Gotowe."]
+    assert read == ["Gotowe."]
+    assert spoken == []
     assert kept == "[]"
