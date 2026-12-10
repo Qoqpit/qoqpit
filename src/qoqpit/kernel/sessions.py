@@ -28,7 +28,6 @@ from qoqpit.kernel.session_end import (
     end_agent,
     end_workspace,
     remove_terminal,
-    terminal_alive,
 )
 from qoqpit.kernel.session_isolation import in_proot, isolation_home, require_proot
 from qoqpit.kernel.session_kinds import KindSnapshot, SessionKinds
@@ -47,6 +46,7 @@ from qoqpit.kernel.session_records import (
     now,
     refused,
 )
+from qoqpit.kernel.session_recover_impl import recover_session
 from qoqpit.kernel.session_resume import Resumes
 from qoqpit.kernel.session_sources import SessionSources, scrub
 from qoqpit.kernel.session_switch import Switches
@@ -323,37 +323,7 @@ class Sessions:
             self.changed(id)
 
     async def _recover(self, record: SessionRecord) -> None:
-        """After a restart, or when the kernel lost it: open a session again when its
-        agent still runs, and note when it is known to have stopped."""
-        available = self.sources.available(record)
-        if isinstance(available, str):
-            self.reasons[record.id] = (available, now())
-            return
-        harness, place = available
-        if self.sources.offline(place):
-            self.stopped.add(record.id)
-            return
-        if record.launch is None:
-            reason = session_records.START_UNCERTAIN
-            if record.start_operation is None or record.start_operation.finished:
-                reason = "the agent never started"
-                self.stopped.add(record.id)
-            self.reasons[record.id] = (reason, now())
-            return
-        try:
-            worker = await session_worker(self, place, record)
-            if worker is None or (
-                harness.capabilities.terminal and not await terminal_alive(record, worker)
-            ):
-                self.reasons[record.id] = ("the agent stopped", record.active)
-                self.stopped.add(record.id)
-                return
-            await self._open(Opening(record, harness, worker))
-        except PlaceError as error:
-            self.reasons[record.id] = (f"the place cannot be reached: {error}", now())
-        except Exception as error:  # noqa: BLE001 - a session that cannot be opened again leaves the others to be recovered
-            log.warning("session %s could not be opened again: %s", record.id, error)
-            self.reasons[record.id] = (f"the harness could not open it: {error}", now())
+        await recover_session(self, record)
 
     def _running(self, id: str) -> Live:
         self.sources.require_place_running(self.record(id).place)

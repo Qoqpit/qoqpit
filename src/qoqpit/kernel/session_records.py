@@ -25,6 +25,7 @@ from qoqpit.kernel.places import Place, PlaceError
 from qoqpit.kernel.prices import REGION, VERSION
 from qoqpit.kernel.questions import AgentQuestion, Question
 from qoqpit.kernel.record_files import Record, Remainder, load_records, save_records
+from qoqpit.kernel.session_sleep_records import Sleep, asleep
 from qoqpit.kernel.wake_records import Wake, WakeInfo, shown
 from qoqpit.kernel.worktrees import Worktree
 
@@ -43,26 +44,6 @@ Name = Annotated[str, StringConstraints(min_length=1, max_length=200, pattern=r"
 
 def now() -> datetime:
     return datetime.now(UTC)
-
-
-class Sleep(ApiModel):
-    """A session's sleep: asked for and pending until its agent's current work has ended,
-    then sleeping, its agent ended and its conversation kept for a wake, which starts the
-    agent again in it."""
-
-    state: Literal["pending", "sleeping"]
-    by: Literal["person", "idle"]
-    """Who put it to sleep: the person, or the kernel once the session sat idle."""
-    asked: datetime
-    since: datetime | None = None
-    """When it fell asleep; None while pending."""
-    idle: int | None = None
-    """The minutes the session had been idle when the kernel put it to sleep."""
-
-
-def asleep(record: "SessionRecord") -> bool:
-    """Whether the session sleeps: its agent ended for a sleep and has not been woken."""
-    return record.sleep is not None and record.sleep.state == "sleeping"
 
 
 def refused(reason: str, **data: str) -> RpcError:
