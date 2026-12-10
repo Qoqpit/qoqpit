@@ -4,7 +4,7 @@ import json
 import runpy
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
@@ -62,22 +62,10 @@ command_rejection: Callable[..., ConversationEvent | None] = TEXT["command_rejec
 with_arguments: Callable[..., ConversationEvent | None] = TEXT["with_arguments"]
 signed_out: Callable[..., bool] = TEXT["signed_out"]
 SIGNED_OUT: str = TEXT["SIGNED_OUT"]
-IN_A_TERMINAL = api.Capabilities(
-    terminal=True,
-    resume=True,
-    reports_state=True,
-    login=LOGIN,
-    workspace_trust_on_start=True,
-    endpoint=api.Endpoint(
-        provider="anthropic",
-        address="ANTHROPIC_BASE_URL",
-        key="ANTHROPIC_API_KEY",
-        gateway_key="ANTHROPIC_AUTH_TOKEN",
-    ),
-)
-CAPABILITIES = replace(
-    IN_A_TERMINAL, model_reader=MODELS, changes=CHOICES["CHANGES"], one_shot=ONE_SHOT, start=START
-)
+CAPABILITIES_OF = runpy.run_path(str(Path(__file__).with_name("capabilities.py")))[
+    "capabilities"
+]
+CAPABILITIES = CAPABILITIES_OF(LOGIN, MODELS, CHOICES["CHANGES"], ONE_SHOT, START)
 ARGUMENT_WAIT = 0.3  # Claude Code can append the argument warning in a separate write.
 REFERENCE = "Your reference material is in {}; read files there when you need them."
 

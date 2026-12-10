@@ -3,7 +3,8 @@
 from pydantic import Field
 
 from qoqpit.kernel.api.table import ApiModel
-from qoqpit.kernel.harnesses import ChangeKind, Endpoint, EndpointProvider
+from qoqpit.kernel.harness_capabilities import Endpoint, EndpointProvider
+from qoqpit.kernel.harnesses import ChangeKind
 from qoqpit.kernel.session_defaults import StartInfo
 
 

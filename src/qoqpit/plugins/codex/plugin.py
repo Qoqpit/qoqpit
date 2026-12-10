@@ -56,19 +56,10 @@ State = tuple[Activity, WaitingFor | None]
 RESULTS = ("function_call_output", "custom_tool_call_output")
 STOP, EXIT = b"\x1b", "/exit"
 REFERENCE = "Your reference material is in {}; read files there when you need them."
-CAPABILITIES = api.Capabilities(
-    terminal=True,
-    resume=True,
-    reports_state=False,
-    login=LOGIN,
-    workspace_trust_on_start=True,
-    endpoint=api.Endpoint(
-        provider="openai",
-        address="OPENAI_BASE_URL",
-        key="OPENAI_API_KEY",
-        gateway_suffix="/v1",
-    ),
-)
+CAPABILITIES_OF = runpy.run_path(str(Path(__file__).with_name("capabilities.py")))[
+    "capabilities"
+]
+CAPABILITIES = CAPABILITIES_OF(LOGIN)
 
 
 @dataclass(frozen=True)
