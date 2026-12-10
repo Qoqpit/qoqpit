@@ -273,7 +273,7 @@ class CodexSession(api.ScreenQuestions):
         self.input.read(path, line.data, offset=line.offset)
         activity: Activity = "idle" if self.input.offsets[path] <= self.old_bytes else "working"
         self._entry(f"{name}:{index}", parse(line.data), activity)
-        self.sent.see(entry := parse(line.data))
+        self.sent.see(parse(line.data))
         self.heard = datetime.now(UTC)
         self.history.wake()
 
