@@ -15,7 +15,7 @@ from tests.kernel import free_port
 from tests.page import served
 from tests.test_chat_page import choose, create
 from tests.test_page_sleep import until
-from tests.test_voice_engines_page import shoot_themes
+from tests.test_voice_engines_page import NARROW, WIDE, shoot
 from tests.test_voice_page import open_page
 
 SWITCH = re.compile(r"^Read new answers aloud")
@@ -41,10 +41,16 @@ def test_new_answers_are_read_aloud_only_in_a_session_whose_chat_turned_it_on(
         expect(menu).to_be_hidden()
         expect(mark).to_be_visible()
         expect(mark).to_have_attribute("aria-label", "Read new answers aloud: on. Turn off")
-        page.locator(".compose-length").click()
-        expect(switch).to_have_attribute("aria-checked", "true")
-        shoot_themes(page, "read-aloud", ".chat-compose")
-        page.keyboard.press("Escape")
+        for viewport, width in ((WIDE, "wide"), (NARROW, "narrow")):
+            page.set_viewport_size(viewport)
+            for scheme in ("light", "dark"):
+                page.emulate_media(color_scheme=scheme)
+                page.locator(".compose-length").click()
+                expect(switch).to_have_attribute("aria-checked", "true")
+                shoot(page, f"read-aloud-{scheme}-{width}")
+                page.keyboard.press("Escape")
+        page.set_viewport_size(WIDE)
+        page.emulate_media(color_scheme="light")
 
         page.fill(".chat-text", "Status?")
         page.press(".chat-text", "Enter")
