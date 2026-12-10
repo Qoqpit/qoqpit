@@ -13,6 +13,8 @@ from tests.kernel import free_port
 from tests.page import Opened, Served, choose_agent, served
 
 PLAIN_TERMINAL = ":plain-terminal"
+CHOICES = "[role=menuitem], [role=menuitemradio]"
+"""A kind in the menu: the one chosen is a checked radio."""
 PATHS = "(all) => all.map((path) => path.getAttribute('d'))"
 WRENCH = ["M19.8 7.7A5 5 0 1 1 16.3 4.2l-1.8 1.8 3.5 3.5z", "M11.5 12.5l-7 7"]
 
@@ -33,7 +35,7 @@ def opened(request: pytest.FixtureRequest, browser: Browser, kernel: Served) -> 
 def engineer_in_the_menu(dialog: Locator) -> Locator:
     dialog.get_by_role("button", name="Kind of agent").click()
     menu = dialog.get_by_role("menu", name="Kind of agent")
-    return menu.get_by_role("menuitem", name="Qoqpit engineer")
+    return menu.locator(CHOICES).filter(has_text="Qoqpit engineer")
 
 
 def test_every_agent_offers_the_qoqpit_engineer_and_its_sessions_carry_the_wrench(
