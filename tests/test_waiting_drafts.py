@@ -346,11 +346,16 @@ async def test_chat_leaves_a_draft_changed_after_the_paste_in_the_terminal(
             with anyio.fail_after(5):
                 await screen_contains(machine.place, terminal, edited, expected=True)
             await terminal_client(machine, terminal, b"\r")
-            assert await chat(machine.kernel, recipient, 4, messages_only=True) == [
+            # The box was sent with other words: the message no longer waits, shown as not
+            # delivered where it was sent.
+            assert await chat(machine.kernel, recipient, 5, messages_only=True) == [
                 *before,
+                ("person", text),
                 ("person", edited),
                 ("agent", f"Echo: {edited}"),
             ]
+            page = await call(machine.kernel, "kernel.sessions.chat", id=recipient)
+            assert page["waiting"] == []
 
 
 @pytest.mark.parametrize("harness", ["claude-code", "codex", "copilot"])

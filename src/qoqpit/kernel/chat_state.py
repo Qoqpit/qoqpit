@@ -6,12 +6,25 @@ from datetime import datetime
 import anyio
 
 from qoqpit.kernel.api.table import INVALID_PARAMS, RpcError
-from qoqpit.kernel.chat_records import ChatEvent, ChatPage, Kept, Outgoing, Sent, line_endings
+from qoqpit.kernel.chat_records import (
+    PERSON,
+    ChatEvent,
+    ChatPage,
+    Kept,
+    Outgoing,
+    Sent,
+    line_endings,
+)
 from qoqpit.kernel.harnesses import ConversationEvent
 from qoqpit.kernel.input_confirmation import InputPosition, WaitingInput, file_boundary
 from qoqpit.kernel.operation_keys import fingerprint
 from qoqpit.kernel.places import Place
 from qoqpit.kernel.session_records import refused
+
+SENT_OTHERWISE = (
+    "The agent's input box was sent with other text, so the agent may not have this "
+    "message. Send it again if the agent did not answer it."
+)
 
 
 @dataclass
@@ -138,6 +151,43 @@ class Chat:
             if line_endings(self.kept.given(waiting)).strip() == text:
                 return waiting
         return None
+
+    def sent_otherwise(self, position: InputPosition | None) -> tuple[Kept, list[ChatEvent]]:
+        """The person's waiting messages whose typing began but whose receipt is uncertain,
+        once the input box sent a turn none of them matches after their typing began: the
+        box was sent with other text, so they no longer hold the queue and are shown as not
+        delivered."""
+        kept = self.kept
+        gone = [
+            row
+            for row in kept.waiting
+            if row.sender == PERSON
+            and row.uncertain
+            and (boundary := kept.boundary(row.id)) is not None
+            and boundary.contains(position)
+        ]
+        if not gone:
+            return kept, []
+        ids = {row.id for row in gone}
+        shown = [
+            row.model_copy(
+                update={
+                    "waiting": False,
+                    "uncertain": False,
+                    "waiting_reason": None,
+                    "not_delivered_reason": SENT_OTHERWISE,
+                }
+            )
+            for row in gone
+        ]
+        update = {
+            "waiting": [row for row in kept.waiting if row.id not in ids],
+            "not_delivered": [*kept.not_delivered, *shown],
+            "checking": {k: v for k, v in kept.checking.items() if k not in ids},
+            "input_phase": {k: v for k, v in kept.input_phase.items() if k not in ids},
+            "instructions": {k: v for k, v in kept.instructions.items() if k not in ids},
+        }
+        return kept.model_copy(update=update), shown
 
     def match_command(
         self, text: str, position: InputPosition | None, at: datetime

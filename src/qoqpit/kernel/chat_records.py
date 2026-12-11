@@ -311,7 +311,7 @@ class Kept(ApiModel):
         boundaries.extend(
             boundary
             for waiting in (*self.waiting, *self.expected)
-            if line_endings(self.given(waiting)).strip() == text
+            if (waiting.uncertain or line_endings(self.given(waiting)).strip() == text)
             and (boundary := self.boundary(waiting.id)) is not None
         )
         return any(

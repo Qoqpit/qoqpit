@@ -241,10 +241,16 @@ async def test_copilot_refuses_a_changed_draft(
 
             enter = base64.b64encode(b"\r").decode()
             await kernel.call("kernel.terminals.send", terminal | {"data": enter})
-            assert await chat(kernel, id, 2, messages_only=True) == [
+            # Other words sent from the box leave the message not delivered; the same words
+            # with a space added are the message itself.
+            other = replacement.strip() != text.strip()
+            assert await chat(kernel, id, 2 + other, messages_only=True) == [
+                *([("person", text)] if other else []),
                 ("person", replacement),
                 ("agent", f"Echo: {replacement}"),
             ]
+            page = await kernel.call("kernel.sessions.chat", {"id": id})
+            assert page["waiting"] == []
             await kernel.call("kernel.sessions.end", {"id": id})
 
 

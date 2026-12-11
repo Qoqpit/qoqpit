@@ -33,7 +33,7 @@ from qoqpit.kernel.harnesses import (
     HarnessSession,
     SessionEndedError,
 )
-from qoqpit.kernel.input_confirmation import LocalResult, WaitingInput
+from qoqpit.kernel.input_confirmation import InputPosition, LocalResult, WaitingInput
 from qoqpit.kernel.message_records import CHAT_EVENT, attempt_of
 from qoqpit.kernel.operation_keys import fingerprint
 from qoqpit.kernel.session_records import now, refused
@@ -52,6 +52,17 @@ class ChatStore:
     lock: anyio.Lock = field(default_factory=anyio.Lock)
     images: dict[str, dict[str, bytes]] = field(default_factory=dict)
     """By session, the pictures of a conversation kept in memory only, by their digest."""
+
+    async def sent_otherwise(self, id: str, chat: Chat, position: InputPosition | None) -> None:
+        """Stop waiting for uncertain messages the input box was sent without."""
+        kept, shown = chat.sent_otherwise(position)
+        if not shown:
+            return
+        await self.keep(id, chat, kept)
+        for row in shown:
+            chat.inputs.pop(row.id, None)
+            self.publish(CHAT_CHANGED, ChatChanged(session=id, event=row))
+        chat.wake_input()
 
     async def keep(self, id: str, chat: Chat, kept: Kept) -> None:
         """Keep `kept` as what is kept of the conversation, which it becomes once kept."""

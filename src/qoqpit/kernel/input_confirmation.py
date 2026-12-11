@@ -230,12 +230,15 @@ class InputConfirmation:
         return True
 
     def observe(self, text: str) -> None:
-        if (
-            self.boundary is not None
-            and text == self.text
-            and self.boundary.after_paste(self.record)
-        ):
+        """Witness the attempt's text arriving after its paste. Another text arriving there
+        while the attempt's Enter is uncertain means the box was sent without it: it is no
+        longer awaited, and the kernel shows it as not delivered."""
+        if self.boundary is None or not self.boundary.after_paste(self.record):
+            return
+        if text == self.text:
             self.witness = self.record
+        elif self.attempt is not None and self.attempt.state == "uncertain":
+            self.finish()
 
     async def confirmed(self, place: Place, limit: float) -> bool:
         if self.attempt is not None and self.attempt.state == "removed":
