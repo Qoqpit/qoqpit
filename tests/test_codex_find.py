@@ -1,12 +1,21 @@
 """Find the running Codex rollout and check the boundary of a resumed one."""
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
 from tests.codex import FIND
+
+
+@pytest.fixture(autouse=True)
+def proc_reader() -> Iterator[None]:
+    """These tests give the finder a /proc made by hand, which only its Linux reader reads."""
+    with pytest.MonkeyPatch.context() as linux:
+        linux.setattr(FIND, "DARWIN", False)
+        yield
 
 
 def test_finder_requires_positive_metadata_and_a_writer_in_the_pane(tmp_path: Path) -> None:

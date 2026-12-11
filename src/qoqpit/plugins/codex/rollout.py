@@ -40,7 +40,7 @@ count what a compaction left."""
 
 async def check_followable(place: Place) -> None:
     """Refuse a place where the rollout cannot be found: `find.py` needs Python 3 on Linux
-    with readable /proc file descriptors."""
+    with readable /proc file descriptors, or on macOS."""
     supported = False
     with suppress(FileNotFoundError):
         probe = await place.run(["python3", "-I", "-c", FIND], 10)
@@ -48,7 +48,8 @@ async def check_followable(place: Place) -> None:
     if not supported:
         raise HarnessError(
             f"Codex cannot be followed in {place.name}: "
-            "its transcript needs Python 3 on Linux with readable /proc file descriptors"
+            "its transcript needs Python 3 on macOS, "
+            "or on Linux with readable /proc file descriptors"
         )
 
 
