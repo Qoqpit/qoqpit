@@ -137,7 +137,10 @@ async def test_unknown_create_refusal_only_keeps_an_owner_only_report_with_allow
 
 @pytest.mark.parametrize(
     "source",
-    ["00000000-0000-4000-8000-000000000044", "https://github.com/mariusz-sieraczkiewicz/qoqpit.git"],
+    [
+        "00000000-0000-4000-8000-000000000044",
+        "https://github.com/mariusz-sieraczkiewicz/qoqpit.git",
+    ],
     ids=["project", "qoqpit-https"],
 )
 async def test_explicit_source_and_enabled_regional_class_reach_the_cli(

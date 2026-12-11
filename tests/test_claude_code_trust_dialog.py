@@ -29,7 +29,7 @@ def dialog(body: list[str], yes: str = "Yes, I trust this folder", footer: str =
         FOLDER,
         *body,
         "No, exit",
-        f"❯ {yes}",
+        f"\u276f {yes}",
         footer or "Enter to confirm · Esc to cancel",
     ]
 
