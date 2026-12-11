@@ -210,7 +210,7 @@ class ClaudeSession(api.ScreenQuestions):
         at, event, path = moment(line.get("at")), line.get("event"), line.get("transcript")
         self.side_hook(line, at)
         if isinstance(path, str) and (event in MOVES or self.transcript is None):
-            self._move(path, line.get("conversation"))
+            self._move(path, line.get("conversation"), afresh=line.get("source") != "compact")
         self.reported = max(self.reported, at) if event in MOVES else self.reported
         self.started = at if event == "SessionStart" else self.started
         self.prompted = self.prompted or event == "UserPromptSubmit"
@@ -222,9 +222,12 @@ class ClaudeSession(api.ScreenQuestions):
             self.reported = max(self.reported, at)
             self._set(cast("State", state), at, asking=state[0] == "waiting" and event != "Stop")
 
-    def _move(self, path: str, conversation: object) -> None:
-        """Follow the transcript the hooks name, as Claude Code begins another on `/clear`."""
+    def _move(self, path: str, conversation: object, *, afresh: bool = False) -> None:
+        """Follow the transcript the hooks name, as Claude Code begins another on `/clear`, its
+        box empty unless it only compacted: a paste it showed otherwise is typed again."""
         if path != self.transcript:
+            if afresh and self.transcript is not None:
+                self.tasks.start_soon(self.input.afresh)
             self._flush_rejection()
             self.transcript = path
             self.transcripts.add(path)

@@ -49,6 +49,10 @@ AUTO_MODE = (
 )
 CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
 END_CURSOR = re.compile(rb"\x1b\[7m(?:\x1b\[[0-9;]*m)* (?:\x1b\[0m)? *(?=\r?\n|\Z)")
+HINT = re.compile(
+    rb"(\xe2\x9d\xaf(?: |\xc2\xa0))\x1b\[2m[^\x1b\r\n]*\x1b\[(?:0|22)?m(?= *(?:\r?\n|\Z))"
+)
+"""The dimmed hint, `Try "…"`, that an empty input box of a fresh conversation shows."""
 COLLAPSED = re.compile(r"\[Pasted text #\d+ \+(\d+) lines?\]")
 HIDDEN_ABOVE = re.compile(r"─+ ↑ (\d+) more ─+")
 """The top border of the input box once a tall draft has scrolled rows out of view above."""
@@ -98,7 +102,8 @@ def box_view(screen: bytes) -> tuple[str, int | None, int] | None:
     (None while it shows them all), and the width of the terminal."""
     if question_on(screen):
         return None
-    rows = CODES.sub(b"", END_CURSOR.sub(b"", screen)).decode(errors="replace").splitlines()
+    bare = HINT.sub(rb"\1", END_CURSOR.sub(b"", screen))
+    rows = CODES.sub(b"", bare).decode(errors="replace").splitlines()
     borders = [
         at
         for at, row in enumerate(rows)

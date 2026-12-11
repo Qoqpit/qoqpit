@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 
+import anyio
 import pytest
 
 from qoqpit.kernel.api.table import INPUT_UNCERTAIN, RpcError
@@ -10,7 +11,7 @@ from qoqpit.kernel.harnesses import LaunchRequest, Running
 from qoqpit.kernel.places import PLACES, InputUncertainError
 from qoqpit.testing.fake_harness import Takes
 from qoqpit.testing.places import FakePlace
-from tests.claude_code import RULE, ClaudeDriver, claude_code
+from tests.claude_code import RULE, ClaudeDriver, claude_code, recorded, transcript_of
 from tests.test_claude_code import launched
 from tests.test_codex_local import chat
 
@@ -45,6 +46,24 @@ async def test_a_wrapped_draft_with_a_visible_cursor_is_checked_before_enter(
             with pytest.raises(InputUncertainError, match="unconfirmed draft"):
                 await session.send(text)
             assert driver.typed() == text.encode()
+
+
+async def test_the_hint_of_a_fresh_input_box_is_no_draft() -> None:
+    """A fresh conversation's box shows a dimmed hint, `Try "…"`, where the draft would be:
+    the box is empty, so a message is typed and sent, not held behind a draft."""
+    place, harness = FakePlace(), claude_code()
+    running, driver = await launched(harness, place, LaunchRequest("s1", "/work"))
+    assert running.terminal is not None
+    text = "Odpowiedz tylko OK."
+    fresh = recorded("composer-hint.ansi")
+
+    def capture(keys: bytes) -> bytes:
+        return composer(text) if keys else fresh
+
+    place.terminals_by_name[running.terminal].capture = capture
+    async with harness.open(running, place) as session:
+        assert await session.send(text) == "delivered"
+        assert driver.typed() == text.encode() + b"\r\n"
 
 
 @pytest.fixture
@@ -153,3 +172,41 @@ async def test_a_word_wrapped_at_the_edge_is_submitted_without_a_space(
     driver.step(Takes(text))
     assert await chat(kernel, id, 1, messages_only=True) == [("person", text)]
     assert (await kernel.call("kernel.sessions.chat", {"id": id}))["waiting"] == []
+
+
+async def test_a_message_left_uncertain_is_typed_again_once_claude_code_starts_afresh(
+    public_chat: tuple[Kernel, FakePlace, ClaudeDriver],
+) -> None:
+    """Claude Code that starts a new conversation (its `SessionStart` from `startup`, as when it
+    starts itself again) draws an empty box: a paste it showed otherwise is gone, so the message
+    is typed again rather than holding every later one."""
+    kernel, place, driver = public_chat
+    id, terminal = driver.running.session, driver.running.terminal
+    assert terminal is not None
+    text = "Odpowiedz tylko OK."
+    fresh_from: list[int] = []
+
+    def capture(keys: bytes) -> bytes:
+        if not fresh_from:
+            return composer("[Pasted text #2 +2 lines]") if keys else composer("")
+        return composer(text) if len(keys) > fresh_from[0] else composer("")
+
+    place.terminals_by_name[terminal].capture = capture
+    with pytest.raises(RpcError) as failure:
+        await kernel.call("kernel.sessions.send", {"id": id, "text": text})
+    assert failure.value.code == INPUT_UNCERTAIN
+    later = await kernel.call("kernel.sessions.send", {"id": id, "text": "Then this."})
+    assert later["delivery"] == "queued"
+
+    fresh_from.append(len(driver.typed()))
+    driver.conversation = "0b6f2d9a-3c1e-4f5a-8b7d-6e5f4a3b2c1d"
+    driver.transcript = transcript_of("/work", driver.conversation)
+    driver.hook("SessionStart", source="startup")
+
+    for _ in range(250):
+        if driver.typed() == (text + text + "\r\n").encode():
+            break
+        await anyio.sleep(0.02)
+    assert driver.typed() == (text + text + "\r\n").encode()
+    first = (await kernel.call("kernel.sessions.chat", {"id": id}))["waiting"][0]
+    assert (first["text"], first.get("uncertain", False)) == (text, False)

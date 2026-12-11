@@ -210,6 +210,14 @@ class InputConfirmation:
         self.boundary = self.witness = None
         self.attempt = None
 
+    async def afresh(self) -> None:
+        """The program began a new conversation with an empty box: an attempt whose paste it
+        showed otherwise is gone, and waits to be typed anew; no earlier attempt is awaited."""
+        attempt = self.attempt
+        self.finish()
+        if attempt is not None and attempt.state == "uncertain":
+            await attempt.not_taken()
+
     async def start_paste(self, message: WaitingInput) -> bool:
         try:
             started = await message.begin_paste(self.boundary)
