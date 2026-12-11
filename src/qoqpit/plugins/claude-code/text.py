@@ -166,7 +166,7 @@ async def composer(client: Attachment, expected: str | None) -> str | None:
 
 
 def draft_matches(draft: str, expected: str) -> bool:
-    if summary := COLLAPSED.fullmatch(draft):
+    if summary := COLLAPSED.fullmatch(draft.rstrip(" ")):
         return expected.count("\n") == int(summary[1])
     return wrapped_rows_match(draft, expected, padded=True)
 

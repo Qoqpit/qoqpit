@@ -253,7 +253,7 @@ class TerminalTyping:
             if draft == "" and anyio.current_time() < late:
                 return None
             if not draft or draft != expected:
-                log.info(
+                log.warning(
                     "terminal %s: the input box shows %r, not the %d characters and %d line "
                     "breaks typed",
                     self.terminal,

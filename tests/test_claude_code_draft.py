@@ -48,6 +48,24 @@ async def test_a_wrapped_draft_with_a_visible_cursor_is_checked_before_enter(
             assert driver.typed() == text.encode()
 
 
+@pytest.mark.parametrize("padding", ["", " " * 42])
+async def test_a_collapsed_paste_padded_to_the_edge_is_submitted(padding: str) -> None:
+    """Claude Code shows a long paste as one summary; a joined screen keeps the spaces after
+    it to the edge of the box, which are no part of the draft."""
+    place, harness = FakePlace(), claude_code()
+    running, _driver = await launched(harness, place, LaunchRequest("s1", "/work"))
+    assert running.terminal is not None
+    text = "A long message from another agent. " * 30 + "\nIts second line."
+
+    def capture(keys: bytes) -> bytes:
+        draft = f"[Pasted text #8 +1 line]{padding}" if keys else ""
+        return f"{RULE}\r\n\u276f\xa0{draft}\r\n{RULE}\r\n".encode()
+
+    place.terminals_by_name[running.terminal].capture = capture
+    async with harness.open(running, place) as session:
+        assert await session.send(text) == "delivered"
+
+
 async def test_the_hint_of_a_fresh_input_box_is_no_draft() -> None:
     """A fresh conversation's box shows a dimmed hint, `Try "…"`, where the draft would be:
     the box is empty, so a message is typed and sent, not held behind a draft."""
