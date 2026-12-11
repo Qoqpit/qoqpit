@@ -217,3 +217,9 @@ async def observed_position(
         if current is not None and current.size > position.offset:
             return replace(event, position=replace(position, identity=current.identity))
     return event
+
+
+def removable(waiting: ChatEvent) -> bool:
+    """A waiting message the person may take back: their own, or another session's whose
+    receipt is uncertain, which would otherwise wait until it expires."""
+    return waiting.sender == PERSON or waiting.uncertain

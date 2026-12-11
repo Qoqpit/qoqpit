@@ -23,7 +23,8 @@ from qoqpit.kernel.chats import Outgoing
 from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.harnesses import HARNESSES, TerminalInputSession
 from qoqpit.kernel.message_envelopes import COMMAND, envelope
-from qoqpit.kernel.message_limits import QUEUE_LIMIT, RETENTION_DAYS, prune
+from qoqpit.kernel.message_limits import LIFETIME_MINUTES, QUEUE_LIMIT, RETENTION_DAYS, prune
+from qoqpit.kernel.message_limits import expire as expire_messages
 from qoqpit.kernel.message_records import (
     CHAT_EVENT,
     Message,
@@ -54,9 +55,10 @@ MESSAGES_CHANGED = "kernel.messages.changed"
 RUNS = frozenset({"idle", "working", "waiting"})
 ENDED = "the session ended before its agent took it"
 LONGEST_WAIT = 30.0
+EXPIRY_CHECK = 60.0
 """Seconds at most between attempts at work that failed, such as a change not kept."""
 
-WorkKind = Literal["deliver", "taken", "gone", "prune", "ready"]
+WorkKind = Literal["deliver", "taken", "gone", "prune", "ready", "expire"]
 Work = tuple[WorkKind, str, str | None]
 
 
@@ -69,6 +71,7 @@ class Messages:
     writer: DataWriter
     _queue_limit: Setting[int] = field(init=False)
     _retention_days: Setting[int] = field(init=False)
+    _lifetime: Setting[int] = field(init=False)
     address: str | None = None
     """The API's address for agents' message commands, once the kernel is served."""
     messages: dict[str, Message] = field(default_factory=dict)
@@ -91,6 +94,7 @@ class Messages:
         self.relays = MessageRelays(self.sessions, self._keys, self.commands, lambda: self.address)
         self._queue_limit = self.settings.declare("kernel", QUEUE_LIMIT)
         self._retention_days = self.settings.declare("kernel", RETENTION_DAYS)
+        self._lifetime = self.settings.declare("kernel", LIFETIME_MINUTES)
 
     async def load(self) -> None:
         if self.data is not None:
@@ -111,6 +115,7 @@ class Messages:
                 self._queue("ready", "")
                 async with anyio.create_task_group() as tasks:
                     tasks.start_soon(self._deliver_all, received, tasks)
+                    tasks.start_soon(self._expiring)
                     self.relays.tasks = tasks
                     for id in list(self.sessions.live):
                         self.relays.watch(id)
@@ -157,6 +162,8 @@ class Messages:
                     await self._deliver(session)
                 elif what == "ready":
                     self.sessions.chats.ready.set()
+                elif what == "expire":
+                    await self.expire()
                 elif what == "prune":
                     async with self._lock:
                         await self._save(self.messages)
@@ -303,6 +310,16 @@ class Messages:
             return
         offers = {chat_event(id, offer) for offer in range(1, message.offers + 1)}
         await self.sessions.chats.aside(message.recipient, offers)
+
+    async def _expiring(self) -> None:
+        while True:
+            self._queue("expire", "")
+            await anyio.sleep(EXPIRY_CHECK)
+
+    async def expire(self) -> None:
+        """Refuse the uncertain offers past their lifetime."""
+        values, minutes = list(self.messages.values()), self.settings.value(self._lifetime)
+        await expire_messages(values, minutes, now(), self.sessions, self._refuse)
 
     async def _refuse(self, id: str, reason: str = ENDED) -> None:
         await self._change(id, "refused", reason=reason, refused_at=now())

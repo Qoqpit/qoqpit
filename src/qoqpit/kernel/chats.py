@@ -36,7 +36,7 @@ from qoqpit.kernel.chat_records import (
     line_endings,
     taken,
 )
-from qoqpit.kernel.chat_state import Chat, observed_position
+from qoqpit.kernel.chat_state import Chat, observed_position, removable
 from qoqpit.kernel.chat_store import CHAT_CHANGED, Change, ChatStore
 from qoqpit.kernel.data import DataWriter
 from qoqpit.kernel.harnesses import (
@@ -409,7 +409,7 @@ class Chats:
         boundary = chat.kept.checking.get(event)
         if pending is not None and pending.state == "uncertain":
             boundary = pending.boundary
-        waiting = next((w for w in chat.kept.waiting if w.id == event and w.sender == PERSON), None)
+        waiting = next((w for w in chat.kept.waiting if w.id == event and removable(w)), None)
         if (
             sender == PERSON
             or (waiting is not None and event in chat.kept.native_queue)

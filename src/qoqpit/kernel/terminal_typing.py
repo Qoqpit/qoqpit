@@ -1,5 +1,6 @@
 """Paste and submit one terminal message without answering a dialog or sending a draft."""
 
+import logging
 import math
 import re
 import unicodedata
@@ -18,6 +19,8 @@ DRAFT_UNCONFIRMED = "Review or clear the unconfirmed draft in the terminal."
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 LOOK_AGAIN = 0.05
 SHOWN = 80
+
+log = logging.getLogger(__name__)
 
 
 def typed_text(text: str) -> str:
@@ -250,6 +253,14 @@ class TerminalTyping:
             if draft == "" and anyio.current_time() < late:
                 return None
             if not draft or draft != expected:
+                log.info(
+                    "terminal %s: the input box shows %r, not the %d characters and %d line "
+                    "breaks typed",
+                    self.terminal,
+                    draft if draft is None else draft[:200],
+                    len(expected),
+                    expected.count("\n"),
+                )
                 raise DraftUnconfirmedError(shown=box_reason(draft))
             await self._write(writer if writer is not None else client, b"\r", "Enter")
             message.state = "accepted"

@@ -1,9 +1,10 @@
 """The kernel's limits on stored agent messages."""
 
 from collections import defaultdict
-from datetime import UTC, datetime
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 
-from qoqpit.kernel.message_records import Message
+from qoqpit.kernel.message_records import Message, chat_event
 from qoqpit.kernel.sessions import Sessions
 from qoqpit.kernel.settings import Setting
 
@@ -17,6 +18,54 @@ RETENTION_DAYS = Setting(
     description="How long the kernel keeps finished messages between agents.",
     listed=False,
 )
+
+LIFETIME_MINUTES = Setting(
+    name="messageLifetimeMinutes",
+    value_type=int,
+    default=15,
+    minimum=1,
+    maximum=10080,
+    label="Agent message lifetime in minutes",
+    description=(
+        "How long a message given to an agent may wait to be taken. After that it is "
+        "refused as not delivered and leaves the agent's queue."
+    ),
+    listed=False,
+)
+EXPIRED = "it was not taken within {minutes} minutes of being given to the agent"
+
+
+async def expire(
+    messages: list[Message],
+    minutes: int,
+    at: datetime,
+    sessions: Sessions,
+    refuse: Callable[[str, str], Awaitable[None]],
+) -> None:
+    """Refuse messages past their lifetime whose receipt is uncertain, and take their copies
+    off the recipient's queue, kept aside so that a copy the agent still takes is attributed
+    to it. An offer the harness holds, such as one queued while the agent works, waits."""
+    for message in [m for m in messages if expired(m, minutes, at)]:
+        if message.recipient not in sessions.records:
+            continue
+        offers = {chat_event(message.id, offer) for offer in range(1, message.offers + 1)}
+        chat = await sessions.chats.open(message.recipient)
+        if not any(row.uncertain for row in chat.kept.waiting if row.id in offers):
+            continue
+        await sessions.chats.aside(message.recipient, offers)
+        await refuse(message.id, EXPIRED.format(minutes=minutes))
+
+
+def expired(message: Message, minutes: int, at: datetime) -> bool:
+    """A message given to its recipient's harness longer ago than its lifetime and not taken.
+    A queued message, whose recipient does not run, keeps waiting for it."""
+    offered = message.offered
+    return (
+        message.state == "offered"
+        and offered is not None
+        and at - offered > timedelta(minutes=minutes)
+    )
+
 
 QUEUE_LIMIT = Setting(
     name="messageQueueLimit",
