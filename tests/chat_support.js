@@ -72,7 +72,7 @@ export async function fakeChat({ full = false } = {}) {
     kernel.socket().event('kernel.sessions.chat.changed', sequence, payload);
     await settle();
   };
-  const shown = () => [...root.querySelectorAll('.chat-items > *, .chat-queue > *')].map(
+  const shown = () => [...root.querySelectorAll('.chat-items > *')].map(
     (node) => `${node.className}:${node.querySelector('.msg-body')?.textContent ?? node.textContent}`.trim(),
   );
   return { kernel, chat, stored, root, pending, reply, fail, box, type, press, change, shown };

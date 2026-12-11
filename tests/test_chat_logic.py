@@ -98,7 +98,7 @@ def test_events_change_the_conversation_by_id_and_waiting_messages_show_once(pag
     ]
 
 
-def test_an_older_part_goes_in_front_and_keeps_changes_that_came_before_it(page: Page) -> None:
+def test_an_older_part_goes_in_place_and_keeps_changes_that_came_before_it(page: Page) -> None:
     result = run(
         page,
         """
@@ -113,10 +113,43 @@ def test_an_older_part_goes_in_front_and_keeps_changes_that_came_before_it(page:
         """,
     )
 
-    assert result == {"shown": False, "added": 2, "events": ["anew", "b", "c", "d"], "more": False}
+    assert result == {"shown": True, "added": 1, "events": ["anew", "b", "c", "d"], "more": False}
 
 
-def test_the_chat_shows_no_steps_and_of_the_agents_words_only_its_answer_with_its_pictures(
+def test_events_and_waiting_messages_stand_in_the_order_of_their_time(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const c = new model.Conversation();
+        const at = (minute) => `2026-12-04T10:0${minute}:00Z`;
+        const person = { kind: 'person', session: null };
+        const sent = event('w', { at: at(2), waiting: true, sender: person });
+        const read = [event('a', { at: at(1) }), event('d', { at: at(4) })];
+        c.load({ events: read, more: false, waiting: [sent] });
+        c.change({ event: event('c', { at: at(3) }) });
+        c.change({ event: event('b', { at: at(1) }) });
+        return {
+          events: c.events.map((e) => e.id),
+          timeline: c.timeline().map((e) => e.id),
+          drawn: model.blocks(c.timeline()).map((b) => [b.kind, b.key]),
+        };
+        """,
+    )
+
+    assert result == {
+        "events": ["a", "b", "c", "d"],
+        "timeline": ["a", "b", "w", "c", "d"],
+        "drawn": [
+            ["message", "a"],
+            ["message", "b"],
+            ["waiting", "w"],
+            ["message", "c"],
+            ["message", "d"],
+        ],
+    }
+
+
+def test_the_chat_shows_all_the_agents_words_and_folds_the_steps_between_them(
     page: Page,
 ) -> None:
     result = run(
@@ -152,11 +185,18 @@ def test_the_chat_shows_no_steps_and_of_the_agents_words_only_its_answer_with_it
 
     assert result["drawn"] == [
         ["message", "ask", ["ask"]],
-        ["message", "answer", ["answer", "t2"]],
+        ["message", "looking", ["looking"]],
+        ["steps", "steps:t1", ["t1", "t2"]],
+        ["message", "found", ["found", "t2"]],
+        ["steps", "steps:t3", ["t3"]],
+        ["message", "answer", ["answer"]],
         ["notice", "n", ["n"]],
+        ["steps", "steps:t4", ["t4"]],
         ["day", "day:again", ["again"]],
         ["message", "again", ["again"]],
+        ["steps", "steps:t5", ["t5"]],
         ["message", "working", ["working"]],
+        ["steps", "steps:t6", ["t6"]],
     ]
     assert result["days"] == [
         "Today",

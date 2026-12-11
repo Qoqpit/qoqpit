@@ -3,8 +3,7 @@
 .chat-view { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .chat-list { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; padding: var(--space-6) var(--space-7); }
 .chat-list:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.chat-items, .chat-queue { display: flex; flex-direction: column; gap: var(--space-7); max-width: var(--chat-width); margin: 0 auto; }
-.chat-queue:not(:empty) { margin-top: var(--space-7); }
+.chat-items { display: flex; flex-direction: column; gap: var(--space-7); max-width: var(--chat-width); margin: 0 auto; }
 .chat-earlier, .chat-loading, .chat-error, .chat-notice { margin: 0; color: var(--text-muted); font-size: var(--text-md); }
 .chat-earlier { padding-bottom: var(--space-6); text-align: center; font-size: var(--text-sm); }
 .chat-error { color: var(--danger); }
@@ -26,6 +25,18 @@
 .chat-sep-sub { font-size: var(--text-xs); }
 .chat-sep-sub > span { white-space: nowrap; }
 .msg-took { margin-top: var(--space-6); user-select: none; }
+/* The tool calls between two messages: one quiet line, opened to list each call. */
+.chat-steps { color: var(--text-muted); font-size: var(--text-sm); }
+.chat-steps > summary { display: flex; align-items: center; gap: var(--space-4); width: fit-content; max-width: 100%; min-height: var(--inline-button); cursor: pointer; list-style: none; overflow-wrap: anywhere; }
+.chat-steps > summary::-webkit-details-marker { display: none; }
+.chat-steps > summary::before { content: ""; flex: none; width: 6px; height: 6px; margin: 0 var(--space-1); border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; rotate: -45deg; }
+.chat-steps[open] > summary::before { rotate: 45deg; }
+.chat-steps > summary:hover, .chat-steps[open] > summary { color: var(--text); }
+.chat-steps-list { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-3) 0 0; padding-left: var(--space-7); }
+.chat-step { display: flex; gap: var(--space-4); min-width: 0; }
+.chat-step-tool { flex: none; color: var(--text); font-weight: 600; }
+.chat-step-words { min-width: 0; overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.chat-step.failed .chat-step-tool { color: var(--danger); }
 
 .msg { display: flex; flex-direction: column; gap: var(--message-gap); min-width: 0; }
 .msg-body { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-md); line-height: var(--leading-chat); }

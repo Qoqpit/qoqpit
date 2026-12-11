@@ -31,10 +31,11 @@ def test_a_picker_is_read_on_reconnect_and_its_result_replaces_the_wait(page: Pa
           t.kernel.socket().reply({ sequence: 1, reload: true, run: 'new' });
           await settle();
         };
+        const text = (rule) => t.root.querySelector(`.chat-items ${rule}`)?.textContent ?? null;
         const status = () => ({
-          waiting: t.root.querySelector('.chat-queue .msg-result')?.textContent ?? null,
-          done: t.root.querySelector('.chat-items .msg-result')?.textContent ?? null,
-          ordinaryMarker: t.root.querySelector('.chat-queue .msg-mark')?.textContent ?? null,
+          waiting: text('.msg.waiting .msg-result'),
+          done: text('.msg:not(.waiting) .msg-result'),
+          ordinaryMarker: text('.msg.waiting .msg-mark'),
           sends: sends().length,
         });
         t.chat.show(session(id));

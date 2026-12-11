@@ -89,7 +89,9 @@ def test_the_pictures_of_a_turn_show_where_they_belong(
     assert sent.locator("img").evaluate("(img) => img.naturalWidth") == 120
 
     answer = page.locator("#chat .msg.agent").last
-    expect(page.locator("#chat .chat-items > *")).to_have_count(2)
+    # The person's message, the folded steps whose pictures the answer shows, the answer.
+    expect(page.locator("#chat .chat-items > *")).to_have_count(3)
+    expect(page.locator("#chat .chat-items > .chat-steps")).to_have_count(1)
     looked = answer.locator(".msg-images").first
     expect(looked.locator(".msg-image-caption")).to_contain_text("release-notes/checks.png")
     expect(looked.locator(".msg-image[data-loaded]")).to_have_count(1)

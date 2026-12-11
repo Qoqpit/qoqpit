@@ -91,18 +91,17 @@ export class ChatView {
     this.retry.addEventListener('click', () => this.loadOlder({ asked: true }));
     this.earlier.append(this.earlierText, this.retry);
     this.items = element('div', 'chat-items');
-    this.queue = element('div', 'chat-queue');
     // New session in an ended session's card opens the sidebar's form.
     const create = () => this.root.ownerDocument.getElementById('new-session')?.click();
     const grown = () => this.restore();
     this.activity = new ActivityLine({ kernel: this.kernel, items: this.items, stop: () => this.stopTurn(), create, grown, answering: () => this.questions.answering });
     this.status = this.activity.status;
-    this.list.append(this.earlier, this.items, this.activity.background, this.status, this.queue);
+    this.list.append(this.earlier, this.items, this.activity.background, this.status);
     this.list.addEventListener('scroll', () => this.scrolled());
     // Content that grows after it was drawn (a picture that loads, a font that arrives, a
     // button added to a message) keeps the list at its end, or at the reader's place.
     const sized = new ResizeObserver(() => this.resized());
-    for (const part of [this.list, this.items, this.status, this.queue]) sized.observe(part);
+    for (const part of [this.list, this.items, this.status]) sized.observe(part);
     this.latest = iconButton('down', 'Jump to the newest', () => this.toNewest());
     this.latest.classList.add('chat-latest');
     ({ root: this.unsent, show: this.showSendAlert } =
@@ -153,7 +152,6 @@ export class ChatView {
     this.stalled(false);
     this.drawn.reset();
     this.items.replaceChildren(element('p', 'chat-loading', 'Loading…'));
-    this.queue.replaceChildren();
     this.earlier.hidden = true;
     this.latest.hidden = true;
     try {
@@ -272,7 +270,7 @@ export class ChatView {
 
   draw() {
     const { conversation } = this;
-    const events = withCopyLine(this.shown(conversation.events), this.session?.fork, conversation.more);
+    const events = withCopyLine(this.shown(conversation.timeline()), this.session?.fork, conversation.more);
     const drawn = blocks(events).map((block) => this.drawn.block(block));
     this.earlier.hidden = !conversation.more || this.cut;
     const kept = new Set(drawn);
@@ -282,7 +280,6 @@ export class ChatView {
       if (node === next) next = next.nextSibling;
       else this.items.insertBefore(node, next);
     }
-    this.queue.replaceChildren(...this.shown(conversation.waiting).map((event) => this.drawn.message(event, true)));
     this.questions.show(this.session, conversation.events);
     this.drawError();
     this.activity.draw(this.session, conversation, this.capabilities, this.agent);

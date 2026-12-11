@@ -52,10 +52,8 @@ export class ChatCopy {
     const observer = new MutationObserver((changes) => {
       for (const change of changes) for (const node of change.addedNodes) this.decorate(node);
     });
-    for (const list of [chat.items, chat.queue]) {
-      observer.observe(list, { childList: true });
-      for (const node of list.children) this.decorate(node);
-    }
+    observer.observe(chat.items, { childList: true });
+    for (const node of chat.items.children) this.decorate(node);
   }
 
   decorate(node) {

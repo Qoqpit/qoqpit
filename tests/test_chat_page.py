@@ -86,7 +86,7 @@ def at_end(page: Page) -> bool:
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_a_scripted_conversation_shows_words_and_markdown_and_no_tool_calls(
+def test_a_scripted_conversation_shows_words_and_markdown_and_folds_tool_calls(
     browser: Browser, kernel: Served, scheme: Scheme
 ) -> None:
     other, id = create(kernel, "Review the API"), create(kernel, "Fix the login flow")
@@ -103,14 +103,22 @@ def test_a_scripted_conversation_shows_words_and_markdown_and_no_tool_calls(
     expect(chat.locator(".msg .msg-body")).to_have_text(
         [
             "Why does the login fail?",
+            chat_script.SAID_BETWEEN,
             re.compile("sends the password"),
             chat_script.FOLLOW_UP,
             chat_script.MARKUP,
             text,
         ]
     )
-    expect(chat.locator(".chat-items > :not(.msg)")).to_have_count(0)
-    expect(chat.get_by_text(chat_script.SAID_BETWEEN)).to_have_count(0)
+    steps = chat.locator(".chat-items > .chat-steps")
+    expect(chat.locator(".chat-items > :not(.msg)")).to_have_count(2)
+    expect(steps.locator("summary")).to_have_text(["3 steps · Read, Grep, Bash", "1 step · Edit"])
+    expect(steps.first.locator(".chat-steps-list")).not_to_be_visible()
+    steps.first.locator("summary").click()
+    expect(steps.first.locator(".chat-step-words")).to_have_text(
+        ["src/login.py", "retry", "pytest tests/test_login.py"]
+    )
+    expect(steps.first.locator(".chat-step.failed .chat-step-tool")).to_have_text("Bash")
     answer = chat.locator(".msg.agent .markdown", has_text="sends the password")
     expect(answer.locator("strong")).to_have_text("twice")
     expect(answer.locator("pre code.language-python")).to_contain_text("def login(form):")

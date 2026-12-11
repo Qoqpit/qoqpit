@@ -107,7 +107,7 @@ def call(made: tuple[str, str], at: int) -> Calls:
 
 
 @pytest.mark.parametrize("harness", ["claude-code", "copilot", "codex"])
-def test_a_turn_of_several_calls_leaves_no_step_and_its_latest_call_shows_once_under_working(
+def test_a_turn_of_several_calls_folds_into_steps_and_its_latest_call_shows_under_working(
     opened: Opened, kernel: Served, harness: str
 ) -> None:
     page = opened.page
@@ -130,20 +130,26 @@ def test_a_turn_of_several_calls_leaves_no_step_and_its_latest_call_shows_once_u
         expect(doing.locator(".chat-doing-tool")).to_have_text(tool)
         expect(doing.locator(".chat-doing-words")).to_have_text(words)
         expect(doing).to_have_attribute("title", f"{tool}: {words}")
-        # The call shows once, under Working, never also in the conversation.
-        expect(page.locator("#chat").get_by_text(words, exact=True)).to_have_count(1)
+        # The call shows under Working; in the conversation, only in the folded steps.
+        visible = page.locator("#chat").get_by_text(words, exact=True).filter(visible=True)
+        expect(visible).to_have_count(1)
         expect(chat.locator(".msg-body")).to_have_text([ASKED, chat_script.SAID_BETWEEN])
-        expect(chat.locator(":scope > :not(.msg)")).to_have_count(0)
+        expect(chat.locator(":scope > :not(.msg)")).to_have_count(1)
+        expect(chat.locator(":scope > .chat-steps:not([open]) > summary")).to_contain_text(
+            "1 step" if at == 0 else f"{at + 1} steps"
+        )
         play(kernel, id, Returns(f"c{at}", "ok"))
         expect(doing.locator(".chat-doing-words")).to_have_text(words)
 
     play(kernel, id, Says(ANSWER, chat_script.usage("r2")), Finishes())
     expect(status).to_be_hidden()
-    expect(chat.locator(".msg-body")).to_have_text([ASKED, ANSWER.replace("**", "")])
-    expect(chat.locator(":scope > :not(.msg)")).to_have_count(0)
-    expect(page.locator("#chat").get_by_text(chat_script.SAID_BETWEEN)).to_have_count(0)
+    said = [ASKED, chat_script.SAID_BETWEEN, ANSWER.replace("**", "")]
+    expect(chat.locator(".msg-body")).to_have_text(said)
+    expect(chat.locator(":scope > :not(.msg)")).to_have_count(1)
+    expect(chat.locator(":scope > .chat-steps:not([open])")).to_have_count(1)
     for _, words in shown:
-        expect(page.locator("#chat").get_by_text(words, exact=True)).to_have_count(0)
+        visible = page.locator("#chat").get_by_text(words, exact=True).filter(visible=True)
+        expect(visible).to_have_count(0)
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -162,7 +168,8 @@ def test_the_line_under_working_on_a_desktop_and_a_telephone(
     choose(page, "Docs")
     doing = page.locator(".chat-list .chat-status .chat-doing")
     expect(doing.locator(".chat-doing-words")).to_have_text("codex code mode exec")
-    expect(page.locator("#chat .chat-items > :not(.msg)")).to_have_count(0)
+    expect(page.locator("#chat .chat-items > :not(.msg)")).to_have_count(1)
+    expect(page.locator("#chat .chat-items > .chat-steps > summary")).to_contain_text("2 steps · ")
     line = page.locator(".chat-list .chat-status")
     assert line.evaluate("(line) => line.scrollWidth <= line.clientWidth + 1")
     page.screenshot(path=shots / f"working-{scheme}-{width}.png")

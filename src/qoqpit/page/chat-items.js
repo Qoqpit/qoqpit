@@ -45,7 +45,8 @@ export class ChatItems {
     let node;
     if (block.kind === 'notice') node = noticeLine(block.events[0]);
     else if (block.kind === 'day') node = separator('chat-day', dayLabel(block.events[0].at));
-    else node = this.message(block.events[0], false, block.events.slice(1));
+    else if (block.kind === 'steps') node = this.steps(block.events, known?.node.open === true);
+    else node = this.message(block.events[0], block.kind === 'waiting', block.events.slice(1));
     // The chat keeps its place by the block at its top edge (chat-place.js); a day's
     // separator is drawn only once the day before it is read, so it is never that block.
     if (block.kind !== 'day') node.dataset.block = block.key;
@@ -95,6 +96,25 @@ export class ChatItems {
     }
     if (event.notDeliveredReason) node.append(element('p', 'msg-check-draft', event.notDeliveredReason));
     node.classList.toggle('waiting', waiting);
+    return node;
+  }
+
+  // The tool calls between two messages, folded into one quiet line that names how many and
+  // which tools; opened, each call in a few words (call-words.js), a failed one marked.
+  steps(events, open) {
+    const node = element('details', 'chat-steps');
+    node.open = open;
+    const tools = [...new Set(events.map((event) => toolWords(event).tool))];
+    const count = events.length === 1 ? '1 step' : `${events.length} steps`;
+    node.append(element('summary', 'chat-steps-summary', `${count} · ${tools.join(', ')}`));
+    const list = element('ol', 'chat-steps-list');
+    for (const event of events) {
+      const { tool, words } = toolWords(event);
+      const item = element('li', event.error ? 'chat-step failed' : 'chat-step');
+      item.append(element('span', 'chat-step-tool', tool), element('span', 'chat-step-words', words));
+      list.append(item);
+    }
+    node.append(list);
     return node;
   }
 

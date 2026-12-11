@@ -16,7 +16,8 @@ const REMOVABLE_INPUT = 'The message may have reached the terminal. Later messag
 
 // A session's conversation as far as it was read: its latest events, older ones put in
 // front as they are read, and the messages the agent has yet to take. Events are kept
-// by id, so that a newer version replaces the one shown.
+// by id, so that a newer version replaces the one shown, and in the order of their time,
+// whatever order they came in.
 export class Conversation {
   constructor() {
     this.events = [];
@@ -24,26 +25,24 @@ export class Conversation {
     this.waiting = [];
     this.more = false;
     this.loaded = false;
-    this.early = new Map();
     this.taken = new Set();
   }
 
   // The latest part, read once the session is shown. Events that came before it are
   // in it: they come over the same connection, ahead of the answer.
   load({ events, more, waiting }) {
-    this.events = [...events];
+    this.events = byTime(events);
     this.more = more;
     this.waiting = [...waiting];
     this.loaded = true;
     this.index();
   }
 
-  // An older part, put in front. An event changed since, whose change came before its
-  // part was read, keeps the change. Gives the number of events added.
+  // An older part, put in place by time. An event changed since, whose change came before
+  // its part was read, keeps the change. Gives the number of events added.
   older({ events, more }) {
-    const added = events.filter((event) => !this.ids.has(event.id)).map((event) => this.early.get(event.id) ?? event);
-    for (const event of added) this.early.delete(event.id);
-    this.events = [...added, ...this.events];
+    const added = events.filter((event) => !this.ids.has(event.id));
+    this.events = byTime([...added, ...this.events]);
     this.more = more;
     this.index();
     return added.length;
@@ -61,12 +60,7 @@ export class Conversation {
       this.events[at] = event;
       return true;
     }
-    if (this.more && this.events.length > 0 && Date.parse(event.at) < Date.parse(this.events[0].at)) {
-      this.early.set(event.id, event);
-      return shown;
-    }
-    const later = event.notDeliveredReason
-      ? this.events.findIndex((other) => Date.parse(other.at) > Date.parse(event.at)) : -1;
+    const later = this.events.findIndex((other) => Date.parse(other.at) > Date.parse(event.at));
     if (later < 0) {
       this.ids.set(event.id, this.events.length);
       this.events.push(event);
@@ -77,8 +71,13 @@ export class Conversation {
     return true;
   }
 
+  // The events read and the messages waiting, as one line of time: a waiting message stands
+  // where it was sent.
+  timeline() {
+    return byTime([...this.events, ...this.waiting]);
+  }
+
   dropEvent(id) {
-    this.early.delete(id);
     const at = this.ids.get(id);
     if (at === undefined) return false;
     this.events.splice(at, 1);
@@ -144,40 +143,52 @@ export class InputWarnings {
   }
 }
 
-// The blocks the conversation is drawn in, as in the Ona cockpit: no tool calls, and of the
-// agent's words between two other events only the last, its answer, with the tool calls that
-// gave it pictures since the event before; each message and notice on its own, keyed by its
-// event, and a day's separator before the first event of a day after another's.
+// The blocks the conversation is drawn in, in the order of its time: every message and notice
+// on its own, keyed by its event, a waiting message as such; the agent's words with the tool
+// calls that gave it pictures since the event before; the tool calls between two of them as one
+// block of steps, keyed by its first; and a day's separator before the first event of a day
+// after another's.
 export function blocks(events) {
   const drawn = [];
   let day = null;
-  for (const [event, looked] of answers(events)) {
-    const today = dayOf(event.at);
-    if (day !== null && today !== null && today !== day) drawn.push({ key: `day:${event.id}`, kind: 'day', events: [event] });
+  for (const block of parts(events)) {
+    const [first] = block.events;
+    const today = dayOf(first.at);
+    if (day !== null && today !== null && today !== day) drawn.push({ key: `day:${first.id}`, kind: 'day', events: [first] });
     if (today !== null) day = today;
-    drawn.push({ key: event.id, kind: event.kind, events: [event, ...looked] });
+    drawn.push(block);
   }
   return drawn;
 }
 
-function answers(events) {
+function parts(events) {
   const shown = [];
-  let words = null;
-  let looked = [];
+  let steps = [];
+  const close = () => {
+    if (steps.length > 0) shown.push({ key: `steps:${steps[0].id}`, kind: 'steps', events: steps });
+    steps = [];
+  };
   for (const event of events) {
     if (event.kind === 'tool') {
-      if ((event.images ?? []).length > 0) looked.push(event);
-    } else if (event.kind === 'message' && event.sender?.kind === 'agent') {
-      words = event;
-    } else {
-      if (words !== null) shown.push([words, looked]);
-      shown.push([event, []]);
-      words = null;
-      looked = [];
+      steps.push(event);
+      continue;
     }
+    const answer = event.kind === 'message' && event.sender?.kind === 'agent' && !event.waiting;
+    const looked = answer ? steps.filter((step) => (step.images ?? []).length > 0) : [];
+    close();
+    shown.push({ key: event.id, kind: event.waiting ? 'waiting' : event.kind, events: [event, ...looked] });
   }
-  if (words !== null) shown.push([words, looked]);
+  close();
   return shown;
+}
+
+// Events in the order of their time, those of one time in the order given.
+function byTime(events) {
+  const time = (event) => {
+    const at = Date.parse(event.at);
+    return Number.isNaN(at) ? -Infinity : at;
+  };
+  return [...events].sort((a, b) => time(a) - time(b));
 }
 
 function dayOf(at) {
