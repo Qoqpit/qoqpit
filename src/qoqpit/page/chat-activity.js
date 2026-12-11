@@ -131,6 +131,17 @@ export function background(session) {
   return session.state === 'ended' ? [] : session.work?.background ?? [];
 }
 
+// Whether `session` waits only for an answer to the question that ends its agent's last
+// message in `events`: the chat shows it and the message box answers it, so the line that
+// would send the person to the terminal says nothing more.
+export function askedInChat(session, events) {
+  if (session.state !== 'waiting' || session.waitingFor !== 'question') return false;
+  if (session.question || session.reason) return false;
+  const last = [...events].reverse().find((event) => event.kind === 'message');
+  if (last === undefined || last.sender.kind !== 'agent') return false;
+  return last.text.split('\n').some((line) => line.trim().endsWith('?'));
+}
+
 // How the session's state is drawn: `working` while the agent works or compacts, `quiet`
 // while it starts, `waiting` for the person, `ended` once it ended, or nothing when idle.
 export function lookOf(state, now) {
@@ -239,7 +250,7 @@ export class ActivityLine {
   drawLine() {
     const { now, line } = this;
     const look = lookOf(this.session.state, now);
-    this.status.hidden = look === null;
+    this.status.hidden = look === null || (now === null && askedInChat(this.session, this.events ?? []));
     this.status.dataset.look = look ?? '';
     this.status.dataset.state = line.state;
     this.dot.dataset.state = line.state;

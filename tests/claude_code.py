@@ -87,7 +87,7 @@ def usage_of(usage: Usage) -> dict[str, int]:
 
 
 def claude_screen(keys: bytes) -> bytes:
-    if b"Enter to confirm" in keys:
+    if b"to confirm" in keys.lower():
         return keys
     history, newline, draft = keys.rpartition(b"\r\n")
     text = draft.replace(PASTE[0], b"").replace(PASTE[1], b"").replace(b"\x1b", b"").decode()

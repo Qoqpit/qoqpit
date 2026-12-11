@@ -76,15 +76,16 @@ def question_on(screen: bytes) -> WaitingFor | None:
     """What a question Claude Code shows on the screen waits for, if it shows one."""
     raw = screen.replace(b"\r", b"").split(b"\n")
     lines = [" ".join(CODES.sub(b" ", line).decode(errors="replace").split()) for line in raw]
-    lines = [line for line in lines if line]
-    if any(LOGIN_METHOD in line for line in lines):
+    # Compared without case: Claude Code changes it between versions (`enter to confirm`).
+    lines = [line.casefold() for line in lines if line]
+    if any(LOGIN_METHOD.casefold() in line for line in lines):
         return "login"
-    title, yes, no = AUTO_MODE
+    title, yes, no = (text.casefold() for text in AUTO_MODE)
     if title in lines and [line.removeprefix("\u276f ") for line in lines[-2:]] == [yes, no]:
         return "permission"
-    if not any(footer in line for line in lines[-3:] for footer in FOOTERS):
+    if not any(footer.casefold() in line for line in lines[-3:] for footer in FOOTERS):
         return None
-    return "permission" if any("trust" in line.lower() for line in lines[-15:]) else "question"
+    return "permission" if any("trust" in line for line in lines[-15:]) else "question"
 
 
 def box_text(screen: bytes) -> str | None:

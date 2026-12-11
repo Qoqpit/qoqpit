@@ -279,6 +279,16 @@ async def test_a_start_up_question_waits_for_the_person_and_holds_messages() -> 
         await typed(place, "s1", "Hello.")
 
 
+async def test_a_question_worded_in_another_case_still_waits_for_the_person() -> None:
+    place, harness = FakePlace(), claude_code()
+    running, _driver = await launched(harness, place, LaunchRequest("s1", "/work"), start=False)
+    terminal = place.terminals_by_name["s1"]
+    terminal.output(TRUST.replace(b"Enter to confirm", b"enter to confirm"))
+    async with harness.open(running, place) as session:
+        await until(session, "waiting", "permission")
+        assert await offer(session, "Hello.") is None
+
+
 async def test_another_start_up_question_is_one_to_answer() -> None:
     place, harness = FakePlace(), claude_code()
     running, driver = await launched(harness, place, LaunchRequest("s1", "/work"))

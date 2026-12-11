@@ -279,3 +279,23 @@ def test_a_quick_answer_is_sent_as_a_message_and_the_setting_turns_them_off(page
         "off": True,
         "withCard": 0,
     }
+
+
+def test_a_question_asked_in_the_agents_message_sends_nobody_to_the_terminal(page: Page) -> None:
+    result = run(
+        page,
+        """
+        const t = await fakeChat();
+        const events = [event('e1', { text: 'It works.\\n\\nShall I fix it?' })];
+        const status = () => t.root.querySelector('.chat-status');
+        t.chat.show(session('a', { state: 'waiting', waitingFor: 'question' }));
+        await t.reply(t.pending('kernel.sessions.chat')[0], { events, more: false, waiting: [] });
+        const inChat = status().hidden;
+        const offered = [...t.root.querySelectorAll('.quick-answer')].map((b) => b.textContent);
+        t.chat.show(asking(question, 'question'));
+        await settle();
+        return { inChat, offered, inTerminal: status().hidden };
+        """,
+    )
+
+    assert result == {"inChat": True, "offered": ["Yes", "No"], "inTerminal": False}

@@ -255,7 +255,9 @@ class StandIn:
                 no_line,
                 yes_line,
                 "",
-                " Enter to confirm · Esc to cancel",
+                " enter to confirm · esc to cancel"
+                if fixture == "lowercase"
+                else " Enter to confirm · Esc to cancel",
             )
             sys.stdout.write("\x1b[2J\x1b[H" + "\r\n".join(rows))
             sys.stdout.flush()

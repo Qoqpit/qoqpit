@@ -93,6 +93,32 @@ async def test_start_trusts_the_repository_or_the_project_settings_and_sends_the
         await call(kernel, "kernel.sessions.end", id=id)
 
 
+async def test_start_consents_when_claude_code_words_its_dialog_in_another_case(
+    claude_machine: Machine,
+) -> None:
+    """Claude Code 2.1.345 writes `enter to confirm · esc to cancel` under the dialog."""
+    machine = claude_machine
+    folder = machine.home / "lowercase"
+    (machine.home / ".fixture-workspace-screen").write_text("lowercase")
+    kernel = Kernel(machine.data)
+    async with kernel.running():
+        session = await call(
+            kernel,
+            "kernel.sessions.create",
+            harness="claude-code",
+            place="local",
+            folder=str(folder),
+            trustWorkspace=True,
+            message="First prompt",
+        )
+        id = session["id"]
+        actual = await wait_for_chat(kernel, id, 2, messages_only=True)
+        assert actual == [("person", "First prompt"), ("agent", "Echo: First prompt")]
+        projects = json.loads((machine.home / ".claude.json").read_text())["projects"]
+        assert projects[str(folder)]["hasTrustDialogAccepted"] is True
+        await call(kernel, "kernel.sessions.end", id=id)
+
+
 @pytest.mark.parametrize(
     ("case", "reason"),
     [

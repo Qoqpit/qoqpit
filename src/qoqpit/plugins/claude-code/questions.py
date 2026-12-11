@@ -18,9 +18,9 @@ CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.
 RULE = re.compile(r"─{10,}")
 DASHED = re.compile(r"╌{10,}")
 ROW = re.compile(r"(\s*)(\u276f\s+)?(\d+)\.\s+(\S.*)")
-HINT = re.compile(r".*\bEsc to cancel$")
+HINT = re.compile(r".*\besc to cancel$", re.IGNORECASE)
 TYPED = re.compile(r"Type something\b.*")
-FIELD = re.compile(r".*\bEnter to submit\b.*")
+FIELD = re.compile(r".*\benter to submit\b.*", re.IGNORECASE)
 """The hint while the cursor is on the row of the person's words."""
 FORM = ("☐", "☒", "✔", "[ ]", "[x]", "[✔]")
 """Marks of the question tool's several questions or several choices, left to the terminal."""
