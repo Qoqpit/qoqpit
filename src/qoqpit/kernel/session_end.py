@@ -22,7 +22,12 @@ from qoqpit.kernel.session_kinds import kind_launch
 from qoqpit.kernel.session_logins import login_folder
 from qoqpit.kernel.session_records import SessionRecord, refused
 from qoqpit.kernel.session_sources import launch_folder, scrub
-from qoqpit.kernel.terminal_launch import end_pending, needs_pending_end, witness_folder
+from qoqpit.kernel.terminal_launch import (
+    end_pending,
+    needs_pending_end,
+    never_placed,
+    witness_folder,
+)
 from qoqpit.kernel.worktrees import Worktree, WorktreeError, physical_folder
 from qoqpit.kernel.worktrees import finish as finish_worktree
 
@@ -67,7 +72,8 @@ async def end_agent(
     """End the agent and return once that is confirmed: its terminal is gone, or its
     harness, followed now (`live`) or opened again for it, has ended it."""
     if needs_pending_end(record):
-        await end_pending(record, place)
+        if not await never_started(record, harness, place):
+            await end_pending(record, place)
         return
     if place is None:
         return
@@ -84,6 +90,15 @@ async def end_agent(
                     await session.end()
     except Exception as error:
         raise refused(f"the agent did not end: {error}", id=record.id) from error
+
+
+async def never_started(record: SessionRecord, harness: Harness, place: Place | None) -> bool:
+    """Whether the agent of an unfinished start certainly never started: its place was never
+    asked for its terminal, and no terminal there has the session's name."""
+    terminal = harness.capabilities.terminal
+    if place is None or not never_placed(record, place, terminal=terminal):
+        return False
+    return all(listed.name != record.id for listed in await place.terminals())
 
 
 async def end_workspace(

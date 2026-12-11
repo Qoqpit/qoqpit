@@ -10,7 +10,12 @@ from qoqpit.kernel.container_place import ContainerPlace
 from qoqpit.kernel.full_folders import resolved
 from qoqpit.kernel.harnesses import HarnessError
 from qoqpit.kernel.operation_keys import StartOperation
-from qoqpit.kernel.places import PlaceError, TerminalFolderMissingError, TerminalProgramMissingError
+from qoqpit.kernel.places import (
+    Place,
+    PlaceError,
+    TerminalFolderMissingError,
+    TerminalProgramMissingError,
+)
 from qoqpit.kernel.session_end import discard, start_refusal
 from qoqpit.kernel.session_isolation import require_proot
 from qoqpit.kernel.session_kinds import KindSnapshot
@@ -25,6 +30,7 @@ from qoqpit.kernel.session_records import (
 )
 from qoqpit.kernel.session_sources import Choice, scrub
 from qoqpit.kernel.ssh_place import WorkerPlace
+from qoqpit.kernel.terminal_launch import never_placed
 
 if TYPE_CHECKING:
     from qoqpit.kernel.sessions import Sessions
@@ -95,6 +101,11 @@ async def create(sessions: "Sessions", params: NewSession) -> SessionInfo:
     return sessions.info(id)
 
 
+def placed_nothing(sessions: "Sessions", opening: Opening, worker: Place | None) -> bool:
+    record = sessions.record(opening.record.id)
+    return never_placed(record, worker, terminal=opening.harness.capabilities.terminal)
+
+
 def repeated(sessions: "Sessions", operation: StartOperation | None) -> SessionInfo | None:
     id = session_records.repeated_start(sessions.records.values(), operation, sessions.starting)
     return None if id is None else sessions.info(id)
@@ -130,7 +141,13 @@ async def start(
         if record.start_operation is not None:
             await finish(sessions, record, message)
     except (Exception, anyio.get_cancelled_exc_class()) as error:
-        uncertain = not preparing_folder and (attempted or not isinstance(place, ContainerPlace))
+        # A terminal harness's start that never asked its place for the terminal launched
+        # nothing, so it is refused and forgotten like any other.
+        uncertain = (
+            not preparing_folder
+            and (attempted or not isinstance(place, ContainerPlace))
+            and not (attempted and placed_nothing(sessions, opening, worker))
+        )
         if (
             record.start_operation is not None
             and uncertain

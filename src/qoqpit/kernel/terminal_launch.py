@@ -79,6 +79,17 @@ def needs_pending_end(record: SessionRecord) -> bool:
     return record.launch is None and operation is not None and not operation.finished
 
 
+def never_placed(record: SessionRecord, place: Place | None, *, terminal: bool) -> bool:
+    """Whether an unfinished start never asked its place for the agent's terminal: on a worker
+    place, a terminal harness's start marks the pending terminal before it asks."""
+    return (
+        terminal
+        and isinstance(place, WorkerPlace)
+        and needs_pending_end(record)
+        and record.pending_terminal is None
+    )
+
+
 async def target_of(place: WorkerPlace, name: str, owner: str) -> Target | None:
     try:
         shown = await place.ask("tmux", "list-panes", "-a", "-F", IDENTITY)
