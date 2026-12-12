@@ -65,6 +65,7 @@ from qoqpit.kernel.plain_terminals import PlainTerminals
 from qoqpit.kernel.plugin_cleanup import close_callbacks
 from qoqpit.kernel.plugins import BUILT_IN, PluginInfo, Plugins
 from qoqpit.kernel.prices import PriceSource
+from qoqpit.kernel.restart import Restart
 from qoqpit.kernel.screens import declare as declare_screens
 from qoqpit.kernel.session_changes import SessionChanges
 from qoqpit.kernel.session_changes import declare as declare_changes
@@ -173,6 +174,7 @@ class Kernel:
         )
         self.info = KernelInfo(name=NAME, version=version(NAME), api_version=API_VERSION)
         self.contributions = Contributions()
+        self.restart = Restart()
         self.copies = DataCopy(data, self.contributions, self.data_writer)
         self.copies.publish = lambda: self.events.publish(COPY_CHANGED, NoParams())
         self.agent_kinds = AgentKinds(data, self.contributions, self.events.publish)

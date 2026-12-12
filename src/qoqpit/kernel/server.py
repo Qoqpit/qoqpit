@@ -1,5 +1,6 @@
 """Running the kernel: one process, listening on loopback by default."""
 
+import os
 import signal
 import sys
 from collections.abc import Callable
@@ -51,6 +52,18 @@ class ServeAddress:
     browser_origin: str | None = None
 
 
+def restart_command(arguments: list[str]) -> list[str]:
+    """The command this process was started with, without `--restore-from`: what it
+    restored is in the data folder already."""
+    command: list[str] = []
+    skip = False
+    for argument in arguments:
+        if not skip and argument != "--restore-from" and not argument.startswith("--restore-from="):
+            command.append(argument)
+        skip = argument == "--restore-from"
+    return command
+
+
 def _exit_cleanly(_signum: int, _frame: FrameType | None) -> None:
     sys.exit(0)
 
@@ -95,8 +108,16 @@ def serve(
     password = passphrase or CopyPassphrase()
     before_migration = partial(restore_data, data, restore_from, _restore_destination, password)
 
+    again = False
+
+    def stop_to_restart() -> None:
+        nonlocal again
+        again = True
+        server.should_exit = True
+
     def open_kernel() -> Kernel:
         kernel = Kernel(data)
+        kernel.restart.stop = stop_to_restart
         kernel.copies.passphrase = password.value
         return kernel
 
@@ -116,3 +137,7 @@ def serve(
             pass
         finally:
             signal.signal(signal.SIGTERM, previous)
+    if again:
+        # Why: the same process, so whatever started the kernel (launchd, a terminal) keeps it.
+        command = [sys.executable, *restart_command(sys.orig_argv[1:])]
+        os.execv(sys.executable, command)  # noqa: S606  Why: this kernel's own command.

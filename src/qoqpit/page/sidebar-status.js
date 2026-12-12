@@ -5,7 +5,9 @@
 // opens Settings where the first one is; and an Update button once the page's files on the
 // server (`kernel.page.version`) are newer than the ones this page runs. Update reloads only
 // on a press, and is off, with the reason shown, while a message is being written or sent
-// or a voice conversation is open. The page's own problems, such as a broken voice on this
+// or a voice conversation is open. Under it, a Restart button once the kernel's code on
+// disk is newer than what it runs (`kernel.restart.status`); it keeps the sessions, and is
+// off while a message is being sent or a voice conversation is open. The page's own problems, such as a broken voice on this
 // device, come from `local()` and are listed with the kernel's.
 
 import { icon } from './icons.js';
@@ -21,6 +23,14 @@ export function updateRefusal({ writing, sending, talking }) {
   if (talking) return 'Leave the voice conversation to update';
   if (sending) return 'Wait until the message is sent to update';
   if (writing) return 'Send or clear the message to update';
+  return null;
+}
+
+// Why the kernel cannot be restarted now, or null when it can. A message being written
+// stays, since the page is not reloaded.
+export function restartRefusal({ sending, talking }) {
+  if (talking) return 'Leave the voice conversation to restart';
+  if (sending) return 'Wait until the message is sent to restart';
   return null;
 }
 
@@ -42,6 +52,11 @@ export class SidebarStatus {
     this.sign = root.querySelector('#problems');
     this.update = root.querySelector('#update-page');
     this.reason = root.querySelector('#update-reason');
+    this.restart = root.querySelector('#restart-app');
+    this.restartReason = root.querySelector('#restart-reason');
+    this.restartNeeded = false;
+    this.restarting = false;
+    this.restartFailure = null;
     this.problems = [];
     this.version = null;
     this.newer = false;
@@ -49,8 +64,13 @@ export class SidebarStatus {
     this.sign.addEventListener('click', () => this.openProblem());
     this.update.prepend(icon('refresh'));
     this.update.addEventListener('click', () => this.reload());
+    this.restart.prepend(icon('refresh'));
+    this.restart.addEventListener('click', () => this.restartKernel());
     chat.box.addEventListener('input', () => this.drawUpdate());
-    kernel.onReady(() => this.refresh());
+    kernel.onReady(() => {
+      this.restarting = false;
+      this.refresh();
+    });
     for (const topic of STATUS_TOPICS) kernel.on(topic, () => this.readProblems());
     // Why: any setting, a plugin's own among them, may change what an indicator shows.
     store.onChange(() => this.readIndicators());
@@ -61,14 +81,19 @@ export class SidebarStatus {
     setInterval(() => this.readIndicators(), INDICATOR_POLL);
     setInterval(() => this.readProblems(), PROBLEM_POLL);
     setInterval(() => this.readVersion(), VERSION_POLL);
+    setInterval(() => this.readRestart(), VERSION_POLL);
     // Why: what is sent or spoken changes without an event of its own here.
-    setInterval(() => this.newer && this.drawUpdate(), 1000);
+    setInterval(() => {
+      if (this.newer) this.drawUpdate();
+      if (this.restartNeeded) this.drawRestart();
+    }, 1000);
   }
 
   refresh() {
     this.readIndicators();
     this.readProblems();
     this.readVersion();
+    this.readRestart();
   }
 
   // Read only while someone can see them.
@@ -144,6 +169,45 @@ export class SidebarStatus {
       return;
     }
     location.reload();
+  }
+
+  async readRestart() {
+    try {
+      const { needed, possible } = await this.kernel.call('kernel.restart.status');
+      this.restartNeeded = needed && possible;
+    } catch {
+      return;
+    }
+    if (!this.restartNeeded) this.restartFailure = null;
+    this.drawRestart();
+  }
+
+  drawRestart() {
+    const refusal = restartRefusal({
+      sending: this.submissions.running.size > 0,
+      talking: Boolean(this.voice.talk?.on),
+    });
+    const reason = refusal ?? this.restartFailure;
+    this.restart.hidden = !this.restartNeeded;
+    this.restart.disabled = refusal !== null || this.restarting;
+    this.restart.lastChild.textContent = this.restarting ? 'Restarting…' : 'Restart';
+    this.restart.title = reason ?? 'The app has newer code; restart it to use it. Sessions stay.';
+    this.restartReason.hidden = !this.restartNeeded || reason === null;
+    this.restartReason.textContent = reason ?? '';
+  }
+
+  async restartKernel() {
+    if (this.restarting) return;
+    this.restarting = true;
+    this.restartFailure = null;
+    this.drawRestart();
+    try {
+      await this.kernel.call('kernel.restart.run');
+    } catch (error) {
+      this.restarting = false;
+      this.restartFailure = error.message;
+      this.drawRestart();
+    }
   }
 }
 

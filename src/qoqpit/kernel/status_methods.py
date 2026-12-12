@@ -2,7 +2,8 @@
 above Settings (`kernel.indicators.list`), the problems signed by Settings
 (`kernel.problems.list`), with the set-up checklist they draw on (`kernel.setup.list`,
 setup_methods.py), the version of the page's files (`kernel.page.version`), and where the
-kernel runs (`kernel.whereabouts`, whereabouts.py)."""
+kernel runs (`kernel.whereabouts`, whereabouts.py), and starting it again with newer code
+(`kernel.restart.*`, restart.py)."""
 
 import logging
 from importlib.resources import files
@@ -28,6 +29,7 @@ from qoqpit.kernel.problems import (
     plugin_problems,
     setup_problems,
 )
+from qoqpit.kernel.restart import declare as declare_restart
 from qoqpit.kernel.setup_methods import Checklist
 from qoqpit.kernel.setup_methods import declare as declare_setup
 from qoqpit.kernel.whereabouts import declare as declare_whereabouts
@@ -60,6 +62,7 @@ def declare(namespace: Namespace, kernel: "Kernel") -> None:
     checklist = Checklist(kernel)
     declare_setup(namespace, checklist)
     declare_whereabouts(namespace, kernel)
+    declare_restart(namespace, kernel.restart)
 
     @namespace.method("indicators.list")
     async def list_indicators(_params: NoParams) -> IndicatorList:
