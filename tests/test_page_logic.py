@@ -327,7 +327,7 @@ def test_a_row_names_the_harness_place_and_state(page: Page) -> None:
     assert [r["ended"] for r in result] == [False, False, False, False, True, False]
 
 
-def test_a_row_ends_in_a_pill_for_what_it_waits_for_or_works_else_in_its_time(
+def test_a_row_ends_in_a_pill_for_what_it_waits_for_else_in_its_time(
     page: Page,
 ) -> None:
     result = run(
@@ -356,7 +356,7 @@ def test_a_row_ends_in_a_pill_for_what_it_waits_for_or_works_else_in_its_time(
         {"tone": "waiting", "label": "Approve"},
         {"tone": "waiting", "label": "Answer"},
         {"tone": "waiting", "label": "Waiting"},
-        {"tone": "working", "label": "Working"},
+        None,
         None,
         None,
     ]

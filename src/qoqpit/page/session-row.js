@@ -1,6 +1,6 @@
 // A session's row in the sidebar, one line: the dot of its state, its mark (session-mark.js),
-// its name, and at the end a pill saying what it waits for or that it works, or else how
-// long ago it last changed. Its other facts are there for a screen reader only, and its
+// its name, and at the end a pill saying what it waits for, or else how long ago it last
+// changed: a working session's dot already says it works. Its other facts are there for a screen reader only, and its
 // actions (sidebar.js) take the place of the end on hover, focus and the chosen row. The
 // functions above `rowLine` hold its logic and know nothing of the page.
 
@@ -35,11 +35,10 @@ export function stateLabel(session) {
   return STATES[session.state] ?? session.state;
 }
 
-// The pill at the end of a row: a waiting session's verb, or Working; null for the rest,
-// whose row shows its time.
+// The pill at the end of a row: a waiting session's verb; null for the rest, whose row
+// shows its time.
 export function pillOf(session) {
   if (session.state === 'waiting') return { tone: 'waiting', label: ASKED[session.waitingFor] ?? 'Waiting' };
-  if (session.state === 'working') return { tone: 'working', label: 'Working' };
   return null;
 }
 

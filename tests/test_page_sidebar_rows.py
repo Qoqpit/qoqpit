@@ -1,6 +1,7 @@
 """The sidebar's rows, groups and tabs in a browser against a kernel with the fake harness:
 every row is one line of 32 pixels, 44 on a telephone, with a dot, a mark, the name and at
-its end a pill saying what a waiting session asks for or that it works, else the time; a
+its end a pill saying what a waiting session asks for, else the time, a working one's dot
+saying that it works; a
 hovered row shows its actions in place of the pill, and on a telephone, where the sidebar is
 a drawer, the row's menu holds them; a folded group is a tinted card that shows how many of
 its sessions wait; and Sessions and Notes are tabs, the chosen one's count on the accent."""
@@ -18,7 +19,7 @@ from tests.kernel import free_port
 from tests.page import Opened, Served, served, show_sidebar
 
 NEW = {"harness": "fake", "place": "fake", "folder": "/work"}
-ENDS = {"Build checks": "Approve", "Docs refresh": "Answer", "Release notes": "Working"}
+ENDS = {"Build checks": "Approve", "Docs refresh": "Answer"}
 
 
 @pytest.fixture
@@ -41,7 +42,7 @@ def play(kernel: Served, id: str, *steps: Takes | Asks | AsksPermission | Finish
 @pytest.fixture
 def sessions(kernel: Served) -> dict[str, str]:
     """A session waiting for permission, one for an answer, one working and one idle."""
-    found = {name: create(kernel, name) for name in [*ENDS, "Fix login redirect"]}
+    found = {name: create(kernel, name) for name in [*ENDS, "Release notes", "Fix login redirect"]}
     command = AsksPermission("bash", '{"command": "make"}', "c1", usage("r1"))
     play(kernel, found["Build checks"], Takes("Run the build"), command)
     play(kernel, found["Docs refresh"], Takes("Refresh the docs"), Asks("Which?", usage("r2")))
@@ -73,7 +74,7 @@ def test_a_row_is_one_line_ending_in_what_it_waits_for_or_its_time_and_hover_sho
     for name, end in ENDS.items():
         expect(shown.row(name).locator(".pill")).to_have_text(end)
     expect(shown.row("Build checks").locator(".pill")).to_have_class(re.compile(r"\bwaiting\b"))
-    expect(shown.row("Release notes").locator(".pill")).to_have_class(re.compile(r"\bworking\b"))
+    expect(shown.row("Release notes").locator(".pill")).to_have_count(0)
     expect(shown.row("Release notes").locator(".dot")).to_have_attribute("data-state", "working")
     idle = shown.row("Fix login redirect")
     expect(idle.locator(".row-meta")).to_have_text("now")
@@ -119,7 +120,7 @@ def test_on_a_telephone_the_sidebar_is_a_drawer_whose_rows_open_their_menu(
 def test_a_folded_group_is_a_card_that_shows_how_many_of_its_sessions_wait(
     browser: Browser, kernel: Served, sessions: dict[str, str]
 ) -> None:
-    members = [sessions[name] for name in ENDS]
+    members = [sessions[name] for name in [*ENDS, "Release notes"]]
     group = kernel.call("kernel.sessionGroups.create", {"name": "Ops", "sessions": members})
     shown = opened(browser, kernel)
     page = shown.page

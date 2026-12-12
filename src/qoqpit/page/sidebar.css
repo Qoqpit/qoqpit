@@ -66,7 +66,6 @@ div.row-main { cursor: default; }
 .row-meta { flex: none; color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .pill { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-4); border-radius: var(--radius-pill); font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
 .pill.waiting { background: var(--state-waiting-surface); color: var(--state-waiting-text); }
-.pill.working { background: var(--state-working-surface); color: var(--state-working); }
 .row-main .rename { flex: 1; margin: 0; }
 .row-actions { display: none; gap: var(--space-2); }
 .row:is(:hover, :focus-within, [aria-current="true"]) .row-actions { display: flex; }
