@@ -1,0 +1,8 @@
+id = "analyst"
+name = "Analyst"
+version = "0.1.0"
+api = "v1"
+description = "An analyst who finds out what is going on, talks it through and writes the issues."
+
+[contributes.agent-kinds]
+files = ["agents/*/AGENT.md"]
