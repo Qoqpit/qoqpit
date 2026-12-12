@@ -12,7 +12,7 @@ instructions a session of that kind starts with.
     ---
     You review pull requests...
 
-`name` is required; `id`, `description`, `use`, `harness` and `icon`, the name of one of
+`name` is required; `id`, `description`, `use`, `harness`, `start` and `icon`, the name of one of
 the icons the page ships, are optional. The id is the file's name without `.md`, unless
 the front matter gives one. A file named `AGENT.md` is a kind of its own folder: its id
 is the folder's name, and every other file in the folder is the kind's reference
@@ -32,7 +32,7 @@ from qoqpit.kernel.kinds import Kind
 ID = re.compile(r"[a-z][a-z0-9-]*")
 FOLDER_FILE = "AGENT.md"
 """The Markdown file of a kind that is a folder."""
-FIELDS = ("id", "name", "description", "use", "harness", "icon")
+FIELDS = ("id", "name", "description", "use", "harness", "icon", "start")
 REFERENCE_LIMIT = 1_000_000
 """The most bytes of reference material a kind of agent has."""
 
@@ -76,6 +76,15 @@ class AgentKindIcon(Protocol):
 
     @property
     def icon(self) -> str | None: ...
+
+
+@runtime_checkable
+class AgentKindStart(Protocol):
+    """A kind of agent that opens the conversation: the first message a new session of it is
+    given when whoever starts it gives none, or None to wait for the person."""
+
+    @property
+    def start(self) -> str | None: ...
 
 
 def version(instructions: str, files: Mapping[str, bytes]) -> str:
@@ -131,6 +140,7 @@ class MarkdownAgentKind:
     harness: str | None = None
     reference: Mapping[str, bytes] = field(default_factory=dict)
     icon: str | None = None
+    start: str | None = None
 
     async def instructions(self) -> str:
         return self.text
@@ -169,6 +179,7 @@ class MarkdownAgentKind:
             harness,
             _reference(path) if in_folder else {},
             icon,
+            fields.get("start") or None,
         )
 
 

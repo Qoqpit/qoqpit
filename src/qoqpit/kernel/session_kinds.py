@@ -15,7 +15,7 @@ from pathlib import Path
 import anyio.to_thread
 
 from qoqpit.kernel.agent_kind_list import AgentKinds
-from qoqpit.kernel.agent_kinds import version
+from qoqpit.kernel.agent_kinds import AgentKindStart, version
 from qoqpit.kernel.api.table import ApiModel
 from qoqpit.kernel.data import DataWriter, read_json
 from qoqpit.kernel.harnesses import LaunchRequest
@@ -75,6 +75,13 @@ class SessionKinds:
 
     def _file(self, version: str) -> Path | None:
         return None if self.data is None else self.data / VERSIONS / f"{version}.json"
+
+    async def start_message(self, id: str | None) -> str | None:
+        """The first message a session of the kind `id` opens with, if the kind has one."""
+        if id is None:
+            return None
+        kind = await self.kinds.ready(id)
+        return kind.start if isinstance(kind, AgentKindStart) else None
 
     async def take(self, id: str) -> KindSnapshot:
         """The kind `id` as it is now; kept by its version once a session is launched in it."""

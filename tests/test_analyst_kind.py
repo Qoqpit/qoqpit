@@ -10,6 +10,9 @@ import pytest
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.note_content import problems
 from qoqpit.kernel.plugins import BUILT_IN
+from qoqpit.testing.fake_harness import FakeHarness
+from qoqpit.testing.places import FakePlace
+from tests.sessions import create, running
 
 pytestmark = pytest.mark.anyio
 
@@ -40,3 +43,12 @@ def test_the_flow_chart_is_written_as_a_note_takes_it(tmp_path: Path) -> None:
     assert problems(written) == []
     assert "Merged 1" in written
     assert "In progress 1" in written
+
+
+async def test_a_new_analyst_is_given_its_opening_message() -> None:
+    harness = FakeHarness()
+    async with running(None, harness, FakePlace()) as kernel:
+        session = await create(kernel, kind="issue-analyst")
+
+    (first, *_) = harness.session(session["id"]).received
+    assert first.startswith("Let's start.")

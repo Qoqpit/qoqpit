@@ -97,8 +97,16 @@ async def create(sessions: "Sessions", params: NewSession) -> SessionInfo:
         await sessions.keep_records({**sessions.records, id: record})
         sessions.starting.add(id)
     opening = Opening(record, harness, place, trust_workspace=params.trust_workspace)
-    await start(sessions, opening, snapshot, choice, params.message)
+    message = await opening_message(sessions, params)
+    await start(sessions, opening, snapshot, choice, message)
     return sessions.info(id)
+
+
+async def opening_message(sessions: "Sessions", params: NewSession) -> str | None:
+    """The given first message, else the one the session's kind opens with."""
+    if params.message is not None:
+        return params.message
+    return await sessions.kinds.start_message(params.kind)
 
 
 def placed_nothing(sessions: "Sessions", opening: Opening, worker: Place | None) -> bool:
