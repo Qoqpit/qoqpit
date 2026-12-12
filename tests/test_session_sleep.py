@@ -383,3 +383,15 @@ async def test_an_unused_session_sleeps_past_an_uncertain_command_and_wakes_fres
     assert (asleep["state"], asleep.get("resumeRefused")) == ("sleeping", None)
     assert woken["state"] == "idle"
     assert "--resume" not in harness.launches[id].command
+
+
+async def test_a_sleeping_session_is_told_of_before_it_is_recovered() -> None:
+    harness, local = answering(), place()
+    async with kernel_of(harness, local) as kernel:
+        id = (await create(kernel, place="local"))["id"]
+        await sleep(kernel, id)
+        # As after a restart, while another session opens and asks of this one.
+        kernel.sessions.stopped.discard(id)
+        found = await info(kernel, id)
+
+    assert (found["state"], found.get("resumeRefused")) == ("sleeping", None)

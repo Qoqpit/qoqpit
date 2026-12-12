@@ -352,7 +352,10 @@ class Sessions:
     def unknown(self, record: SessionRecord) -> bool:
         """Whether the session's agent may run without the kernel following it."""
         known = self.live.keys() | self.starting | self.ending | self.stopped
-        return record.ended is None and record.id not in known
+        # A sleep ended the agent: nothing runs, whether or not recovery has reached it.
+        return (
+            record.ended is None and record.id not in known and not session_records.asleep(record)
+        )
 
     async def _look_again(self, record: SessionRecord) -> bool:
         """Look again for the agents of the session and of those sharing its conversation

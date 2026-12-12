@@ -81,7 +81,8 @@ class Resumes:
         if sessions.runs(id):
             return "the session is running", {}
         if sessions.unknown(record):
-            return f"it is not known whether the agent still runs: {sessions.reasons[id][0]}", {}
+            why = sessions.reasons.get(id, ("not looked for yet",))[0]
+            return f"it is not known whether the agent still runs: {why}", {}
         return None
 
     def means(self, record: SessionRecord, *, unused: bool = False) -> Refusal | None:
@@ -107,7 +108,7 @@ class Resumes:
             if self.sessions.runs(other.id):
                 return f"{other.name} runs this conversation", {"other": other.id}
             if self.sessions.unknown(other):
-                why = self.sessions.reasons[other.id][0]
+                why = self.sessions.reasons.get(other.id, ("not looked for yet",))[0]
                 reason = f"it is not known whether {other.name} still runs this conversation: {why}"
                 return reason, {"other": other.id}
         return None
