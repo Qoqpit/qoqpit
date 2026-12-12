@@ -1,0 +1,75 @@
+"""A command Claude Code answers with a panel, read from the screen: a panel taller than the
+terminal, whose footer is out of sight, is taken for one once the input box goes after the
+command, holds the next message until the box is back, and a command Claude Code writes in
+its conversation is not taken for one."""
+
+import runpy
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import pytest
+
+import qoqpit.plugin_api as api
+
+pytestmark = pytest.mark.anyio
+
+FOLDER = Path(__file__).parents[1] / "src/qoqpit/plugins/claude-code"
+Panels = runpy.run_path(str(FOLDER / "panels.py"))["Panels"]
+TEXT = runpy.run_path(str(FOLDER / "text.py"))
+RULE = "─" * 60
+BOX = f"{RULE}\r\n\u276f \r\n{RULE}\r\n  ? for shortcuts\r\n".encode()
+TALL = "\r\n".join(
+    ["  Settings  Status  Config  Usage  Stats", "", "  Session"]
+    + [f"  Line {n} of what it shows" for n in range(40)]
+    + ["  Total code changes:     0 lines added  ↓"]
+).encode()
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+def boundary() -> api.FileBoundary:
+    return api.FileBoundary("/c/conversation.jsonl", (1, 2), 640)
+
+
+def look(panels: Any, screen: bytes) -> tuple[object, object]:
+    question = TEXT["question_on"](screen)
+    seen: tuple[object, object] = panels.seen(question, boxed=TEXT["box_text"](screen) is not None)
+    return seen
+
+
+async def test_a_tall_panel_without_its_footer_takes_the_command_and_holds_until_the_box() -> None:
+    assert TEXT["question_on"](TALL) is None
+    panels = Panels(uuid4())
+    panels.typed("/usage", boundary())
+    assert panels.watching()
+    question, taken = look(panels, TALL)
+    assert question == "question"
+    assert isinstance(taken, api.ConversationEvent)
+    assert (taken.kind, taken.text, taken.result) == (
+        "command-result",
+        "/usage",
+        "Claude Code shows it in its terminal.",
+    )
+    assert taken.position == api.InputPosition("/c/conversation.jsonl", 640, (1, 2))
+    assert look(panels, TALL) == ("question", None)
+    assert look(panels, BOX) == (None, None)
+    assert not panels.watching()
+    assert look(panels, TALL) == (None, None)
+
+
+async def test_a_command_claude_code_records_is_no_panel() -> None:
+    panels = Panels(uuid4())
+    panels.typed("/crumbs:shorten", boundary())
+    panels.recorded({"type": "user", "isSidechain": False})
+    assert not panels.watching()
+    assert look(panels, TALL) == (None, None)
+
+
+async def test_a_message_that_is_no_command_is_not_watched() -> None:
+    panels = Panels(uuid4())
+    panels.typed("Hello", boundary())
+    assert look(panels, TALL) == (None, None)

@@ -199,8 +199,9 @@ async def test_a_local_command_menu_holds_the_next_message_until_it_closes(
         message = "After the menu"
         await send(kernel, id, message)
         page = await chat(kernel, id)
-        assert texts(page["waiting"]) == ["/help", message]
-        assert texts(page["events"]) == ["Say hello", "Echo: Say hello"]
+        assert texts(page["waiting"]) == [message]
+        assert texts(page["events"]) == ["Say hello", "Echo: Say hello", "/help"]
+        assert page["events"][-1]["result"] == "Claude Code shows it in its terminal."
 
         await call(
             kernel,
@@ -212,7 +213,7 @@ async def test_a_local_command_menu_holds_the_next_message_until_it_closes(
         await wait_for_chat(kernel, id, 4, messages_only=True)
         page = await chat(kernel, id)
         assert texts(page["events"])[-2:] == [message, f"Echo: {message}"]
-        assert all(event["result"] is None for event in page["events"])
+        assert [event["text"] for event in page["events"] if event["result"]] == ["/help"]
         assert [row["text"] for row in page["waiting"] if row["text"] == message] == []
         await call(kernel, "kernel.sessions.end", id=id)
 

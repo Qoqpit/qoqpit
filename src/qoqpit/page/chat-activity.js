@@ -158,13 +158,18 @@ export function lookOf(state, now) {
 // an idle one. Each look keeps its height while it is shown, so that the
 // chat's following of the newest message holds. And the lengths of the finished turns, each
 // as a separator under its answer.
+// What a waiting session waits for that only its terminal answers.
+const IN_TERMINAL = { question: true, permission: true, login: true };
+
 export class ActivityLine {
   // `stop` stops the turn; `create` opens the New session form; `grown` is told when the
   // state changed apart from the chat's own drawing, to keep the chat's place; `answering`
   // says whether an answer to the agent's question is on its way from the chat, which the
   // question's card then shows in place of the note.
-  constructor({ kernel, items, stop, create = () => {}, grown = () => {}, answering = () => false }) {
+  // `terminal` says whether the session's terminal shows (`shown()`) and shows it (`open()`).
+  constructor({ kernel, items, stop, create = () => {}, grown = () => {}, answering = () => false, terminal = { shown: () => true, open: () => {} } }) {
     this.kernel = kernel;
+    this.terminal = terminal;
     this.grown = grown;
     this.answering = answering;
     this.items = items;
@@ -192,6 +197,9 @@ export class ActivityLine {
     this.stop.type = 'button';
     this.stop.title = 'Stop the turn';
     this.stop.addEventListener('click', stop);
+    this.open = element('button', 'small chat-open-terminal', 'Open the terminal');
+    this.open.type = 'button';
+    this.open.addEventListener('click', () => this.terminal.open());
     this.create = element('button', 'small chat-new', 'New session');
     this.create.type = 'button';
     this.create.addEventListener('click', create);
@@ -199,7 +207,7 @@ export class ActivityLine {
     this.when.hidden = true;
     this.announce = element('span', 'chat-announce');
     this.announce.setAttribute('role', 'status');
-    this.status.append(mark, this.label, this.elapsed, this.stop, this.note, this.doing, this.create, this.when, this.announce);
+    this.status.append(mark, this.label, this.elapsed, this.stop, this.note, this.open, this.doing, this.create, this.when, this.announce);
     this.background = element('div', 'chat-background');
     this.rows = new Map();
     new ResizeObserver(() => this.fit()).observe(this.status);
@@ -266,6 +274,9 @@ export class ActivityLine {
     const note = failed?.rest ?? (look === 'ended' ? line.note ?? RESUME : asked);
     this.note.textContent = note ?? '';
     this.note.hidden = note === null || look === 'working' || look === 'quiet';
+    // What waits in the terminal is answered there: the way to it, while it is not shown.
+    this.open.hidden = look !== 'waiting' || !(this.session.waitingFor in IN_TERMINAL) ||
+      Boolean(this.session.question) || this.terminal.shown();
     this.stop.hidden = !line.canStop;
     this.drawDoing(now?.doing ?? null);
     const said = ANNOUNCED[now?.kind] ?? '';

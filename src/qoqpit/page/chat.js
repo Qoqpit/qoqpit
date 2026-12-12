@@ -94,7 +94,7 @@ export class ChatView {
     // New session in an ended session's card opens the sidebar's form.
     const create = () => this.root.ownerDocument.getElementById('new-session')?.click();
     const grown = () => this.restore();
-    this.activity = new ActivityLine({ kernel: this.kernel, items: this.items, stop: () => this.stopTurn(), create, grown, answering: () => this.questions.answering });
+    this.activity = new ActivityLine({ kernel: this.kernel, items: this.items, stop: () => this.stopTurn(), create, grown, answering: () => this.questions.answering, terminal: { shown: () => this.terminalShown ?? true, open: () => this.openTerminal?.() } });
     this.status = this.activity.status;
     this.list.append(this.earlier, this.items, this.activity.background, this.status);
     this.list.addEventListener('scroll', () => this.scrolled());

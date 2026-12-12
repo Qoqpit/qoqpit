@@ -5,7 +5,7 @@ import runpy
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 from uuid import UUID, uuid5
@@ -40,6 +40,8 @@ CONTEXT = runpy.run_path(str(Path(__file__).with_name("context.py")))
 COMMANDS = runpy.run_path(str(Path(__file__).with_name("commands.py")))
 SIDE = runpy.run_path(str(Path(__file__).with_name("side_work.py")))
 TEXT = runpy.run_path(str(Path(__file__).with_name("text.py")))
+PANELS = runpy.run_path(str(Path(__file__).with_name("panels.py")))
+went_quiet = runpy.run_path(str(Path(__file__).with_name("went_quiet.py")))["went_quiet"]
 WHY = runpy.run_path(str(Path(__file__).with_name("input_why.py")))
 why: Callable[[Any, str | None], api.Delivery | None] = WHY["report"]
 person_text: Callable[[str], str] = TEXT["person_text"]
@@ -163,6 +165,7 @@ class ClaudeSession(api.ScreenQuestions):
         self.reported = datetime.min.replace(tzinfo=UTC)
         """When the hooks last reported a state."""
         self.input = api.InputConfirmation()
+        self.panels = PANELS["Panels"](NAMESPACE)
         self.rejection: ConversationEvent | None = None
         self.rejection_since = self.check_menu_until = 0.0
         self.sending, self.typing = anyio.Lock(), anyio.Lock()
@@ -250,6 +253,7 @@ class ClaudeSession(api.ScreenQuestions):
         self.measure.take(entry, at := moment(entry.get("timestamp")))
         self.side_take(entry, at)
         self.read_skills(entry)
+        self.panels.recorded(entry)
         if self._flush_rejection(entry):
             return
         if outcome := command_rejection(entry, self.conversation_id, self.input.record):
@@ -359,10 +363,12 @@ class ClaudeSession(api.ScreenQuestions):
                     return
                 if self._rejection_ready():
                     await self.input_history()
-                menu = anyio.current_time() < self.check_menu_until
+                menu = anyio.current_time() < self.check_menu_until or self.panels.watching()
                 if not self.prompted or self.screen or self.asking or menu:
                     await self._look(info.pid)
-                await self._quiet(info.pid)
+                if await went_quiet(self, info.pid, read):
+                    self.reported = datetime.now(UTC)
+                    self._set(("idle", None), self.reported, asking=False)
             await anyio.sleep(self.timing.check)
 
     async def _look(self, pid: int | None = None) -> None:
@@ -378,22 +384,14 @@ class ClaudeSession(api.ScreenQuestions):
             return
         self.history.look(screen)
         question: WaitingFor | None = "permission" if reason is not None else question_on(screen)
+        question, taken = self.panels.seen(question, boxed=box_text(screen) is not None)
+        if taken is not None:
+            self._add(taken)
         ready = self.starting and self.started is not None and box_text(screen) is not None
         if ready or (question, reason) != (self.screen, self.screen_reason):
             self.starting = self.starting and not ready
             self.screen, self.screen_reason = question, reason
             self._publish(datetime.now(UTC))
-
-    async def _quiet(self, pid: int | None) -> None:
-        """End a working state that no hook ended and that went quiet, as its status says."""
-        if self.base != ("working", None) or pid is None or self.transcript is None:
-            return
-        if datetime.now(UTC) - self.reported < timedelta(seconds=self.timing.quiet):
-            return
-        status = PurePosixPath(self.transcript).parents[2] / "sessions" / f"{pid}.json"
-        if parse(await read(self.place, str(status))).get("status") == "idle":
-            self.reported = datetime.now(UTC)
-            self._set(("idle", None), self.reported, asking=False)
 
     async def _typable(self) -> bool:
         """Whether a key typed now goes into the message box rather than answering a
@@ -426,6 +424,7 @@ class ClaudeSession(api.ScreenQuestions):
         async with self.typing:
             with anyio.CancelScope(shield=True):
                 typed = await terminal.type(message, typing, prepare)
+        self.panels.typed(text if typed else "", self.input.boundary)
         if not working or not typed:
             self.input.finish()
         if typed and text.startswith("/"):

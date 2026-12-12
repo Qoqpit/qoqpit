@@ -142,7 +142,10 @@
 :is([data-look="working"], [data-look="quiet"]) > .chat-mark .dot { display: none; }
 :is([data-look="working"], [data-look="quiet"]) > .chat-state::after { content: "…"; }
 .chat-status[data-look="working"] > .chat-elapsed { margin-left: var(--space-2); }
-.chat-status[data-look="waiting"] { grid-template: "mark state note stop" auto / calc(var(--working-mark) + var(--space-2)) auto minmax(0, 1fr) auto; }
+.chat-status[data-look="waiting"] { grid-template: "mark state note stop" auto ". open open open" auto / calc(var(--working-mark) + var(--space-2)) auto minmax(0, 1fr) auto; }
+/* What waits in the terminal while the chat shows alone: the way to it, under the state
+   (chat-activity.js). */
+.chat-open-terminal { grid-area: open; justify-self: start; margin-top: var(--space-2); }
 .chat-status[data-look="waiting"] > .chat-state { color: var(--state-waiting-text); }
 .chat-status[data-look="waiting"] > .chat-state-note { white-space: normal; }
 .chat-status[data-look="ended"] { grid-template: "mark state new resume" auto "mark note new resume" auto / auto minmax(0, 1fr) auto auto; column-gap: var(--space-5); padding: var(--space-5) var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-group); background: var(--surface-raised); white-space: normal; }

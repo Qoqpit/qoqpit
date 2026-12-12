@@ -118,6 +118,7 @@ export class MainArea {
     this.screen = root.querySelector('#screen');
     this.storage = storage;
     this.chat = chat;
+    chat.openTerminal = () => this.openTerminal();
     this.terminal = terminal;
     this.session = null;
     this.harnesses = [];
@@ -148,6 +149,16 @@ export class MainArea {
     const kept = readViews(this.storage)[id];
     if (this.views.find((view) => view.id === kept)?.sections.includes(this.room)) return;
     keepView(this.storage, id, kept === undefined ? 'both' : 'terminal');
+  }
+
+  // Show the shown session's terminal beside its chat, or alone in a narrow window.
+  openTerminal() {
+    if (this.session === null) return;
+    const offered = this.offered(this.session).map((view) => view.id);
+    const view = offered.includes('both') ? 'both' : 'terminal';
+    if (!offered.includes(view)) return;
+    keepView(this.storage, this.session.id, view);
+    this.draw();
   }
 
   // The views `session` is offered now: those it has, and in a narrow window only those
@@ -233,6 +244,7 @@ export class MainArea {
     const terminal = this.hasTerminal(this.session, this.harnesses) ? this.session : null;
     const harness = this.harnesses.find((each) => each.id === this.session?.harness);
     this.terminal.show(terminal, !tab && view.sections.includes(this.room), this.harnesses);
+    this.chat.terminalShown = !tab && view.sections.includes(this.room);
     this.chat.show(this.session?.plain ? null : this.session, !tab && view.sections.includes(this.chatRoom), harness?.capabilities, harness?.name);
     const current = tab ? null : view;
     if (current !== this.current) current?.shown?.();

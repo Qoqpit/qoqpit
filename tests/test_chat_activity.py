@@ -258,3 +258,41 @@ def test_a_compaction_asked_for_shows_while_it_runs_with_its_time(page: Page) ->
         ["Compacting the conversation", "12s", False, "The agent is compacting the conversation."],
         ["Idle", None, True, ""],
     ]
+
+
+def test_a_wait_in_the_terminal_offers_the_terminal_while_the_chat_shows_alone(
+    page: Page,
+) -> None:
+    result = run(
+        page,
+        """
+        const t = await fakeChat();
+        let shown = false;
+        const opened = [];
+        t.chat.openTerminal = () => opened.push('open');
+        Object.defineProperty(t.chat, 'terminalShown', { get: () => shown });
+        const since = new Date().toISOString();
+        const asking = session('a', { state: 'waiting', waitingFor: 'question', since });
+        t.chat.show(asking);
+        const read = { events: [], more: false, waiting: [] };
+        await t.reply(t.pending('kernel.sessions.chat')[0], read);
+        const button = t.root.querySelector('.chat-open-terminal');
+        const alone = { hidden: button.hidden, text: button.textContent };
+        button.click();
+        shown = true;
+        t.chat.show(asking);
+        await settle();
+        const beside = button.hidden;
+        shown = false;
+        t.chat.show({ ...asking, state: 'idle', waitingFor: null });
+        await settle();
+        return { alone, opened, beside, idle: button.hidden };
+        """,
+    )
+
+    assert result == {
+        "alone": {"hidden": False, "text": "Open the terminal"},
+        "opened": ["open"],
+        "beside": True,
+        "idle": True,
+    }
