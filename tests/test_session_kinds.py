@@ -7,7 +7,7 @@ from typing import Any
 import anyio
 import pytest
 
-from qoqpit.kernel import message_envelopes, notes, page_command_records
+from qoqpit.kernel import answer_lengths, message_envelopes, notes, page_command_records
 from qoqpit.kernel.agent_kind_list import OWN_FOLDER
 from qoqpit.kernel.api.table import INVALID_PARAMS, REFUSED
 from qoqpit.kernel.core import Kernel
@@ -24,7 +24,10 @@ from tests.sessions import IN_A_TERMINAL, create, refusal, running
 pytestmark = pytest.mark.anyio
 
 ANALYST = "---\nname: Analyst\nharness: other\n---\nFind what is really going on.\n"
-GUIDE = f"\n\n{message_envelopes.INSTRUCTIONS}\n\n{page_command_records.INSTRUCTIONS}"
+GUIDE = (
+    f"\n\n{message_envelopes.INSTRUCTIONS}\n\n{page_command_records.INSTRUCTIONS}"
+    f"\n\n{answer_lengths.RULES}"
+)
 """What a session in a place other than the local one is told of its two commands."""
 
 
@@ -129,7 +132,7 @@ async def test_the_qoqpit_engineer_starts_with_its_instructions_and_reference(
     }
 
 
-@pytest.mark.parametrize("kind", ["general", "analyst", None])
+@pytest.mark.parametrize("kind", ["helpful-assistant", "analyst", None])
 async def test_a_session_with_commands_gets_their_instructions(
     tmp_path: Path, kind: str | None
 ) -> None:
@@ -281,7 +284,7 @@ async def test_a_record_kept_before_versions_resumes_with_its_kind_as_it_is(
 ) -> None:
     harness, place = Noting(), FakePlace()
     async with running(tmp_path, harness, place) as kernel:
-        session = await create(kernel, kind="general")
+        session = await create(kernel, kind="helpful-assistant")
         await end_agent(harness, place, session)
     file = tmp_path / SESSIONS_FILE
     content = json.loads(file.read_text())
@@ -307,7 +310,9 @@ async def test_the_kinds_harness_is_used_unless_one_is_named(tmp_path: Path) -> 
         own = await kernel.call("kernel.sessions.create", params)
         named = await kernel.call("kernel.sessions.create", params | {"harness": "fake"})
         error = await refusal(
-            kernel, "kernel.sessions.create", {"place": "fake", "folder": "/", "kind": "general"}
+            kernel,
+            "kernel.sessions.create",
+            {"place": "fake", "folder": "/", "kind": "helpful-assistant"},
         )
 
     assert (own["harness"], named["harness"]) == ("other", "fake")
@@ -384,7 +389,7 @@ async def test_ending_discards_the_kinds_folder_and_removing_forgets_the_version
 async def test_a_kernel_without_data_keeps_versions_in_memory() -> None:
     harness, place = Noting(), FakePlace()
     async with running(None, harness, place) as kernel:
-        session = await create(kernel, kind="general")
+        session = await create(kernel, kind="helpful-assistant")
         await end_agent(harness, place, session)
         await kernel.call("kernel.plugins.disable", {"id": "basic-agents"})
         resumed = await kernel.call("kernel.sessions.resume", {"id": session["id"]})

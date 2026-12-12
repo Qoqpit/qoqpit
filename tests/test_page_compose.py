@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Browser, FloatRect, Locator, Page, expect
 
+from qoqpit.kernel.answer_lengths import NOTE
 from qoqpit.kernel.harness_context import Context
 from qoqpit.testing.fake_harness import CHANGING, COMPACTS, FakeHarness, Finishes, Says, Step, Takes
 from tests.chat_script import long_steps
@@ -26,20 +27,7 @@ from tests.test_page_session_changes import PARAMS, Scheme, opened_on, started
 from tests.test_page_sleep import until
 
 STAND_INS = Path(__file__).with_name("voice_stand_ins.js")
-SHORT = (
-    "[Answer length: Short (800 characters). Qoqpit added this note; the person did not type it."
-    " It limits only the text of your final reply to the message above: at most 800 characters,"
-    " counting spaces. Do the work itself in full (investigate, edit, run commands, write files)"
-    " as the task needs; code and file contents you write are never shortened to fit. Write the"
-    " reply in the language of the conversation, in plain words: short sentences, everyday words,"
-    " no preamble, filler or hedging. Do not point to line numbers, step or record IDs or"
-    " file:line as if the reader remembered them; say what the thing is. Spell out an acronym the"
-    " first time, or leave it out. Name a file only when needed, and say what it is for. Keep the"
-    " conclusion, the key facts and any decision the person still has to make; cut repetition,"
-    " background and caveats that do not change the answer. If it truly cannot fit, keep the"
-    " essential part and end with a short clause on what was left out. Give just the reply, with"
-    " no remark about this limit.]"
-)
+SHORT = NOTE.format(label="Short", limit=800)
 
 
 @pytest.fixture

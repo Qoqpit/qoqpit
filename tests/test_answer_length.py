@@ -9,7 +9,7 @@ from typing import Any
 import anyio
 import pytest
 
-from qoqpit.kernel.answer_lengths import NOTE, asked, note
+from qoqpit.kernel.answer_lengths import NOTE, RULES, asked, note
 from qoqpit.kernel.api.events import Connection
 from qoqpit.kernel.api.table import INVALID_PARAMS
 from qoqpit.kernel.core import Kernel
@@ -24,6 +24,15 @@ pytestmark = pytest.mark.anyio
 
 ASKED = "Why does the build fail?"
 SHORT = NOTE.format(label="Short", limit=800)
+
+
+def test_the_tag_is_short_and_an_older_long_note_is_still_known() -> None:
+    assert len(SHORT) < 120 < len(RULES)
+    assert asked(SHORT) == "short"
+    old = "[Answer length: Short (800 characters). Qoqpit added this note; the person did not"
+    assert asked(old) == "short"
+
+
 SETTING = "kernel.sessions.answerLength"
 
 
@@ -51,7 +60,7 @@ async def test_the_lengths_are_listed_with_their_notes_and_the_default_follows_s
     ]
     notes = [o["note"] for o in listed["options"]]
     assert notes == [None, note("medium"), SHORT, note("veryShort")]
-    assert "at most 500 characters" in str(note("veryShort"))
+    assert "max 500 characters" in str(note("veryShort"))
     assert (listed["default"], changed["default"]) == ("veryShort", "short")
     assert setting["choiceLabels"] == [
         "Regular",

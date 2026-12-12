@@ -3,8 +3,8 @@
 A session keeps its own choice (`SessionRecord.answer_length`), or follows the default of
 `kernel.sessions.answerLength`, Very short until the person chooses another, while it has
 none. A message sent with a length other than
-Regular carries the note of that length after the person's words, for the agent alone: it
-limits only the agent's final reply and tells it to do the work in full. A command (`/` or
+Regular carries a short tag of that length after the person's words, for the agent alone; how
+to read it (`RULES`) is in the instructions the session starts with. A command (`/` or
 `!` first) goes as it was typed. The conversation shows the message without the note, with
 the length it asked for (`ChatEvent.answer_length`), read back from the note itself, so that
 it holds after a restart. Only a sender that asks for a length gets the note: the page for
@@ -37,10 +37,11 @@ LENGTHS: dict[AnswerLength, Length] = {
     "veryShort": Length("Very short", "Up to 500 characters", 500),
 }
 
-NOTE = (
-    "[Answer length: {label} ({limit} characters). Qoqpit added this note; the person did not"
-    " type it. It limits only the text of your final reply to the message above: at most"
-    " {limit} characters, counting spaces. Do the work itself in full (investigate, edit, run"
+RULES = (
+    "A message from the person may end with a tag such as"
+    " `[Answer length: Short, max 800 characters. ...]`. Qoqpit adds it; the person did not"
+    " type it. It limits only the text of your final reply to that message: at most that many"
+    " characters, counting spaces. Do the work itself in full (investigate, edit, run"
     " commands, write files) as the task needs; code and file contents you write are never"
     " shortened to fit. Write the reply in the language of the conversation, in plain words:"
     " short sentences, everyday words, no preamble, filler or hedging. Do not point to line"
@@ -49,9 +50,18 @@ NOTE = (
     " needed, and say what it is for. Keep the conclusion, the key facts and any decision the"
     " person still has to make; cut repetition, background and caveats that do not change the"
     " answer. If it truly cannot fit, keep the essential part and end with a short clause on"
-    " what was left out. Give just the reply, with no remark about this limit.]"
+    " what was left out. Give just the reply, with no remark about the limit."
 )
-NOTED = re.compile(r"\[Answer length: ([^(\]]+) \((\d+) characters\)\. Qoqpit added this note")
+"""How the tag is read, given once in the instructions a session starts with."""
+NOTE = (
+    "[Answer length: {label}, max {limit} characters."
+    " Final reply only, in plain words; do the work in full.]"
+)
+NOTED = re.compile(
+    r"\[Answer length: ([^(,\]]+?)(?:, max (\d+) characters\."
+    # Why: a conversation kept from before the tag holds the long note.
+    r"| \((\d+) characters\)\. Qoqpit added this note)"
+)
 
 
 def _choice(length: Length) -> str:
@@ -97,7 +107,7 @@ def asked(instruction: str | None) -> AnswerLength | None:
     found = NOTED.match(instruction or "")
     if found is None:
         return None
-    label, limit = found[1], int(found[2])
+    label, limit = found[1], int(found[2] or found[3])
     return next(
         (key for key, length in LENGTHS.items() if (length.label, length.limit) == (label, limit)),
         None,

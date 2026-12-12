@@ -22,6 +22,7 @@ import anyio
 import anyio.to_thread
 
 from qoqpit.kernel import note_records
+from qoqpit.kernel.answer_lengths import RULES as ANSWER_LENGTH_RULES
 from qoqpit.kernel.api.table import INVALID_PARAMS, ApiModel, RpcError
 from qoqpit.kernel.appearance import NOTE_TEXT_SIZE
 from qoqpit.kernel.data import DataWriter
@@ -188,6 +189,8 @@ class Notes:
             )
             if name in installed
         ]
+        if instructions:
+            instructions.append(ANSWER_LENGTH_RULES)
         return environment, "\n\n".join(instructions) or None
 
     @asynccontextmanager
