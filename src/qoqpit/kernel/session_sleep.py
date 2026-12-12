@@ -9,7 +9,7 @@ no message from another session is on its way to it. The kernel then ends the ag
 process and keeps the session with its conversation, notes and place in the list, marked
 sleeping (`SessionRecord.sleep`), so that the automatic resume after a restart leaves it.
 A session whose agent cannot resume its conversation is not put to sleep, with the reason in
-its chat.
+its chat; one with nothing said in it yet sleeps without one and wakes to a fresh start.
 
 A wake (`kernel.sessions.wake`) starts the agent again in the session's own conversation, as
 a resume does. A message the person sends wakes a sleeping session and is then given to it;
@@ -180,11 +180,16 @@ class Sleeps:
             return True
         if self.changes.waiting.get(id) or id in self.changes.applying:
             return True
-        return bool((await sessions.chats.open(id)).kept.waiting)
+        waiting = (await sessions.chats.open(id)).kept.waiting
+        # A command such as `/usage` leaves no turn to confirm it by, so it stays uncertain.
+        return any(not (row.uncertain and row.text.startswith("/")) for row in waiting)
 
-    def refusal(self, record: SessionRecord) -> str | None:
-        """Why the session cannot sleep: its agent could not resume its conversation."""
-        refusal = self.sessions.resumes.means(record)
+    async def refusal(self, record: SessionRecord) -> str | None:
+        """Why the session cannot sleep: its agent could not resume its conversation. A
+        session with nothing said in it has none to lose."""
+        events = (await self.sessions.chats.open(record.id)).events
+        unused = not any(event.kind in ("message", "tool") for event in events)
+        refusal = self.sessions.resumes.means(record, unused=unused)
         return None if refusal is None else refusal[0]
 
     async def _idle(self, record: SessionRecord) -> None:
@@ -204,7 +209,9 @@ class Sleeps:
         if wake is not None and wake.conversation == record.conversation:
             return False
         quiet = max(live.state.since, record.active)
-        return (self.clock() - quiet).total_seconds() >= minutes * 60 and not self.refusal(record)
+        return (self.clock() - quiet).total_seconds() >= minutes * 60 and not await self.refusal(
+            record
+        )
 
     async def _settle(self, record: SessionRecord, asked: Sleep) -> None:
         """Begin the pending sleep once the agent's work has ended; withdraw one the kernel
@@ -220,7 +227,7 @@ class Sleeps:
                 return
         elif await self.working(record):
             return
-        if (reason := self.refusal(record)) is not None:
+        if (reason := await self.refusal(record)) is not None:
             if await self._replace(id, asked, None):
                 await self._refused(record, reason)
             return
@@ -288,7 +295,7 @@ class Sleeps:
             return self.sessions.info(id)
         if record.ended is not None or not self.sessions.runs(id):
             raise refused("the session's agent is not running", id=id)
-        if (reason := self.refusal(record)) is not None:
+        if (reason := await self.refusal(record)) is not None:
             await self._refused(record, reason)
             raise refused(cannot_sleep(reason), id=id)
         asked = Sleep(state="pending", by="person", asked=self.clock())

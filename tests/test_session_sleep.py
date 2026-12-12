@@ -15,6 +15,7 @@ import anyio
 import pytest
 
 from qoqpit.kernel.api.table import REFUSED
+from qoqpit.kernel.chat_records import PERSON, ChatEvent
 from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import HARNESSES, Capabilities
 from qoqpit.kernel.places import PLACES
@@ -354,3 +355,31 @@ async def test_an_agents_wake_never_wakes_a_session_put_to_sleep() -> None:
     assert asleep["state"] == "sleeping"
     assert dict(harness.launches) == launches
     assert harness.session(id).received == []
+
+
+async def test_an_unused_session_sleeps_past_an_uncertain_command_and_wakes_fresh() -> None:
+    harness, local = answering(), place()
+    async with kernel_of(harness, local, minutes=15) as kernel:
+        id = (await create(kernel, place="local"))["id"]
+        harness.session(id).conversation_id = None
+        await kernel.sessions.update(id, conversation=None)
+        opened = await kernel.sessions.chats.open(id)
+        command = ChatEvent(
+            id="sent-usage",
+            kind="message",
+            at=now(),
+            sender=PERSON,
+            text="/usage",
+            waiting=True,
+            uncertain=True,
+        )
+        opened.kept = opened.kept.model_copy(update={"waiting": [command]})
+        await idle_for(kernel, 16)
+        asleep = await info(kernel, id)
+        # The fake follows its ended session again for an equal launch; a fresh start is not.
+        del harness.launches[id]
+        woken = await wake(kernel, id)
+
+    assert (asleep["state"], asleep.get("resumeRefused")) == ("sleeping", None)
+    assert woken["state"] == "idle"
+    assert "--resume" not in harness.launches[id].command

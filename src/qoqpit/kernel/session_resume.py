@@ -84,7 +84,9 @@ class Resumes:
             return f"it is not known whether the agent still runs: {sessions.reasons[id][0]}", {}
         return None
 
-    def means(self, record: SessionRecord) -> Refusal | None:
+    def means(self, record: SessionRecord, *, unused: bool = False) -> Refusal | None:
+        """What a resume of the record lacks. An `unused` or sleeping session without a
+        conversation lacks none: only such a one sleeps without it, and it starts fresh."""
         available = self.sessions.sources.available(record)
         if isinstance(available, str):
             return available, {}
@@ -92,7 +94,7 @@ class Resumes:
         machine = machine_state(self.sessions.contributions, place.id)
         if not harness.capabilities.resume:
             reason = f"{harness.name} cannot resume a conversation"
-        elif record.conversation is None:
+        elif record.conversation is None and not (unused or asleep(record)):
             reason = "the session has no conversation to resume yet"
         elif machine is not None and machine.phase != "running":
             reason = f"the machine is {machine.phase}"
