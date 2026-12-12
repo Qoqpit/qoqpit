@@ -131,6 +131,8 @@ export function background(session) {
   return session.state === 'ended' ? [] : session.work?.background ?? [];
 }
 
+const CLOSING = /[\s*_`~)\]}>"'”“»’]+$/;
+
 // Whether `session` waits only for an answer to the question that ends its agent's last
 // message in `events`: the chat shows it and the message box answers it, so the line that
 // would send the person to the terminal says nothing more.
@@ -139,7 +141,8 @@ export function askedInChat(session, events) {
   if (session.question || session.reason) return false;
   const last = [...events].reverse().find((event) => event.kind === 'message');
   if (last === undefined || last.sender.kind !== 'agent') return false;
-  return last.text.split('\n').some((line) => line.trim().endsWith('?'));
+  // Marks closing Markdown or a quotation may follow the question mark, as in `**Now?**`.
+  return last.text.split('\n').some((line) => line.replace(CLOSING, '').endsWith('?'));
 }
 
 // How the session's state is drawn: `working` while the agent works or compacts, `quiet`

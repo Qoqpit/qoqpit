@@ -296,3 +296,14 @@ def test_a_wait_in_the_terminal_offers_the_terminal_while_the_chat_shows_alone(
         "beside": True,
         "idle": True,
     }
+
+
+def test_a_question_in_bold_is_answered_in_the_chat(page: Page) -> None:
+    found = run(
+        page,
+        """const asked = session('s', { state: 'waiting', waitingFor: 'question' });
+        const ask = (text) => activity.askedInChat(asked, [agent('a', 1, { text })]);
+        return [ask('Done.\\n\\n**Restart now?**'), ask('Why? (see "the log?")'), ask('Done.')];""",
+    )
+
+    assert found == [True, True, False]
