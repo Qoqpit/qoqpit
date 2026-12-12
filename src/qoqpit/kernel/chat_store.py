@@ -53,9 +53,11 @@ class ChatStore:
     images: dict[str, dict[str, bytes]] = field(default_factory=dict)
     """By session, the pictures of a conversation kept in memory only, by their digest."""
 
-    async def sent_otherwise(self, id: str, chat: Chat, position: InputPosition | None) -> None:
+    async def sent_otherwise(
+        self, id: str, chat: Chat, position: InputPosition | None, keep: str | None = None
+    ) -> None:
         """Stop waiting for uncertain messages the input box was sent without."""
-        kept, shown = chat.sent_otherwise(position)
+        kept, shown = chat.sent_otherwise(position, keep)
         if not shown:
             return
         await self.keep(id, chat, kept)

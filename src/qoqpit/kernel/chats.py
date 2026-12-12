@@ -256,8 +256,9 @@ class Chats:
         ):
             await self.store.keep(id, chat, possible)
             sender = PERSON
-        if not command and sender is None and waiting is None:
-            await self.store.sent_otherwise(id, chat, event.position)
+        if not command and sender is None:
+            keep = waiting.id if waiting else None
+            await self.store.sent_otherwise(id, chat, event.position, keep)
         if sender is None and waiting is not None:
             sender, replaces = waiting.sender, waiting.id
             await self.store.keep(id, chat, taken(kept, waiting, event.id))

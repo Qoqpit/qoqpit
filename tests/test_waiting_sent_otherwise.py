@@ -117,3 +117,28 @@ async def test_the_box_sent_with_other_text_ends_the_wait_for_an_uncertain_attem
     confirmation.read(TRANSCRIPT, LINE, offset=offset)
     confirmation.observe(text)
     assert (confirmation.boundary is not None) is awaited
+
+
+async def test_a_later_message_the_agent_takes_settles_an_uncertain_one_before_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness, local, seen, sent = FakeHarness(), place(), list[WaitingInput](), list[bool]()
+    local.write_file(TRANSCRIPT, BEFORE)
+    async with running(None, harness, local) as kernel:
+        id = (await create(kernel, place="local"))["id"]
+        agent = harness.session(id)
+        monkeypatch.setattr(agent, "try_input", terminal(local, seen, sent))
+        await uncertain_send(kernel, id)
+        later = await call(kernel, "kernel.sessions.send", id=id, text="Then this.")
+        assert later["delivery"] == "queued"
+        local.append_file(TRANSCRIPT, LINE)
+        agent.play(Takes("Then this.", InputPosition(TRANSCRIPT, len(BEFORE))))
+        with anyio.move_on_after(2):
+            while True:
+                page: dict[str, Any] = await call(kernel, "kernel.sessions.chat", id=id)
+                if any(e.get("notDeliveredReason") for e in page["events"]):
+                    break
+                await anyio.sleep(0.01)
+
+    assert [e["text"] for e in page["events"] if e.get("notDeliveredReason")] == [WORDS]
+    assert WORDS not in [e["text"] for e in page["waiting"]]

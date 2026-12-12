@@ -152,16 +152,19 @@ class Chat:
                 return waiting
         return None
 
-    def sent_otherwise(self, position: InputPosition | None) -> tuple[Kept, list[ChatEvent]]:
+    def sent_otherwise(
+        self, position: InputPosition | None, keep: str | None = None
+    ) -> tuple[Kept, list[ChatEvent]]:
         """The person's waiting messages whose typing began but whose receipt is uncertain,
         once the input box sent a turn none of them matches after their typing began: the
         box was sent with other text, so they no longer hold the queue and are shown as not
-        delivered."""
+        delivered. The waiting message `keep` that the turn matches is not one of them."""
         kept = self.kept
         gone = [
             row
             for row in kept.waiting
             if row.sender == PERSON
+            and row.id != keep
             and row.uncertain
             and (boundary := kept.boundary(row.id)) is not None
             and boundary.contains(position)
