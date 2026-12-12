@@ -1,5 +1,5 @@
-"""A place's disk and memory as the sidebar and the warning sign show them, worked out from
-plain numbers so that they are tested without a machine: the share in use, the warnings
+"""A place's disk, memory and processor as the sidebar and the warning sign show them, worked
+out from plain numbers so that they are tested without a machine: the share in use, the warnings
 near the limits of the plugin's settings, and, from the disk's recent growth, in about how
 long it fills.
 
@@ -52,12 +52,21 @@ class Memory(ApiModel):
     """Whether `total` is a container's limit rather than the computer's memory."""
 
 
+class Cpu(ApiModel):
+    busy: float
+    """The share of the processors' time in use over a moment, 0 to 1."""
+    cores: int
+    load: float | None = None
+    """The load of the last minute, when the place says it."""
+
+
 class Measured(ApiModel):
     """What measure.py prints."""
 
     folder: str
     disk: Disk
     memory: Memory | None
+    cpu: Cpu | None = None
 
 
 class PlaceFigures(ApiModel):
@@ -76,6 +85,7 @@ class PlaceFigures(ApiModel):
     full_in: float | None = None
     """Seconds until the disk is full at its recent pace; None when that cannot be told."""
     memory: Memory | None = None
+    cpu: Cpu | None = None
 
 
 class ShownFigures(PlaceFigures):
@@ -86,6 +96,7 @@ class ShownFigures(PlaceFigures):
     disk_detail: str | None = None
     memory_warning: str | None = None
     memory_detail: str | None = None
+    cpu_detail: str | None = None
 
 
 class PlaceFiguresList(ApiModel):
@@ -216,6 +227,13 @@ def memory_detail(figures: PlaceFigures, memory: Memory) -> str:
     )
 
 
+def cpu_detail(figures: PlaceFigures, cpu: Cpu) -> str:
+    cores = f"{cpu.cores} core" + ("" if cpu.cores == 1 else "s")
+    load = "" if cpu.load is None else f", load {cpu.load:.1f} over the last minute"
+    busy = percent(cpu.busy)
+    return f"The processor of {whose(figures)}: {busy} busy over a moment on {cores}{load}."
+
+
 def unavailable(id: str, label: str, figures: PlaceFigures) -> Indicator:
     return Indicator(
         id=id,
@@ -265,6 +283,24 @@ def memory_indicator(figures: PlaceFigures | None, limits: Limits) -> Indicator 
     )
 
 
+def cpu_indicator(figures: PlaceFigures | None, _limits: Limits) -> Indicator | None:
+    """The sidebar's CPU for the kernel's computer: the share of its time busy. It has no
+    limit to warn at: a busy processor is work being done."""
+    id, label = "place-state.cpu", "CPU"
+    if figures is None or figures.state not in ("measured", "failed", "unreachable"):
+        return None
+    if figures.state != "measured" or figures.cpu is None:
+        return unavailable(id, label, figures) if figures.state != "measured" else None
+    return Indicator(
+        id=id,
+        label=label,
+        value=percent(figures.cpu.busy),
+        share=figures.cpu.busy,
+        level="normal",
+        detail=cpu_detail(figures, figures.cpu),
+    )
+
+
 def place_problems(places: Sequence[PlaceFigures], limits: Limits) -> list[Problem]:
     """The warnings by Settings, naming the place: a disk or a memory near its limit, of
     the places measured at the last round."""
@@ -294,11 +330,12 @@ def warning(figures: PlaceFigures, part: str, meaning: str, detail: str) -> Prob
 
 def shown(figures: PlaceFigures, limits: Limits) -> ShownFigures:
     """The figures with their warnings near the limits and their details in words."""
-    disk, memory = figures.disk, figures.memory
+    disk, memory, cpu = figures.disk, figures.memory, figures.cpu
     return ShownFigures(
         **figures.model_dump(),
         disk_warning=disk_warning(figures, limits),
         disk_detail=None if disk is None else disk_detail(figures, disk),
         memory_warning=memory_warning(figures, limits),
         memory_detail=None if memory is None else memory_detail(figures, memory),
+        cpu_detail=None if cpu is None else cpu_detail(figures, cpu),
     )

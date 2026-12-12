@@ -181,7 +181,7 @@ function gigabytes(bytes) {
   return value >= 10 ? String(Math.round(value)) : value.toFixed(1).replace(/\.0$/, '');
 }
 
-// A place's disk and memory as its page shows them, from the Place state plugin's figures:
+// A place's disk, memory and processor as its page shows them, from the Place state plugin's figures:
 // each with its label, its share in use, "38 of 40 GB", its warning and its detail; or why
 // they were not measured.
 export function resources(figures) {
@@ -195,6 +195,10 @@ export function resources(figures) {
     const { total, available } = figures.memory;
     const used = Math.max(0, total - available);
     rows.push({ label: 'Memory', share: used / (total || 1), value: `${gigabytes(used)} of ${gigabytes(total)} GB`, warning: figures.memoryWarning ?? null, detail: figures.memoryDetail ?? '' });
+  }
+  if (figures.cpu) {
+    const { busy, cores } = figures.cpu;
+    rows.push({ label: 'CPU', share: busy, value: `${Math.round(busy * 100)}% of ${cores} ${cores === 1 ? 'core' : 'cores'}`, warning: null, detail: figures.cpuDetail ?? '' });
   }
   const unmeasured = figures.state === 'measured' ? null : figures.reason ?? null;
   return { rows, unmeasured };

@@ -1,5 +1,5 @@
 """The Place state plugin with stand-in places: the figures of the kernel's computer as the
-sidebar's Disk and Memory, the warnings near the limits of its settings naming the place
+sidebar's Disk, Memory and CPU, the warnings near the limits of its settings naming the place
 (the measuring interval is Qoqpit's own, not a setting),
 when a disk fills from its recent growth, a sleeping machine never measured, a place that
 does not answer, and nothing shown or measured while the plugin is off."""
@@ -21,11 +21,13 @@ from qoqpit.kernel.places import PLACES, PlaceState
 from qoqpit.plugins.place_state.figures import (
     DAY,
     HOUR,
+    Cpu,
     Disk,
     Limits,
     Memory,
     PlaceFigures,
     about,
+    cpu_indicator,
     disk_indicator,
     full_in,
     kept,
@@ -58,6 +60,7 @@ def figures(used: float, *, available: float = 10, full: float | None = None) ->
         disk=Disk(total=500 * GB, used=int(used * GB), free=int((500 - used) * GB)),
         full_in=full,
         memory=Memory(total=16 * GB, available=int(available * GB)),
+        cpu=Cpu(busy=0.23, cores=8, load=1.8),
     )
 
 
@@ -99,6 +102,31 @@ def test_the_disk_and_the_memory_of_the_kernel_s_computer_with_their_figures() -
     shown = memory_indicator(container, LIMITS)
     assert shown is not None
     assert shown.detail.startswith("The memory of this computer, a container with a limit:")
+
+
+def test_the_processor_shows_how_busy_it_is_without_a_warning() -> None:
+    shown = cpu_indicator(figures(310), LIMITS)
+    busy = figures(310).model_copy(update={"cpu": Cpu(busy=0.97, cores=1)})
+    full = cpu_indicator(busy, LIMITS)
+    asleep = figures(310).model_copy(update={"state": "asleep", "reason": "its machine is stopped"})
+
+    assert shown is not None
+    assert full is not None
+    assert (shown.id, shown.label, shown.value, shown.share, shown.level) == (
+        "place-state.cpu",
+        "CPU",
+        "23%",
+        0.23,
+        "normal",
+    )
+    assert shown.detail == (
+        "The processor of this computer: 23% busy over a moment on 8 cores, load 1.8 over the "
+        "last minute."
+    )
+    assert (full.value, full.level, full.meaning) == ("97%", "normal", None)
+    assert full.detail == "The processor of this computer: 97% busy over a moment on 1 core."
+    assert cpu_indicator(figures(310).model_copy(update={"cpu": None}), LIMITS) is None
+    assert cpu_indicator(asleep, LIMITS) is None
 
 
 def test_near_the_limit_of_the_settings_each_warns_in_words_and_names_the_place() -> None:
@@ -216,6 +244,7 @@ async def test_the_plugin_measures_the_places_it_can_reach_and_warns_by_settings
         "normal",
     )
     assert shown["place-state.memory"]["value"] == "25%"
+    assert shown["place-state.cpu"]["value"] == "25%"
     assert list(shown)[-1] == "kernel.spending"
     assert await problems(kernel) == ["Lab: disk nearly full, 5.0 GB free"]
     assert (local.measured, lab.measured, quiet.measured) == (1, 1, 0)
@@ -233,7 +262,7 @@ async def test_the_plugin_measures_the_places_it_can_reach_and_warns_by_settings
     local_disk = (await indicators(kernel))["place-state.disk"]
     assert (local_disk["level"], local_disk["meaning"]) == ("warning", "Nearly full, 50.0 GB free")
     assert "This computer: disk nearly full, 50.0 GB free" in await problems(kernel)
-    for name in ("sidebarDisk", "sidebarMemory"):
+    for name in ("sidebarDisk", "sidebarMemory", "sidebarCpu"):
         await kernel.call("kernel.settings.set", {"key": f"place-state.{name}", "value": False})
     assert list(await indicators(kernel)) == ["kernel.spending"]
     listed = (await kernel.call("kernel.settings.list"))["settings"]
@@ -243,6 +272,7 @@ async def test_the_plugin_measures_the_places_it_can_reach_and_warns_by_settings
         "place-state.memoryLimit",
         "place-state.sidebarDisk",
         "place-state.sidebarMemory",
+        "place-state.sidebarCpu",
     ]
 
 

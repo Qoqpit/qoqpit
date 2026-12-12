@@ -21,11 +21,13 @@ Answer = Literal["figures", "hangs", "late", "fails"]
 
 
 class MeasuredPlace(FakePlace):
-    """A place whose disk and memory are what the test sets, in gigabytes."""
+    """A place whose disk and memory are what the test sets, in gigabytes, and whose processor
+    is `busy` of its time."""
 
     def __init__(self, id: str = "lab", name: str = "Lab") -> None:
         super().__init__(id, name)
         self.answer: Answer = "figures"
+        self.busy = 0.25
         self.measured = 0
         self.set(used=50)
 
@@ -48,7 +50,8 @@ class MeasuredPlace(FakePlace):
         if self.answer == "fails":
             error = b"Traceback (most recent call last):\nPermissionError: [Errno 13] denied\n"
             return CommandResult(1, b"", error, timed_out=False)
-        figures = {"folder": "/workspaces", "disk": self.disk, "memory": self.memory}
+        cpu = {"busy": self.busy, "cores": 8, "load": 2.0}
+        figures = {"folder": "/workspaces", "disk": self.disk, "memory": self.memory, "cpu": cpu}
         return CommandResult(0, json.dumps(figures).encode(), b"", timed_out=False)
 
 

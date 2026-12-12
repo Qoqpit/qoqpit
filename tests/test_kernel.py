@@ -263,6 +263,7 @@ def test_settings_are_part_of_the_api_and_reading_them_writes_nothing(
         ("place-state.memoryLimit", 90),
         ("place-state.sidebarDisk", True),
         ("place-state.sidebarMemory", True),
+        ("place-state.sidebarCpu", True),
         ("ssh-place.enabled", True),
         ("ssh-place.hosts", "[]"),
         ("tasks.enabled", True),

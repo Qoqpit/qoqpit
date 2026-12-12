@@ -2,7 +2,7 @@ id = "place-state"
 name = "Place state"
 version = "0.1.0"
 api = "v1"
-description = "Measures the disk and the memory of each place and warns before they run out."
+description = "Measures the disk, the memory and the processor of each place and warns before the disk or the memory runs out."
 module = "plugin.py"
 
 [contributes.indicators]

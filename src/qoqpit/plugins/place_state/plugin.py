@@ -1,6 +1,6 @@
-"""Measure the disk and the memory of each place once a minute (`INTERVAL`), and show them:
-the kernel's own computer as the sidebar's Disk and Memory, and a warning by Settings,
-naming the place, for any place near a limit.
+"""Measure the disk, the memory and the processor of each place once a minute (`INTERVAL`), and
+show them: the kernel's own computer as the sidebar's Disk, Memory and CPU, and a warning by
+Settings, naming the place, for any place near a limit.
 
 A place is measured through the place contract: measure.py is run there with
 `kernel.places.run`. A machine that does not run is not measured, so it is never started
@@ -39,6 +39,7 @@ from .figures import (
     PlaceFigures,
     PlaceFiguresList,
     State,
+    cpu_indicator,
     disk_indicator,
     full_in,
     kept,
@@ -98,6 +99,14 @@ SHOW_MEMORY = Setting(
     default=True,
     label="Memory in the sidebar",
     description="Show above Settings how much of the kernel computer's memory is in use.",
+    order=2,
+)
+SHOW_CPU = Setting(
+    name="sidebarCpu",
+    value_type=bool,
+    default=True,
+    label="CPU in the sidebar",
+    description="Show above Settings how busy the processor of the kernel's computer is.",
     order=2,
 )
 
@@ -217,6 +226,7 @@ class Measurer:
                 "disk": answer.disk,
                 "full_in": full_in([*history, (at, answer.disk.free)]),
                 "memory": answer.memory,
+                "cpu": answer.cpu,
             }
         )
 
@@ -273,7 +283,7 @@ class Shown:
     def __init__(self, measurer: Measurer, part: str, shown: Setting[bool]) -> None:
         self.id = f"place-state.{part}"
         self.measurer, self.shown = measurer, shown
-        self.draw = disk_indicator if part == "disk" else memory_indicator
+        self.draw = {"disk": disk_indicator, "memory": memory_indicator, "cpu": cpu_indicator}[part]
 
     async def indicator(self) -> Indicator | None:
         if not self.measurer.plugin.value(self.shown):
@@ -297,13 +307,14 @@ def setup(plugin: Plugin) -> None:
     measurer = Measurer(plugin, choices)
     plugin.contribute(INDICATORS, Shown(measurer, "disk", plugin.setting(SHOW_DISK)))
     plugin.contribute(INDICATORS, Shown(measurer, "memory", plugin.setting(SHOW_MEMORY)))
+    plugin.contribute(INDICATORS, Shown(measurer, "cpu", plugin.setting(SHOW_CPU)))
     plugin.contribute(PROBLEMS, Warnings(measurer))
     plugin.run(measurer.job)
 
     @plugin.method("places")
     async def places(_params: NoParams) -> PlaceFiguresList:
-        """The figures of every place at the last round: its disk and memory, when they
-        were read, when the disk fills as far as that can be told, and why a place was not
+        """The figures of every place at the last round: its disk, memory and processor,
+        when they were read, when the disk fills as far as that can be told, and why a place was not
         measured then, with the warnings near the limits of the settings and the details in
         words."""
         limits = measurer.limits()

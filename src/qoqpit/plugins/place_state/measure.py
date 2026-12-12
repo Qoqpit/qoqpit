@@ -1,11 +1,13 @@
 """Run in a place by `python3 -I -c`, with the standard library only: print as JSON the
-disk of the folder sessions start in there and the memory, as plain numbers.
+disk of the folder sessions start in there, the memory and the processor, as plain numbers.
 
 The folder is the one the New session form starts in: the folder the place runs commands
 in, or the shared workspaces' when that is the home or the root. The disk is what is left
 to the account (`free`, as df counts it, without what is kept for the system). In a
 container with a memory limit (cgroup v2) the memory is the container's; elsewhere
-Linux's /proc/meminfo, or a Mac's vm_stat.
+Linux's /proc/meminfo, or a Mac's vm_stat. The processor is the share of its time busy over
+a moment (Linux's /proc/stat read twice, a Mac's `top` sampled twice), or, where that cannot
+be read, the load of the last minute over its cores.
 """
 
 import json
@@ -14,10 +16,14 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 CGROUP = Path("/sys/fs/cgroup")
 MEMINFO = Path("/proc/meminfo")
+STAT = Path("/proc/stat")
+SAMPLE = 0.5
+"""Seconds between the two readings of the processor's time."""
 SHARED = Path("/workspaces")
 
 
@@ -90,5 +96,48 @@ def memory() -> dict[str, int | bool] | None:
     return None
 
 
+def stat_times() -> tuple[int, int]:
+    """The idle and the whole time of all processors, in ticks, from /proc/stat."""
+    fields = [int(each) for each in STAT.read_text().splitlines()[0].split()[1:9]]
+    return fields[3] + fields[4], sum(fields)
+
+
+def linux_busy() -> float | None:
+    first_idle, first_all = stat_times()
+    time.sleep(SAMPLE)
+    idle, whole = stat_times()
+    return None if whole <= first_all else 1 - (idle - first_idle) / (whole - first_all)
+
+
+def mac_busy() -> float | None:
+    """The idle share of the second sample of `top`, the first being the average since boot."""
+    text = mac_output("/usr/bin/top", "-l", "2", "-n", "0", "-s", "1")
+    found = re.findall(r"CPU usage:.*?([\d.]+)% idle", text)
+    return 1 - float(found[-1]) / 100 if len(found) == 2 else None  # noqa: PLR2004 - two samples
+
+
+def cpu() -> dict[str, float | int | None] | None:
+    cores = os.cpu_count() or 1
+    try:
+        load = os.getloadavg()[0]
+    except OSError:
+        load = None
+    busy = None
+    try:
+        if STAT.exists():
+            busy = linux_busy()
+        elif sys.platform == "darwin":
+            busy = mac_busy()
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        busy = None
+    if busy is None and load is not None:
+        busy = load / cores
+    if busy is None:
+        return None
+    return {"busy": min(1.0, max(0.0, busy)), "cores": cores, "load": load}
+
+
 folder = workspace()
-json.dump({"folder": str(folder), "disk": disk(folder), "memory": memory()}, sys.stdout)
+json.dump(
+    {"folder": str(folder), "disk": disk(folder), "memory": memory(), "cpu": cpu()}, sys.stdout
+)

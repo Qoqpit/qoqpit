@@ -174,11 +174,11 @@ def test_the_indicators_show_above_settings_with_a_warning_in_words_and_can_be_h
     shown = opened(browser, kernel)
     page = shown.page
     lines = page.locator("#indicators .indicator")
-    expect(lines).to_have_count(4)
+    expect(lines).to_have_count(5)
     labels = lines.locator(".indicator-label")
-    expect(labels).to_have_text(["Disk", "Memory", "Queue", "Spent · Today"])
-    expect(lines.nth(3).locator(".indicator-value")).to_have_text("$0.00")
-    assert lines.nth(3).locator(".indicator-bar").count() == 0
+    expect(labels).to_have_text(["Disk", "Memory", "CPU", "Queue", "Spent · Today"])
+    expect(lines.nth(4).locator(".indicator-value")).to_have_text("$0.00")
+    assert lines.nth(4).locator(".indicator-bar").count() == 0
     queue = page.locator('.indicator[data-id="queue.waiting"]')
     expect(queue).to_have_attribute("data-level", "warning")
     expect(queue.locator(".indicator-value")).to_have_css("color", "rgb(181, 71, 8)")
@@ -214,8 +214,8 @@ def test_the_indicators_show_above_settings_with_a_warning_in_words_and_can_be_h
     expect(labels).to_have_text(["Queue", "Spent · Today"])
     expect(sign).to_have_attribute("title", f"1 problem, click to open Settings:\n{lost}")
     kernel.call("kernel.plugins.enable", {"id": "place-state"})
-    expect(labels).to_have_text(["Disk", "Memory", "Queue", "Spent · Today"])
-    for name in ("sidebarDisk", "sidebarMemory"):
+    expect(labels).to_have_text(["Disk", "Memory", "CPU", "Queue", "Spent · Today"])
+    for name in ("sidebarDisk", "sidebarMemory", "sidebarCpu"):
         kernel.call("kernel.settings.set", {"key": f"place-state.{name}", "value": False})
     expect(labels).to_have_text(["Queue", "Spent · Today"])
     kernel.call("kernel.settings.set", {"key": "kernel.spendingPeriod", "value": "week"})
