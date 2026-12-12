@@ -8,7 +8,7 @@ A terminal is a capability a harness declares, never one the kernel assumes. A
 harness reaches the place its agent runs in only through `Place`.
 """
 
-from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -285,6 +285,8 @@ class LaunchRequest:
     compact: str | None = field(default=None, kw_only=True)
     """The effort, permission mode and auto-compact size the session starts with, each
     one the harness offers (`Capabilities.start`), or None for the harness's own."""
+    tell: Callable[[str], Awaitable[None]] | None = field(default=None, kw_only=True)
+    """Says a line in the session's chat, such as that the program is updated first."""
 
 
 @dataclass(frozen=True)

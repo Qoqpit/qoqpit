@@ -60,10 +60,9 @@ State = tuple[Activity, WaitingFor | None]
 RESULTS = ("function_call_output", "custom_tool_call_output")
 STOP, EXIT = b"\x1b", "/exit"
 REFERENCE = "Your reference material is in {}; read files there when you need them."
-CAPABILITIES_OF: Callable[[api.Login], api.Capabilities] = runpy.run_path(
-    str(Path(__file__).with_name("capabilities.py"))
-)["capabilities"]
-CAPABILITIES = CAPABILITIES_OF(LOGIN)
+CAPABILITIES_OF = runpy.run_path(str(Path(__file__).with_name("capabilities.py")))["capabilities"]
+CAPABILITIES: api.Capabilities = CAPABILITIES_OF(LOGIN)
+UPDATES = runpy.run_path(str(Path(__file__).with_name("update.py")))["Updates"]
 
 
 @dataclass(frozen=True)
@@ -84,6 +83,7 @@ class Codex(api.NativeFileHistory):
     native_layout = api.NativeFileLayout("CODEX_HOME", ".codex", ROLLOUTS)
     timing: Timing = field(default_factory=Timing)
     catalog: Sequence[api.Model] = ()
+    updates: Any = field(default_factory=UPDATES)
     id: str = "codex"
     name: str = "Codex"
     mark = "mark.svg"
@@ -104,6 +104,7 @@ class Codex(api.NativeFileHistory):
         command = [PROGRAM, *(("resume",) if request.resume else ()), *needs.options, ALONE]
         command += STARTING["checked"](request, self.catalog)
         await check_followable(place)
+        command += await self.updates.prepared(place, request.tell)
         instructions = request.instructions or ""
         reference = f"{request.kind_folder}/reference"
         if request.kind_folder and not (await place.run(["test", "-d", reference], 10)).exit_code:

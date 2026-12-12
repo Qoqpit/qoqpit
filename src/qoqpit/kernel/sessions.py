@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from dataclasses import astuple, dataclass, field, replace
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -188,7 +189,7 @@ class Sessions:
         request, environment, instructions = await self.kinds.request(place, record, snapshot)
         if record.conversation is not None and record.terminal is not None:
             await remove_terminal(place, record.terminal)
-        request = replace(request, source=source)
+        request = replace(request, source=source, tell=partial(self.chats.notice, record.id))
         launch = await self.copies.launch(harness, record, request, place)
         launch = replace(launch, environment={**launch.environment, **environment})
         terminal = None
