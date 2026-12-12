@@ -42,6 +42,7 @@ HOLD_PROMPT = ".fixture-hold-prompt"
 RULE = "─" * 24
 PICKER = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_picker.py")))
 COMPACT = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_compact.py")))
+SKILL = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_skill.py")))
 COMPOSER = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_composer.py")))
 STATUS = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_status.py")))
 BYPASS = runpy.run_path(str(Path(__file__).with_name("claude_stand_in_bypass.py")))
@@ -304,6 +305,10 @@ class StandIn:
         )
 
     def answer(self, text: str, number: int, *, show_reply: bool = False) -> None:
+        if (done := SKILL["run"](self, text)) is not None:
+            if show_reply:
+                show_prompt(done)
+            return
         self.hook("UserPromptSubmit", prompt=text)
         self.state("busy")
         self.entry("user", message={"role": "user", "content": text})

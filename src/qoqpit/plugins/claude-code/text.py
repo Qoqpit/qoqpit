@@ -314,6 +314,22 @@ def queued_prompt(attachment: object) -> tuple[list[str], str | None]:
     return [prompt] if isinstance(prompt, str) else [], None
 
 
+SKILL_COMMAND = re.compile(
+    r"\s*<command-message>[^<]*</command-message>\s*<command-name>(/[^<\s]+)</command-name>"
+    r"(?:\s*<command-args>(.*?)</command-args>)?\s*",
+    re.DOTALL,
+)
+"""How Claude Code records a skill run as a command, such as `/crumbs:shorten short`: its
+message, name and arguments in tags, the skill's own words following in a meta entry."""
+
+
+def skill_command(words: list[str]) -> str:
+    """The command a user entry ran as a skill, as typed, or nothing."""
+    if len(words) != 1 or (match := SKILL_COMMAND.fullmatch(words[0])) is None:
+        return ""
+    return f"{match[1]} {(match[2] or '').strip()}".strip()
+
+
 def prompt_text(words: list[str]) -> str:
     kept = []
     for word in words:
@@ -342,7 +358,7 @@ def user_events(
     """The events of a user entry: its tool results, then the person's message, with the
     pictures sent with it."""
     yield from tool_results(uuid, parts, at)
-    if text := prompt_text(words):
+    if text := prompt_text(words) or skill_command(words):
         yield ConversationEvent(uuid, "person", at, text, position=position, images=pictures(parts))
 
 
