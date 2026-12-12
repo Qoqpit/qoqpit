@@ -63,6 +63,7 @@ def plant(data: Path) -> None:
     data.mkdir()
     (data / "sessions.json").write_text(json.dumps({"sessions": records}))
     write(data, "tester.md", "---\nname: Tester\nicon: rocket-ship\n---\nTest it.\n")
+    write(data, "general.md", "---\nname: General\n---\nHelp.\n")
     write(data, "reviewer.md", "---\nname: Reviewer\nicon: review\n---\nReview it.\n")
     marked_plugin(data / "plugins", "marked", "mark.svg")
 

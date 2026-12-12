@@ -238,7 +238,7 @@ async def test_a_failed_resume_releases_the_session_for_another_try(tmp_path: Pa
 
     harness = Failing()
     async with running(tmp_path, harness, FakePlace()) as kernel:
-        session = await create(kernel, kind="general")
+        session = await create(kernel, kind="helpful-assistant")
         harness.session(session["id"]).play(Takes("x"))
         harness.failing = True
         harness.session(session["id"]).play(Ends())

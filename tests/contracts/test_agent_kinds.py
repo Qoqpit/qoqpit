@@ -22,8 +22,10 @@ class TestFakeAgentKind(AgentKindContract):
 
 class TestMarkdownAgentKind(AgentKindContract):
     @pytest.fixture
-    def kind(self) -> AgentKind:
-        return MarkdownAgentKind.read(BASIC_AGENTS / "general.md")
+    def kind(self, tmp_path: Path) -> AgentKind:
+        path = tmp_path / "reviewer.md"
+        path.write_text("---\nname: Reviewer\n---\nReview the change.\n")
+        return MarkdownAgentKind.read(path)
 
 
 class TestTheHelpfulAssistant(AgentKindContract):

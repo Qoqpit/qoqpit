@@ -266,9 +266,9 @@ async def test_a_kind_of_agents_instructions_reach_the_launch() -> None:
             return await super().launch(request, place)
 
     async with running(None, Noting(), FakePlace()) as kernel:
-        session = await create(kernel, kind="general")
+        session = await create(kernel, kind="helpful-assistant")
 
-    assert session["kind"] == "general"
+    assert session["kind"] == "helpful-assistant"
     assert len(seen) == 1
     assert seen[0]
 

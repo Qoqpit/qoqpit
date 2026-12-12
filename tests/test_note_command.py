@@ -41,7 +41,9 @@ def kernel(tmp_path: Path) -> Iterator[tuple[Served, FakePlace, dict[str, str]]]
     local, ids = place(), {}
 
     async def prepare(kernel: Kernel) -> None:
-        ids["Planner"] = (await create(kernel, place="local", name="Planner", kind="general"))["id"]
+        ids["Planner"] = (
+            await create(kernel, place="local", name="Planner", kind="helpful-assistant")
+        )["id"]
         ids["Worker"] = (await create(kernel, place="local", name="Worker"))["id"]
 
     with served(tmp_path / "data", free_port(), answering(), prepare, local) as serving:

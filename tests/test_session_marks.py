@@ -96,7 +96,6 @@ async def test_a_kind_names_its_icon_in_its_file(tmp_path: Path) -> None:
     assert listed[str(wrong)]["state"] == "failed"
     assert listed[str(wrong)]["reason"] == f"{wrong}: 'Big Star' is not an icon name"
     assert listed["helpful-assistant"]["icon"] == "assistant"
-    assert "icon" not in listed["general"]
 
 
 async def test_a_kind_given_by_code_names_its_icon_with_an_attribute(tmp_path: Path) -> None:

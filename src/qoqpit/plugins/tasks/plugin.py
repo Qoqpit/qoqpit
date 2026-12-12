@@ -46,7 +46,7 @@ async def setup(plugin: Plugin) -> None:
         Setting(
             name="agentKind",
             value_type=str,
-            default="general",
+            default="helpful-assistant",
             label="Default agent kind",
             description="The agent kind selected when starting a task.",
             offered="kinds",

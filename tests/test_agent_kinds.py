@@ -67,7 +67,7 @@ async def test_a_file_dropped_into_the_persons_folder_is_listed_without_a_restar
         "state": "ready",
         "reason": None,
     }
-    assert after["general"]["plugin"] == "basic-agents"
+    assert after["helpful-assistant"]["plugin"] == "basic-agents"
 
 
 async def test_the_list_is_published_when_a_file_changes_with_no_request(tmp_path: Path) -> None:
@@ -97,7 +97,7 @@ async def test_a_plugin_withdrawing_its_kinds_changes_the_list(tmp_path: Path) -
 
     events = received(connection)
     assert len(events) == 1
-    assert "general" not in [kind["id"] for kind in events[0]["payload"]["agentKinds"]]
+    assert "helpful-assistant" not in [kind["id"] for kind in events[0]["payload"]["agentKinds"]]
 
 
 @pytest.mark.parametrize(
@@ -139,14 +139,16 @@ async def test_a_broken_file_is_listed_as_failed_and_the_others_work(
 
 async def test_an_id_already_given_fails_the_persons_later_file(tmp_path: Path) -> None:
     kernel = Kernel(tmp_path)
-    taken = write(tmp_path, "mine.md", "---\nid: general\nname: Mine\n---\nMine.\n")
+    taken = write(tmp_path, "mine.md", "---\nid: helpful-assistant\nname: Mine\n---\nMine.\n")
     first = write(tmp_path, "a.md", "---\nid: twin\nname: A\n---\nA.\n")
     second = write(tmp_path, "b.md", "---\nid: twin\nname: B\n---\nB.\n")
     await kernel.start()
 
     listed = await kinds(kernel)
 
-    assert listed[str(taken)]["reason"] == "the id general is already given by basic-agents"
+    assert (
+        listed[str(taken)]["reason"] == "the id helpful-assistant is already given by basic-agents"
+    )
     assert listed[str(first)]["state"] == "ready"
     assert listed[str(second)]["reason"] == f"the id twin is already given by {first}"
     assert (await kernel.call("kernel.agentKinds.instructions", {"id": "twin"}))["text"] == "A.\n"
@@ -240,7 +242,6 @@ async def test_an_unknown_kind_is_invalid_params() -> None:
 
     assert raised.value.code == INVALID_PARAMS
     assert (await kinds(kernel)).keys() == {
-        "general",
         "helpful-assistant",
         "issue-analyst",
         "qoqpit-engineer",

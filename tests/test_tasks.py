@@ -389,7 +389,7 @@ async def test_failed_task_start_keeps_its_issue_available_for_correction(
             {
                 "repository": REPO,
                 "number": 1,
-                "kind": "general",
+                "kind": "helpful-assistant",
                 "folder": str(repo / "missing"),
             },
         )
@@ -397,10 +397,12 @@ async def test_failed_task_start_keeps_its_issue_available_for_correction(
         assert failed["canStart"]
         assert failed["reason"]
         assert harness.sessions == {}
-        await kernel.call("tasks.start", {"repository": REPO, "number": 1, "kind": "general"})
+        await kernel.call(
+            "tasks.start", {"repository": REPO, "number": 1, "kind": "helpful-assistant"}
+        )
         working = await wait_for_task(kernel, 1, "working")
         session = await kernel.call("kernel.sessions.get", {"id": working["session"]})
-        assert (session["kind"], session["harness"]) == ("general", "fake")
+        assert (session["kind"], session["harness"]) == ("helpful-assistant", "fake")
 
 
 async def test_startup_without_repositories_does_not_publish_a_tasks_change(
