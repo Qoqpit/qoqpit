@@ -26,6 +26,13 @@ export function kindChoices(kinds, chosen) {
   }));
 }
 
+// The name a session starts with: the typed one after its kind's, or as typed when there
+// is no kind; none when nothing is typed, so the kernel names the session.
+export function sessionName(kind, typed) {
+  const name = typed.trim();
+  return name && kind ? `${kind}: ${name}` : name;
+}
+
 // The agent card a kind chooses: its own harness while that card is offered, else none.
 export function kindHarness(kind, offered) {
   return kind.harness && offered.includes(kind.harness) ? kind.harness : null;

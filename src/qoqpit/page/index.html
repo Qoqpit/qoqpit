@@ -168,6 +168,7 @@
       <button type="button" class="select kind-select" id="kind-select" aria-labelledby="kind-label kind-select" aria-haspopup="menu" aria-expanded="false"></button>
       <input type="hidden" name="kind">
     </div>
+    <label class="field">Name <input name="name" autocomplete="off" maxlength="180" placeholder="Optional"></label>
     <details class="advanced">
       <summary class="disclosure"><span class="advanced-title">Advanced</span><span class="advanced-summary" aria-live="polite"></span></summary>
       <div class="advanced-body">
@@ -185,7 +186,6 @@
         </div>
         <div class="field-row">
           <label class="field">Place <select name="place" required></select></label>
-          <label class="field">Name <input name="name" autocomplete="off" placeholder="Optional"></label>
         </div>
         <div class="field-row agent-only">
           <label class="field" data-start="permissionMode" hidden>Permission mode <select name="permissionMode" aria-describedby="mode-note"></select></label>

@@ -95,11 +95,13 @@ def test_a_kind_chooses_its_agent_and_the_session_opens_empty_with_the_message_f
     expect(dialog.get_by_role("radio", name="Fake")).to_be_checked()
     expect(kind).to_contain_text("Release writer")
     dialog.get_by_role("textbox", name="Folder").fill("/work/acme-shop")
+    dialog.get_by_role("textbox", name="Name").fill(" Spring launch ")
     dialog.get_by_role("button", name="Start session", exact=True).click()
     expect(dialog).to_be_hidden()
 
     (created,) = kernel.call("kernel.sessions.list")["sessions"]
     assert (created["harness"], created["kind"]) == ("fake", "release-writer")
+    assert created["name"] == "Release writer: Spring launch"
     chat = page.locator("#chat")
     box = chat.locator(".chat-text")
     expect(box).to_be_focused()
@@ -197,7 +199,7 @@ def test_the_form_keeps_the_order_a_person_fills_it_and_start_in_sight(
                 return walker.nextNode().textContent.trim();
             })"""
         )
-        assert order == ["Agent", "Folder", "Kind of agent", "Advanced"]
+        assert order == ["Agent", "Folder", "Kind of agent", "Name", "Advanced"]
         unfold_advanced(dialog).get_by_role("checkbox", name="Run in PRoot").check()
         dialog.get_by_role("button", name="Start session", exact=True).click()
         expect(dialog.get_by_role("alert")).to_contain_text("cannot use PRoot")

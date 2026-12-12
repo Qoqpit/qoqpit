@@ -1,5 +1,6 @@
-// The New session window: in its main part only the agent, the folder to work in and the
-// kind of agent; the model, effort, place, name,
+// The New session window: in its main part only the agent, the folder to work in, the
+// kind of agent and the name, which starts with the kind's when both are given; the model,
+// effort, place,
 // permissions, auto-compact, worktree and PRoot are folded under Advanced, whose summary
 // line names what the session will start with. Every field opens with Settings → Default
 // sessions (the `kernel.sessions.*` settings and `kernel.sessionDefaults.list`); a change
@@ -11,7 +12,7 @@ import { FolderPicker } from './folder-picker.js';
 import { icon } from './icons.js';
 import { Menu } from './menu.js';
 import { ModelField } from './model-field.js';
-import { showFolderHelp } from './new-session-form.js';
+import { showFolderHelp, sessionName } from './new-session-form.js';
 import { isPlainChoice } from './plain-terminals.js';
 import { applyPlaceWorkspace, fill, fillHarnesses, newSession, placeChoices, SessionPreparation, showWorkspaceTrust, workspaceTrustFor } from './session-preparation.js';
 import { StartFields } from './start-fields.js';
@@ -143,6 +144,10 @@ export class SessionCreation {
           trustWorkspace: workspaceTrustFor(sidebar.harnesses, harness.value),
         }
       : null;
+    if (values !== null) {
+      const kind = values.kind ? form.querySelector('.kind-select .select-name').textContent : '';
+      values.name = sessionName(kind, values.name);
+    }
     const current = this.preparation.watch('start', dialog, (pending ?? values).place);
     showError(form, null);
     this.creating = true;
