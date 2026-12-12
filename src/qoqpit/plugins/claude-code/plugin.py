@@ -40,6 +40,8 @@ CONTEXT = runpy.run_path(str(Path(__file__).with_name("context.py")))
 COMMANDS = runpy.run_path(str(Path(__file__).with_name("commands.py")))
 SIDE = runpy.run_path(str(Path(__file__).with_name("side_work.py")))
 TEXT = runpy.run_path(str(Path(__file__).with_name("text.py")))
+WHY = runpy.run_path(str(Path(__file__).with_name("input_why.py")))
+why: Callable[[Any, str | None], api.Delivery | None] = WHY["report"]
 person_text: Callable[[str], str] = TEXT["person_text"]
 question_on: Callable[[bytes], WaitingFor | None] = TEXT["question_on"]
 box_text: Callable[[bytes], str | None] = TEXT["box_text"]
@@ -65,10 +67,8 @@ command_rejection: Callable[..., ConversationEvent | None] = TEXT["command_rejec
 with_arguments: Callable[..., ConversationEvent | None] = TEXT["with_arguments"]
 signed_out: Callable[..., bool] = TEXT["signed_out"]
 SIGNED_OUT: str = TEXT["SIGNED_OUT"]
-CAPABILITIES_OF: Callable[..., api.Capabilities] = runpy.run_path(
-    str(Path(__file__).with_name("capabilities.py"))
-)["capabilities"]
-CAPABILITIES = CAPABILITIES_OF(LOGIN, MODELS, CHOICES["CHANGES"], ONE_SHOT, START)
+CAPABILITIES_OF = runpy.run_path(str(Path(__file__).with_name("capabilities.py")))["capabilities"]
+CAPABILITIES: api.Capabilities = CAPABILITIES_OF(LOGIN, MODELS, CHOICES["CHANGES"], ONE_SHOT, START)
 ARGUMENT_WAIT = 0.3  # Claude Code can append the argument warning in a separate write.
 REFERENCE = "Your reference material is in {}; read files there when you need them."
 
@@ -466,13 +466,14 @@ class ClaudeSession(api.ScreenQuestions):
             if self.ended:
                 raise api.SessionEndedError("Claude Code has ended")
             if not await self.input.confirmed(self.place, self.timing.read_timeout):
-                return None
+                return why(self, WHY["unconfirmed"](self))
             if self.signed_out or not await self._typable():
-                return None
+                return why(self, WHY["unready"](self))
             working = self.history.state.activity == "working"
-            if await self._type_message(message, working=working):
-                return "queued" if working else "delivered"
-            return None
+            typed = await self._type_message(message, working=working)
+            if not typed:
+                return why(self, "its input box was not empty or not readable")
+            return why(self, None) or ("queued" if working else "delivered")
 
     async def stop(self) -> None:
         if self.history.state.activity == "working":

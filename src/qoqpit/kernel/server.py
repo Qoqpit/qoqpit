@@ -7,9 +7,11 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from types import FrameType
+from typing import Any
 
 import uvicorn
 from starlette.applications import Starlette
+from uvicorn.config import LOGGING_CONFIG
 
 from qoqpit.kernel.api.web import LOOPBACK, create_app
 from qoqpit.kernel.copy_destinations import COPY_DESTINATIONS, CopyDestination, CopyError
@@ -20,6 +22,26 @@ from qoqpit.kernel.data_format import startup_data
 from qoqpit.kernel.plugins import BUILT_IN, Plugins
 
 HOST = LOOPBACK
+LOGGING: dict[str, Any] = {
+    **LOGGING_CONFIG,
+    "formatters": {
+        **LOGGING_CONFIG["formatters"],
+        "kernel": {"format": "%(asctime)s %(levelname)s %(name)s: %(message)s"},
+    },
+    "handlers": {
+        **LOGGING_CONFIG["handlers"],
+        "kernel": {
+            "formatter": "kernel",
+            "class": "logging.StreamHandler",
+            "stream": "ext://sys.stderr",
+        },
+    },
+    "loggers": {
+        **LOGGING_CONFIG["loggers"],
+        "qoqpit": {"handlers": ["kernel"], "level": "INFO", "propagate": False},
+    },
+}
+"""Uvicorn's own logging, and the kernel's from INFO up with the time, on standard error."""
 
 
 @dataclass(frozen=True)
@@ -46,7 +68,9 @@ def kernel_server(
         instance = kernel() if callable(kernel) else kernel
         return create_app(instance, port, host=host, browser_origin=browser_origin)
 
-    config = uvicorn.Config(app, host=host, port=port, proxy_headers=False, factory=True)
+    config = uvicorn.Config(
+        app, host=host, port=port, proxy_headers=False, factory=True, log_config=LOGGING
+    )
     return uvicorn.Server(config)
 
 
