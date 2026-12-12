@@ -37,24 +37,18 @@ asked_in: Callable[[list[ConversationEvent]], object] = QUESTIONS["asked_in"]
 WORKSPACE = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))
 asked, unanswered, DIALOGS = WORKSPACE["asked"], WORKSPACE["unanswered"], WORKSPACE["DIALOGS"]
 PICKER = runpy.run_path(str(Path(__file__).with_name("picker.py")))
-ModelChoice = PICKER["ModelChoice"]
-MODEL_COMMAND: str = PICKER["COMMAND"]
-PICKER_POLL: float = PICKER["POLL"]
+ModelChoice, MODEL_COMMAND, PICKER_POLL = PICKER["ModelChoice"], PICKER["COMMAND"], PICKER["POLL"]
 ROLLOUT = runpy.run_path(str(Path(__file__).with_name("rollout.py")))
 COMMANDS = runpy.run_path(str(Path(__file__).with_name("commands.py")))
 SIDE = runpy.run_path(str(Path(__file__).with_name("side_work.py")))
-FIND: str = ROLLOUT["FIND"]
 check_followable: Callable[[Place], Awaitable[None]] = ROLLOUT["check_followable"]
 Source = Awaitable[tuple[api.FileBoundary, bool, int] | None]
 input_source: Callable[[Place, int | None, str | None, float], Source] = ROLLOUT["input_source"]
-TOOLS: dict[str, str] = ROLLOUT["TOOLS"]
-parse: Callable[[bytes], dict[str, Any]] = ROLLOUT["parse"]
-moment: Callable[[object], datetime] = ROLLOUT["moment"]
+FIND, TOOLS = ROLLOUT["FIND"], ROLLOUT["TOOLS"]
+parse, moment = ROLLOUT["parse"], ROLLOUT["moment"]
 words: Callable[[object], str] = ROLLOUT["words"]
 tool_call: Callable[[str, str, dict[str, Any], datetime], ConversationEvent] = ROLLOUT["tool_call"]
-tool_result: Callable[[str, dict[str, Any], datetime, set[object]], ConversationEvent] = ROLLOUT[
-    "tool_result"
-]
+tool_result = ROLLOUT["tool_result"]
 Replies, Sent = ROLLOUT["Replies"], ROLLOUT["Sent"]
 State = tuple[Activity, WaitingFor | None]
 RESULTS = ("function_call_output", "custom_tool_call_output")
@@ -149,7 +143,7 @@ class CodexSession(api.ScreenQuestions):
         self.trust = api.WorkspaceTrust(running, place, *DIALOGS) if self.starting else None
         self.started = self.ended = self.draining = self.drafted = False
         self.heard = self.searched = datetime.min.replace(tzinfo=UTC)
-        self.input = api.InputConfirmation()
+        self.input, self.panels = api.InputConfirmation(), api.CommandPanels("Codex")
         self.model_choice = ModelChoice(place, self.terminal, lines_of, timing.read_timeout)
         self.terminal_typing = api.TerminalTyping(
             place,
@@ -229,6 +223,7 @@ class CodexSession(api.ScreenQuestions):
             or self.model_choice.attempt is not None
             or (self.history.asked.shown or asked_in(self.history.snapshot())) is not None
             or (self.base[0] == "working" and quiet)
+            or self.panels.watching()
         )
 
     async def _look(self, keys: bytes = b"") -> bool:
@@ -256,6 +251,9 @@ class CodexSession(api.ScreenQuestions):
         self.side_look(lines)
         reason = reason or unanswered(lines, self.screen_reason, ready=ready)
         question = "permission" if reason else question_on(lines) if lines else self.screen
+        question, taken = self.panels.seen(question, boxed=ready) if lines else (question, None)
+        if taken is not None:
+            self._add(taken)
         if (question, reason) != (self.screen, self.screen_reason) or (ready and not self.started):
             self.screen, self.screen_reason = question, reason
             self.started = self.started or ready
@@ -275,6 +273,7 @@ class CodexSession(api.ScreenQuestions):
         self.input.read(path, line.data, offset=line.offset)
         activity: Activity = "idle" if self.input.offsets[path] <= self.old_bytes else "working"
         self.read_skills(entry := parse(line.data))
+        self.panels.recorded()
         self.sent.see(entry)
         self.side_take(entry)
         self._entry(f"{name}:{index}", entry, activity)
@@ -451,6 +450,7 @@ class CodexSession(api.ScreenQuestions):
                 return None
             typing = api.TypingText(api.typed_text(message.text), self.timing.paste)
             sent = await self.terminal_typing.type(message, typing, self._prepare_paste, defer=True)
+            self.panels.typed(message.text if sent else "", self.input.boundary)
             if sent is not False:
                 self.input.finish()
             if sent is None:

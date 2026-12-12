@@ -40,7 +40,6 @@ CONTEXT = runpy.run_path(str(Path(__file__).with_name("context.py")))
 COMMANDS = runpy.run_path(str(Path(__file__).with_name("commands.py")))
 SIDE = runpy.run_path(str(Path(__file__).with_name("side_work.py")))
 TEXT = runpy.run_path(str(Path(__file__).with_name("text.py")))
-PANELS = runpy.run_path(str(Path(__file__).with_name("panels.py")))
 went_quiet = runpy.run_path(str(Path(__file__).with_name("went_quiet.py")))["went_quiet"]
 WHY = runpy.run_path(str(Path(__file__).with_name("input_why.py")))
 why: Callable[[Any, str | None], api.Delivery | None] = WHY["report"]
@@ -165,7 +164,7 @@ class ClaudeSession(api.ScreenQuestions):
         self.reported = datetime.min.replace(tzinfo=UTC)
         """When the hooks last reported a state."""
         self.input = api.InputConfirmation()
-        self.panels = PANELS["Panels"](NAMESPACE)
+        self.panels = api.CommandPanels("Claude Code", NAMESPACE)
         self.rejection: ConversationEvent | None = None
         self.rejection_since = self.check_menu_until = 0.0
         self.sending, self.typing = anyio.Lock(), anyio.Lock()
@@ -253,7 +252,8 @@ class ClaudeSession(api.ScreenQuestions):
         self.measure.take(entry, at := moment(entry.get("timestamp")))
         self.side_take(entry, at)
         self.read_skills(entry)
-        self.panels.recorded(entry)
+        if not entry.get("isSidechain"):
+            self.panels.recorded()
         if self._flush_rejection(entry):
             return
         if outcome := command_rejection(entry, self.conversation_id, self.input.record):

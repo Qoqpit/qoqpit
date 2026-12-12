@@ -2,6 +2,7 @@
 
 from qoqpit.kernel.agent_kinds import AGENT_KINDS, AgentKind, AgentKindIcon
 from qoqpit.kernel.api.table import ApiModel, Caller, NoParams, RpcError
+from qoqpit.kernel.command_panels import CommandPanels
 from qoqpit.kernel.container_place import ContainerPlace
 from qoqpit.kernel.copy_destinations import (
     COPY_DESTINATIONS,
@@ -218,6 +219,7 @@ __all__ = [
     "CheckedHarness",
     "Choice",
     "Command",
+    "CommandPanels",
     "CommandResult",
     "CommandSession",
     "Compaction",

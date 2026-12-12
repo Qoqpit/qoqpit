@@ -1,7 +1,7 @@
-"""A command Claude Code answers with a panel, read from the screen: a panel taller than the
-terminal, whose footer is out of sight, is taken for one once the input box goes after the
-command, holds the next message until the box is back, and a command Claude Code writes in
-its conversation is not taken for one."""
+"""A command a terminal agent answers with a panel, read from Claude Code's screen: a panel
+taller than the terminal, whose footer is out of sight, is taken for one once the input box
+goes after the command, holds the next message until the box is back, and a command the agent
+writes in its conversation is not taken for one."""
 
 import runpy
 from pathlib import Path
@@ -15,7 +15,6 @@ import qoqpit.plugin_api as api
 pytestmark = pytest.mark.anyio
 
 FOLDER = Path(__file__).parents[1] / "src/qoqpit/plugins/claude-code"
-Panels = runpy.run_path(str(FOLDER / "panels.py"))["Panels"]
 TEXT = runpy.run_path(str(FOLDER / "text.py"))
 RULE = "─" * 60
 BOX = f"{RULE}\r\n\u276f \r\n{RULE}\r\n  ? for shortcuts\r\n".encode()
@@ -43,8 +42,8 @@ def look(panels: Any, screen: bytes) -> tuple[object, object]:
 
 async def test_a_tall_panel_without_its_footer_takes_the_command_and_holds_until_the_box() -> None:
     assert TEXT["question_on"](TALL) is None
-    panels = Panels(uuid4())
-    panels.typed("/usage", boundary())
+    panels = api.CommandPanels("Claude Code", uuid4())
+    panels.typed("/usage ", boundary())
     assert panels.watching()
     question, taken = look(panels, TALL)
     assert question == "question"
@@ -62,14 +61,14 @@ async def test_a_tall_panel_without_its_footer_takes_the_command_and_holds_until
 
 
 async def test_a_command_claude_code_records_is_no_panel() -> None:
-    panels = Panels(uuid4())
+    panels = api.CommandPanels("Claude Code", uuid4())
     panels.typed("/crumbs:shorten", boundary())
-    panels.recorded({"type": "user", "isSidechain": False})
+    panels.recorded()
     assert not panels.watching()
     assert look(panels, TALL) == (None, None)
 
 
 async def test_a_message_that_is_no_command_is_not_watched() -> None:
-    panels = Panels(uuid4())
+    panels = api.CommandPanels("Claude Code", uuid4())
     panels.typed("Hello", boundary())
     assert look(panels, TALL) == (None, None)
