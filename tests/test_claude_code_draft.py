@@ -241,3 +241,15 @@ def test_a_picture_and_a_long_paste_the_box_shows_as_placeholders_are_the_messag
     assert matches("[Pasted text #3]", "One long line without a break.")
     assert not matches("[Image #20][Pasted text #21]", "Words, not a picture's path.")
     assert not matches("[Pasted text #3]", message)
+
+
+def test_a_scrolled_box_drops_a_column_after_each_row_that_was_full() -> None:
+    """The space left out after a full row takes the first column of the next, as Claude Code
+    2.1.346 draws it, so a box scrolled to its last rows still shows the message."""
+    tail_matches = load("text").tail_matches
+    full = "a" * 70 + " " + "a" * 5
+    second = "b" * 70 + " " + "b" * 5
+    rows = ["b" * 70, "bbbbb end"]
+
+    assert tail_matches("\n".join(rows), f"{full} {second} end", 1, 76)
+    assert not tail_matches(f"{second}\nend", f"{full} {second} end", 1, 76)

@@ -194,16 +194,18 @@ def tail_matches(shown: str, expected: str, hidden: int, room: int) -> bool:
 
 def wrapped(line: str, room: int) -> list[str]:
     """The rows Claude Code draws a line in: filled up to a space, which it leaves out, and
-    broken inside a word longer than the row."""
-    rows, row = [], ""
+    broken inside a word longer than the row. The space left out after a row that was full
+    still takes the first column of the next one."""
+    rows, row, lead = [], "", 0
     for word in re.findall(r" *[^ ]+", line) or [""]:
-        if row and len(row) + len(word) > room:
+        if row and lead + len(row) + len(word) > room:
+            lead = int(lead + len(row) == room)
             rows.append(row)
             row = ""
         row += word.lstrip(" ") if not row and rows else word
-        while len(row) > room:
-            rows.append(row[:room])
-            row = row[room:]
+        while lead + len(row) > room:
+            rows.append(row[: room - lead])
+            row, lead = row[room - lead :], 0
     return [*rows, row]
 
 
