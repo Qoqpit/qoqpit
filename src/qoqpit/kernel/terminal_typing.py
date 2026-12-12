@@ -252,7 +252,9 @@ class TerminalTyping:
                 return False
             if draft == "" and anyio.current_time() < late:
                 return None
-            if not draft or draft != expected:
+            # An input box shows no spaces after the last word, such as the one a command
+            # picked from a list ends in.
+            if not draft or draft.rstrip(" ") != expected.rstrip(" "):
                 log.warning(
                     "terminal %s: the input box shows %r, not the %d characters and %d line "
                     "breaks typed",

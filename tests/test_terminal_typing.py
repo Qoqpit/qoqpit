@@ -201,3 +201,30 @@ async def test_teardown_failure_does_not_undo_an_acknowledged_enter(
     assert message.state == "accepted"
     assert kept == ["starting"]
     assert place.terminals_by_name["test"].screen == PASTED + b"\r\n"
+
+
+async def test_spaces_after_the_last_word_that_the_box_does_not_show_still_send(
+    place: FakePlace,
+) -> None:
+    keys: list[bytes] = []
+    text = "/usage "
+
+    async def save(_message: WaitingInput) -> None:
+        pass
+
+    async def shown(_client: Attachment, expected: str | None) -> str:
+        return "" if expected is None else "/usage"
+
+    original = FakeAttachment.send
+
+    async def send(client: FakeAttachment, data: bytes) -> None:
+        keys.append(data)
+        await original(client, data)
+
+    message = WaitingInput(text, save)
+    typing = TerminalTyping(place, "test", shown, 1)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(FakeAttachment, "send", send)
+        assert await typing.type(message, TypingText(text, 0), prepare) is True
+    assert message.state == "accepted"
+    assert keys[-1] == b"\r"
