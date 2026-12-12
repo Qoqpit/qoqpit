@@ -14,7 +14,9 @@ from qoqpit.kernel.podman_runtime import (
     AS_ROOT,
     DEFAULT_IMAGE,
     INSTALL_PODMAN,
+    MACHINE_NOT_STARTING,
     NOT_STARTING,
+    installed_images,
     require_image,
 )
 
@@ -29,7 +31,12 @@ def podman_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "args = sys.argv[1:]\n"
         f"with open({str(log)!r}, 'a') as log:\n"
         "    log.write(json.dumps(args) + '\\n')\n"
+        "if os.environ.get('QOQPIT_PODMAN_MACHINE') == '1':\n"
+        "    assert '--remote=false' not in args\n"
+        "    args = ['--remote=false', *args]\n"
         "assert args[0] == '--remote=false'\n"
+        "if args[1:3] == ['images', '--format']:\n"
+        "    sys.exit(int(os.environ.get('STAND_IN_IMAGES_STATUS', '0')))\n"
         "if args[1:] == ['info', '--format', '{{.Host.Security.Rootless}}']:\n"
         "    print(os.environ.get('STAND_IN_INFO', 'true'))\n"
         "    print('untrusted Podman diagnostic', file=sys.stderr)\n"
@@ -84,3 +91,25 @@ async def test_missing_podman(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("PATH", os.fspath(tmp_path))
     with pytest.raises(PlaceUnreachableError, match=re.escape(INSTALL_PODMAN)):
         await require_image(DEFAULT_IMAGE)
+
+
+@pytest.mark.anyio
+async def test_on_a_podman_machine_podman_is_asked_as_its_client_and_its_hints_say_so(
+    podman_cli: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("QOQPIT_PODMAN_MACHINE", "1")
+    image = "localhost/my-session:qa"
+    await require_image(image)
+    recorded = await anyio.Path(podman_cli).read_text()
+    assert [json.loads(line) for line in recorded.splitlines()] == [
+        ["info", "--format", "{{.Host.Security.Rootless}}"],
+        ["image", "exists", "--", image],
+    ]
+    monkeypatch.setenv("STAND_IN_INFO_STATUS", "125")
+    with pytest.raises(PlaceUnreachableError, match=re.escape(MACHINE_NOT_STARTING)):
+        await require_image(image)
+    monkeypatch.setenv("STAND_IN_IMAGES_STATUS", "125")
+    with pytest.raises(PlaceUnreachableError) as refused:
+        await installed_images()
+    assert "`podman images`" in str(refused.value)
+    assert "--remote=false" not in str(refused.value)

@@ -1,4 +1,4 @@
-# Container sessions on Linux
+# Container sessions on Linux and macOS
 
 Use Podman as the same unprivileged user who runs Qoqpit. Check the local engine before building:
 
@@ -46,6 +46,40 @@ podman --remote=false exec -it -- "$container_id" sh -c '
 
 Detach with the normal tmux keys, `Ctrl+B` then `D`.
 
+## On macOS
+
+On a Mac, Podman runs its containers in a Linux virtual machine, `podman machine`, and the
+`podman` program is only its client. Qoqpit then calls `podman` without the local engine's
+options (`--remote=false`, `--default-mounts-file`, `--env-host`, `network rm --ignore`), which
+that client refuses; the containers, their isolation and their mounts are the same. The
+machine shares your home folder at the same path, and its user has your UID, so the files a
+session writes are yours. Keep worktrees under your home folder.
+
+Homebrew builds Podman only for Apple silicon. On an Intel Mac, take the signed
+`podman-installer-macos-amd64.pkg` of the latest 5.8 release from
+<https://github.com/containers/podman/releases>; the 6 releases have no Intel build. Install
+it, or without an administrator expand it into your home folder and put its `podman` on your
+`PATH`:
+
+```sh
+pkgutil --expand-full podman-installer-macos-amd64.pkg podman-pkg
+cp -R podman-pkg/podman.pkg/Payload/podman ~/.local/opt/podman
+ln -s ~/.local/opt/podman/bin/podman ~/.local/bin/podman
+```
+
+Then make and start the machine, and build the image in it from the repository root:
+
+```sh
+podman machine init
+podman machine start
+podman build -t localhost/qoqpit-session:latest -f Containerfile .
+```
+
+While the machine is stopped, the place is **Unavailable on this computer** and says to start
+it. The machine does not start by itself when you log in.
+
+To attach from your own terminal, run the command above without `--remote=false`.
+
 ## Git in the session worktree
 
 The container runtime mounts the session worktree at its existing path. It covers the host's
@@ -70,6 +104,10 @@ QOQPIT_TEST_REAL_PODMAN=1 uv run --locked pytest -q -rs tests/test_container_rea
 
 Pytest uses a temporary home. If your rootless image store is under your home, use a test-only
 Podman wrapper with the same explicit `--root` and `--runroot` for the image build and the tests.
+On macOS, name the machine's connection, which `podman system connection list` shows, since
+the temporary home has none: set `CONTAINER_HOST` to its URI and `CONTAINER_SSHKEY` to its
+identity. The other tests take every Podman stand-in as the local engine's
+(`QOQPIT_PODMAN_MACHINE=0`); a test of the machine's client sets it to 1.
 
 The runtime test checks privileges, file ownership, isolation of a sibling path and cleanup.
 The Git test makes two successive commits, reads the full commit ID and content on the host

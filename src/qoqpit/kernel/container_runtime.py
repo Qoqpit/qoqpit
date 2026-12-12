@@ -14,7 +14,7 @@ import anyio
 from qoqpit.kernel.container_git import ContainerGit, GitNotice
 from qoqpit.kernel.container_mounts import Bind
 from qoqpit.kernel.places import PlaceError, TerminalExistsError
-from qoqpit.kernel.podman_runtime import podman_call, require_image
+from qoqpit.kernel.podman_runtime import local_only, podman_call, require_image
 
 OWNER = "io.qoqpit.owner"
 SESSION = "io.qoqpit.session"
@@ -117,7 +117,7 @@ class SessionContainer:
 
     async def _create(self, image: str, folder: PurePath, mounts: tuple[str, ...]) -> str:
         result = await podman_call(
-            NO_DEFAULT_MOUNTS,
+            *local_only(NO_DEFAULT_MOUNTS),
             "container",
             "create",
             f"--name={self.name}",
@@ -132,7 +132,7 @@ class SessionContainer:
             "--uts=private",
             "--pull=never",
             "--http-proxy=false",
-            "--env-host=false",
+            *local_only("--env-host=false"),
             "--image-volume=ignore",
             "--no-healthcheck",
             "--no-hosts",
@@ -150,11 +150,15 @@ class SessionContainer:
 
     async def remove(self) -> None:
         if (container := await self.find("container")) is not None:
-            removed = await podman_call("container", "rm", "--force", "--ignore", "--", container)
+            # Its first process, `sleep`, never ends on SIGTERM: waiting for it would only
+            # spend Podman's ten seconds of grace, as long as a call may take.
+            removed = await podman_call(
+                "container", "rm", "--force", "--time=0", "--ignore", "--", container
+            )
             if removed.returncode != 0:
                 raise PlaceError("Podman could not remove the session's container.")
         if (network := await self.find("network")) is not None:
-            removed = await podman_call("network", "rm", "--ignore", "--", network)
+            removed = await podman_call("network", "rm", *local_only("--ignore"), "--", network)
             if removed.returncode != 0:
                 raise PlaceError("Podman could not remove the session's network.")
 
@@ -164,7 +168,9 @@ def mount_options(mounts: Sequence[Bind]) -> tuple[str, ...]:
 
 
 async def start_container(container: str) -> None:
-    started = await podman_call(NO_DEFAULT_MOUNTS, "container", "start", "--", container)
+    started = await podman_call(
+        *local_only(NO_DEFAULT_MOUNTS), "container", "start", "--", container
+    )
     if started.returncode != 0:
         raise PlaceError("Podman could not start the session's container.")
 

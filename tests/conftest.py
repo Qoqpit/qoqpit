@@ -83,6 +83,13 @@ def no_tmux_of_the_person(
 
 
 @pytest.fixture(autouse=True)
+def podman_of_this_computer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have Podman's stand-ins taken as the local engine's, as on Linux, also on macOS; a test
+    of a client of `podman machine` says so."""
+    monkeypatch.setenv("QOQPIT_PODMAN_MACHINE", "0")
+
+
+@pytest.fixture(autouse=True)
 def no_harnesses_of_the_person(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:

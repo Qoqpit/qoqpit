@@ -12,6 +12,35 @@ def has_labels(args: list[str], labels: dict[str, str]) -> bool:
     return all(f"--label={key}={value}" in args for key, value in labels.items())
 
 
+NO_DEFAULT_MOUNTS = "--default-mounts-file=/dev/null"
+
+
+def as_a_machine_client(args: list[str]) -> list[str] | None:
+    """Take the command as Podman on macOS does, a client of `podman machine` that knows none
+    of the local engine's options; None where it refuses it. What it takes is given back in
+    the local engine's words, so that both are checked alike."""
+    if {"--remote=false", NO_DEFAULT_MOUNTS, "--env-host=false"} & set(args):
+        return None
+    if args[:2] == ["network", "rm"]:
+        if "--ignore" in args:
+            return None
+        return ["--remote=false", "network", "rm", "--ignore", *args[2:]]
+    if args[:2] in (["container", "create"], ["container", "start"]):
+        return ["--remote=false", NO_DEFAULT_MOUNTS, *args]
+    return ["--remote=false", *args]
+
+
+def taken(folder: Path, args: list[str]) -> list[str] | None:
+    """The command in the local engine's words; None where Podman refuses it."""
+    if os.environ.get("QOQPIT_PODMAN_MACHINE") != "1":
+        return args
+    with (folder / "machine-commands").open("a") as log:
+        log.write(json.dumps(args) + "\n")
+    if (local := as_a_machine_client(args)) is None:
+        sys.stderr.write("Error: unknown flag\n")
+    return local
+
+
 def main(folder: Path, args: list[str]) -> int:
     assert args.pop(0) == "--remote=false"
     with (folder / "commands").open("a") as log:
@@ -21,7 +50,7 @@ def main(folder: Path, args: list[str]) -> int:
         return 0
     if args[:3] == ["image", "exists", "--"]:
         return 0
-    command = args[1:] if args[0] == "--default-mounts-file=/dev/null" else args
+    command = args[1:] if args[0] == NO_DEFAULT_MOUNTS else args
     operation = ".".join(command[:2])
     if command[:3] == ["container", "inspect", "--format"]:
         operation = "container.mounts"
@@ -100,7 +129,7 @@ def operate(args: list[str], resources: dict[str, Any]) -> int:
             return int(kind not in resources)
         case [kind, "inspect", "--", "qoqpit-owner-example"]:
             sys.stdout.write(json.dumps([resources[kind]]) + "\n")
-        case ["container", "rm", "--force", "--ignore", "--", resource_id]:
+        case ["container", "rm", "--force", "--time=0", "--ignore", "--", resource_id]:
             assert resource_id == resources.pop("container")["Id"]
         case ["network", "rm", "--ignore", "--", resource_id]:
             assert resource_id == resources.pop("network")["id"]
@@ -110,4 +139,6 @@ def operate(args: list[str], resources: dict[str, Any]) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(Path(sys.argv[1]), sys.argv[2:]))
+    folder = Path(sys.argv[1])
+    local = taken(folder, sys.argv[2:])
+    raise SystemExit(125 if local is None else main(folder, local))

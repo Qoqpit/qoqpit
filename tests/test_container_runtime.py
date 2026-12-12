@@ -74,6 +74,29 @@ async def test_creates_a_rootless_session_and_removes_only_its_resources(stand_i
 
 
 @pytest.mark.anyio
+async def test_on_a_podman_machine_the_session_is_made_without_the_local_engines_options(
+    stand_in: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("QOQPIT_PODMAN_MACHINE", "1")
+    directory = stand_in / "worktree"
+    await anyio.Path(directory).mkdir()
+    session = SessionContainer("owner", "example")
+    assert await session.create(DEFAULT_IMAGE, directory, [Bind(directory, directory)]) == "a" * 64
+    await session.remove()
+    assert await anyio.Path(stand_in / "resources").read_text() == "{}"
+
+    commands = (await anyio.Path(stand_in / "machine-commands").read_text()).splitlines()
+    container = next(json.loads(line) for line in commands if '"create", "--name=' in line)
+    assert {
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--userns=keep-id:uid=1000,gid=1000",
+        "--network=qoqpit-owner-example",
+    } <= set(container)
+    assert ["network", "rm", "--", "b" * 64] in [json.loads(line) for line in commands]
+
+
+@pytest.mark.anyio
 async def test_cleans_partial_create(stand_in: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STAND_IN_FAIL_START", "1")
     session = SessionContainer("owner", "example")

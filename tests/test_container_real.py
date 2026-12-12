@@ -1,4 +1,5 @@
-"""Verify the runtime on a real Linux rootless Podman setup when requested."""
+"""Verify the runtime on a real rootless Podman setup when requested: Linux's own, or macOS's
+`podman machine`."""
 
 import json
 import os
@@ -59,10 +60,11 @@ async def test_real_rootless_podman_session_runtime(tmp_path: Path) -> None:
 
 
 async def require_real_podman() -> None:
-    if sys.platform != "linux" or shutil.which("podman") is None:
-        pytest.skip("local Linux Podman is unavailable")
+    if sys.platform not in ("linux", "darwin") or shutil.which("podman") is None:
+        pytest.skip("Podman on Linux or macOS is unavailable")
     if os.environ.get("QOQPIT_TEST_REAL_PODMAN") != "1":
         pytest.skip("set QOQPIT_TEST_REAL_PODMAN=1 after building the session image")
+    os.environ.pop("QOQPIT_PODMAN_MACHINE", None)
     await require_image(DEFAULT_IMAGE)
 
 
