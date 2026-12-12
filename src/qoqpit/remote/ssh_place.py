@@ -12,7 +12,7 @@ import socket
 import struct
 import sys
 from collections.abc import Coroutine, Iterator, Mapping, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -214,6 +214,8 @@ class Worker:
         self.root = root
         self.folder = Path(folder or "~").expanduser().resolve()
         self.clients: dict[str, Command] = {}
+        self.first: dict[str, str] = {}  # What a terminal client said on joining.
+        self.switching = asyncio.Lock()  # tmux 3.6a dies if one client joins as one leaves.
 
     def check(self) -> None:
         if shutil.which("tmux") is None:
@@ -230,8 +232,7 @@ class Worker:
         return self.folder / Path(folder or ".").expanduser()
 
     def worktree_root(self) -> str:
-        folder = self.root / "worktrees"
-        folder.mkdir(mode=0o700, exist_ok=True)
+        (folder := self.root / "worktrees").mkdir(mode=0o700, exist_ok=True)
         return str(folder.resolve())
 
     async def tmux(self, *args: str) -> str:
@@ -299,6 +300,7 @@ class Worker:
     async def end(self, name: str) -> None:
         try:
             await self.tmux("kill-session", "-t", f"={name}")
+            await asyncio.sleep(DRAIN)  # Its clients leave before another joins.
         except WorkerError as error:
             if error.reason in GONE or "session" in error.reason or "server" in error.reason:
                 raise WorkerError("terminal", name) from None
@@ -309,10 +311,11 @@ class Worker:
             raise WorkerError("terminal", name)
         command = [*TMUX, "-C", "attach-session", "-t", f"={name}"]
         self.clients[handle] = await start_command(spawn_command(command, self.root, attach=True))
+        with suppress(TimeoutError):  # Its first words say that tmux has taken it in.
+            self.first[handle] = await asyncio.wait_for(self.output(handle), 2)
 
     async def input(self, handle: str, data: str) -> None:
-        client = self.client(handle)
-        if client.stdin is not None:
+        if (client := self.client(handle)).stdin is not None:
             try:
                 client.stdin.write(base64.b64decode(data))
                 await client.stdin.drain()
@@ -321,7 +324,9 @@ class Worker:
 
     async def output(self, handle: str) -> str:
         stream = self.client(handle).stdout
-        return "" if stream is None else b64(await stream.read(CHUNK))
+        return self.first.pop(handle, "") or (
+            "" if stream is None else b64(await stream.read(CHUNK))
+        )
 
     def client(self, handle: str) -> Command:
         if (client := self.clients.get(handle)) is None:
@@ -351,17 +356,15 @@ class Worker:
         self.discard(launch)
         folder.mkdir(mode=0o700, parents=True)
         for name, (content, mode) in files.items():
-            path = folder / name
-            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            (path := folder / name).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             with path.open("xb") as file:
                 os.fchmod(file.fileno(), mode)
                 file.write(base64.b64decode(content))
         return str(folder)
 
     def discard(self, launch: str) -> None:
-        folder = self.root / "launches" / launch
         with suppress(FileNotFoundError):
-            shutil.rmtree(folder)
+            shutil.rmtree(self.root / "launches" / launch)
 
     @staticmethod
     def read_follow(path: str, cursor: FollowCursor, *, tail: bool) -> FollowSlice | None:
@@ -372,8 +375,7 @@ class Worker:
                 earlier, offset, anchor = cursor
                 reset = earlier != identity or offset > stat.st_size
                 if not reset and anchor:
-                    old = base64.b64decode(anchor)
-                    file.seek(offset - len(old))
+                    file.seek(offset - len(old := base64.b64decode(anchor)))
                     reset = file.read(len(old)) != old
                 start = stat.st_size if tail else (0 if reset else offset)
                 file.seek(max(0, start - 64))
@@ -415,7 +417,9 @@ class Worker:
             return await self.follow(args[0], args[1], tail=args[2])
         if operation in {"prepare", "discard", "worktree_root"}:
             return await asyncio.to_thread(getattr(self, operation), *args)
-        return await getattr(self, operation)(*args)
+        one_at_a_time = operation in {"attach", "detach", "end"}
+        async with self.switching if one_at_a_time else nullcontext():
+            return await getattr(self, operation)(*args)
 
 
 class Channel:
@@ -443,8 +447,7 @@ class Channel:
         try:
             self.worker.check()
         except (WorkerError, OSError) as error:
-            message = error.reason if isinstance(error, WorkerError) else str(error)
-            await self.send(0, "unreachable", message)
+            await self.send(0, "unreachable", getattr(error, "reason", str(error)))
             return
         await self.send(0, "ok", hasattr(socket, "SO_PEERCRED"))
         try:
@@ -468,10 +471,7 @@ class Channel:
             else:
                 task = group.create_task(self.answer(id, operation, args))
                 self.tasks[id] = task
-                task.add_done_callback(partial(self.finished, id))
-
-    def finished(self, id: int, _task: asyncio.Task[None]) -> None:
-        self.tasks.pop(id, None)
+                task.add_done_callback(partial(self.tasks.pop, id))
 
     async def acknowledge_cancel(self, id: int, task: asyncio.Task[None] | None) -> None:
         if task is not None:
