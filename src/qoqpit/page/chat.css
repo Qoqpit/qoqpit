@@ -24,11 +24,14 @@
 .chat-sep-text { max-width: 80%; }
 .chat-sep-sub { font-size: var(--text-xs); }
 .chat-sep-sub > span { white-space: nowrap; }
-/* How long a turn took is no separator: a quiet line at the start of the answer's foot, with
-   a check for the turn done and no hairlines. */
-.msg-took { justify-content: flex-start; gap: var(--space-4); margin-top: var(--space-6); user-select: none; }
-.msg-took::before { flex: none; width: 4px; height: 8px; margin: 0 var(--space-1) var(--space-1) var(--space-2); border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
-.msg-took::after { content: none; }
+/* How long a turn took, and a notice of the kernel's, are no separators: a quiet line at the
+   start of the chat with no hairlines, and a check for what is done (`chat-done`). */
+.msg-took, .chat-sep.chat-notice { justify-content: flex-start; gap: var(--space-4); user-select: none; }
+.msg-took { margin-top: var(--space-6); }
+.chat-sep.chat-notice { user-select: text; text-align: left; }
+.msg-took::before, .chat-sep.chat-done::before { flex: none; width: 4px; height: 8px; margin: 0 var(--space-1) var(--space-1) var(--space-2); border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
+.msg-took::after, .chat-sep.chat-notice::after, .chat-sep.chat-notice:not(.chat-done)::before { content: none; }
+.chat-sep.chat-notice .chat-sep-text { max-width: 100%; }
 /* The tool calls between two messages: one quiet line, opened to list each call. */
 .chat-steps { color: var(--text-muted); font-size: var(--text-sm); }
 .chat-steps > summary { display: flex; align-items: center; gap: var(--space-4); width: fit-content; max-width: 100%; min-height: var(--inline-button); cursor: pointer; list-style: none; overflow-wrap: anywhere; }

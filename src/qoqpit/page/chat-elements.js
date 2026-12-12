@@ -22,13 +22,15 @@ export function clock(at, now = new Date()) {
 }
 
 const COMPACTION_PREFIX = 'notice-compaction-';
+// The kernel's words for an agent started again (`sessions.STARTED_AGAIN`), something done.
+const STARTED_AGAIN = 'The agent was started again in this conversation.';
 
 // A compaction's notice, `Compacted automatically · context 82% → 21% · took 14s`, as a
 // separator with the time it ended after its lead and the rest smaller, each part kept whole
 // on its line.
 export function compactedLine(event) {
   const [lead, ...rest] = event.text.split(' · ');
-  const line = separator('chat-notice chat-compacted', `${lead} at ${clock(event.at)}`, 'p');
+  const line = separator('chat-notice chat-compacted chat-done', `${lead} at ${clock(event.at)}`, 'p');
   if (rest.length === 0) return line;
   const sub = element('span', 'chat-sep-sub');
   rest.forEach((part, index) => sub.append(index > 0 ? ' ' : '', element('span', '', `· ${part}`)));
@@ -43,8 +45,9 @@ export function element(tag, className, text) {
   return node;
 }
 
-// A centred quiet line between two hairlines: a kernel notice, a day; `msg-took`, how long a
-// turn took, is the same line at the start, with a check and no hairlines.
+// A centred quiet line between two hairlines: a day. A kernel notice (`chat-notice`) and
+// how long a turn took (`msg-took`) are the same line at the start with no hairlines, and a
+// check for what is done.
 export function separator(className, text, tag = 'div') {
   const line = element(tag, `chat-sep ${className}`);
   line.append(element('span', 'chat-sep-text', text));
@@ -109,14 +112,14 @@ export function quietLine(event, waiting) {
   return event.sender.wake ? wakeLine(event, waiting) : noteLine(event, waiting, clock);
 }
 
-// A notice of the kernel's in the chat: a centred separator, with its time when it says which
+// A notice of the kernel's in the chat: a quiet line at the start, with its time when it says which
 // agent took over (session-switch.js), a compaction's with the time it ended after how it
 // began, and why the session cannot sleep (session-sleep.js) as a quiet line with its moon,
 // its lead and its time.
 export function noticeLine(event) {
-  if (event.id.startsWith(SWITCHED_PREFIX)) return separator('chat-notice chat-switched', `${event.text} · ${clock(event.at)}`, 'p');
+  if (event.id.startsWith(SWITCHED_PREFIX)) return separator('chat-notice chat-switched chat-done', `${event.text} · ${clock(event.at)}`, 'p');
   if (event.id.startsWith(COMPACTION_PREFIX)) return compactedLine(event);
-  if (!event.id.startsWith(REFUSED_PREFIX)) return separator('chat-notice', event.text, 'p');
+  if (!event.id.startsWith(REFUSED_PREFIX)) return separator(event.text === STARTED_AGAIN ? 'chat-notice chat-done' : 'chat-notice', event.text, 'p');
   const line = element('p', 'chat-notice chat-sleep-refused');
   const [lead, rest] = refusedParts(event.text);
   const text = element('span', 'chat-sleep-refused-text');
