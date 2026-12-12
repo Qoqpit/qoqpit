@@ -259,15 +259,12 @@ def test_the_short_note_reaches_the_agent_and_the_chat_shows_only_the_persons_wo
     until(lambda: harness.session(id).received, [given])
     play(kernel, harness, id, Takes(given), Says("A missing key.", usage("r2")), Finishes())
     words = page.locator(".msg.person .msg-body")
-    marks = page.locator(".msg.person .msg-foot .msg-length")
     expect(page.locator(".msg.agent .msg-body").last).to_have_text("A missing key.")
     expect(words).to_have_text(["Hi", "Why does it fail?"])
-    expect(marks).to_have_text(["Short"])
 
     page.reload()
     opened.row("Short answers").locator(".row-main").click()
     expect(words).to_have_text(["Hi", "Why does it fail?"])
-    expect(marks).to_have_text(["Short"])
 
     play(kernel, harness, id, *long_steps(40))
     latest = {"id": id, "limit": 1}

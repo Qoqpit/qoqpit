@@ -53,7 +53,13 @@ HINT = re.compile(
     rb"(\xe2\x9d\xaf(?: |\xc2\xa0))\x1b\[2m[^\x1b\r\n]*\x1b\[(?:0|22)?m(?= *(?:\r?\n|\Z))"
 )
 """The dimmed hint, `Try "…"`, that an empty input box of a fresh conversation shows."""
-COLLAPSED = re.compile(r"\[Pasted text #\d+ \+(\d+) lines?\]")
+COLLAPSED = re.compile(r"\[Pasted text #\d+(?: \+(\d+) lines?)?\]")
+"""A long paste as the input box shows it: with the lines after its first, or without them."""
+PLACEHOLDERS = re.compile(r"(?:\[Image #\d+\]|\[Pasted text #\d+(?: \+\d+ lines?)?\]| )+")
+"""A draft of nothing but pictures and collapsed pastes: a picture's path typed first is
+shown as `[Image #1]`, and what follows it as a paste."""
+PATH_START = ("/", "~", "'")
+"""How the path of a picture given with a message begins, quoted or not."""
 HIDDEN_ABOVE = re.compile(r"─+ ↑ (\d+) more ─+")
 """The top border of the input box once a tall draft has scrolled rows out of view above."""
 ROW_MARGIN = 4
@@ -166,8 +172,15 @@ async def composer(client: Attachment, expected: str | None) -> str | None:
 
 
 def draft_matches(draft: str, expected: str) -> bool:
-    if summary := COLLAPSED.fullmatch(draft.rstrip(" ")):
-        return expected.count("\n") == int(summary[1])
+    shown = draft.rstrip(" ")
+    if summary := COLLAPSED.fullmatch(shown):
+        return expected.count("\n") == int(summary[1] or 0)
+    if "[Image #" in shown and PLACEHOLDERS.fullmatch(shown):
+        # The message begins with a picture's path, which the box shows as the picture.
+        pasted = [int(lines or 0) for lines in COLLAPSED.findall(shown)]
+        return expected.lstrip().startswith(PATH_START) and all(
+            lines <= expected.count("\n") for lines in pasted
+        )
     return wrapped_rows_match(draft, expected, padded=True)
 
 

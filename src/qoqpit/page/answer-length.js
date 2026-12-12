@@ -36,18 +36,6 @@ export function lengthWords(length) {
   return `Answer length: ${length.label}${limit}`;
 }
 
-// The quiet mark in the foot of a message sent asking for a length; null for none.
-export function lengthMark(event) {
-  const length = lengthOf(event.answerLength);
-  if (length === null || length.limit === null) return null;
-  const mark = element('span', 'msg-length');
-  const said = `Sent asking for a ${length.label.toLowerCase()} answer, up to ${length.limit.toLocaleString('en')} characters`;
-  mark.title = said;
-  mark.setAttribute('aria-label', said);
-  mark.append(icon('length'), element('span', 'msg-length-label', length.label));
-  return mark;
-}
-
 export class LengthChip {
   // `settings` is the settings as the kernel told them (settings-store.js), for the default.
   constructor({ kernel, settings = null }) {

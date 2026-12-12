@@ -60,9 +60,6 @@
 .msg.person .msg-foot { padding-right: var(--space-2); }
 .msg-foot > .msg-mark, .msg-foot > .msg-remove { margin-left: var(--space-2); }
 .msg-mark { color: var(--text-muted); }
-/* The answer length a message asked for: a quiet outlined tag in its foot, before the time. */
-.msg-length { display: inline-flex; align-items: center; gap: var(--space-2); height: var(--length-tag); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--text-muted); line-height: 1; }
-.msg-length svg { flex: none; width: var(--tag-icon); height: var(--tag-icon); }
 .msg-remove { min-height: var(--inline-button); padding: 0 var(--space-4); font-size: var(--text-xs); }
 .queued-tag .msg-remove { position: relative; min-height: 0; padding: 0 var(--space-2); border: 0; background: none; color: var(--text-muted); text-decoration: underline; }
 .queued-tag .msg-remove::after { content: ""; position: absolute; inset: calc(-1 * var(--hit-slop)); }

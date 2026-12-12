@@ -11,7 +11,7 @@ from qoqpit.kernel.harnesses import LaunchRequest, Running
 from qoqpit.kernel.places import PLACES, InputUncertainError
 from qoqpit.testing.fake_harness import Takes
 from qoqpit.testing.places import FakePlace
-from tests.claude_code import RULE, ClaudeDriver, claude_code, recorded, transcript_of
+from tests.claude_code import RULE, ClaudeDriver, claude_code, load, recorded, transcript_of
 from tests.test_claude_code import launched
 from tests.test_codex_local import chat
 
@@ -228,3 +228,16 @@ async def test_a_message_left_uncertain_is_typed_again_once_claude_code_starts_a
     assert driver.typed() == (text + text + "\r\n").encode()
     first = (await kernel.call("kernel.sessions.chat", {"id": id}))["waiting"][0]
     assert (first["text"], first.get("uncertain", False)) == (text, False)
+
+
+def test_a_picture_and_a_long_paste_the_box_shows_as_placeholders_are_the_message() -> None:
+    """What Claude Code shows for the message `path\\n\\nnote` once the path is a picture and the
+    note a paste with no lines after its first, and for a single long line, is the message."""
+    matches = load("text").draft_matches
+    message = "/launch/picture.png\n\nAn instruction in one long paragraph."
+
+    assert matches("[Image #20][Pasted text #21]", message)
+    assert matches("[Image #20]", "/launch/picture.png")
+    assert matches("[Pasted text #3]", "One long line without a break.")
+    assert not matches("[Image #20][Pasted text #21]", "Words, not a picture's path.")
+    assert not matches("[Pasted text #3]", message)

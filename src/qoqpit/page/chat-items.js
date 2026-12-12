@@ -4,7 +4,6 @@
 // answer, and kernel notices and days as centred separators. A block drawn once is kept
 // while its events stay the same.
 
-import { lengthMark } from './answer-length.js';
 import { sentFiles } from './attachments.js';
 import { toolWords } from './call-words.js';
 import { markRemote } from './chat-images.js';
@@ -80,8 +79,6 @@ export class ChatItems {
     const foot = element('div', queued ? 'msg-foot queued-tag' : 'msg-foot');
     const time = element('time', 'msg-time', clock(event.at));
     time.dateTime = event.at;
-    const length = lengthMark(event);
-    if (length !== null) foot.append(length);
     foot.append(time);
     if (queued) foot.append(icon('history'), element('span', 'msg-mark', event.uncertain ? 'Receipt uncertain' : QUEUED));
     if (kind === 'agent') this.voice?.decorate(foot, event);

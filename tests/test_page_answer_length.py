@@ -132,17 +132,7 @@ def test_a_typed_message_is_marked_with_its_length_and_a_command_goes_as_typed(
     person = page.locator(".msg.person")
     bodies = person.locator(".msg-body")
     expect(bodies).to_have_text(["Hi", "Summarize the build checks.", "/compact"])
-    mark = person.nth(1).locator(".msg-foot .msg-length")
-    expect(mark).to_have_text("Very short")
-    expect(mark).to_have_attribute(
-        "title", "Sent asking for a very short answer, up to 500 characters"
-    )
-    expect(page.locator(".msg-length")).to_have_count(1)
-    foot, time = mark.bounding_box(), person.nth(1).locator(".msg-time").bounding_box()
-    assert foot is not None
-    assert time is not None
-    assert foot["x"] + foot["width"] <= time["x"]
-    assert foot["height"] <= person.nth(0).locator(".msg-foot").evaluate("(n) => n.offsetHeight")
+    expect(page.locator(".msg-length")).to_have_count(0)
     opened.close()
 
 
