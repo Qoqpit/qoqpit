@@ -92,7 +92,8 @@ div.row-main { cursor: default; }
   .session-group-head:focus-within:not(:hover, :has(:focus-visible)) .row-actions { display: none; }
   .session-group-head:is(:hover, :has(:focus-visible)) :is(.count, .group-state, .group-state-count) { display: none; }
 }
-.session-group .group-body { padding: 0 var(--space-1) 0 var(--space-2); }
+/* A group's sessions stand in from its head, under its folder. */
+.session-group .group-body { padding: 0 var(--space-1) 0 calc(var(--space-9) + var(--space-6)); }
 
 /* The interrupted sessions of a place, resumed with one action, above the list. */
 .resume-places { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-4) 0; }
