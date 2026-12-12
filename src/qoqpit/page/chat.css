@@ -17,14 +17,18 @@
   font-size: var(--text-sm);
   text-align: center;
 }
-/* A separator (cockpit .msg-compact): a kernel notice, a day, how long a turn took, as a
-   centred quiet line between two hairlines. */
+/* A separator (cockpit .msg-compact): a kernel notice or a day, as a centred quiet line
+   between two hairlines. */
 .chat-sep { display: flex; align-self: stretch; align-items: center; gap: var(--space-5); color: var(--text-muted); font-size: var(--text-sm); }
 .chat-sep::before, .chat-sep::after { content: ""; flex: 1 0 var(--space-8); border-top: 1px solid var(--line); }
 .chat-sep-text { max-width: 80%; }
 .chat-sep-sub { font-size: var(--text-xs); }
 .chat-sep-sub > span { white-space: nowrap; }
-.msg-took { margin-top: var(--space-6); user-select: none; }
+/* How long a turn took is no separator: a quiet line at the start of the answer's foot, with
+   a check for the turn done and no hairlines. */
+.msg-took { justify-content: flex-start; gap: var(--space-4); margin-top: var(--space-6); user-select: none; }
+.msg-took::before { flex: none; width: 4px; height: 8px; margin: 0 var(--space-1) var(--space-1) var(--space-2); border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
+.msg-took::after { content: none; }
 /* The tool calls between two messages: one quiet line, opened to list each call. */
 .chat-steps { color: var(--text-muted); font-size: var(--text-sm); }
 .chat-steps > summary { display: flex; align-items: center; gap: var(--space-4); width: fit-content; max-width: 100%; min-height: var(--inline-button); cursor: pointer; list-style: none; overflow-wrap: anywhere; }

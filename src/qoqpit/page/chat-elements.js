@@ -43,7 +43,8 @@ export function element(tag, className, text) {
   return node;
 }
 
-// A centred quiet line between two hairlines: a kernel notice, a day, how long a turn took.
+// A centred quiet line between two hairlines: a kernel notice, a day; `msg-took`, how long a
+// turn took, is the same line at the start, with a check and no hairlines.
 export function separator(className, text, tag = 'div') {
   const line = element(tag, `chat-sep ${className}`);
   line.append(element('span', 'chat-sep-text', text));
