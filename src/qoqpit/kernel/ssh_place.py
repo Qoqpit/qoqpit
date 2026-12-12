@@ -305,7 +305,7 @@ class WorkerPlace(ABC):
     async def _terminals(self, transport: Transport) -> list[TerminalInfo]:
         listing = await transport.ask("terminals")
         found = [
-            TerminalInfo(name, dead != "1", int(width), int(height), int(pid))
+            TerminalInfo(name, dead != "1", int(width), int(height), int(pid) if pid else None)
             for name, dead, width, height, pid in sorted(listing)
         ]
         if self.transport is transport:
