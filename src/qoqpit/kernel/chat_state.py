@@ -195,12 +195,8 @@ class Chat:
     def match_command(
         self, text: str, position: InputPosition | None, at: datetime
     ) -> ChatEvent | None:
-        if any(
-            item.text == text and item.boundary.contains(position) for item in self.kept.abandoned
-        ):
-            return None
         possible = [
-            row
+            (row, boundary)
             for row in self.kept.waiting
             if at >= row.at
             and self.kept.input_phase.get(row.id) != "held"
@@ -208,7 +204,19 @@ class Chat:
             and boundary.contains(position)
             and line_endings(self.kept.given(row)).strip() == text
         ]
-        return possible[0] if len(possible) == 1 else None
+        if len(possible) != 1:
+            return None
+        row, typed = possible[0]
+        # A removed command may own the result, unless the same command was typed again
+        # after it: then the result is the one typed last, as a panel on the screen shows.
+        if any(
+            item.text == text
+            and item.boundary.contains(position)
+            and item.boundary.size > typed.size
+            for item in self.kept.abandoned
+        ):
+            return None
+        return row
 
 
 async def observed_position(
