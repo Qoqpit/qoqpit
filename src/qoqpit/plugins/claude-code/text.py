@@ -62,6 +62,9 @@ PATH_START = ("/", "~", "'")
 """How the path of a picture given with a message begins, quoted or not."""
 HIDDEN_ABOVE = re.compile(r"─+ ↑ (\d+) more ─+")
 """The top border of the input box once a tall draft has scrolled rows out of view above."""
+TITLED = re.compile(r".* ─+")
+"""The top border with a title Claude Code writes into it (` what was asked… ─`): a border
+only right above the prompt row."""
 ROW_MARGIN = 4
 """The input box's rows hold the terminal's width less four columns."""
 SIGN_IN = re.compile(r"\brun /login\b", re.IGNORECASE)
@@ -113,7 +116,9 @@ def box_view(screen: bytes) -> tuple[str, int | None, int] | None:
     borders = [
         at
         for at, row in enumerate(rows)
-        if set(row.strip()) == {"─"} or HIDDEN_ABOVE.fullmatch(row.strip())
+        if set(row.strip()) == {"─"}
+        or HIDDEN_ABOVE.fullmatch(row.strip())
+        or (TITLED.fullmatch(row.rstrip()) and "".join(rows[at + 1 : at + 2]).startswith("\u276f"))
     ]
     match borders[-2:]:
         case [top, bottom] if bottom > top + 1 and not "".join(rows[bottom + 5 :]).strip():

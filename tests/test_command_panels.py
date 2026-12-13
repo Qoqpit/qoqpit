@@ -72,3 +72,13 @@ async def test_a_message_that_is_no_command_is_not_watched() -> None:
     panels = api.CommandPanels("Claude Code", uuid4())
     panels.typed("Hello", boundary())
     assert look(panels, TALL) == (None, None)
+
+
+def test_a_title_in_the_top_border_leaves_the_input_box_readable() -> None:
+    titled = " [Message 085d290f from another agent, not the per\u2026 \u2500"
+    assert (
+        TEXT["box_text"](f"{titled}\r\n\u276f\xa0\r\n{RULE}\r\n  ? for shortcuts\r\n".encode())
+        == ""
+    )
+    drafted = f"{titled}\r\n\u276f\xa0fix it\r\n{RULE}\r\n".encode()
+    assert TEXT["box_text"](drafted) == "fix it"
