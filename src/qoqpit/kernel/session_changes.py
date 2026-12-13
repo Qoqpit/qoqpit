@@ -2,7 +2,7 @@
 auto-compact size, or compact its conversation now:
 `kernel.sessions.changes|change|withdrawChange` and their event.
 
-A change waits while the agent is not idle and while a message given before it waits, and
+A change waits while the agent works or asks in a dialog and while an earlier message waits, and
 the messages given after it wait for it (`waiting_before`). It is given to the harness
 beside the chat's queue, one at a time, under the queue's own lock. The harness's own
 confirmation decides the result: once applied, the record asks for the new model, which
@@ -375,7 +375,10 @@ class SessionChanges:
 
     def blocked(self, id: str, pending: Pending, kept: Kept) -> str | None:
         live = self.sessions.live.get(id)
-        if live is None or live.state.activity != "idle":
+        state = None if live is None else live.state
+        # A turn that ended in a question rests too, with no dialog to answer.
+        ended = state is not None and state.waiting_for == "question" and state.question is None
+        if state is None or not (state.activity == "idle" or ended):
             return WORKING
         if any(row.at < pending.at for row in kept.waiting):
             return EARLIER

@@ -192,7 +192,9 @@ def whole(value: object) -> int | None:
 async def not_ready(session: Session) -> str | None:
     if session.ended:
         return "Claude Code has ended."
-    if session.history.state.activity != "idle":
+    state = session.history.state
+    # A turn that ended in a question takes a change too; `_typable` refuses a dialog.
+    if state.activity != "idle" and state.waiting_for != "question":
         return "The agent is not idle."
     if not await session._typable():  # noqa: SLF001 - the session's own check for a question
         return "Claude Code shows a question or a picker."

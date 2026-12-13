@@ -14,7 +14,7 @@ from qoqpit.kernel.core import Kernel
 from qoqpit.kernel.harnesses import Capabilities, ChangeOutcome, Usage
 from qoqpit.kernel.session_records import SessionRecord, now
 from qoqpit.kernel.sessions import Sessions
-from qoqpit.testing.fake_harness import CHANGING, FakeHarness, Finishes, Says, Takes
+from qoqpit.testing.fake_harness import CHANGING, Asks, FakeHarness, Finishes, Says, Takes
 from tests.sessions import create, newest_reply, received, refusal
 from tests.test_model_sources import running
 
@@ -293,3 +293,19 @@ async def test_what_is_not_offered_is_refused_and_a_harness_without_changes_show
     assert effort.data == {"kind": "effort", "value": "medium", "offered": ["low", "high"]}
     assert ended.code == REFUSED
     assert fake(changing_list)["capabilities"]["changes"] == ["model", "effort", "compact"]
+
+
+async def test_a_turn_that_ended_in_a_question_does_not_hold_a_change_or_later_messages() -> None:
+    harness = changing()
+    async with running(None, harness) as kernel:
+        id = (await create(kernel))["id"]
+        session = harness.session(id)
+        session.play(Takes("Hi"), Asks("Shall I?", reply("Hi")), Finishes())
+        with anyio.fail_after(5):
+            while (await kernel.call("kernel.sessions.get", {"id": id}))["state"] != "waiting":  # noqa: ASYNC110 - poll the public API
+                await anyio.sleep(0.02)
+        changed = await change(kernel, id, "effort", "high")
+        sent = await kernel.call("kernel.sessions.send", {"id": id, "text": "Yes"})
+
+    assert changed["outcome"] == "applied"
+    assert sent["delivery"] == "delivered"
