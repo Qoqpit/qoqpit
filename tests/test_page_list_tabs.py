@@ -192,3 +192,15 @@ def test_the_logo_starts_the_top_row_before_new_session(
     assert found["row"] == 14
     expect(page.get_by_role("img", name="Qoqpit")).to_have_count(0)
     opened.close()
+
+
+def test_a_long_list_of_sessions_does_not_squeeze_the_tabs(
+    browser: Browser, kernel: Served
+) -> None:
+    for _ in range(30):
+        kernel.call("kernel.sessions.create", {"harness": "fake", "place": "fake", "folder": "/w"})
+    context = browser.new_context(viewport={"width": 1440, "height": 600})
+    page = Opened(context, kernel.address).page
+    expect(page.locator("#session-count")).to_have_text("30")
+
+    assert page.locator(".list-tabs").evaluate("bar => bar.scrollHeight - bar.clientHeight") == 0
