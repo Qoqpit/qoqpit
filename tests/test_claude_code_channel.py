@@ -94,3 +94,31 @@ async def test_a_message_goes_through_the_channel_only_to_an_idle_agent_whose_se
     closed, left = session(machine, "idle"), WaitingInput("Again", from_agent=True)
     assert not await CHANNEL.deliver(closed, left)
     assert (left.state, closed.channel.failed) == ("waiting", 1)
+
+
+class Status:
+    """A place whose `claude auth status` says `printed`."""
+
+    def __init__(self, printed: dict[str, Any]) -> None:
+        self.printed = printed
+
+    async def run(self, _command: list[str], _limit: float) -> CommandResult:
+        return CommandResult(1, json.dumps(self.printed).encode(), b"", timed_out=False)
+
+
+@pytest.mark.parametrize(
+    ("printed", "given", "loaded"),
+    [
+        ({"loggedIn": True, "apiProvider": "firstParty"}, [], True),
+        ({"loggedIn": False, "apiProvider": "firstParty"}, [], False),
+        ({"loggedIn": False, "apiProvider": "firstParty"}, ["CLAUDE_CODE_OAUTH_TOKEN"], True),
+        ({"loggedIn": False, "apiProvider": "firstParty"}, ["CLAUDE_CODE_USE_BEDROCK"], False),
+        ({"loggedIn": True, "apiProvider": "bedrock"}, [], False),
+        ({"loggedIn": True}, [], False),
+    ],
+)
+async def test_the_channel_is_loaded_only_with_a_first_party_login(
+    printed: dict[str, Any], given: list[str], *, loaded: bool
+) -> None:
+    found = await CHANNEL.options(Status(printed), "/launch", given)
+    assert (CHANNEL.FLAG in found) is loaded

@@ -115,7 +115,7 @@ class ClaudeCode(api.NativeFileHistory):
         needs = request.source or api.SourceLaunch()
         command[1:1] = needs.options
         command += START.options(api.Start.of(request))
-        command += await CHANNEL["options"](place, folder)
+        command += await CHANNEL["options"](place, folder, {**needs.environment, **needs.secrets})
         instructions = request.instructions or ""
         if reference is not None:
             instructions += "\n\n" + REFERENCE.format(reference)

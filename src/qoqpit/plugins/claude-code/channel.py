@@ -11,6 +11,7 @@ transcript does not show within `WAIT` seconds goes the usual way, through the b
 
 import json
 import runpy
+from collections.abc import Collection
 from contextlib import suppress
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -31,6 +32,7 @@ HEADING, LOCAL, EXIT = (
 )
 UP, ENTER = b"\x1b[A", b"\r"
 TRIES, WAIT, FAILURES, LIMIT = 8, 15.0, 2, 60_000
+LOGINS, CLOUD = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"), "CLAUDE_CODE_USE_"
 PUSH = (
     "import os, sys\n"
     "if not os.path.exists(sys.argv[1] + '/channel-ready'):\n"
@@ -44,15 +46,17 @@ lines_of = BYPASS["lines_of"]
 person_text = TEXT["person_text"]
 
 
-async def options(place: Place, folder: str) -> list[str]:
+async def options(place: Place, folder: str, given: Collection[str] = ()) -> list[str]:
     """What a launch gives Claude Code to load the channel, or nothing when the login is not a
-    first-party one (the channel is not available with the others)."""
+    first-party one (the channel is not available with the others). `given` names the
+    variables the launch will carry, as a token or key one that the place's own status does
+    not see, so that a session in a container, signed in by one, gets the channel too."""
+    carried = any(name in given for name in LOGINS) and not any(n.startswith(CLOUD) for n in given)
     with suppress(PlaceError, OSError, ValueError):
         found = await place.run(["claude", "auth", "status"], 20)
         status = json.loads(found.stdout)
-        if found.exit_code == 0 and (status.get("loggedIn"), status.get("apiProvider")) == (
-            True,
-            "firstParty",
+        if status.get("apiProvider") == "firstParty" and (
+            status.get("loggedIn") is True or carried
         ):
             return ["--mcp-config", f"{folder}/{FILES['MCP']}", FLAG, SERVER]
     return []
