@@ -88,3 +88,8 @@ def test_a_title_after_the_count_of_hidden_rows_leaves_the_input_box_readable() 
     border = "─── ↑ 4 more  [Message 085d290f from another agen… ─"
     screen = f"{border}\r\n  first\r\n  second\r\n{RULE}\r\n  ? for shortcuts\r\n".encode()
     assert TEXT["box_view"](screen) == ("first\nsecond", 4, len(RULE))
+
+
+def test_a_cursor_followed_by_colour_resets_leaves_the_input_box_empty() -> None:
+    screen = f"{RULE}\n\x1b[39m\u276f\xa0\x1b[7m \x1b[0m\x1b[39m\x1b[49m\n{RULE}\n".encode()
+    assert TEXT["box_text"](screen) == ""

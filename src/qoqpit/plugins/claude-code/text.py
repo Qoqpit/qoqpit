@@ -48,7 +48,9 @@ AUTO_MODE = (
     "No, keep manual mode",
 )
 CODES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)")
-END_CURSOR = re.compile(rb"\x1b\[7m(?:\x1b\[[0-9;]*m)* (?:\x1b\[0m)? *(?=\r?\n|\Z)")
+END_CURSOR = re.compile(
+    rb"\x1b\[7m(?:\x1b\[[0-9;]*m)* (?:\x1b\[0m)? *(?:\x1b\[[0-9;]*m)*(?=\r?\n|\Z)"
+)
 HINT = re.compile(
     rb"(\xe2\x9d\xaf(?: |\xc2\xa0))\x1b\[2m[^\x1b\r\n]*\x1b\[(?:0|22)?m(?= *(?:\r?\n|\Z))"
 )
