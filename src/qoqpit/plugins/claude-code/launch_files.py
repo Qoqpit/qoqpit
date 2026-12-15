@@ -1,6 +1,6 @@
 """Files prepared and read for a Claude Code launch: its settings, with the hooks that record
-its state and the start of a compaction, and the status line command that records its context
-figures (`status.py`)."""
+its state and the start of a compaction, the status line command that records its context
+figures (`status.py`), and the channel server (`channel_server.py`) with its MCP configuration."""
 
 import json
 import shlex
@@ -12,11 +12,13 @@ from typing import Any
 from qoqpit.plugin_api import Place, asks
 
 HOOK, STATUS, SETTINGS, STATE = "hook.py", "status.py", "settings.json", "state.jsonl"
+CHANNEL, MCP = "channel.py", "mcp.json"
 STATUS_FILE = "status.json"
 HOOK_SOURCES = {
     HOOK: Path(__file__).with_name(HOOK).read_bytes(),
     STATUS: Path(__file__).with_name(STATUS).read_bytes(),
     "agent_text.py": Path(getfile(asks)).read_bytes(),
+    CHANNEL: Path(__file__).with_name("channel_server.py").read_bytes(),
 }
 HOOKED = (
     "SessionStart UserPromptSubmit PreToolUse PermissionRequest PreCompact"
@@ -35,6 +37,19 @@ def settings(folder: str, reference: str | None) -> bytes:
     if reference is not None:
         written["permissions"] = {"allow": [f"Read(/{reference}/**)"]}
     return json.dumps(written, indent=2).encode()
+
+
+def mcp_config(folder: str) -> bytes:
+    """The MCP servers of a launch: the channel server, which runs in its folder."""
+    server = {"command": "python3", "args": ["-I", f"{folder}/{CHANNEL}", folder]}
+    return json.dumps({"mcpServers": {"qoqpit": server}}, indent=2).encode()
+
+
+async def prepared(place: Place, session: str, kept: bytes, reference: str | None) -> str:
+    """Write the launch's files into its folder on `place`, and return the folder."""
+    folder = await place.prepare(session, {STATE: kept})
+    files = {**HOOK_SOURCES, SETTINGS: settings(folder, reference), STATE: kept}
+    return await place.prepare(session, {**files, MCP: mcp_config(folder)})
 
 
 async def reference_of(place: Place, kind_folder: str | None) -> str | None:

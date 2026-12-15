@@ -39,6 +39,9 @@ NOTICE_BY_ORIGIN = {
     "task_notification": "Background task notification.",
     "peer": "Message from another session.",
 }
+CHANNEL = re.compile(r'<channel source="qoqpit"[^>]*>\n(.*)\n</channel>', re.DOTALL)
+"""How Claude Code records a message the cockpit pushed through its channel (`channel_server.py`):
+the message in a tag, which is not a notice but the message itself."""
 INTERRUPTED = "[Request interrupted by user"
 FOOTERS = ("Enter to confirm", "Esc to cancel", "Esc to exit", "Esc to close")
 """What the last lines of the screen show while Claude Code asks a question."""
@@ -316,7 +319,13 @@ def origin_kind(entry: dict[str, Any]) -> str | None:
     return kind if isinstance(kind, str) else None
 
 
+def from_channel(entry: dict[str, Any]) -> bool:
+    return entry.get("origin") == {"kind": "channel", "server": "qoqpit"}
+
+
 def user_notice(entry: dict[str, Any]) -> str | None:
+    if from_channel(entry):
+        return None
     for origin in (entry.get("turnOrigin"), origin_kind(entry)):
         if isinstance(origin, str) and origin != "human":
             return NOTICE_BY_ORIGIN.get(origin, "Claude Code started a turn.")
@@ -331,7 +340,7 @@ def queued_prompt(attachment: object) -> tuple[list[str], str | None]:
     ):
         return [], None
     origin = origin_kind(attachment)
-    if origin != "human":
+    if origin != "human" and not from_channel(attachment):
         return [], NOTICE_BY_ORIGIN.get(origin or "", "Claude Code queued an input.")
     prompt = attachment.get("prompt")
     return [prompt] if isinstance(prompt, str) else [], None
@@ -356,7 +365,7 @@ def skill_command(words: list[str]) -> str:
 def prompt_text(words: list[str]) -> str:
     kept = []
     for word in words:
-        visible = NOISE.sub("", word)
+        visible = NOISE.sub("", found[1] if (found := CHANNEL.fullmatch(word.strip())) else word)
         if visible.strip() or visible == word:
             kept.append(visible)
     return person_text("\n".join(kept))
@@ -383,6 +392,20 @@ def user_events(
     yield from tool_results(uuid, parts, at)
     if text := prompt_text(words) or skill_command(words):
         yield ConversationEvent(uuid, "person", at, text, position=position, images=pictures(parts))
+
+
+def reply_events(uuid: str, message: dict[str, Any], at: datetime) -> Iterator[ConversationEvent]:
+    """The events of an assistant entry: its text, and its calls of tools."""
+    if not isinstance(reply := message.get("id"), str):
+        return
+    for index, block in enumerate(blocks(message.get("content"))):
+        id = f"{uuid}:{index}"
+        if block.get("type") == "text" and isinstance(block.get("text"), str):
+            yield ConversationEvent(id, "assistant", at, block["text"], reply=reply)
+        elif block.get("type") == "tool_use":
+            text = json.dumps(block.get("input", {}), ensure_ascii=False)
+            tool, call = block.get("name"), block.get("id")
+            yield ConversationEvent(id, "tool-call", at, text, reply, tool, call)
 
 
 def tool_results(

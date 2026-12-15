@@ -82,6 +82,8 @@ class WaitingInput:
     """An earlier copy of this text began typing, so a draft that shows it is that paste."""
     shown: str | None = None
     """What the input box showed instead of the paste when its receipt became uncertain."""
+    from_agent: bool = False
+    """Another session's agent wrote the message, which a harness may deliver in another way."""
 
     async def report_local(self, text: str, *, waiting: bool = False) -> None:
         result = LocalResult(text, waiting)

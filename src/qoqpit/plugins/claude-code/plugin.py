@@ -1,6 +1,5 @@
 """Claude Code in a terminal: hooks record state and name the transcript. See docs/harnesses.md."""
 
-import json
 import runpy
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, suppress
@@ -19,8 +18,7 @@ from qoqpit.plugin_api import Activity, AgentState, ConversationEvent, Place, Us
 NAMESPACE = UUID("0f8b4c52-9d7e-4a43-8a8e-5be1a4f0c1d7")
 FILES = runpy.run_path(str(Path(__file__).with_name("launch_files.py")))
 SETTINGS, STATE = FILES["SETTINGS"], FILES["STATE"]
-HOOK_SOURCES: dict[str, bytes] = FILES["HOOK_SOURCES"]
-settings: Callable[[str, str | None], bytes] = FILES["settings"]
+prepared: Callable[..., Awaitable[str]] = FILES["prepared"]
 read: Callable[[Place, str], Awaitable[bytes]] = FILES["read"]
 reference_of: Callable[[Place, str | None], Awaitable[str | None]] = FILES["reference_of"]
 State = tuple[Activity, WaitingFor | None]
@@ -46,6 +44,7 @@ why: Callable[[Any, str | None], api.Delivery | None] = WHY["report"]
 person_text: Callable[[str], str] = TEXT["person_text"]
 question_on: Callable[[bytes], WaitingFor | None] = TEXT["question_on"]
 box_text: Callable[[bytes], str | None] = TEXT["box_text"]
+CHANNEL = runpy.run_path(str(Path(__file__).with_name("channel.py")))
 WORKSPACE = runpy.run_path(str(Path(__file__).with_name("workspace_trust.py")))["DIALOG"]
 BYPASS = runpy.run_path(str(Path(__file__).with_name("bypass.py")))["bypass_for"]
 composer: Callable[[api.Attachment, str | None], Awaitable[str | None]] = TEXT["composer"]
@@ -64,6 +63,7 @@ enqueued: Callable[..., ConversationEvent | None] = TEXT["enqueued"]
 QUESTIONS = runpy.run_path(str(Path(__file__).with_name("questions.py")))
 question_reader: Callable[[Any], Callable[[bytes], api.Found | None]] = QUESTIONS["reader"]
 user_events: Callable[..., Iterator[ConversationEvent]] = TEXT["user_events"]
+reply_events: Callable[..., Iterator[ConversationEvent]] = TEXT["reply_events"]
 command_rejection: Callable[..., ConversationEvent | None] = TEXT["command_rejection"]
 with_arguments: Callable[..., ConversationEvent | None] = TEXT["with_arguments"]
 signed_out: Callable[..., bool] = TEXT["signed_out"]
@@ -108,15 +108,14 @@ class ClaudeCode(api.NativeFileHistory):
         reference = await reference_of(place, request.kind_folder)
         earlier = self.folders.get((place.id, request.session))
         kept = b"" if earlier is None else followed(await read(place, f"{earlier}/{STATE}"))
-        folder = await place.prepare(request.session, {STATE: kept})
-        files = {**HOOK_SOURCES, SETTINGS: settings(folder, reference), STATE: kept}
-        folder = await place.prepare(request.session, files)
+        folder = await prepared(place, request.session, kept, reference)
         self.folders[place.id, request.session] = folder
         start = "--session-id" if request.resume is None else "--resume"
         command = ["claude", start, conversation, "--settings", f"{folder}/{SETTINGS}"]
         needs = request.source or api.SourceLaunch()
         command[1:1] = needs.options
         command += START.options(api.Start.of(request))
+        command += await CHANNEL["options"](place, folder)
         instructions = request.instructions or ""
         if reference is not None:
             instructions += "\n\n" + REFERENCE.format(reference)
@@ -156,7 +155,8 @@ class ClaudeSession(api.ScreenQuestions):
         self.screen: WaitingFor | None = None
         self.screen_reason: str | None = None
         self.bypass, trusting = BYPASS(running), running.trust_workspace
-        self.starting = trusting or self.bypass.asks
+        self.channel = CHANNEL["Channel"](running)
+        self.starting = trusting or self.bypass.asks or self.channel.asks
         self.trust = api.WorkspaceTrust(running, place, WORKSPACE) if trusting else None
         self.started: datetime | None = None
         self.asking = self.prompted = self.ended = self.finished = False
@@ -302,17 +302,10 @@ class ClaudeSession(api.ScreenQuestions):
             self.input.observe(event.text)
 
     def _reply(self, uuid: str, message: dict[str, Any], at: datetime) -> None:
-        if not isinstance(reply := message.get("id"), str):
-            return
-        for index, block in enumerate(blocks(message.get("content"))):
-            id = f"{uuid}:{index}"
-            if block.get("type") == "text" and isinstance(block.get("text"), str):
-                self._add(ConversationEvent(id, "assistant", at, block["text"], reply=reply))
-            elif block.get("type") == "tool_use":
-                text = json.dumps(block.get("input", {}), ensure_ascii=False)
-                tool, call = block.get("name"), block.get("id")
-                self._add(ConversationEvent(id, "tool-call", at, text, reply, tool, call))
-        self._later("working", at)
+        for event in reply_events(uuid, message, at):
+            self._add(event)
+        if isinstance(message.get("id"), str):
+            self._later("working", at)
 
     def _user(self, uuid: str, content: object, at: datetime) -> None:
         parts, words, interrupted = user_content(content)
@@ -378,6 +371,7 @@ class ClaudeSession(api.ScreenQuestions):
             async with self.place.attach(self.terminal) as attachment:
                 screen = await attachment.read()
             await self.bypass.answer(self.place, self.terminal, screen)
+            await self.channel.answer(self.place, self.terminal, screen)
         if self.trust is not None and self.started is None and pid is not None:
             reason = await self.trust.look(self.terminal, pid, lambda: self.started is None)
         if (not screen and reason is None) or not self.driving.free(mark):
@@ -469,6 +463,8 @@ class ClaudeSession(api.ScreenQuestions):
             if self.signed_out or not await self._typable():
                 return why(self, WHY["unready"](self))
             working = self.history.state.activity == "working"
+            if message.from_agent and await CHANNEL["deliver"](self, message):
+                return why(self, None) or "delivered"
             typed = await self._type_message(message, working=working)
             if not typed:
                 return why(self, "its input box was not empty or not readable")

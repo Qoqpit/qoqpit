@@ -14,7 +14,6 @@ from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
-import anyio
 import anyio.to_thread
 
 from qoqpit.kernel import chat_images, chat_records
@@ -358,7 +357,8 @@ class Chats:
         if (pending := chat.inputs.get(waiting.id)) is None:
             kept, text = chat.kept, chat.kept.given(waiting)
             changed = partial(self.store.input_changed, id, chat, waiting.id)
-            pending = chat.inputs[waiting.id] = WaitingInput(text, changed)
+            agent = waiting.sender.kind == "session" and not waiting.sender.side_chat
+            pending = chat.inputs[waiting.id] = WaitingInput(text, changed, from_agent=agent)
             pending.pasted_before = any(
                 kept.boundary(copy.id) is not None and kept.given(copy) == text
                 for copy in kept.expected
