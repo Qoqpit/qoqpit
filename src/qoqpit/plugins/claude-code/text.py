@@ -60,8 +60,9 @@ PLACEHOLDERS = re.compile(r"(?:\[Image #\d+\]|\[Pasted text #\d+(?: \+\d+ lines?
 shown as `[Image #1]`, and what follows it as a paste."""
 PATH_START = ("/", "~", "'")
 """How the path of a picture given with a message begins, quoted or not."""
-HIDDEN_ABOVE = re.compile(r"─+ ↑ (\d+) more ─+")
-"""The top border of the input box once a tall draft has scrolled rows out of view above."""
+HIDDEN_ABOVE = re.compile(r"─+ ↑ (\d+) more(?: .*)? ─+")
+"""The top border of the input box once a tall draft has scrolled rows out of view above, with
+the title Claude Code may write after the count."""
 TITLED = re.compile(r".* ─+")
 """The top border with a title Claude Code writes into it (` what was asked… ─`): a border
 only right above the prompt row."""

@@ -82,3 +82,9 @@ def test_a_title_in_the_top_border_leaves_the_input_box_readable() -> None:
     )
     drafted = f"{titled}\r\n\u276f\xa0fix it\r\n{RULE}\r\n".encode()
     assert TEXT["box_text"](drafted) == "fix it"
+
+
+def test_a_title_after_the_count_of_hidden_rows_leaves_the_input_box_readable() -> None:
+    border = "─── ↑ 4 more  [Message 085d290f from another agen… ─"
+    screen = f"{border}\r\n  first\r\n  second\r\n{RULE}\r\n  ? for shortcuts\r\n".encode()
+    assert TEXT["box_view"](screen) == ("first\nsecond", 4, len(RULE))
