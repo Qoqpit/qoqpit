@@ -53,23 +53,11 @@ Replies, Sent = ROLLOUT["Replies"], ROLLOUT["Sent"]
 State = tuple[Activity, WaitingFor | None]
 RESULTS = ("function_call_output", "custom_tool_call_output")
 STOP, EXIT = b"\x1b", "/exit"
-REFERENCE = "Your reference material is in {}; read files there when you need them."
 CAPABILITIES_OF = runpy.run_path(str(Path(__file__).with_name("capabilities.py")))["capabilities"]
 CAPABILITIES: api.Capabilities = CAPABILITIES_OF(LOGIN)
 UPDATES = runpy.run_path(str(Path(__file__).with_name("update.py")))["Updates"]
-
-
-@dataclass(frozen=True)
-class Timing:
-    """Waits in seconds. The poll interval and screen read timeout are independent."""
-
-    check: float = 1.0
-    read_timeout: float = 1.0
-    quiet: float = 2.0
-    find: float = 10.0
-    start: float = 10.0
-    paste: float = 0.3
-    end: float = 10.0
+Timing = runpy.run_path(str(Path(__file__).with_name("timing.py")))["Timing"]
+SERVER = runpy.run_path(str(Path(__file__).with_name("appserver.py")))
 
 
 @dataclass
@@ -99,13 +87,11 @@ class Codex(api.NativeFileHistory):
         command += STARTING["checked"](request, self.catalog)
         await check_followable(place)
         command += await self.updates.prepared(place, request.tell)
-        instructions = request.instructions or ""
-        reference = f"{request.kind_folder}/reference"
-        if request.kind_folder and not (await place.run(["test", "-d", reference], 10)).exit_code:
-            instructions += "\n\n" + REFERENCE.format(reference)
-        if instructions.strip() and request.resume is None:
-            command += ["-c", f"developer_instructions={toml_string(instructions.strip())}"]
+        instructions = await STARTING["instructions"](request, place)
+        if instructions and request.resume is None:
+            command += ["-c", f"developer_instructions={toml_string(instructions)}"]
         command += [request.resume] if request.resume else []
+        command = await SERVER["command"](place, request, command[2:], instructions) or command
         environment = {**needs.environment, **needs.secrets}
         return api.Launch(command, request.folder, environment, conversation=request.resume)
 
@@ -124,8 +110,11 @@ class Codex(api.NativeFileHistory):
 class CodexSession(api.ScreenQuestions):
     def __init__(self, place: Place, running: api.Running, timing: Timing) -> None:
         command = list(running.launch.command)
-        if running.terminal is None or command[:1] != [PROGRAM] or ALONE not in command:
+        folder = SERVER["folder_of"](command)
+        alone = command[:1] == [PROGRAM] and ALONE in command
+        if running.terminal is None or not (alone or folder):
             raise api.HarnessError("this is not a session the codex plugin launched")
+        self.server = None if folder is None else SERVER["Server"](folder)
         self.place, self.terminal, self.timing = place, running.terminal, timing
         self.conversation_id = running.launch.conversation
         self.rollout: str | None = None
@@ -200,7 +189,8 @@ class CodexSession(api.ScreenQuestions):
         if self.pid is None or (self.rollout is not None and recent and not now):
             return
         self.searched = at
-        found = await self.place.run(["python3", "-I", "-c", FIND, str(self.pid)], self.timing.find)
+        owner = await self.owner()
+        found = await self.place.run(["python3", "-I", "-c", FIND, str(owner)], self.timing.find)
         if found.exit_code != 0 or found.timed_out:
             return
         with suppress(ValueError, TypeError):
@@ -214,6 +204,10 @@ class CodexSession(api.ScreenQuestions):
             self.conversation_id = PurePosixPath(path).stem[-36:]
             self.following.cancel()
             self.history.wake()
+
+    async def owner(self) -> int | None:
+        """The process that holds the conversation's files: the server's, else the terminal's."""
+        return self.pid if self.server is None else await self.server.owner(self.place, self.pid)
 
     def _looking(self) -> bool:
         quiet = datetime.now(UTC) - self.heard >= timedelta(seconds=self.timing.quiet)
@@ -352,7 +346,7 @@ class CodexSession(api.ScreenQuestions):
     async def input_history(self) -> list[ConversationEvent] | None:
         if self.rollout is None and self.conversation_id is not None:
             find = self.timing.find
-            source = await input_source(self.place, self.pid, self.conversation_id, find)
+            source = await input_source(self.place, await self.owner(), self.conversation_id, find)
             if self.rollout is None and source is not None and (path := source[0].path) is not None:
                 self._use_rollout(path, source[2], opened=source[1])
         if (path := self.rollout) is not None and await self.reader.drain(path, self._take):
@@ -361,7 +355,8 @@ class CodexSession(api.ScreenQuestions):
 
     async def _before_paste(self, text: str) -> bool:
         resume = self.conversation_id if not self.rollout_opened else None
-        if (source := await input_source(self.place, self.pid, resume, self.timing.find)) is None:
+        pid = await self.owner()
+        if (source := await input_source(self.place, pid, resume, self.timing.find)) is None:
             return False
         boundary, opened, earlier = source
         if boundary.path is None and self.conversation_id is not None:
@@ -370,7 +365,7 @@ class CodexSession(api.ScreenQuestions):
             self._use_rollout(boundary.path, earlier)
         return self.input.mark(boundary, api.typed_text(text).strip())
 
-    async def _prepare_paste(self, message: api.WaitingInput) -> bool:
+    async def prepare_paste(self, message: api.WaitingInput) -> bool:
         return await self._before_paste(message.text) and await self.input.start_paste(message)
 
     async def _composer(self, client: api.Attachment, expected: str | None) -> str | None:
@@ -448,8 +443,10 @@ class CodexSession(api.ScreenQuestions):
             working = self.history.state.activity == "working"
             if self.model_choice.attempt is not None or (working and message.text == MODEL_COMMAND):
                 return None
+            if message.from_agent and not working and await SERVER["deliver"](self, message):
+                return "delivered"
             typing = api.TypingText(api.typed_text(message.text), self.timing.paste)
-            sent = await self.terminal_typing.type(message, typing, self._prepare_paste, defer=True)
+            sent = await self.terminal_typing.type(message, typing, self.prepare_paste, defer=True)
             self.panels.typed(message.text if sent else "", self.input.boundary)
             if sent is not False:
                 self.input.finish()

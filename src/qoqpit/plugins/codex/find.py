@@ -26,6 +26,7 @@ VNODE_FD_INFO = FILE_INFO + VNODE_INFO + MAXPATHLEN
 PROX_FDTYPE_VNODE, FWRITE = 1, 0x2
 CTL_KERN, KERN_ARGMAX, KERN_PROCARGS2 = 1, 8, 49
 COUNT = 4  # bytes of the argument count that opens the argument area
+SOURCES = {"cli", "vscode"}  # the terminal on its own, and against a server of its own
 WRAPPER = "node"  # npm's `codex` runs the native Codex as its only child
 
 
@@ -220,7 +221,7 @@ def created(path: Path) -> datetime | None:
         meta = first.get("payload")
         if (
             isinstance(meta, dict)
-            and meta.get("source") == "cli"
+            and meta.get("source") in SOURCES
             and meta.get("originator") == "codex-tui"
             and meta.get("id") == thread
             and meta.get("session_id", thread) == thread

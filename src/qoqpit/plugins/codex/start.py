@@ -10,7 +10,7 @@ import runpy
 from collections.abc import Sequence
 from pathlib import Path
 
-from qoqpit.plugin_api import LaunchRequest, Model, PermissionMode, Start, StartChoices
+from qoqpit.plugin_api import LaunchRequest, Model, PermissionMode, Place, Start, StartChoices
 
 EFFORTS = tuple(runpy.run_path(str(Path(__file__).with_name("picker.py")))["EFFORTS"])
 MODES = (
@@ -71,3 +71,16 @@ def checked(request: LaunchRequest, catalog: Sequence[Model]) -> list[str]:
     if request.source is None and request.model not in {None, *(model.id for model in catalog)}:
         raise ValueError(f"Codex offers no model {request.model!r}")
     return list(START.options(Start.of(request)))
+
+
+REFERENCE = "Your reference material is in {}; read files there when you need them."
+
+
+async def instructions(request: LaunchRequest, place: Place) -> str:
+    """The text a launch adds to Codex's own instructions: the kind's, and where its reference
+    material is when the kind has some."""
+    text = request.instructions or ""
+    reference = f"{request.kind_folder}/reference"
+    if request.kind_folder and not (await place.run(["test", "-d", reference], 10)).exit_code:
+        text += "\n\n" + REFERENCE.format(reference)
+    return text.strip()
