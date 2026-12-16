@@ -46,6 +46,7 @@ from qoqpit.kernel.session_records import (
 )
 from qoqpit.kernel.session_recovery import recover
 from qoqpit.kernel.session_resume import Resumes
+from qoqpit.kernel.session_retry import again
 from qoqpit.kernel.session_sources import SessionSources, scrub
 from qoqpit.kernel.session_switch import Switches
 from qoqpit.kernel.side_chats import SideChats
@@ -104,6 +105,7 @@ class Sessions:
         async with anyio.create_task_group() as tasks:
             self._tasks = tasks
             tasks.start_soon(full_folders.settle, self)
+            tasks.start_soon(again, self)
             for record in list(self.records.values()):
                 if record.ended is None:
                     await self.switches.recover(record)

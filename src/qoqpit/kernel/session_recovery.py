@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from qoqpit.kernel.sessions import Sessions
 
 log = logging.getLogger(__name__)
+UNREACHABLE = "the place cannot be reached"
 
 
 async def recover(sessions: "Sessions", record: SessionRecord) -> None:
@@ -47,7 +48,7 @@ async def recover(sessions: "Sessions", record: SessionRecord) -> None:
             return
         await sessions.open_session(Opening(record, harness, worker))
     except PlaceError as error:
-        sessions.reasons[record.id] = (f"the place cannot be reached: {error}", now())
+        sessions.reasons[record.id] = (f"{UNREACHABLE}: {error}", now())
     except Exception as error:  # noqa: BLE001 - a session that cannot be opened again leaves the others to be recovered
         log.warning("session %s could not be opened again: %s", record.id, error)
         sessions.reasons[record.id] = (f"the harness could not open it: {error}", now())

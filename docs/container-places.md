@@ -89,6 +89,9 @@ podman build -t localhost/qoqpit-session:latest -f Containerfile .
 
 While the machine is stopped, the place is **Unavailable on this computer** and says to start
 it. The machine does not start by itself when you log in.
+Sessions that were in it when the kernel started show "the place cannot be reached"; once the
+machine runs, the kernel looks for their agents again within a minute and follows those that still
+run, without launching any.
 
 To attach from your own terminal, run the command above without `--remote=false`.
 
